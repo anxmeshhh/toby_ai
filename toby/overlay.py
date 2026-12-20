@@ -75,6 +75,8 @@ class Overlay:
         self.activity = 0  # bumps on every interaction; used for auto-collapse
         self.history: list[str] = []
         self.history_pos = 0
+        self.settings_open = False
+        self._voices: list[str] | None = None
         self.hotkey_label = "ctrl+space"
         self.bug_state, self.bug_since, self.bug_token = "sleeping", time.time(), 0
         self.typing: dict | None = None
@@ -130,6 +132,7 @@ class Overlay:
         self.menu = tk.Menu(root, tearoff=0, bg="#161b22", fg=FG, activebackground="#1f3a48",
                             activeforeground=FG, bd=0)
         self.menu.add_command(label="Mute voice", command=self._toggle_mute)
+        self.menu.add_command(label="Settings", command=self._show_settings)
         self.menu.add_command(label="Clear conversation", command=self._clear)
         self.menu.add_command(label="Hide  (esc)", command=self.hide)
         self.menu.add_separator()
@@ -322,6 +325,7 @@ class Overlay:
             child.destroy()
         self.actions.clear()
         self.typing = None
+        self.settings_open = False
         self.feed.pack_configure(pady=0)
         self._resize()
 
@@ -356,7 +360,7 @@ class Overlay:
         mark = self.activity
         self.root.after(COLLAPSE_AFTER * 1000,
                         lambda: mark == self.activity and not self.busy and not self.pending_confirm
-                        and self._feed_clear())
+                        and not self.settings_open and self._feed_clear())
 
     # ================================================================ input ===========
 
@@ -378,6 +382,8 @@ class Overlay:
     def _on_escape(self, _ev=None) -> str:
         if self.pending_confirm:
             self._answer_confirm(False)
+        elif self.settings_open:
+            self._feed_clear()
         else:
             self.hide()
         return "break"
@@ -413,6 +419,7 @@ class Overlay:
         if cmd == "/help":
             for c, what in (("/mute  /unmute", "voice off or on"), ("/clear", "forget the conversation"),
                             ("/usage", "AI tokens used today"), ("/status", "battery, CPU, memory"),
+                            ("/settings", "name, voice, model, token budget"),
                             ("/hide  or  esc", f"hide the bar ({self.hotkey_label} brings it back)"),
                             ("/quit", "put Toby to sleep"), ("drag the beetle", "move the bar"),
                             ("right-click the beetle", "menu")):
@@ -430,9 +437,151 @@ class Overlay:
             self._line(tools.system_summary(), DIM, icon="◆", icon_color=ACCENT)
         elif cmd == "/hide":
             self.hide()
+        elif cmd == "/settings":
+            self._show_settings()
+            return
         else:
             self._line(f"Unknown command {cmd} · try /help", DIM, icon="!", icon_color=WARN)
         self._schedule_collapse()
+
+    # ================================================================ settings ========
+
+    MODELS = ("openai/gpt-oss-120b", "openai/gpt-oss-20b", "llama-3.3-70b-versatile")
+    BUDGET_STEP, BUDGET_MIN, BUDGET_MAX = 25_000, 25_000, 190_000
+
+    def _show_settings(self) -> None:
+        """A small settings panel in the feed. Every change is saved and applied at once;
+        the panel is simply redrawn after each change."""
+        self._feed_clear()
+        self._feed_open()
+        self.settings_open = True
+        cfg = self.cfg
+
+        def row(label: str) -> tk.Frame:
+            r = self._row()
+            tk.Label(r, text=label, fg=DIM, bg=BG, font=(FONT, 11), width=11, anchor="w").pack(side="left")
+            return r
+
+        def button(parent, text, command, fg=FG):
+            b = tk.Label(parent, text=text, fg=fg, bg="#161b22", font=(FONT, 10), padx=self._s(8),
+                         pady=self._s(1), cursor="hand2")
+            b.pack(side="left", padx=(0, self._s(6)))
+            b.bind("<Button-1>", lambda e: command())
+            return b
+
+        def value(parent, text, fg=FG):
+            tk.Label(parent, text=text, fg=fg, bg=BG, font=(FONT, 11)).pack(side="left", padx=(0, self._s(6)))
+
+        r = row("Your name")
+        name = tk.Entry(r, bg="#161b22", fg=FG, insertbackground=ACCENT, relief="flat", bd=0,
+                        font=(FONT, 11), width=18, highlightthickness=0)
+        name.insert(0, cfg.get("user_name") or config.user_name(cfg))
+        name.pack(side="left", ipady=self._s(2), ipadx=self._s(4))
+        name.bind("<Return>", lambda e: (self._set_name(name.get()), "break")[1])
+        name.bind("<FocusOut>", lambda e: self._set_name(name.get(), redraw=False))
+        self.settings_name = name
+
+        r = row("Voice")
+        button(r, "on" if cfg["voice"] else "off", self._toggle_voice, OK if cfg["voice"] else DIM)
+        if cfg["voice"]:
+            button(r, "‹", lambda: self._cycle_voice(-1))
+            value(r, self._voice_label())
+            button(r, "›", lambda: self._cycle_voice(1))
+            r = row("Speed")
+            button(r, "–", lambda: self._change_rate(-1))
+            value(r, f"{cfg['voice_rate']:+d}")
+            button(r, "+", lambda: self._change_rate(1))
+            button(r, "Say hello", lambda: self.speak("Hello. This is how I sound."))
+
+        r = row("Brain")
+        button(r, "‹", lambda: self._cycle_model(-1))
+        value(r, cfg["model"])
+        button(r, "›", lambda: self._cycle_model(1))
+
+        r = row("Daily tokens")
+        button(r, "–", lambda: self._change_budget(-1))
+        value(r, f"{cfg['daily_token_budget'] // 1000}K")
+        button(r, "+", lambda: self._change_budget(1))
+        used = config.usage_today()["tokens"]
+        value(r, f"used {used // 1000}K today", DIM)
+
+        r = row("Groq key")
+        if config.api_key(cfg):
+            value(r, "set ✓", OK)
+        else:
+            value(r, "missing · run  toby setup  in a terminal", WARN)
+
+        self._line("Changes save right away · esc closes", DIM, size=9)
+        self._resize()
+
+    def _save_settings(self, redraw: bool = True) -> None:
+        config.save(self.cfg)
+        self.activity += 1
+        if redraw:
+            self._show_settings()
+
+    def _set_name(self, name: str, redraw: bool = True) -> None:
+        name = name.strip()
+        if name != self.cfg.get("user_name", ""):
+            self.cfg["user_name"] = name
+            self._save_settings(redraw)
+
+    def _voice_names(self) -> list[str]:
+        """Installed Windows voices, e.g. ['Microsoft David Desktop', 'Microsoft Zira Desktop']."""
+        if self._voices is None:
+            try:
+                import comtypes.client
+
+                tokens = comtypes.client.CreateObject("SAPI.SpVoice").GetVoices()
+                self._voices = [tokens.Item(i).GetDescription().split(" - ")[0] for i in range(tokens.Count)]
+            except Exception:
+                log.exception("couldn't list voices")
+                self._voices = []
+        return self._voices
+
+    def _voice_label(self) -> str:
+        name = self.cfg["voice_name"] or (self.voice.label if self.voice else "") or "Windows default"
+        return name.replace("Microsoft ", "").replace(" Desktop", "")
+
+    def _apply_voice(self) -> None:
+        old, self.voice = self.voice, None
+        if old:
+            old.close()
+        if self.cfg["voice"]:
+            threading.Thread(target=self._start_voice, daemon=True, name="toby-voice-init").start()
+
+    def _toggle_voice(self) -> None:
+        self.cfg["voice"] = not self.cfg["voice"]
+        self._apply_voice()
+        self._save_settings()
+
+    def _cycle_voice(self, step: int) -> None:
+        names = self._voice_names()
+        if not names:
+            return
+        current = self.cfg["voice_name"] or (self.voice.label if self.voice else names[0])
+        i = next((n for n, v in enumerate(names) if current.lower() in v.lower()), 0)
+        self.cfg["voice_name"] = names[(i + step) % len(names)]
+        self._apply_voice()
+        self._save_settings()
+
+    def _change_rate(self, step: int) -> None:
+        self.cfg["voice_rate"] = max(-10, min(10, int(self.cfg["voice_rate"]) + step))
+        self._apply_voice()
+        self._save_settings()
+
+    def _cycle_model(self, step: int) -> None:
+        models = list(self.MODELS)
+        if self.cfg["model"] not in models:
+            models.insert(0, self.cfg["model"])
+        self.cfg["model"] = models[(models.index(self.cfg["model"]) + step) % len(models)]
+        self.assistant.brain.model = self.cfg["model"]
+        self._save_settings()
+
+    def _change_budget(self, step: int) -> None:
+        b = self.cfg["daily_token_budget"] + step * self.BUDGET_STEP
+        self.cfg["daily_token_budget"] = max(self.BUDGET_MIN, min(self.BUDGET_MAX, b))
+        self._save_settings()
 
     def _toggle_mute(self) -> None:
         self.muted = not self.muted
@@ -609,6 +758,12 @@ class Overlay:
         self.toggle()
 
     def _on_voice_ready(self, voice: Voice) -> None:
+        # Settings may have changed while this voice was starting: keep only the newest.
+        if not self.cfg["voice"] or voice.wanted != (self.cfg["voice_name"], self.cfg["voice_rate"]):
+            voice.close()
+            return
+        if self.voice:
+            self.voice.close()
         self.voice = voice
 
     def _on_hotkey(self, label: str) -> None:
@@ -624,7 +779,9 @@ class Overlay:
     def _start_voice(self) -> None:
         if not self.cfg["voice"]:
             return
-        v = Voice(True, self.cfg["voice_name"], self.cfg["voice_rate"])
+        wanted = (self.cfg["voice_name"], self.cfg["voice_rate"])  # read before the slow start-up
+        v = Voice(True, *wanted)
+        v.wanted = wanted
         if v.ok:
             self._post("voice_ready", v)
         else:

@@ -61,6 +61,11 @@ class Voice:
         while time.time() < end and (self._busy.is_set() or not self._queue.empty()):
             time.sleep(0.05)
 
+    def close(self) -> None:
+        """Stop talking and end the speech thread (used when voice settings change)."""
+        self.stop()
+        self._queue.put(None)
+
     def voices(self) -> list[str]:
         return list(self._all_voices)
 

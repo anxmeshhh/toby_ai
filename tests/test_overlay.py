@@ -184,3 +184,64 @@ def test_beetle_canvas_draws_frames(ov):
     ov._draw_bug()
     colors = {c for row in ov.cell_colors for c in row}
     assert "#5fd7ff" in colors and len(colors) > 4
+
+
+# ---- settings panel ---------------------------------------------------------------
+
+def test_settings_open_and_close(ov):
+    submit(ov, "/settings")
+    assert ov.settings_open
+    shown = texts(ov)
+    assert "Voice" in shown and "Brain" in shown and "Daily tokens" in shown and "Groq key" in shown
+    ov._on_escape()
+    assert not ov.settings_open and ov.root.state() == "withdrawn"  # esc closed the panel, not the bar
+
+
+def test_settings_change_and_persist(ov):
+    from toby import config
+
+    submit(ov, "/settings")
+    ov._cycle_model(1)
+    assert ov.assistant.brain.model == ov.cfg["model"] == "openai/gpt-oss-20b"
+    ov._change_budget(1)
+    ov._change_budget(-1)
+    ov._change_budget(-1)
+    assert ov.cfg["daily_token_budget"] == 125_000
+    for _ in range(10):
+        ov._change_budget(1)
+    assert ov.cfg["daily_token_budget"] == ov.BUDGET_MAX
+    ov._set_name("Ani")
+    saved = config.load()
+    assert saved["model"] == "openai/gpt-oss-20b" and saved["user_name"] == "Ani"
+    assert saved["daily_token_budget"] == ov.BUDGET_MAX
+    assert ov.settings_open  # panel redrawn, still open
+
+
+def test_voice_settings(ov, monkeypatch):
+    started = []
+    monkeypatch.setattr(ov, "_start_voice", lambda: started.append(1))
+    monkeypatch.setattr(ov, "_voice_names", lambda: ["Microsoft David Desktop", "Microsoft Zira Desktop"])
+    ov.cfg["voice"] = True
+    ov._show_settings()
+    ov._cycle_voice(1)
+    assert ov.cfg["voice_name"] == "Microsoft Zira Desktop"
+    ov._change_rate(20)
+    assert ov.cfg["voice_rate"] == 10
+    ov._toggle_voice()
+    assert ov.cfg["voice"] is False
+    pump(ov, 0.1)
+    assert len(started) == 2  # restarted for the voice change and the speed change, not for "off"
+
+
+def test_stale_voice_is_discarded(ov):
+    class FakeVoice:
+        closed = False
+
+        def close(self):
+            self.closed = True
+
+    old = FakeVoice()
+    old.wanted = ("Old", 0)
+    ov.cfg.update(voice=True, voice_name="New", voice_rate=0)
+    ov._on_voice_ready(old)
+    assert old.closed and ov.voice is None

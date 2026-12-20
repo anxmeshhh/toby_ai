@@ -54,6 +54,7 @@ In the bar, just type:
 | `/clear` | forget the conversation |
 | `/usage` | AI tokens used today |
 | `/status` | battery, CPU, memory |
+| `/settings` | name, voice, speed, model, token budget |
 | `/hide` or Esc | hide the bar (Ctrl+Space brings it back) |
 | `/quit` | put Toby to sleep |
 
@@ -109,7 +110,7 @@ next phase. Boxes are ticked as work lands.
 
 ### Phase 3: Solid base
 - [x] Automated tests (pytest): core, brain with a fake Groq, tools, beetle frames, hidden bar
-- [ ] Settings inside the bar (`/settings`: name, voice, mute, model)
+- [x] Settings inside the bar (`/settings` or right-click the beetle): name, voice on/off, which voice, speed, model, daily token budget
 - [ ] Clearer error messages
 - [x] Crash safety: a supervisor restarts the bar after a crash (gives up after 3 in 2 min); `toby logs` shows the log
 
