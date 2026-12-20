@@ -116,3 +116,36 @@ def test_greeting_uses_name(cfg):
 ])
 def test_friendly_errors(exc, words):
     assert words in core.friendly(exc)
+
+
+@pytest.mark.parametrize("text", ["how's my system", "system status", "how's my battery", "check my laptop"])
+def test_system_status_is_local(assistant, text):
+    reply, ok = assistant.handle(text)
+    assert ok and "CPU" in reply
+
+
+@pytest.mark.parametrize("text, minutes, said", [
+    ("set a 5 minute timer", 5, "5 minutes"),
+    ("10-minute timer for tea", 10, "10 minutes"),
+    ("timer for 30 seconds", 0.5, "30 seconds"),
+    ("set a 1 hour timer", 60, "1 hour"),
+])
+def test_timers_are_local(assistant, monkeypatch, text, minutes, said):
+    got = []
+    monkeypatch.setitem(tools.TOOLS["set_timer"], "fn", lambda minutes, label="timer": got.append(minutes) or "ok")
+    reply, ok = assistant.handle(text)
+    assert ok and reply == f"Timer set for {said}." and got == [minutes]
+
+
+@pytest.mark.parametrize("hour, part", [(0, "night"), (4, "night"), (5, "morning"), (13, "afternoon"),
+                                        (19, "evening"), (23, "night")])
+def test_greeting_time_of_day(cfg, monkeypatch, hour, part):
+    import datetime as dt
+
+    class FakeNow(dt.datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return dt.datetime(2026, 1, 1, hour, 0)
+
+    monkeypatch.setattr(core.dt, "datetime", FakeNow)
+    assert core.greeting(cfg).startswith(f"Good {part}")

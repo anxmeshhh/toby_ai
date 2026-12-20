@@ -161,4 +161,4 @@ def test_notes_round_trip():
 
 def test_system_summary_mentions_the_basics():
     s = tools.system_summary()
-    assert "cpu" in s and "memory" in s and "disk" in s
+    assert "CPU" in s and "memory" in s and "disk" in s

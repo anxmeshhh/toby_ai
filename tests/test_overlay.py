@@ -11,6 +11,7 @@ import time
 import pytest
 
 from toby import core, overlay
+from toby.widgets import Chip
 
 
 def pump(ov, seconds=0.0):
@@ -63,6 +64,8 @@ def ov(cfg, monkeypatch):
     o.spoken = []
     o.speak = o.spoken.append
     yield o
+    if o.pending_confirm:  # never leave a worker thread waiting forever
+        o._answer_confirm(False)
     try:
         o.root.destroy()
     except Exception:
@@ -107,10 +110,14 @@ def test_actions_show_spinner_then_tick(ov, pc):
 def test_confirm_allow_and_deny(ov):
     for answer in (True, False):
         result = {}
-        t = threading.Thread(target=lambda: result.setdefault("ok", ov.confirm("Toby wants to: x. Allow?")))
+        t = threading.Thread(target=lambda: result.setdefault("ok", ov.confirm("Toby wants to: x. Allow?")),
+                             daemon=True)
         t.start()
         assert wait_until(ov, lambda: ov.pending_confirm is not None)
-        assert "Allow  ⏎" in texts(ov)
+        assert "Toby wants to: x. Allow?" in texts(ov)
+        buttons = ov.pending_confirm[2].winfo_children()
+        assert len(buttons) == 2 and all(isinstance(b, Chip) for b in buttons)
+        assert ov.subtitle.cget("text") == "Waiting for your OK"
         ov._on_enter() if answer else ov._on_escape()
         t.join(2)
         assert result["ok"] is answer
@@ -145,6 +152,51 @@ def test_slash_commands(ov):
     assert "Unknown command" in texts(ov)
     submit(ov, "/help")
     assert "/clear" in texts(ov)
+
+
+def test_welcome_state(ov):
+    ov._welcome()
+    assert ov.chips.winfo_manager() == "pack"  # suggestions visible
+    assert ov.subtitle.cget("text") == overlay.READY_SUBTITLE
+    assert ov.title.cget("text").startswith("Good ")
+    submit(ov, "what time is it")
+    assert ov.chips.winfo_manager() == ""  # suggestions hidden while working
+    assert wait_until(ov, lambda: not ov.busy)
+    ov._welcome()
+    assert ov.chips.winfo_manager() == "pack" and texts(ov) == ""
+
+
+def test_suggestion_chips_run_commands(ov):
+    ov._run_suggestion("/settings")
+    assert ov.settings_open
+    ov._run_suggestion("how's my system")
+    assert wait_until(ov, lambda: not ov.busy and ov.typing is None)
+    assert "CPU" in texts(ov)
+
+
+def test_footer_status(ov):
+    ov._on_brain_status("warn", "no API key · run `toby setup`")
+    assert "No AI key" in ov.brain_status["text"].cget("text")
+    ov._on_brain_status("ok", "groq · x")
+    assert ov.brain_status["text"].cget("text") == "AI connected"
+    ov.cfg["voice"] = False
+    ov._update_voice_status()
+    assert ov.voice_status["text"].cget("text") == "Voice off"
+
+
+def test_status_line_follows_the_work(ov):
+    aid = ov.action_start("opening spotify")
+    pump(ov)
+    assert ov.subtitle.cget("text") == "Opening spotify…"
+    ov.action_end(aid, True, "")
+    ov._on_reply("Done.", True)
+    assert ov.subtitle.cget("text") == overlay.READY_SUBTITLE
+
+
+def test_placeholder_rotates(ov):
+    first = ov.placeholder.cget("text")
+    ov._rotate_example()
+    assert ov.placeholder.cget("text") != first and ov.placeholder.cget("text").startswith("Try")
 
 
 def test_history_recall(ov):

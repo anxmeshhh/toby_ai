@@ -1,0 +1,84 @@
+"""Small rounded widgets for the bar. Plain tkinter only draws rectangles, so these
+draw a rounded shape on a Canvas and put the text (or an Entry) on top.
+
+The rounded-rectangle trick: a polygon with doubled corner points and smooth=True.
+Tk turns it into curves, so the corners come out round.
+"""
+
+from __future__ import annotations
+
+import tkinter as tk
+import tkinter.font as tkfont
+
+
+def round_rect(canvas: tk.Canvas, x1, y1, x2, y2, r, **kw):
+    pts = [x1 + r, y1, x2 - r, y1, x2, y1, x2, y1 + r, x2, y2 - r, x2, y2,
+           x2 - r, y2, x1 + r, y2, x1, y2, x1, y2 - r, x1, y1 + r, x1, y1]
+    return canvas.create_polygon(pts, smooth=True, **kw)
+
+
+class Chip(tk.Canvas):
+    """A rounded, clickable pill: a suggestion or a small button."""
+
+    def __init__(self, parent, text: str, command, *, bg: str, fill: str, hover: str, fg: str,
+                 font, height: int, padx: int, outline: str = ""):
+        width = tkfont.Font(font=font).measure(text) + 2 * padx
+        super().__init__(parent, width=width, height=height, bg=bg, highlightthickness=0, cursor="hand2")
+        self.fill, self.hover = fill, hover
+        self.shape = round_rect(self, 1, 1, width - 1, height - 1, height // 2,
+                                fill=fill, outline=outline or fill)
+        self.create_text(width / 2, height / 2, text=text, fill=fg, font=font)
+        self.bind("<Enter>", lambda e: self.itemconfigure(self.shape, fill=self.hover))
+        self.bind("<Leave>", lambda e: self.itemconfigure(self.shape, fill=self.fill))
+        self.bind("<Button-1>", lambda e: command())
+
+
+class InputBox(tk.Canvas):
+    """A rounded text field: an Entry sitting on a rounded background, with a
+    placeholder and a small hint on the right. The outline lights up on focus."""
+
+    def __init__(self, parent, *, bg: str, fill: str, outline: str, focus_outline: str, fg: str,
+                 hint_fg: str, insert: str, font, hint_font, height: int, radius: int, padx: int,
+                 hint: str = ""):
+        super().__init__(parent, height=height, bg=bg, highlightthickness=0, cursor="xterm")
+        self.fill, self.outline, self.focus_outline = fill, outline, focus_outline
+        self.radius, self.padx, self.hint, self.hint_font, self.hint_fg = radius, padx, hint, hint_font, hint_fg
+        self.entry = tk.Entry(self, bg=fill, fg=fg, insertbackground=insert, relief="flat", bd=0,
+                              font=font, highlightthickness=0, insertwidth=2)
+        self.placeholder = tk.Label(self, text="", fg=hint_fg, bg=fill, font=font, cursor="xterm")
+        self._focused = False
+        self.bind("<Configure>", lambda e: self._draw())
+        self.bind("<Button-1>", lambda e: self.entry.focus_set())
+        self.placeholder.bind("<Button-1>", lambda e: self.entry.focus_set())
+        self.entry.bind("<FocusIn>", lambda e: self._set_focus(True), add="+")
+        self.entry.bind("<FocusOut>", lambda e: self._set_focus(False), add="+")
+
+    def _set_focus(self, on: bool) -> None:
+        self._focused = on
+        self.itemconfigure("shape", outline=self.focus_outline if on else self.outline)
+
+    def _draw(self) -> None:
+        w, h = self.winfo_width(), int(self["height"])
+        if w < 20:
+            return
+        self.delete("all")
+        round_rect(self, 1, 1, w - 1, h - 1, self.radius, fill=self.fill,
+                   outline=self.focus_outline if self._focused else self.outline, width=1, tags="shape")
+        hint_w = 0
+        if self.hint:
+            hint_w = tkfont.Font(font=self.hint_font).measure(self.hint) + self.padx
+            self.create_text(w - self.padx, h / 2, text=self.hint, fill=self.hint_fg, font=self.hint_font,
+                             anchor="e")
+        self.create_window(self.padx, h / 2, window=self.entry, anchor="w",
+                           width=max(40, w - 2 * self.padx - hint_w))
+        self.show_placeholder(bool(self.placeholder.cget("text")) and not self.entry.get())
+
+    def set_placeholder(self, text: str) -> None:
+        self.placeholder.configure(text=text)
+        self.show_placeholder(not self.entry.get())
+
+    def show_placeholder(self, show: bool) -> None:
+        if show:
+            self.placeholder.place(in_=self.entry, x=0, rely=0.5, anchor="w")
+        else:
+            self.placeholder.place_forget()

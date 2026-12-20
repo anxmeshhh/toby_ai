@@ -104,6 +104,7 @@ next phase. Boxes are ticked as work lands.
 - [x] Floating always-on-top bar, launched detached so the terminal is free
 - [x] Pixel beetle mascot with moods: idle, thinking, working, talking, happy, error, sleeping
 - [x] Ctrl+Space show/hide, drag to move, right-click menu, Windows 11 rounded corners
+- [x] Calmer welcome screen: greeting, live status line, rotating examples, suggestion chips, trust footer (AI connected · voice · asks before risky actions)
 - [x] Learning doc: `docs/learn/02-on-screen.md`
 - [ ] You try it: typing, actions, Allow/Deny, hotkey, start/stop
 - [ ] Fix whatever that turns up

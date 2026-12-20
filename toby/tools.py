@@ -337,7 +337,7 @@ def system_summary() -> str:
         if not battery.power_plugged and isinstance(left, int) and left > 0:
             state += f", ~{_dur(left)} left"
         parts.append(f"battery {battery.percent:.0f}% ({state})")
-    parts.append(f"cpu {psutil.cpu_percent(interval=0.4):.0f}%")
+    parts.append(f"CPU {psutil.cpu_percent(interval=0.4):.0f}%")
     mem = psutil.virtual_memory()
     parts.append(f"memory {mem.percent:.0f}% of {mem.total / 2**30:.0f} GB")
     drive = os.environ.get("SystemDrive", "C:") + "\\"
@@ -427,10 +427,22 @@ def run_command(command: str) -> str:
 _timers: list[threading.Timer] = []
 
 
+def _nice_minutes(minutes) -> str:
+    try:
+        m = float(minutes)
+    except (TypeError, ValueError):
+        return str(minutes)
+    if m < 1:
+        return f"{round(m * 60)}-second"
+    if m >= 60 and m % 60 == 0:
+        return f"{int(m // 60)}-hour"
+    return f"{m:g}-minute"
+
+
 @tool("Set a timer or reminder; Toby announces it when time is up.",
       {"minutes": {"type": "number", "description": "Minutes from now"},
        "label": _str("What it's for")}, ["minutes"],
-      describe=lambda a: f"setting a {a.get('minutes')} min timer")
+      describe=lambda a: f"setting a {_nice_minutes(a.get('minutes', 0))} timer")
 def set_timer(minutes: float, label: str = "timer") -> str:
     minutes = float(minutes)
     if not 0 < minutes <= 24 * 60:

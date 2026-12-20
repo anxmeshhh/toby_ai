@@ -46,7 +46,8 @@ def friendly(exc: BaseException) -> str:
 
 def greeting(cfg: dict) -> str:
     hour = dt.datetime.now().hour
-    part = "morning" if 5 <= hour < 12 else "afternoon" if hour < 17 else "evening" if hour < 22 else "night"
+    part = ("night" if hour < 5 else "morning" if hour < 12 else "afternoon" if hour < 17
+            else "evening" if hour < 22 else "night")
     name = config.user_name(cfg)
     return f"Good {part}{', ' + name if name else ''}. Toby is online."
 
@@ -80,6 +81,23 @@ class Assistant:
         if t in ("lock", "lock screen", "lock the pc", "lock my pc", "lock the laptop", "lock my laptop"):
             self.run_tool("power", {"action": "lock"})
             return "Locked."
+
+        if re.fullmatch(r"(how'?s|how is|what'?s|check|show)?\s*(my |the )?(battery|system|pc|laptop|computer)"
+                        r"( status| doing| like)?|(system )?status", t):
+            summary = tools.system_summary().replace(" · ", ", ")
+            return summary[:1].upper() + summary[1:] + "."
+
+        m = re.fullmatch(r"(?:set |start )?(?:a |an )?(\d+(?:\.\d+)?)[ -]?(sec|second|min|minute|hour|hr)s?"
+                         r"[ -]timer(?: for (.+))?|(?:set |start )?(?:a )?timer (?:for )?(\d+(?:\.\d+)?) ?"
+                         r"(sec|second|min|minute|hour|hr)s?(?: for (.+))?", t)
+        if m:
+            amount, unit, label = (m.group(1), m.group(2), m.group(3)) if m.group(1) else m.group(4, 5, 6)
+            minutes = float(amount) * {"sec": 1 / 60, "second": 1 / 60, "hour": 60, "hr": 60}.get(unit, 1)
+            result = self.run_tool("set_timer", {"minutes": minutes, "label": label or "timer"})
+            if result.startswith("error"):
+                return f"I couldn't set that timer: {result.removeprefix('error: ')}."
+            nice = f"{amount} {'second' if unit.startswith('sec') else 'hour' if unit in ('hour', 'hr') else 'minute'}"
+            return f"Timer set for {nice}{'' if amount == '1' else 's'}."
 
         m = re.fullmatch(r"(?:open|launch|start)\s+(.+)", t)
         if not m:
