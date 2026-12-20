@@ -82,9 +82,57 @@ the repo, so they are never committed.
 
 ## Roadmap
 
-- [x] **Phase 1, foundation:** life cycle, Groq brain with tools, voice, start/stop/status, autostart
-- [x] **Phase 1.5, on screen:** floating bar, pixel beetle mascot, Ctrl+Space hotkey
-- [ ] **Phase 2, ears:** speech-to-text (hold a key and talk, then "Hey Toby")
-- [ ] **Phase 3, memory:** remember facts about you between sessions
-- [ ] **Phase 4, more skills:** weather, screenshots + vision, clipboard, window control, email/calendar
-- [ ] **Phase 5, routines:** "good morning" briefings, scheduled tasks, multi-step workflows
+Each phase goes like this: agree on the scope → build → test (automated tests, plus
+you trying the bar) → write `docs/learn/NN-*.md` → commit and push → you check it →
+next phase. Boxes are ticked as work lands.
+
+### Phase 1: Foundation ✅
+- [x] `toby start / stop / status / setup / autostart`, only one copy running at a time
+- [x] Groq brain (gpt-oss-120b) with tool calling, history rollback, rate-limit retry
+- [x] 11 PC tools: apps, web, files, system status, media, power, PowerShell, timers, notes
+- [x] Built-in Windows voice + text replies
+- [x] Daily token budget; Allow/Deny before risky actions
+- [x] Learning doc: `docs/learn/01-foundation.md`
+
+### Phase 2: On screen (built, being tested)
+- [x] Floating always-on-top bar, launched detached so the terminal is free
+- [x] Pixel beetle mascot with moods: idle, thinking, working, talking, happy, error, sleeping
+- [x] Ctrl+Space show/hide, drag to move, right-click menu, Windows 11 rounded corners
+- [x] Learning doc: `docs/learn/02-on-screen.md`
+- [ ] You try it: typing, actions, Allow/Deny, hotkey, start/stop
+- [ ] Fix whatever that turns up
+
+### Phase 3: Solid base
+- [ ] Automated tests (pytest): core, brain with a fake Groq, tools, beetle frames
+- [ ] Settings inside the bar (`/settings`: name, voice, mute, model)
+- [ ] Clearer error messages
+- [ ] Crash safety: the bar restarts itself after an error; `toby logs` shows the log
+
+### Phase 4: Ears (talk to Toby)
+- [ ] Push-to-talk: hold a hotkey, speak, release; the beetle shows it's listening
+- [ ] Speech-to-text: Groq Whisper (cloud, fast) or local Whisper (offline). *Your call*
+- [ ] Optional "Hey Toby" wake word (offline, off by default). *Your call*
+
+### Phase 5: Memory
+- [ ] "Remember that…": facts about you, saved locally (SQLite)
+- [ ] Preferences (favorite apps, music, browser) used automatically
+- [ ] Short summaries of past conversations, so Toby has context after a restart
+
+### Phase 6: More skills
+- [ ] Windows: switch, minimize, snap, close by name
+- [ ] Brightness; Wi-Fi/Bluetooth on or off
+- [ ] Clipboard: read, summarize, rewrite; screenshot to a file
+- [ ] Weather (Open-Meteo, no key); quick web answers with sources
+- [ ] Files: create, rename, move (asks first); open a project in VS Code
+- [ ] Not yet: "look at my screen". The current Groq key has no vision model
+
+### Phase 7: Routines and proactive Toby
+- [ ] Reminders at a set time ("remind me at 6") that survive restarts
+- [ ] Battery-low and "you've been working 2h" nudges (can be turned off)
+- [ ] Morning briefing: time, weather, reminders, battery
+- [ ] Modes: "work mode" opens your set of apps and sites in one go. *Your list*
+
+### Phase 8: Polish and ship
+- [ ] More beetle moods and small touches; light theme option
+- [ ] One-file installer (PyInstaller), so Toby runs without setting up Python
+- [ ] Final docs: user guide + the full learning path in `docs/learn`
