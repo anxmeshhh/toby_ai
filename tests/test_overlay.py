@@ -297,3 +297,36 @@ def test_stale_voice_is_discarded(ov):
     ov.cfg.update(voice=True, voice_name="New", voice_rate=0)
     ov._on_voice_ready(old)
     assert old.closed and ov.voice is None
+
+
+def test_hotkey_choice_in_settings(ov, monkeypatch):
+    posted = []
+    monkeypatch.setattr(overlay.user32, "PostThreadMessageW", lambda *a: posted.append(a) or 1)
+    ov.hotkey_thread_id = 1234
+    ov._show_settings()
+    assert "clashes with VS Code" in texts(ov)
+    ov._cycle_hotkey(1)
+    assert ov.cfg["hotkey"] == "ctrl+alt+space"
+    assert posted == [(1234, overlay.WM_REREGISTER, 0, 0)]
+    from toby import config
+
+    assert config.load()["hotkey"] == "ctrl+alt+space"
+
+
+def test_hotkey_taken_by_another_app(ov):
+    ov.cfg["hotkey"] = "ctrl+space"
+    ov._on_hotkey("ctrl+alt+space", False)
+    assert "taken by another app" in texts(ov) and ov.hint.cget("text") == "ctrl+alt+space"
+
+
+def test_saved_position_off_screen_is_ignored(ov, monkeypatch):
+    from toby import overlay as o
+
+    o.WINDOW_FILE.parent.mkdir(parents=True, exist_ok=True)
+    o.WINDOW_FILE.write_text('{"x": 5000, "y": 300}')
+    monkeypatch.setattr(o, "on_a_monitor", lambda x, y: x < 3000)
+    ov._place()
+    assert ov.x != 5000
+    o.WINDOW_FILE.write_text('{"x": 100, "y": 300}')
+    ov._place()
+    assert (ov.x, ov.y) == (100, 300)

@@ -105,6 +105,7 @@ next phase. Boxes are ticked as work lands.
 - [x] Ctrl+Space show/hide, drag to move, right-click menu, Windows 11 rounded corners
 - [x] Calmer welcome screen: greeting, live status line, rotating examples, suggestion chips, trust footer (AI connected · voice · asks before risky actions)
 - [x] Guided first-run onboarding in the terminal: welcome, name, AI key (checked live), voice (with a test), startup, summary
+- [x] Self-review fixes: choose the hotkey in /settings (Ctrl+Space clashes with VS Code), live re-register with fallback if taken; bar never restores onto an unplugged monitor; greetings and "who are you" answered without the AI
 - [x] Learning doc: `docs/learn/02-on-screen.md`
 - [ ] You try it: typing, actions, Allow/Deny, hotkey, start/stop
 - [ ] Fix whatever that turns up

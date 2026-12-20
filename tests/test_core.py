@@ -149,3 +149,25 @@ def test_greeting_time_of_day(cfg, monkeypatch, hour, part):
 
     monkeypatch.setattr(core.dt, "datetime", FakeNow)
     assert core.greeting(cfg).startswith(f"Good {part}")
+
+
+@pytest.mark.parametrize("text, starts", [
+    ("hiii there toby", "Hi, Tester!"),
+    ("hello", "Hi, Tester!"),
+    ("hey toby", "Yes?"),
+    ("thanks toby", "Anytime."),
+    ("good morning", "Good "),
+    ("how are you", "All systems"),
+    ("who are you", "I'm Toby"),
+    ("what can you do", "Try:"),
+])
+def test_small_talk_is_local(assistant, text, starts):
+    reply, ok = assistant.handle(text)
+    assert ok and reply.startswith(starts)
+
+
+def test_real_questions_still_go_to_the_ai(cfg, events):
+    a = core.Assistant(cfg, events)
+    a.brain.ask = lambda text: "AI"
+    for text in ("hi, can you open my last project", "thanks, now close chrome", "help me write an email"):
+        assert a.handle(text) == ("AI", True)

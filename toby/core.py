@@ -74,6 +74,9 @@ class Assistant:
         t = re.sub(r"^(hey |ok )?toby[, ]*", "", t)
         t = re.sub(r"^(please |can you |could you )", "", t)
 
+        talk = self.small_talk(t)
+        if talk:
+            return talk
         if t in ("time", "what time is it", "what's the time", "whats the time"):
             return f"It's {dt.datetime.now():%I:%M %p}.".replace(" 0", " ")
         if t in ("date", "what's the date", "whats the date", "what day is it", "today's date"):
@@ -113,6 +116,28 @@ class Assistant:
         if found:
             self.run_tool("open_app", {"name": target})
             return f"Opening {found[0]}."
+        return None
+
+    def small_talk(self, t: str) -> str | None:
+        """Greetings and 'who are you': friendly answers that don't need the AI."""
+        name = config.user_name(self.cfg)
+        hi = f"Hi{', ' + name if name else ''}! What can I do for you?"
+        if t == "":  # just "hey toby"
+            return "Yes? What can I do for you?"
+        if re.fullmatch(r"(h+i+|he+y+|hello+|yo+|hiya|sup|wassup|what'?s up)( there| again)?( toby)?", t):
+            return hi
+        if re.fullmatch(r"good (morning|afternoon|evening|night)( toby)?", t):
+            return greeting(self.cfg).replace("Toby is online.", "What can I do for you?")
+        if re.fullmatch(r"(thanks|thank you|thx|ty|cheers)( so much| a lot)?( toby)?", t):
+            return "Anytime."
+        if re.fullmatch(r"how are you( doing)?( today)?( toby)?", t):
+            return "All systems running smoothly. What can I do for you?"
+        if re.fullmatch(r"(who are you|what are you|what is toby|who is toby)", t):
+            return ("I'm Toby, your assistant on this PC. I open apps and sites, find files, check your "
+                    "system, control music, set timers and take notes.")
+        if re.fullmatch(r"(what can you do|what do you do|help|commands)", t):
+            return ("Try: open spotify, search youtube for lofi, how's my battery, set a 10 minute timer, "
+                    "find my resume, or lock my pc. Type /help for bar commands.")
         return None
 
     # ---- running one tool -----------------------------------------------------------

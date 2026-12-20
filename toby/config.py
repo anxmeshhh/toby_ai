@@ -40,6 +40,7 @@ DEFAULTS = {
     "user_name": "",
     # Groq's free tier allows ~200K tokens/day on gpt-oss-120b; stay safely under it.
     "daily_token_budget": 150_000,
+    "hotkey": "ctrl+space",  # shows/hides the bar; see overlay.HOTKEYS for the choices
 }
 
 

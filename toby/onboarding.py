@@ -70,7 +70,8 @@ def step_welcome() -> None:
     _say(Text.assemble(("How I work\n", "bold white"),
                        ("• ", "#5fd7ff"), ("The terminal is only for ", "grey70"), ("toby start", "white"),
                        (" and ", "grey70"), ("toby stop", "white"), (". After that I float on screen.\n", "grey70"),
-                       ("• ", "#5fd7ff"), ("Ctrl+Space shows or hides me, from anywhere.\n", "grey70"),
+                       ("• ", "#5fd7ff"), ("Ctrl+Space shows or hides me, from anywhere. (Clashes with VS Code? Change it in /settings.)\n",
+                                            "grey70"),
                        ("• ", "#5fd7ff"), ("Simple commands work offline. Anything else goes to an AI.", "grey70")))
     ui.console.print()
     _say(Text.assemble(("What I won't do\n", "bold white"),

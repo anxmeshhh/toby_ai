@@ -77,7 +77,28 @@ SUGGESTIONS = (
 EXAMPLES = ("open spotify", "set a 10 minute timer", "how's my battery?", "search youtube for lofi",
             "find my resume", "open downloads", "lock my pc")
 
+# Hotkey choices: label → (modifier flags, virtual key). Ctrl+Space clashes with
+# VS Code's "show suggestions", so the others are there to pick in /settings.
+MOD_ALT, MOD_CONTROL, MOD_SHIFT, MOD_NOREPEAT = 0x1, 0x2, 0x4, 0x4000
+HOTKEYS = {
+    "ctrl+space": (MOD_CONTROL, 0x20),
+    "ctrl+alt+space": (MOD_CONTROL | MOD_ALT, 0x20),
+    "ctrl+shift+space": (MOD_CONTROL | MOD_SHIFT, 0x20),
+    "alt+space": (MOD_ALT, 0x20),
+    "ctrl+alt+t": (MOD_CONTROL | MOD_ALT, 0x54),
+}
+WM_HOTKEY, WM_REREGISTER = 0x0312, 0x8001  # 0x8001 = WM_APP + 1, our own "hotkey changed" message
+
 user32 = ctypes.windll.user32
+
+
+class _POINT(ctypes.Structure):
+    _fields_ = [("x", ctypes.c_long), ("y", ctypes.c_long)]
+
+
+def on_a_monitor(x: int, y: int) -> bool:
+    """Is this screen point on any connected monitor?"""
+    return bool(user32.MonitorFromPoint(_POINT(x, y), 0))  # 0 = MONITOR_DEFAULTTONULL
 
 
 class Overlay:
@@ -236,12 +257,15 @@ class Overlay:
     # ================================================================ window ==========
 
     def _place(self) -> None:
+        """Top-center of the main screen, or wherever you last dragged it, as long as
+        that spot is still on a connected monitor (screens get unplugged)."""
         sw, sh = self.root.winfo_screenwidth(), self.root.winfo_screenheight()
         self.x, self.y = (sw - self.width) // 2, int(sh * 0.14)
         try:
             saved = json.loads(WINDOW_FILE.read_text())
-            if 0 <= saved["x"] < sw - 80 and 0 <= saved["y"] < sh - 60:
-                self.x, self.y = saved["x"], saved["y"]
+            x, y = int(saved["x"]), int(saved["y"])
+            if on_a_monitor(x + 60, y + 20) and on_a_monitor(x + self.width - 60, y + 20):
+                self.x, self.y = x, y
         except (OSError, ValueError, KeyError, TypeError):
             pass
         self._resize()
@@ -593,6 +617,13 @@ class Overlay:
             button(r, "+", lambda: self._change_rate(1))
             button(r, "Say hello", lambda: self.speak("Hello. This is how I sound."))
 
+        r = row("Hotkey")
+        button(r, "‹", lambda: self._cycle_hotkey(-1))
+        value(r, self.cfg.get("hotkey", "ctrl+space"))
+        button(r, "›", lambda: self._cycle_hotkey(1))
+        if self.cfg.get("hotkey", "ctrl+space") == "ctrl+space":
+            value(r, "clashes with VS Code suggestions", FAINT)
+
         r = row("Brain")
         button(r, "‹", lambda: self._cycle_model(-1))
         value(r, cfg["model"])
@@ -669,6 +700,16 @@ class Overlay:
     def _change_rate(self, step: int) -> None:
         self.cfg["voice_rate"] = max(-10, min(10, int(self.cfg["voice_rate"]) + step))
         self._apply_voice()
+        self._save_settings()
+
+    def _cycle_hotkey(self, step: int) -> None:
+        keys = list(HOTKEYS)
+        current = self.cfg.get("hotkey", "ctrl+space")
+        i = keys.index(current) if current in keys else 0
+        self.cfg["hotkey"] = keys[(i + step) % len(keys)]
+        tid = getattr(self, "hotkey_thread_id", None)
+        if tid:
+            user32.PostThreadMessageW(tid, WM_REREGISTER, 0, 0)
         self._save_settings()
 
     def _cycle_model(self, step: int) -> None:
@@ -906,9 +947,17 @@ class Overlay:
             self._set_status(self.brain_status, WARN, detail)
         self._resize()
 
-    def _on_hotkey(self, label: str) -> None:
+    def _on_hotkey(self, label: str, got_wanted: bool = True) -> None:
         self.hotkey_label = label
-        self.hint.configure(text=label)
+        self.hint.configure(text=label or "no hotkey")
+        if not got_wanted:
+            wanted = self.cfg.get("hotkey", "ctrl+space")
+            self._feed_open()
+            self._line(f"{wanted} is taken by another app, so I'm using {label or 'no hotkey'}. "
+                       f"Change it in /settings.", DIM, icon="!", icon_color=WARN)
+            self._schedule_collapse()
+        if self.settings_open:
+            self._show_settings()
 
     # ================================================================ voice ===========
 
@@ -930,22 +979,32 @@ class Overlay:
 
     # ================================================================ hotkey ==========
 
+    def _register_hotkey(self) -> None:
+        """(Hotkey thread only.) Register the chosen hotkey; if another app already owns
+        it, fall back to the first free choice and say so."""
+        user32.UnregisterHotKey(None, 1)
+        wanted = self.cfg.get("hotkey", "ctrl+space")
+        order = [wanted] + [k for k in HOTKEYS if k != wanted]
+        for label in order:
+            mods, vk = HOTKEYS.get(label, HOTKEYS["ctrl+space"])
+            if user32.RegisterHotKey(None, 1, mods | MOD_NOREPEAT, vk):
+                self._post("hotkey", label, label == wanted)
+                return
+        log.warning("no global hotkey available")
+        self._post("hotkey", "", False)
+
     def _hotkey_thread(self) -> None:
         """Listen for a system-wide hotkey. RegisterHotKey delivers WM_HOTKEY to the
-        thread that registered it, so this thread registers and then waits for messages."""
-        MOD_ALT, MOD_CONTROL, MOD_NOREPEAT, WM_HOTKEY = 0x1, 0x2, 0x4000, 0x0312
-        for mods, vk, label in ((MOD_CONTROL, 0x20, "ctrl+space"), (MOD_CONTROL | MOD_ALT, 0x54, "ctrl+alt+t")):
-            if user32.RegisterHotKey(None, 1, mods | MOD_NOREPEAT, vk):
-                self._post("hotkey", label)
-                break
-        else:
-            log.warning("no global hotkey available")
-            self._post("hotkey", "")
-            return
+        thread that registered it, so this thread registers and then waits for messages.
+        Changing the hotkey in /settings posts WM_REREGISTER to this same thread."""
+        self.hotkey_thread_id = ctypes.windll.kernel32.GetCurrentThreadId()
+        self._register_hotkey()
         msg = wintypes.MSG()
         while user32.GetMessageW(ctypes.byref(msg), None, 0, 0) > 0:
             if msg.message == WM_HOTKEY:
                 self._post("toggle")
+            elif msg.message == WM_REREGISTER:
+                self._register_hotkey()
 
     # ================================================================ life cycle ======
 
