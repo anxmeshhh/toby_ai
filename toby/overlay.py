@@ -816,6 +816,9 @@ class Overlay:
     def waiting(self, seconds: float, why: str) -> None:
         self._post("line", f"{why} in {seconds:.0f}s…", WARN, "◷")
 
+    def notice(self, text: str) -> None:
+        self._post("line", text, DIM, "↻")
+
     def action_start(self, desc: str) -> int:
         aid = next(self.action_ids)
         self._post("action_start", aid, desc)

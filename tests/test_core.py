@@ -171,3 +171,20 @@ def test_real_questions_still_go_to_the_ai(cfg, events):
     a.brain.ask = lambda text: "AI"
     for text in ("hi, can you open my last project", "thanks, now close chrome", "help me write an email"):
         assert a.handle(text) == ("AI", True)
+
+
+def test_invalid_arguments_go_back_to_the_ai_without_running(assistant, events):
+    result = assistant.run_tool("set_timer", {"minutes": "soon"})
+    assert result.startswith("error: invalid arguments: minutes must be a number")
+    assert "start" not in events.kinds()
+
+
+def test_do_that_again(cfg, events):
+    a = core.Assistant(cfg, events)
+    asked = []
+    a.brain.ask = lambda text: asked.append(text) or "ok"
+    assert a.handle("again") == ("There's nothing to repeat yet.", True)
+    a.handle("open my project folder in vs code")
+    a.handle("do that again")
+    a.handle("Toby, one more time!")
+    assert asked == ["open my project folder in vs code"] * 3

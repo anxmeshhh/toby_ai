@@ -162,3 +162,27 @@ def test_notes_round_trip():
 def test_system_summary_mentions_the_basics():
     s = tools.system_summary()
     assert "CPU" in s and "memory" in s and "disk" in s
+
+
+# ---- argument checks ---------------------------------------------------------------
+
+@pytest.mark.parametrize("name, args, fixed", [
+    ("set_timer", {"minutes": "5"}, {"minutes": 5.0}),
+    ("media_keys", {"action": "Volume Up"}, {"action": "volume_up"}),
+    ("media_keys", {"action": "set_volume", "level": 40.0}, {"action": "set_volume", "level": 40}),
+    ("open_app", {"name": 7}, {"name": "7"}),
+])
+def test_check_args_fixes_obvious_things(name, args, fixed):
+    assert tools.check_args(name, args) == (fixed, [])
+
+
+@pytest.mark.parametrize("name, args, problem", [
+    ("set_timer", {"minutes": "five"}, "minutes must be a number"),
+    ("set_timer", {}, "minutes is required"),
+    ("open_app", {"name": ""}, "name is required"),
+    ("power", {"action": "explode"}, "action must be one of"),
+    ("open_app", {"name": ["a"]}, "name must be text"),
+])
+def test_check_args_problems(name, args, problem):
+    _, problems = tools.check_args(name, args)
+    assert any(problem in p for p in problems), problems

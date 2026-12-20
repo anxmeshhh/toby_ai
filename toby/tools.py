@@ -73,6 +73,47 @@ def schemas() -> list[dict]:
     return [t["schema"] for t in TOOLS.values()]
 
 
+def check_args(name: str, args: dict) -> tuple[dict, list[str]]:
+    """Check arguments against the tool's schema before running it.
+    Fixes what's obviously meant ("5" for a number, "Volume Up" for "volume_up") and
+    returns (fixed_args, problems). Problems go back to the AI so it can correct itself."""
+    params = TOOLS[name]["schema"]["function"]["parameters"]
+    props, fixed, problems = params["properties"], {}, []
+    for key, value in args.items():
+        spec = props.get(key, {})
+        kind = spec.get("type")
+        if kind in ("number", "integer"):
+            if isinstance(value, str):
+                try:
+                    value = float(value.strip())
+                except ValueError:
+                    problems.append(f"{key} must be a number, not {value!r}")
+                    continue
+            if isinstance(value, bool) or not isinstance(value, (int, float)):
+                problems.append(f"{key} must be a number")
+                continue
+            if kind == "integer" and float(value).is_integer():
+                value = int(value)
+        elif kind == "string" and not isinstance(value, str):
+            if isinstance(value, (int, float)) and not isinstance(value, bool):
+                value = str(value)
+            else:
+                problems.append(f"{key} must be text")
+                continue
+        if "enum" in spec and value not in spec["enum"]:
+            wanted = str(value).strip().lower().replace(" ", "_").replace("-", "_")
+            match = next((e for e in spec["enum"] if e == wanted), None)
+            if match is None:
+                problems.append(f"{key} must be one of: {', '.join(spec['enum'])} (got {value!r})")
+                continue
+            value = match
+        fixed[key] = value
+    for key in params.get("required", []):
+        if fixed.get(key) in (None, "") and not any(p.startswith(key + " ") for p in problems):
+            problems.append(f"{key} is required")
+    return fixed, problems
+
+
 def clean_args(name: str, args: dict) -> dict:
     """Drop arguments the function doesn't take (models sometimes invent extras)."""
     accepted = inspect.signature(TOOLS[name]["fn"]).parameters

@@ -52,14 +52,31 @@ def greeting(cfg: dict) -> str:
     return f"Good {part}{', ' + name if name else ''}. Toby is online."
 
 
+REPEAT = re.compile(r"(do )?(that|it) again|again|repeat( that| it)?|one more time|same again")
+
+
+def normalize(text: str) -> str:
+    """Lowercase, no end punctuation, no "hey toby," / "please" in front."""
+    t = text.lower().strip().rstrip(".!?")
+    t = re.sub(r"^(hey |ok )?toby[, ]*", "", t)
+    return re.sub(r"^(please |can you |could you )", "", t).strip()
+
+
 class Assistant:
     def __init__(self, cfg: dict, events):
         self.cfg = cfg
         self.events = events
         self.brain = Brain(cfg, self.run_tool, events)
+        self.last_request = ""
 
     def handle(self, text: str) -> tuple[str, bool]:
         """Returns (reply, ok). ok is False when something went wrong."""
+        if REPEAT.fullmatch(normalize(text)):
+            if not self.last_request:
+                return "There's nothing to repeat yet.", True
+            text = self.last_request
+        else:
+            self.last_request = text
         try:
             return self.quick_intent(text) or self.brain.ask(text), True
         except BrainError as exc:
@@ -70,9 +87,7 @@ class Assistant:
     def quick_intent(self, text: str) -> str | None:
         """Common commands handled locally: instant, and they cost no AI tokens.
         Returns None to let the AI handle it."""
-        t = text.lower().strip().rstrip(".!?")
-        t = re.sub(r"^(hey |ok )?toby[, ]*", "", t)
-        t = re.sub(r"^(please |can you |could you )", "", t)
+        t = normalize(text)
 
         talk = self.small_talk(t)
         if talk:
@@ -147,7 +162,10 @@ class Assistant:
         spec = tools.TOOLS.get(name)
         if not spec:
             return f"error: there is no tool called {name}"
-        args = tools.clean_args(name, args)
+        args, problems = tools.check_args(name, tools.clean_args(name, args))
+        if problems:
+            log.info("tool %s: invalid arguments %s", name, problems)
+            return f"error: invalid arguments: {'; '.join(problems)}. Fix them and call {name} again."
         desc = spec["describe"](args)
         needs_ok = spec["confirm"](args) if callable(spec["confirm"]) else spec["confirm"]
         if needs_ok and not self.events.confirm(f"Toby wants to: {desc}. Allow?"):

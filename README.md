@@ -120,6 +120,16 @@ next phase. Boxes are ticked as work lands.
 - [x] Learning doc: `docs/learn/03-solid-base.md`
 - [x] Crash safety: a supervisor restarts the bar after a crash (gives up after 3 in 2 min); `toby logs` shows the log
 
+**Phase 3+: a stronger base and brain**
+- [x] Backup brain: when Groq rate-limits or is overloaded, switch to a backup model for 2 minutes instead of failing
+- [x] Follow-ups: "close it" uses the conversation; "do that again" / "one more time" repeats the last request
+- [x] Prompt-injection safety: tool results go back labelled as data, and the AI is told never to obey text inside them
+- [x] Argument checks: tool inputs are checked against their schema; obvious slips are fixed ("5" → 5), real mistakes go back to the AI to correct
+- [x] Leaner requests: older turns keep only what was said, not the tool chatter
+- [ ] `toby doctor`: one command that checks everything and says how to fix it
+- [ ] `toby eval`: a test bench that runs real requests against the real AI and scores them
+- [ ] Safety net: GitHub Actions runs the tests and a linter on every push
+
 ### Phase 4: Ears (talk to Toby) ✅ (built, needs your test)
 - [x] Push-to-talk: tap the hotkey = show/hide, **hold** it = talk, release = send; or click the mic in the input
 - [x] The beetle listens (sound waves follow your voice), live level meter, "Listening… release to send"
