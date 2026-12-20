@@ -1,0 +1,106 @@
+"""Toby's voice: the built-in Windows speech engine (SAPI), offline.
+
+Speech runs on its own background thread so Toby can keep typing while it talks.
+SAPI is a COM object, and COM objects must be used from the thread that made them,
+so the worker thread creates the voice and the rest of Toby only puts text on a queue.
+"""
+
+from __future__ import annotations
+
+import queue
+import re
+import threading
+import time
+
+SVSF_ASYNC = 1
+SVSF_PURGE = 2
+SVSF_IS_NOT_XML = 16  # read "<" and ">" literally instead of as SAPI markup
+
+
+def speakable(text: str) -> str:
+    """Strip things that sound bad read aloud (links, markdown symbols)."""
+    text = re.sub(r"https?://\S+", "link", text)
+    text = re.sub(r"[`*_#>|~]", "", text)
+    return re.sub(r"\s+", " ", text).strip()
+
+
+class Voice:
+    def __init__(self, enabled: bool = True, voice_name: str = "", rate: int = 1):
+        self.enabled = enabled
+        self.ok = False
+        self.label = ""
+        self.error = ""
+        self._name = voice_name
+        self._rate = rate
+        self._queue: queue.Queue[str | None] = queue.Queue()
+        self._cancel = threading.Event()
+        self._busy = threading.Event()
+        self._ready = threading.Event()
+        threading.Thread(target=self._worker, daemon=True, name="toby-voice").start()
+        self._ready.wait(8)
+
+    # -- public ---------------------------------------------------------------------
+
+    def say(self, text: str) -> None:
+        if self.enabled and self.ok and text:
+            self._cancel.clear()
+            self._queue.put(speakable(text))
+
+    def stop(self) -> None:
+        """Cut off whatever is being said now, and drop anything queued."""
+        while not self._queue.empty():
+            try:
+                self._queue.get_nowait()
+            except queue.Empty:
+                break
+        self._cancel.set()
+
+    def wait(self, timeout: float = 6.0) -> None:
+        """Block until Toby finishes speaking (used before shutting down)."""
+        end = time.time() + timeout
+        while time.time() < end and (self._busy.is_set() or not self._queue.empty()):
+            time.sleep(0.05)
+
+    def voices(self) -> list[str]:
+        return list(self._all_voices)
+
+    # -- worker thread --------------------------------------------------------------
+
+    def _worker(self) -> None:
+        self._all_voices: list[str] = []
+        try:
+            import comtypes
+            import comtypes.client
+
+            comtypes.CoInitialize()
+            sp = comtypes.client.CreateObject("SAPI.SpVoice")
+            tokens = sp.GetVoices()
+            for i in range(tokens.Count):
+                desc = tokens.Item(i).GetDescription()
+                self._all_voices.append(desc)
+                if self._name and self._name.lower() in desc.lower():
+                    sp.Voice = tokens.Item(i)
+            sp.Rate = max(-10, min(10, int(self._rate)))
+            self.label = sp.Voice.GetDescription().split(" - ")[0]
+            self.ok = True
+        except Exception as exc:  # no SAPI, broken COM, etc. Toby still works as text.
+            self.error = str(exc) or exc.__class__.__name__
+            self._ready.set()
+            return
+        self._ready.set()
+
+        while True:
+            text = self._queue.get()
+            if text is None:
+                break
+            self._busy.set()
+            try:
+                sp.Speak(text, SVSF_ASYNC | SVSF_IS_NOT_XML)
+                while not sp.WaitUntilDone(80):
+                    if self._cancel.is_set():
+                        sp.Speak("", SVSF_ASYNC | SVSF_PURGE)
+                        break
+            except Exception:
+                pass
+            finally:
+                self._busy.clear()

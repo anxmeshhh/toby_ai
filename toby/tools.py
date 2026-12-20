@@ -1,0 +1,459 @@
+"""The things Toby can actually do on your PC.
+
+Each tool is a normal Python function plus a short JSON description (its "schema").
+The schemas are sent to the AI; when the AI decides it needs one, it answers with a
+"tool call" (name + arguments) instead of text, Toby runs the function, and sends the
+result back so the AI can say what happened.
+
+Kept to 11 tools with short descriptions on purpose: every schema is sent with every
+AI request, and Groq's free tier only allows ~8K tokens a minute.
+"""
+
+from __future__ import annotations
+
+import ctypes
+import datetime as dt
+import difflib
+import inspect
+import json
+import os
+import re
+import shutil
+import subprocess
+import threading
+import time
+import urllib.parse
+import webbrowser
+import winreg
+from pathlib import Path
+
+import psutil
+
+from . import config
+
+NO_WINDOW = subprocess.CREATE_NO_WINDOW
+
+
+class ToolError(Exception):
+    """Raised by a tool when it could not do the job; the message goes back to the AI."""
+
+
+TOOLS: dict[str, dict] = {}
+
+# The session swaps this for a function that prints and speaks (used by timers).
+notify = print
+
+
+def tool(description: str, params: dict | None = None, required: list[str] | None = None,
+         confirm=False, describe=None):
+    """Register a function as a tool.
+    confirm: True, or a function(args) -> bool, when the user must approve first.
+    describe: function(args) -> str, the line shown in the terminal while it runs."""
+
+    def register(fn):
+        TOOLS[fn.__name__] = {
+            "fn": fn,
+            "confirm": confirm,
+            "describe": describe or (lambda a, n=fn.__name__: n.replace("_", " ")),
+            "schema": {
+                "type": "function",
+                "function": {
+                    "name": fn.__name__,
+                    "description": description,
+                    "parameters": {"type": "object", "properties": params or {}, "required": required or []},
+                },
+            },
+        }
+        return fn
+
+    return register
+
+
+def schemas() -> list[dict]:
+    return [t["schema"] for t in TOOLS.values()]
+
+
+def clean_args(name: str, args: dict) -> dict:
+    """Drop arguments the function doesn't take (models sometimes invent extras)."""
+    accepted = inspect.signature(TOOLS[name]["fn"]).parameters
+    return {k: v for k, v in args.items() if k in accepted and v is not None}
+
+
+def _str(desc: str, **extra) -> dict:
+    return {"type": "string", "description": desc, **extra}
+
+
+# ==== apps ==========================================================================
+
+# Common names → how to launch. "xyz:" entries are Windows URIs.
+ALIASES = {
+    "chrome": "chrome", "google chrome": "chrome", "edge": "msedge", "microsoft edge": "msedge",
+    "firefox": "firefox", "brave": "brave",
+    "notepad": "notepad", "calculator": "calc", "calc": "calc", "paint": "mspaint",
+    "file explorer": "explorer", "explorer": "explorer", "files": "explorer", "this pc": "explorer",
+    "cmd": "cmd", "command prompt": "cmd", "powershell": "powershell", "terminal": "wt",
+    "windows terminal": "wt", "task manager": "taskmgr", "control panel": "control",
+    "vs code": "code", "vscode": "code", "visual studio code": "code", "code": "code",
+    "settings": "ms-settings:", "windows settings": "ms-settings:", "bluetooth": "ms-settings:bluetooth",
+    "wifi": "ms-settings:network-wifi", "wi-fi": "ms-settings:network-wifi", "display settings": "ms-settings:display",
+    "sound settings": "ms-settings:sound", "store": "ms-windows-store:", "microsoft store": "ms-windows-store:",
+    "camera": "microsoft.windows.camera:", "snipping tool": "ms-screenclip:", "clock": "ms-clock:",
+}
+
+# Executable names for closing apps.
+PROCESS_NAMES = {
+    "chrome": "chrome.exe", "google chrome": "chrome.exe", "edge": "msedge.exe", "microsoft edge": "msedge.exe",
+    "vs code": "Code.exe", "vscode": "Code.exe", "visual studio code": "Code.exe", "code": "Code.exe",
+    "notepad": "notepad.exe", "calculator": "CalculatorApp.exe", "spotify": "Spotify.exe",
+    "discord": "Discord.exe", "whatsapp": "WhatsApp.exe", "teams": "ms-teams.exe", "word": "WINWORD.EXE",
+    "excel": "EXCEL.EXE", "powerpoint": "POWERPNT.EXE", "task manager": "Taskmgr.exe", "terminal": "WindowsTerminal.exe",
+}
+NEVER_CLOSE = {"explorer.exe", "csrss.exe", "winlogon.exe", "lsass.exe", "svchost.exe", "dwm.exe", "python.exe",
+               "pythonw.exe", "toby.exe", "system", "services.exe", "wininit.exe", "smss.exe"}
+
+_apps: list[tuple[str, str]] | None = None
+_apps_lock = threading.Lock()
+
+
+def app_index(refresh: bool = False) -> list[tuple[str, str]]:
+    """Every app in the Start menu as (name, AppID), from PowerShell's Get-StartApps.
+    Covers normal programs and Store apps. Loaded once (~1s) and cached."""
+    global _apps
+    with _apps_lock:
+        if _apps is None or refresh:
+            ps = ("[Console]::OutputEncoding=[Text.Encoding]::UTF8;"
+                  "Get-StartApps | Select-Object Name,AppID | ConvertTo-Json -Compress")
+            try:
+                out = subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command", ps],
+                                     capture_output=True, timeout=25, creationflags=NO_WINDOW)
+                raw = out.stdout.decode("utf-8", "replace").lstrip("\ufeff").strip()
+                data = json.loads(raw) if raw else []
+                data = [data] if isinstance(data, dict) else data
+                _apps = [(d["Name"], d["AppID"]) for d in data if d.get("Name") and d.get("AppID")]
+            except (OSError, subprocess.SubprocessError, ValueError):
+                _apps = []
+        return _apps
+
+
+def _normal(name: str) -> str:
+    name = name.lower().strip().strip(".!?")
+    name = re.sub(r"^(the|my)\s+", "", name)
+    return re.sub(r"\s+(app|application|program)$", "", name).strip()
+
+
+def _score(query: str, name: str) -> int:
+    q, n = query.lower(), name.lower()
+    if q == n:
+        return 100
+    if n.startswith(q + " ") or n.startswith(q):
+        return 92
+    words = re.findall(r"[a-z0-9+#]+", n)
+    if all(w in words for w in q.split()):
+        return 85
+    if q in n:
+        return 72
+    return int(difflib.SequenceMatcher(None, q, n).ratio() * 70)
+
+
+def _registered_exe(exe: str) -> bool:
+    """True if Windows knows this program via App Paths (how `start chrome` works)."""
+    for root in (winreg.HKEY_CURRENT_USER, winreg.HKEY_LOCAL_MACHINE):
+        try:
+            winreg.CloseKey(winreg.OpenKey(root, rf"SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\{exe}.exe"))
+            return True
+        except OSError:
+            continue
+    return False
+
+
+def find_app(name: str, min_score: int = 70) -> tuple[str, str, str] | None:
+    """Work out how to launch `name`. Returns (label, kind, target) or None."""
+    q = _normal(name)
+    alias = ALIASES.get(q) or ALIASES.get(q.removesuffix(" settings"))
+    if alias:
+        if ":" in alias:
+            return q, "uri", alias
+        if shutil.which(alias) or _registered_exe(alias):
+            return q, "cmd", alias
+    ranked = sorted(((_score(q, n), -len(n), n, appid) for n, appid in app_index()), reverse=True)
+    if ranked and ranked[0][0] >= min_score:
+        _, _, label, appid = ranked[0]
+        return label, "appsfolder", appid
+    return None
+
+
+def launch(kind: str, target: str) -> None:
+    if kind == "uri":
+        os.startfile(target)
+    elif kind == "cmd":
+        subprocess.Popen(f'start "" {target}', shell=True, creationflags=NO_WINDOW)
+    else:  # Start-menu app: shell:AppsFolder\<AppID> opens desktop and Store apps alike
+        subprocess.Popen(["explorer.exe", f"shell:AppsFolder\\{target}"])
+
+
+@tool("Open an installed app or Windows settings page by name.",
+      {"name": _str("App name, e.g. 'chrome', 'spotify', 'vs code', 'bluetooth settings'")}, ["name"],
+      describe=lambda a: f"opening {a.get('name', 'app')}")
+def open_app(name: str) -> str:
+    found = find_app(name)
+    if not found:
+        q = _normal(name)
+        close = [n for n, _ in sorted(app_index(), key=lambda app: _score(q, app[0]), reverse=True)[:3]]
+        raise ToolError(f"no app called '{name}' found. Closest: {', '.join(close) or 'none'}")
+    label, kind, target = found
+    launch(kind, target)
+    return f"opened {label}"
+
+
+@tool("Close a running app gracefully (it may ask to save).",
+      {"name": _str("App name, e.g. 'chrome', 'notepad'")}, ["name"],
+      describe=lambda a: f"closing {a.get('name', 'app')}")
+def close_app(name: str) -> str:
+    q = _normal(name)
+    wanted = PROCESS_NAMES.get(q, "").lower()
+    running = {p.info["name"] for p in psutil.process_iter(["name"]) if p.info["name"]}
+    matches = [n for n in running if n.lower() == wanted or n.lower().removesuffix(".exe") == q.replace(" ", "")]
+    if not matches:
+        matches = [n for n in running if q.replace(" ", "") in n.lower()]
+    matches = [n for n in matches if n.lower() not in NEVER_CLOSE]
+    if not matches:
+        raise ToolError(f"'{name}' doesn't seem to be running")
+    for exe in matches:
+        subprocess.run(["taskkill", "/IM", exe], capture_output=True, creationflags=NO_WINDOW)  # no /F: graceful
+    return f"asked {', '.join(matches)} to close"
+
+
+# ==== web ===========================================================================
+
+SITES = {
+    "youtube": "https://www.youtube.com", "google": "https://www.google.com", "gmail": "https://mail.google.com",
+    "github": "https://github.com", "chatgpt": "https://chatgpt.com", "claude": "https://claude.ai",
+    "linkedin": "https://www.linkedin.com", "instagram": "https://www.instagram.com", "twitter": "https://x.com",
+    "x": "https://x.com", "netflix": "https://www.netflix.com", "leetcode": "https://leetcode.com",
+    "reddit": "https://www.reddit.com", "amazon": "https://www.amazon.in", "maps": "https://maps.google.com",
+    "drive": "https://drive.google.com", "whatsapp web": "https://web.whatsapp.com", "wikipedia": "https://wikipedia.org",
+}
+SEARCH = {
+    "google": "https://www.google.com/search?q={}", "youtube": "https://www.youtube.com/results?search_query={}",
+    "github": "https://github.com/search?q={}", "wikipedia": "https://en.wikipedia.org/w/index.php?search={}",
+    "amazon": "https://www.amazon.in/s?k={}", "maps": "https://www.google.com/maps/search/{}",
+}
+
+
+def _web_desc(a: dict) -> str:
+    if a.get("query"):
+        return f"searching {a.get('site') or 'google'} for '{a['query']}'"
+    return f"opening {a.get('url', 'website')}"
+
+
+@tool("Open a website, or search a site in the browser (use site='youtube' to find/play videos).",
+      {"url": _str("Site name or URL to open, e.g. 'youtube', 'github.com'"),
+       "query": _str("Search text, if searching"),
+       "site": _str("Where to search", enum=list(SEARCH))},
+      describe=_web_desc)
+def open_web(url: str = "", query: str = "", site: str = "google") -> str:
+    if query:
+        link = SEARCH.get(site, SEARCH["google"]).format(urllib.parse.quote_plus(query))
+    elif url:
+        key = url.lower().strip()
+        link = SITES.get(key) or (url if re.match(r"https?://", url) else "https://" + url.strip())
+    else:
+        raise ToolError("need a url or a query")
+    webbrowser.open(link)
+    return f"opened {link}"
+
+
+# ==== files =========================================================================
+
+_SHELL_FOLDERS = {"desktop": "Desktop", "documents": "Personal", "pictures": "My Pictures", "music": "My Music",
+                  "videos": "My Video", "downloads": "{374DE290-123F-4565-9164-39C4925E467B}"}
+RUNNABLE = {".exe", ".bat", ".cmd", ".ps1", ".vbs", ".js", ".msi", ".scr", ".com", ".lnk", ".reg", ".jar"}
+
+
+def known_folder(name: str) -> Path | None:
+    key = _normal(name).removesuffix(" folder")
+    if key in ("home", "user", "profile"):
+        return Path.home()
+    reg = _SHELL_FOLDERS.get(key)
+    if not reg:
+        return None
+    try:
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER,
+                            r"Software\Microsoft\Windows\CurrentVersion\Explorer\Shell Folders") as k:
+            return Path(winreg.QueryValueEx(k, reg)[0])
+    except OSError:
+        return Path.home() / key.capitalize()
+
+
+def _resolve(path: str) -> Path:
+    return known_folder(path) or Path(os.path.expandvars(os.path.expanduser(path.strip().strip('"'))))
+
+
+@tool("Open a file or folder. Accepts 'downloads', 'desktop', 'documents' etc., or a full path.",
+      {"path": _str("Folder name or full path")}, ["path"],
+      confirm=lambda a: _resolve(a.get("path", "")).suffix.lower() in RUNNABLE,
+      describe=lambda a: f"opening {a.get('path', '')}")
+def open_path(path: str) -> str:
+    target = _resolve(path)
+    if not target.exists():
+        raise ToolError(f"{target} doesn't exist")
+    os.startfile(target)
+    return f"opened {target}"
+
+
+@tool("Find files by name in the user's folders (Desktop, Documents, Downloads, ...).",
+      {"name": _str("Part of the file name, e.g. 'resume'"),
+       "folder": _str("Where to look; default: all user folders")}, ["name"],
+      describe=lambda a: f"searching for '{a.get('name', '')}'")
+def find_files(name: str, folder: str = "") -> str:
+    roots = [_resolve(folder)] if folder else [p for p in (known_folder(f) for f in
+             ("desktop", "documents", "downloads", "pictures", "videos", "music")) if p]
+    needle, hits, deadline = name.lower(), [], time.time() + 6
+    skip = {"node_modules", ".git", "__pycache__", ".venv", "venv", "appdata", "$recycle.bin"}
+    for root in dict.fromkeys(roots):
+        for dirpath, dirs, files in os.walk(root):
+            dirs[:] = [d for d in dirs if d.lower() not in skip and not d.startswith(".")]
+            hits += [os.path.join(dirpath, f) for f in files + dirs if needle in f.lower()]
+            if len(hits) >= 15 or time.time() > deadline:
+                break
+    if not hits:
+        return f"no files matching '{name}'"
+    return "\n".join(hits[:15])
+
+
+# ==== system ========================================================================
+
+def _dur(seconds: float) -> str:
+    h, m = divmod(int(seconds) // 60, 60)
+    return f"{h}h {m}m" if h else f"{m}m"
+
+
+def system_summary() -> str:
+    parts = []
+    battery = psutil.sensors_battery()
+    if battery:
+        state = "charging" if battery.power_plugged else "on battery"
+        left = battery.secsleft
+        if not battery.power_plugged and isinstance(left, int) and left > 0:
+            state += f", ~{_dur(left)} left"
+        parts.append(f"battery {battery.percent:.0f}% ({state})")
+    parts.append(f"cpu {psutil.cpu_percent(interval=0.4):.0f}%")
+    mem = psutil.virtual_memory()
+    parts.append(f"memory {mem.percent:.0f}% of {mem.total / 2**30:.0f} GB")
+    drive = os.environ.get("SystemDrive", "C:") + "\\"
+    disk = psutil.disk_usage(drive)
+    parts.append(f"disk {drive} {disk.free / 2**30:.0f} GB free")
+    parts.append(f"up {_dur(time.time() - psutil.boot_time())}")
+    return " · ".join(parts)
+
+
+@tool("Battery, CPU, memory, disk, uptime, and the apps using the most memory.",
+      describe=lambda a: "reading system status")
+def system_status() -> str:
+    procs = sorted((p for p in psutil.process_iter(["name", "memory_info"]) if p.info["memory_info"]),
+                   key=lambda p: p.info["memory_info"].rss, reverse=True)
+    totals: dict[str, int] = {}
+    for p in procs:
+        totals[p.info["name"]] = totals.get(p.info["name"], 0) + p.info["memory_info"].rss
+    top = sorted(totals.items(), key=lambda kv: kv[1], reverse=True)[:4]
+    return system_summary() + "\ntop memory: " + ", ".join(f"{n} {b / 2**20:.0f} MB" for n, b in top)
+
+
+_VK = {"volume_up": 0xAF, "volume_down": 0xAE, "mute": 0xAD, "play_pause": 0xB3,
+       "next": 0xB0, "previous": 0xB1, "stop": 0xB2}
+
+
+def _press(vk: int, times: int = 1) -> None:
+    for _ in range(times):
+        ctypes.windll.user32.keybd_event(vk, 0, 0, 0)
+        ctypes.windll.user32.keybd_event(vk, 0, 2, 0)  # 2 = key up
+        time.sleep(0.008)
+
+
+@tool("Control volume and media playback.",
+      {"action": _str("What to do", enum=["set_volume", *_VK]),
+       "level": {"type": "integer", "description": "0-100, for set_volume"}}, ["action"],
+      describe=lambda a: (f"setting volume to {a.get('level')}%" if a.get("action") == "set_volume"
+                          else str(a.get("action", "media")).replace("_", " ")))
+def media_keys(action: str, level: int = 50) -> str:
+    if action == "set_volume":
+        level = max(0, min(100, int(level)))
+        _press(_VK["volume_down"], 50)  # each key press moves the volume 2%
+        _press(_VK["volume_up"], round(level / 2))
+        return f"volume set to {level}%"
+    if action not in _VK:
+        raise ToolError(f"unknown action {action}")
+    _press(_VK[action], 5 if action.startswith("volume") else 1)
+    return f"{action} done"
+
+
+@tool("Lock, sleep, restart, shut down or sign out of the PC.",
+      {"action": _str("Power action", enum=["lock", "sleep", "restart", "shutdown", "sign_out"])}, ["action"],
+      confirm=lambda a: a.get("action") != "lock",
+      describe=lambda a: {"lock": "locking the PC", "sign_out": "signing out"}.get(a.get("action"), f"{a.get('action')}"))
+def power(action: str) -> str:
+    if action == "lock":
+        ctypes.windll.user32.LockWorkStation()
+        return "locked"
+    commands = {
+        "shutdown": ["shutdown", "/s", "/t", "15"],
+        "restart": ["shutdown", "/r", "/t", "15"],
+        "sign_out": ["shutdown", "/l"],
+        "sleep": ["rundll32.exe", "powrprof.dll,SetSuspendState", "0,1,0"],
+    }
+    if action not in commands:
+        raise ToolError(f"unknown action {action}")
+    subprocess.Popen(commands[action], creationflags=NO_WINDOW)
+    return f"{action} started" + (" in 15 seconds; `shutdown /a` cancels it" if action in ("shutdown", "restart") else "")
+
+
+@tool("Run a PowerShell command and return its output. Only when nothing else fits; the user must approve.",
+      {"command": _str("PowerShell command")}, ["command"], confirm=True,
+      describe=lambda a: f"running: {a.get('command', '')}")
+def run_command(command: str) -> str:
+    try:
+        out = subprocess.run(
+            ["powershell", "-NoProfile", "-NonInteractive", "-Command",
+             "[Console]::OutputEncoding=[Text.Encoding]::UTF8;" + command],
+            capture_output=True, timeout=60, creationflags=NO_WINDOW)
+    except subprocess.TimeoutExpired:
+        raise ToolError("timed out after 60s") from None
+    text = (out.stdout + out.stderr).decode("utf-8", "replace").strip()
+    return f"exit code {out.returncode}\n{text[-2500:] or '(no output)'}"
+
+
+# ==== timers & notes ================================================================
+
+_timers: list[threading.Timer] = []
+
+
+@tool("Set a timer or reminder; Toby announces it when time is up.",
+      {"minutes": {"type": "number", "description": "Minutes from now"},
+       "label": _str("What it's for")}, ["minutes"],
+      describe=lambda a: f"setting a {a.get('minutes')} min timer")
+def set_timer(minutes: float, label: str = "timer") -> str:
+    minutes = float(minutes)
+    if not 0 < minutes <= 24 * 60:
+        raise ToolError("timers can be 1 second to 24 hours")
+    t = threading.Timer(minutes * 60, lambda: notify(f"Time's up: {label}"))
+    t.daemon = True
+    t.start()
+    _timers.append(t)
+    ends = (dt.datetime.now() + dt.timedelta(minutes=minutes)).strftime("%I:%M %p").lstrip("0")
+    return f"timer '{label}' set, ends at {ends} (only while Toby is running)"
+
+
+@tool("Save a note, or read back recent notes.",
+      {"action": _str("add or read", enum=["add", "read"]), "text": _str("Note text, for add")}, ["action"],
+      describe=lambda a: "saving a note" if a.get("action") == "add" else "reading notes")
+def notes(action: str, text: str = "") -> str:
+    config.ensure_home()
+    if action == "add":
+        if not text.strip():
+            raise ToolError("note is empty")
+        with config.NOTES_FILE.open("a", encoding="utf-8") as f:
+            f.write(f"- {dt.datetime.now():%Y-%m-%d %H:%M} {text.strip()}\n")
+        return "saved"
+    if not config.NOTES_FILE.exists():
+        return "no notes yet"
+    return "\n".join(config.NOTES_FILE.read_text("utf-8").splitlines()[-10:])
