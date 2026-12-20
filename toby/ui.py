@@ -114,7 +114,7 @@ def check(label: str, fn) -> tuple[str, str]:
         except Exception as exc:
             status, detail = "fail", str(exc)
     icon, style = _ICONS[status]
-    console.print(Text.assemble("  ", (icon + " ", f"bold {style}"), (f"{label:<16}", "white"), (detail, DIM)))
+    console.print(Text.assemble("  ", (icon + " ", f"bold {style}"), (f"{label:<17} ", "white"), (detail, DIM)))
     return status, detail
 
 

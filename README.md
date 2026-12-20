@@ -14,7 +14,7 @@ move it, right-click the beetle for a menu.
 toby start     wake Toby: checks in the terminal, then it moves on screen
 toby stop      put Toby to sleep (from any terminal)
 toby status    awake or asleep? tokens used today?
-toby setup     Groq API key, your name, voice
+toby setup     guided setup again: name, AI key, voice, startup
 toby autostart on | off | status   wake Toby when you log in to Windows
 toby logs      what Toby has been doing (-f to follow, -n 100 for more)
 ```
@@ -26,8 +26,7 @@ Needs Windows 10/11 and Python 3.10+.
 ```powershell
 cd toby_ai
 pip install -e .        # puts the `toby` command on your PATH
-toby setup              # paste a Groq key from https://console.groq.com/keys
-toby start
+toby start              # the first time, a short guided setup runs first
 ```
 
 Run the tests with `python -m pytest`. They use a throwaway settings folder and fake
@@ -105,6 +104,7 @@ next phase. Boxes are ticked as work lands.
 - [x] Pixel beetle mascot with moods: idle, thinking, working, talking, happy, error, sleeping
 - [x] Ctrl+Space show/hide, drag to move, right-click menu, Windows 11 rounded corners
 - [x] Calmer welcome screen: greeting, live status line, rotating examples, suggestion chips, trust footer (AI connected · voice · asks before risky actions)
+- [x] Guided first-run onboarding in the terminal: welcome, name, AI key (checked live), voice (with a test), startup, summary
 - [x] Learning doc: `docs/learn/02-on-screen.md`
 - [ ] You try it: typing, actions, Allow/Deny, hotkey, start/stop
 - [ ] Fix whatever that turns up

@@ -69,6 +69,13 @@ def cmd_start(args) -> int:
     from . import tools
 
     cfg = config.load()
+    if not cfg.get("onboarded") and sys.stdin.isatty():
+        from . import onboarding
+
+        if not onboarding.run(cfg):
+            ui.info("Okay. Run toby start whenever you're ready.")
+            return 0
+        cfg = config.load()
     quick = args.quick
     scene = ui.Scene("sleeping", "waking up…")
     with scene.live():
@@ -166,44 +173,16 @@ def cmd_status(_args) -> int:
     return 0
 
 
-def cmd_setup(_args) -> int:
-    from rich.prompt import Confirm, Prompt
+def cmd_setup(args) -> int:
+    """Run the onboarding again to change anything."""
+    from . import onboarding
 
-    from .brain import check_connection
-    from .voice import Voice
-
-    cfg = config.load()
-    ui.console.print(ui.Scene("idle", "setup"))
-    ui.info(f"Settings are saved in {config.CONFIG_FILE} (never in the repo).")
-    ui.console.print()
-
-    cfg["user_name"] = Prompt.ask("  What should Toby call you?", default=config.user_name(cfg) or None,
-                                  console=ui.console) or ""
-    has_key = bool(cfg.get("groq_api_key"))
-    hint = " (Enter keeps the current one)" if has_key else " (from console.groq.com/keys)"
-    key = Prompt.ask(f"  Groq API key{hint}", password=True, default="", show_default=False, console=ui.console)
-    if key.strip():
-        cfg["groq_api_key"] = key.strip()
-    status, _ = ui.check("checking key", lambda: check_connection(cfg))
-    cfg["model"] = Prompt.ask("  Model", default=cfg["model"], console=ui.console)
-
-    cfg["voice"] = Confirm.ask("  Speak replies out loud?", default=cfg["voice"], console=ui.console)
-    if cfg["voice"]:
-        voices = Voice(True).voices()
-        for i, v in enumerate(voices, 1):
-            ui.info(f"{i}. {v}")
-        if voices:
-            pick = Prompt.ask("  Voice number", default="1", console=ui.console)
-            if pick.isdigit() and 1 <= int(pick) <= len(voices):
-                cfg["voice_name"] = voices[int(pick) - 1].split(" - ")[0]
-            demo = Voice(True, cfg["voice_name"], cfg["voice_rate"])
-            demo.say("Hello. I'm Toby.")
-            demo.wait(5)
-
-    config.save(cfg)
-    ui.console.print("\n  [bold #5fd787]✓[/] Saved. Run [bold]toby start[/]"
-                     + (" (then toby stop and start again to use the new settings)." if config.running_pid() else "."))
-    return 0 if status != "fail" else 1
+    running = bool(config.running_pid())
+    start_now = onboarding.run(config.load(), offer_start=not running)
+    if running:
+        ui.info("Saved. Run toby stop, then toby start, to use the new settings.")
+        return 0
+    return cmd_start(argparse.Namespace(quick=False)) if start_now else 0
 
 
 # ---- autostart: a shortcut in the Windows Startup folder ----------------------------
@@ -214,28 +193,36 @@ def _startup_file() -> Path:
     return Path(os.environ["APPDATA"]) / "Microsoft/Windows/Start Menu/Programs/Startup/Toby.lnk"
 
 
-def cmd_autostart(args) -> int:
+def set_autostart(on: bool, quiet: bool = False) -> bool:
+    """Add or remove Toby's shortcut in the Startup folder. Returns True on success."""
     target = _startup_file()
-    if args.state == "on":
-        # A shortcut straight to pythonw: Toby appears at login with no terminal window.
-        ps = ("$s=(New-Object -ComObject WScript.Shell).CreateShortcut($env:TOBY_LNK);"
-              "$s.TargetPath=$env:TOBY_EXE; $s.Arguments='-m toby overlay';"
-              "$s.WorkingDirectory=$env:USERPROFILE; $s.Description='Toby'; $s.Save()")
-        import os
-
-        env = {**os.environ, "TOBY_LNK": str(target), "TOBY_EXE": _pythonw()}
-        done = subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command", ps], env=env,
-                              capture_output=True, text=True)
-        if done.returncode != 0 or not target.exists():
-            ui.warn(f"Couldn't create the shortcut: {done.stderr.strip()[:200]}")
-            return 1
-        ui.console.print(f"  [bold #5fd787]✓[/] Toby will wake up when you log in.  [grey50]{target}[/]")
-    elif args.state == "off":
+    if not on:
         target.unlink(missing_ok=True)
-        ui.console.print("  [bold #5fd787]✓[/] Autostart removed.")
-    else:
-        ui.info(f"autostart is {'on' if target.exists() else 'off'}")
-    return 0
+        if not quiet:
+            ui.console.print("  [bold #5fd787]✓[/] Autostart removed.")
+        return True
+    # A shortcut straight to pythonw: Toby appears at login with no terminal window.
+    ps = ("$s=(New-Object -ComObject WScript.Shell).CreateShortcut($env:TOBY_LNK);"
+          "$s.TargetPath=$env:TOBY_EXE; $s.Arguments='-m toby overlay';"
+          "$s.WorkingDirectory=$env:USERPROFILE; $s.Description='Toby'; $s.Save()")
+    import os
+
+    env = {**os.environ, "TOBY_LNK": str(target), "TOBY_EXE": _pythonw()}
+    done = subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command", ps], env=env,
+                          capture_output=True, text=True)
+    if done.returncode != 0 or not target.exists():
+        ui.warn(f"Couldn't create the startup shortcut: {done.stderr.strip()[:200]}")
+        return False
+    if not quiet:
+        ui.console.print(f"  [bold #5fd787]✓[/] Toby will wake up when you log in.  [grey50]{target}[/]")
+    return True
+
+
+def cmd_autostart(args) -> int:
+    if args.state == "status":
+        ui.info(f"autostart is {'on' if _startup_file().exists() else 'off'}")
+        return 0
+    return 0 if set_autostart(args.state == "on") else 1
 
 
 def cmd_overlay(_args) -> int:
@@ -283,7 +270,7 @@ def cmd_help(parser) -> int:
     for cmd, what in (("toby start", "wake Toby up (it moves onto your screen)"),
                       ("toby stop", "put Toby to sleep"),
                       ("toby status", "awake or asleep?"),
-                      ("toby setup", "API key, your name, voice"),
+                      ("toby setup", "guided setup: name, AI key, voice, startup"),
                       ("toby autostart on", "wake up when you log in to Windows"),
                       ("toby logs", "what Toby has been doing")):
         scene.line(f"{cmd:<18} {what}", "grey70")
@@ -301,7 +288,7 @@ def main(argv: list[str] | None = None) -> int:
     p.set_defaults(fn=cmd_start)
     sub.add_parser("stop", help="put Toby to sleep").set_defaults(fn=cmd_stop)
     sub.add_parser("status", help="awake or asleep?").set_defaults(fn=cmd_status)
-    sub.add_parser("setup", help="API key, name, voice").set_defaults(fn=cmd_setup)
+    sub.add_parser("setup", help="guided setup: name, AI key, voice, startup").set_defaults(fn=cmd_setup)
     p = sub.add_parser("autostart", help="wake Toby at Windows login")
     p.add_argument("state", choices=["on", "off", "status"])
     p.set_defaults(fn=cmd_autostart)
