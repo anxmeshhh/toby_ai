@@ -33,7 +33,7 @@ import tkinter as tk
 import tkinter.font as tkfont
 from ctypes import wintypes
 
-from . import bug, config, tools
+from . import bug, config, ears, tools
 from .core import Assistant, greeting
 from .voice import Voice
 from .widgets import Chip, InputBox
@@ -56,7 +56,7 @@ WARN = "#f5b45b"
 FONT = "Segoe UI"
 FONT_SEMIBOLD = "Segoe UI Semibold"
 ICON_FONTS = ("Segoe Fluent Icons", "Segoe MDL2 Assets")  # Windows' own icon fonts
-ICON_GEAR, ICON_SHIELD, ICON_ENTER = "\uE713", "\uEA18", "\uE751"
+ICON_GEAR, ICON_SHIELD, ICON_ENTER, ICON_MIC = "\uE713", "\uEA18", "\uE751", "\uE720"
 
 WIDTH = 640  # at 100% scaling
 PAD = 18
@@ -90,6 +90,7 @@ HOTKEYS = {
 WM_HOTKEY, WM_REREGISTER = 0x0312, 0x8001  # 0x8001 = WM_APP + 1, our own "hotkey changed" message
 
 user32 = ctypes.windll.user32
+user32.GetAsyncKeyState.restype = ctypes.c_short  # high bit set = key is down
 
 
 class _POINT(ctypes.Structure):
@@ -121,6 +122,9 @@ class Overlay:
         self.history_pos = 0
         self.settings_open = False
         self._voices: list[str] | None = None
+        self.recorder = ears.Recorder()
+        self.talk_source = ""  # "hold" (hotkey held) or "click" (mic button)
+        self.hotkey_vk = 0x20
         self.hotkey_label = "ctrl+space"
         self.bug_state, self.bug_since, self.bug_token = "sleeping", time.time(), 0
         self.typing: dict | None = None
@@ -176,7 +180,9 @@ class Overlay:
         # -- input field ---------------------------------------------------------------
         self.input = InputBox(self.shell, bg=BG, fill=SURFACE, outline=LINE, focus_outline="#2f5d70", fg=FG,
                               hint_fg=FAINT, insert=ACCENT, font=(FONT, 13), hint_font=(self.icon_font, 10),
-                              height=self._s(44), radius=self._s(10), padx=self._s(14), hint=ICON_ENTER)
+                              height=self._s(44), radius=self._s(10), padx=self._s(14),
+                              hint=ICON_MIC if cfg.get("voice_input", True) else ICON_ENTER,
+                              on_hint=self._mic_clicked)
         self.input.pack(fill="x", padx=P, pady=(self._s(14), 0))
         self.entry = self.input.entry
         self.placeholder = self.input.placeholder
@@ -362,7 +368,8 @@ class Overlay:
             self.root.after(int(hold * 1000), lambda: token == self.bug_token and self._set_bug(then))
 
     def _draw_bug(self) -> None:
-        rows = bug.frame(self.bug_state, time.time() - self.bug_since)
+        level = self.recorder.level if self.recorder.recording else 0.0
+        rows = bug.frame(self.bug_state, time.time() - self.bug_since, level)
         for y, row in enumerate(rows):
             colors = self.cell_colors[y]
             for x, ch in enumerate(row):
@@ -373,6 +380,11 @@ class Overlay:
 
     def _draw_scanner(self) -> None:
         self.scan.delete("all")
+        if self.recorder.recording:  # live level meter, growing from the middle
+            w, h = self.scan.winfo_width(), int(self.scan["height"])
+            half = max(2, self.recorder.level * w / 2)
+            self.scan.create_rectangle(w / 2 - half, 0, w / 2 + half, h, fill=ACCENT, width=0)
+            return
         if self.thinking_since is None:
             return
         w = self.scan.winfo_width()
@@ -396,6 +408,8 @@ class Overlay:
             for a in self.actions.values():
                 if a["running"]:
                     a["icon"].configure(text=frame)
+        if self.recorder.recording and self.recorder.seconds >= ears.MAX_SECONDS:
+            self._on_talk_stop()
         self.root.after(40, self._tick)
 
     # ================================================================ feed ============
@@ -406,11 +420,11 @@ class Overlay:
         return row
 
     def _line(self, text: str, color: str = FG, icon: str = "", icon_color: str = DIM,
-              size: int = 11, italic: bool = False) -> tk.Label:
+              size: int = 11, italic: bool = False, icon_font: str | None = None) -> tk.Label:
         row = self._row()
         if icon:
-            tk.Label(row, text=icon, fg=icon_color, bg=BG, font=(FONT, size, "bold"), width=2,
-                     anchor="w").pack(side="left", anchor="n")
+            tk.Label(row, text=icon, fg=icon_color, bg=BG, font=(icon_font or FONT, size - 1 if icon_font else size,
+                     "normal" if icon_font else "bold"), width=2, anchor="w").pack(side="left", anchor="n")
         lbl = tk.Label(row, text=text, fg=color, bg=BG, font=(FONT, size, "italic" if italic else "normal"),
                        justify="left", anchor="w", wraplength=self.wrap - (self._s(22) if icon else 0))
         lbl.pack(side="left", fill="x", anchor="w")
@@ -444,9 +458,15 @@ class Overlay:
         self.subtitle.configure(text=text, fg=color)
 
     def _rotate_example(self) -> None:
-        if not self.entry.get() and not self.quitting:
-            self.example_i = (self.example_i + 1) % len(EXAMPLES)
-            self.input.set_placeholder(f"Try “{EXAMPLES[self.example_i]}”")
+        if not self.entry.get() and not self.quitting and not self.recorder.recording:
+            self.example_i = (self.example_i + 1) % (len(EXAMPLES) + 1)
+            if self.example_i == len(EXAMPLES):
+                if self.cfg.get("voice_input", True) and self.hotkey_label:
+                    self.input.set_placeholder(f"Or hold {self.hotkey_label} and just talk")
+                else:
+                    self.example_i = 0
+            if self.example_i < len(EXAMPLES):
+                self.input.set_placeholder(f"Try “{EXAMPLES[self.example_i]}”")
         self.root.after(3500, self._rotate_example)
 
     def _run_suggestion(self, command: str) -> None:
@@ -504,7 +524,9 @@ class Overlay:
         return "break"
 
     def _on_escape(self, _ev=None) -> str:
-        if self.pending_confirm:
+        if self.recorder.recording:
+            self._cancel_talk()
+        elif self.pending_confirm:
             self._answer_confirm(False)
         elif self.settings_open:
             self._welcome()
@@ -617,6 +639,14 @@ class Overlay:
             button(r, "+", lambda: self._change_rate(1))
             button(r, "Say hello", lambda: self.speak("Hello. This is how I sound."))
 
+        r = row("Talk to Toby")
+        on = self.cfg.get("voice_input", True)
+        button(r, "on" if on else "off", self._toggle_voice_input, OK if on else DIM)
+        if on:
+            used = config.usage_today().get("audio_seconds", 0) / 60
+            value(r, f"hold {self.hotkey_label or 'the hotkey'} · {used:.0f} of "
+                     f"{self.cfg.get('daily_audio_minutes', 30)} min today", FAINT)
+
         r = row("Hotkey")
         button(r, "‹", lambda: self._cycle_hotkey(-1))
         value(r, self.cfg.get("hotkey", "ctrl+space"))
@@ -702,6 +732,11 @@ class Overlay:
         self._apply_voice()
         self._save_settings()
 
+    def _toggle_voice_input(self) -> None:
+        self.cfg["voice_input"] = not self.cfg.get("voice_input", True)
+        self.input.set_hint(ICON_MIC if self.cfg["voice_input"] else ICON_ENTER)
+        self._save_settings()
+
     def _cycle_hotkey(self, step: int) -> None:
         keys = list(HOTKEYS)
         current = self.cfg.get("hotkey", "ctrl+space")
@@ -746,12 +781,15 @@ class Overlay:
         self._line("Conversation cleared.", DIM, icon="◆", icon_color=ACCENT)
         self._schedule_collapse()
 
-    def _submit(self, text: str) -> None:
+    def _submit(self, text: str, spoken: bool = False) -> None:
         self.busy = True
         self.turn_ok = True
         self._feed_clear()
         self._feed_open()
-        self._line(text, DIM, icon="›", icon_color=ACCENT)
+        if spoken:
+            self._line(f"“{text}”", FG, icon=ICON_MIC, icon_color=ACCENT, icon_font=self.icon_font)
+        else:
+            self._line(text, DIM, icon="›", icon_color=ACCENT)
         if self.voice:
             self.voice.stop()
         self._set_bug("thinking")
@@ -959,6 +997,100 @@ class Overlay:
         if self.settings_open:
             self._show_settings()
 
+    # ================================================================ talking =========
+
+    def _mic_clicked(self) -> None:
+        if self.recorder.recording:
+            self._on_talk_stop()
+        else:
+            self._on_talk_start("click")
+
+    def _on_talk_start(self, source: str) -> None:
+        if not self.cfg.get("voice_input", True) or self.quitting or self.recorder.recording:
+            return
+        if not self.visible:
+            self.show()
+        if self.busy or self.pending_confirm:
+            self._feed_open()
+            self._line("Still working on the last one…", DIM, italic=True)
+            return
+        if self.voice:
+            self.voice.stop()
+        self._feed_clear()
+        self._feed_open()
+        try:
+            self.recorder.start()
+        except ears.EarsError as exc:
+            self._line(str(exc), WARN, icon="!", icon_color=WARN)
+            self._set_bug("error", 1.6)
+            self._schedule_collapse()
+            return
+        self.talk_source = source
+        self.activity += 1
+        self._set_bug("listening")
+        self._status("Listening… release to send" if source == "hold" else "Listening… click the mic to send",
+                     ACCENT)
+        self.input.set_placeholder("")
+        self.input.set_hint(ICON_MIC, ERR)
+        self._resize()
+
+    def _cancel_talk(self) -> None:
+        self.recorder.stop()
+        self.input.set_hint(ICON_MIC)
+        self._welcome()
+        self._set_bug("idle")
+
+    def _on_talk_stop(self) -> None:
+        if not self.recorder.recording:
+            return
+        wav = self.recorder.stop()
+        self.input.set_hint(ICON_MIC)
+        self.input.set_placeholder(f"Try “{EXAMPLES[self.example_i % len(EXAMPLES)]}”")
+        if ears.wav_seconds(wav) < ears.MIN_SECONDS:
+            self._status(READY_SUBTITLE)
+            self._set_bug("idle")
+            self._line("Too short. Hold the key while you talk, then let go." if self.talk_source == "hold"
+                       else "Too short. Click the mic, talk, then click it again.", DIM, icon="!", icon_color=WARN)
+            self._schedule_collapse()
+            return
+        self.busy = True
+        self.thinking_since = time.time()
+        self._set_bug("thinking")
+        self._status("Transcribing…")
+        threading.Thread(target=self._transcribe, args=(wav,), daemon=True, name="toby-ears").start()
+
+    def _transcribe(self, wav: bytes) -> None:
+        """Worker thread: speech → text. Never touches widgets."""
+        try:
+            self._post("heard", ears.transcribe(self.cfg, wav))
+        except ears.EarsError as exc:
+            self._post("heard_error", str(exc))
+        except Exception:
+            log.exception("transcription failed")
+            self._post("heard_error", "Something broke while listening. Run  toby logs  to see why.")
+
+    def _on_heard(self, text: str) -> None:
+        self.busy = False
+        self.thinking_since = None
+        if not text:
+            self._status(READY_SUBTITLE)
+            self._set_bug("idle")
+            self._line("I didn't catch that. Try again?", DIM, icon="!", icon_color=WARN)
+            self._schedule_collapse()
+            return
+        self.history.append(text)
+        self.history_pos = len(self.history)
+        self._submit(text, spoken=True)
+
+    def _on_heard_error(self, message: str) -> None:
+        self.busy = False
+        self.thinking_since = None
+        self._status(READY_SUBTITLE)
+        self._line(message, WARN, icon="!", icon_color=WARN)
+        self._set_bug("error", 1.6)
+        self.speak(message)
+        self._schedule_collapse()
+
     # ================================================================ voice ===========
 
     def speak(self, text: str) -> None:
@@ -979,6 +1111,18 @@ class Overlay:
 
     # ================================================================ hotkey ==========
 
+    def _hotkey_pressed(self) -> None:
+        """(Hotkey thread.) Tap = show/hide. Hold = talk until released.
+        RegisterHotKey only reports the key going down, so we watch the key ourselves
+        (GetAsyncKeyState) to tell a tap from a hold and to notice the release."""
+        if not self.cfg.get("voice_input", True):
+            self._post("toggle")
+            return
+        vk = self.hotkey_vk
+        held = ears.wait_for_release(lambda: bool(user32.GetAsyncKeyState(vk) & 0x8000),
+                                     on_hold=lambda: self._post("talk_start", "hold"))
+        self._post("talk_stop" if held else "toggle")
+
     def _register_hotkey(self) -> None:
         """(Hotkey thread only.) Register the chosen hotkey; if another app already owns
         it, fall back to the first free choice and say so."""
@@ -988,6 +1132,7 @@ class Overlay:
         for label in order:
             mods, vk = HOTKEYS.get(label, HOTKEYS["ctrl+space"])
             if user32.RegisterHotKey(None, 1, mods | MOD_NOREPEAT, vk):
+                self.hotkey_vk = vk
                 self._post("hotkey", label, label == wanted)
                 return
         log.warning("no global hotkey available")
@@ -1002,7 +1147,7 @@ class Overlay:
         msg = wintypes.MSG()
         while user32.GetMessageW(ctypes.byref(msg), None, 0, 0) > 0:
             if msg.message == WM_HOTKEY:
-                self._post("toggle")
+                self._hotkey_pressed()
             elif msg.message == WM_REREGISTER:
                 self._register_hotkey()
 

@@ -72,11 +72,13 @@ LEGS_B = {  # second walking pose: outer and inner legs swap
 Z_SMALL = ["ZZ", ".Z", "ZZ"]
 Z_BIG = ["ZZZ", "..Z", ".Z.", "Z..", "ZZZ"]
 SPARKLE = [".*.", "***", ".*."]
+WAVE_SMALL = ["o.", ".o", ".o", "o."]  # ")" shapes: sound coming in
+WAVE_BIG = ["o.", ".o", ".o", ".o", ".o", "o."]
 
 WIDTH, HEIGHT = 22, 16  # canvas, with room for z's, dots and sparkles
 BODY_X, BODY_Y = 1, 2
 
-STATES = ("idle", "thinking", "working", "talking", "happy", "error", "sleeping")
+STATES = ("idle", "thinking", "working", "talking", "happy", "error", "sleeping", "listening")
 
 
 def _body(eyes="open", antennae="up", walk=False) -> list[str]:
@@ -97,8 +99,9 @@ def _stamp(grid: list[list[str]], sprite: list[str], x: int, y: int) -> None:
                 grid[gy][gx] = ch
 
 
-def frame(state: str, t: float) -> list[str]:
-    """The picture for `state` at time `t` seconds."""
+def frame(state: str, t: float, level: float = 0.0) -> list[str]:
+    """The picture for `state` at time `t` seconds. `level` (0..1) is how loud the
+    microphone is, used by the listening mood."""
     eyes, ant, walk, dx, dy = "open", "up", False, 0, 0
     extras: list[tuple[list[str], int, int]] = []
 
@@ -132,6 +135,14 @@ def frame(state: str, t: float) -> list[str]:
     elif state == "error":
         eyes, ant = "error", "droop"
         dx = (-1, 1)[int(t / 0.07) % 2] if t % 2 < 0.5 else 0
+    elif state == "listening":
+        ant = "up"
+        dy = -1 if level > 0.55 else 0
+        loud = level if level > 0 else (0.35 if int(t / 0.5) % 2 else 0.15)  # gentle pulse in silence
+        if loud > 0.12:
+            extras.append((WAVE_SMALL, 18, 8))
+        if loud > 0.45:
+            extras.append((WAVE_BIG, 20, 7))
     elif state == "sleeping":
         eyes, ant = "closed", "droop"
         step = int(t / 0.7) % 3

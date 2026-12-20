@@ -39,8 +39,10 @@ class InputBox(tk.Canvas):
 
     def __init__(self, parent, *, bg: str, fill: str, outline: str, focus_outline: str, fg: str,
                  hint_fg: str, insert: str, font, hint_font, height: int, radius: int, padx: int,
-                 hint: str = ""):
+                 hint: str = "", on_hint=None):
         super().__init__(parent, height=height, bg=bg, highlightthickness=0, cursor="xterm")
+        self.on_hint = on_hint
+        self.hint_color = hint_fg
         self.fill, self.outline, self.focus_outline = fill, outline, focus_outline
         self.radius, self.padx, self.hint, self.hint_font, self.hint_fg = radius, padx, hint, hint_font, hint_fg
         self.entry = tk.Entry(self, bg=fill, fg=fg, insertbackground=insert, relief="flat", bd=0,
@@ -67,11 +69,20 @@ class InputBox(tk.Canvas):
         hint_w = 0
         if self.hint:
             hint_w = tkfont.Font(font=self.hint_font).measure(self.hint) + self.padx
-            self.create_text(w - self.padx, h / 2, text=self.hint, fill=self.hint_fg, font=self.hint_font,
-                             anchor="e")
+            self.create_text(w - self.padx, h / 2, text=self.hint, fill=self.hint_color, font=self.hint_font,
+                             anchor="e", tags="hint")
+            if self.on_hint:
+                self.tag_bind("hint", "<Button-1>", lambda e: (self.on_hint(), "break")[1])
+                self.tag_bind("hint", "<Enter>", lambda e: self.configure(cursor="hand2"))
+                self.tag_bind("hint", "<Leave>", lambda e: self.configure(cursor="xterm"))
         self.create_window(self.padx, h / 2, window=self.entry, anchor="w",
                            width=max(40, w - 2 * self.padx - hint_w))
         self.show_placeholder(bool(self.placeholder.cget("text")) and not self.entry.get())
+
+    def set_hint(self, text: str, color: str | None = None) -> None:
+        """Change the icon on the right (e.g. mic → red mic while recording)."""
+        self.hint, self.hint_color = text, color or self.hint_fg
+        self._draw()
 
     def set_placeholder(self, text: str) -> None:
         self.placeholder.configure(text=text)

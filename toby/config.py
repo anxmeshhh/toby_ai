@@ -41,6 +41,9 @@ DEFAULTS = {
     # Groq's free tier allows ~200K tokens/day on gpt-oss-120b; stay safely under it.
     "daily_token_budget": 150_000,
     "hotkey": "ctrl+space",  # shows/hides the bar; see overlay.HOTKEYS for the choices
+    "voice_input": True,  # hold the hotkey to talk (Groq Whisper)
+    "stt_model": "whisper-large-v3-turbo",
+    "daily_audio_minutes": 30,  # voice-input limit per day (Groq free tier allows far more)
 }
 
 
@@ -117,7 +120,7 @@ def usage_today() -> dict:
     except (OSError, ValueError):
         u = {}
     if u.get("date") != today:
-        u = {"date": today, "tokens": 0, "calls": 0}
+        u = {"date": today, "tokens": 0, "calls": 0, "audio_seconds": 0.0}
     return u
 
 
@@ -125,6 +128,15 @@ def add_usage(tokens: int) -> dict:
     u = usage_today()
     u["tokens"] += int(tokens or 0)
     u["calls"] += 1
+    ensure_home()
+    USAGE_FILE.write_text(json.dumps(u), "utf-8")
+    return u
+
+
+def add_audio(seconds: float) -> dict:
+    """Count seconds of speech sent for transcription today."""
+    u = usage_today()
+    u["audio_seconds"] = round(u.get("audio_seconds", 0.0) + seconds, 1)
     ensure_home()
     USAGE_FILE.write_text(json.dumps(u), "utf-8")
     return u

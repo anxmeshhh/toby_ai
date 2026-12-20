@@ -46,6 +46,9 @@ In the bar, just type:
 - `find my resume` · `set a 10 minute timer for tea` · `note: call mom at 8`
 - `close notepad` · `lock my pc` · `shut down` (asks first)
 
+Or **hold the hotkey (Ctrl+Space) and just say it**, then let go. Tap the hotkey to
+show or hide the bar.
+
 | Command | What it does |
 | --- | --- |
 | `/help` | list commands |
@@ -117,10 +120,15 @@ next phase. Boxes are ticked as work lands.
 - [x] Learning doc: `docs/learn/03-solid-base.md`
 - [x] Crash safety: a supervisor restarts the bar after a crash (gives up after 3 in 2 min); `toby logs` shows the log
 
-### Phase 4: Ears (talk to Toby)
-- [ ] Push-to-talk: hold a hotkey, speak, release; the beetle shows it's listening
-- [ ] Speech-to-text: Groq Whisper (cloud, fast) or local Whisper (offline). *Your call*
-- [ ] Optional "Hey Toby" wake word (offline, off by default). *Your call*
+### Phase 4: Ears (talk to Toby) ✅ (built, needs your test)
+- [x] Push-to-talk: tap the hotkey = show/hide, **hold** it = talk, release = send; or click the mic in the input
+- [x] The beetle listens (sound waves follow your voice), live level meter, "Listening… release to send"
+- [x] Speech-to-text with Groq Whisper (`whisper-large-v3-turbo`); you chose cloud. Your words appear in quotes and run like typed text
+- [x] Trust: mic only on while held, nothing saved to disk, daily voice limit (30 min), clear messages for no mic / too short / didn't catch that
+- [x] Voice input on/off in `/settings`; Esc cancels while listening
+- [x] Learning doc: `docs/learn/04-ears.md`
+- [ ] You try it: hold the hotkey and say "open spotify"
+- Skipped by choice: "Hey Toby" wake word (push-to-talk only)
 
 ### Phase 5: Memory
 - [ ] "Remember that…": facts about you, saved locally (SQLite)

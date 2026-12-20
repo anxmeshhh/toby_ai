@@ -125,7 +125,10 @@ def step_brain(cfg: dict) -> None:
 def step_voice(cfg: dict) -> None:
     from .voice import Voice
 
-    _screen(4, "talking", "Should I talk?")
+    _screen(4, "talking", "Let's talk")
+    _say(Text.assemble(("You can talk to me: ", "grey70"), ("hold Ctrl+Space, speak, let go", "white"),
+                       (". The mic is only on while you hold the key,\nand the recording goes to Groq to "
+                        "become text (it needs the AI key).", "grey70")), "")
     _say("I always reply in text. I can also say my replies out loud with a Windows voice.", "")
     cfg["voice"] = _yes("Speak replies out loud?", cfg["voice"])
     if not cfg["voice"]:

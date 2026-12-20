@@ -10,7 +10,7 @@ import time
 
 import pytest
 
-from toby import core, overlay
+from toby import core, ears, overlay
 from toby.widgets import Chip
 
 
@@ -330,3 +330,100 @@ def test_saved_position_off_screen_is_ignored(ov, monkeypatch):
     o.WINDOW_FILE.write_text('{"x": 100, "y": 300}')
     ov._place()
     assert (ov.x, ov.y) == (100, 300)
+
+
+# ---- talking -------------------------------------------------------------------------
+
+class FakeRecorder:
+    def __init__(self, seconds=1.5, fail=None):
+        self.recording, self.level, self._seconds, self.fail = False, 0.0, seconds, fail
+
+    @property
+    def seconds(self):
+        return self._seconds if self.recording else 0.0
+
+    def start(self):
+        if self.fail:
+            raise ears.EarsError(self.fail)
+        self.recording, self.level = True, 0.6
+
+    def stop(self):
+        self.recording, self.level = False, 0.0
+        return ears.to_wav(b"\x00\x00" * int(self._seconds * ears.RATE))
+
+
+@pytest.fixture
+def talk(ov, monkeypatch):
+    heard = {"text": "open spotify", "error": None}
+
+    def fake_transcribe(cfg, wav):
+        if heard["error"]:
+            raise ears.EarsError(heard["error"])
+        return heard["text"]
+
+    monkeypatch.setattr(overlay.ears, "transcribe", fake_transcribe)
+    ov.recorder = FakeRecorder()
+    return heard
+
+
+def test_hold_to_talk_runs_the_request(ov, talk, pc):
+    ov._on_talk_start("hold")
+    assert ov.bug_state == "listening" and "release to send" in ov.subtitle.cget("text")
+    ov._draw_bug()
+    ov._draw_scanner()  # level meter
+    ov._on_talk_stop()
+    assert wait_until(ov, lambda: not ov.busy and ov.typing is None)
+    shown = texts(ov)
+    assert "“open spotify”" in shown and "Opening Spotify." in shown
+    assert ov.history[-1] == "open spotify"
+
+
+def test_mic_button_toggles(ov, talk):
+    ov._mic_clicked()
+    assert ov.recorder.recording and "click the mic" in ov.subtitle.cget("text")
+    ov._mic_clicked()
+    assert not ov.recorder.recording
+    assert wait_until(ov, lambda: not ov.busy)
+
+
+def test_too_short_recording(ov, talk):
+    ov.recorder = FakeRecorder(seconds=0.1)
+    ov._on_talk_start("hold")
+    ov._on_talk_stop()
+    assert "Too short" in texts(ov) and not ov.busy
+
+
+def test_nothing_heard(ov, talk):
+    talk["text"] = ""
+    ov._on_talk_start("hold")
+    ov._on_talk_stop()
+    assert wait_until(ov, lambda: not ov.busy)
+    assert "didn't catch that" in texts(ov)
+
+
+def test_transcription_error_is_shown_and_spoken(ov, talk):
+    talk["error"] = "I can't reach Groq to understand speech."
+    ov._on_talk_start("hold")
+    ov._on_talk_stop()
+    assert wait_until(ov, lambda: not ov.busy)
+    assert "can't reach Groq" in texts(ov) and "can't reach Groq" in ov.spoken[-1]
+
+
+def test_no_microphone_message(ov):
+    ov.recorder = FakeRecorder(fail="I can't use a microphone.")
+    ov._on_talk_start("hold")
+    assert "microphone" in texts(ov) and not ov.recorder.recording
+
+
+def test_escape_cancels_listening(ov, talk):
+    ov._on_talk_start("click")
+    ov._on_escape()
+    assert not ov.recorder.recording and not ov.busy
+    assert ov.subtitle.cget("text") == overlay.READY_SUBTITLE
+
+
+def test_voice_input_can_be_turned_off(ov, talk):
+    ov._toggle_voice_input()
+    assert ov.cfg["voice_input"] is False
+    ov._on_talk_start("hold")
+    assert not ov.recorder.recording
