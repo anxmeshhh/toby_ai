@@ -713,7 +713,7 @@ class Overlay:
         threading.Thread(target=self._start_voice, daemon=True, name="toby-voice-init").start()
         threading.Thread(target=tools.app_index, daemon=True, name="toby-apps").start()
         threading.Thread(target=self._hotkey_thread, daemon=True, name="toby-hotkey").start()
-        config.write_pid()  # tells `toby start` we're up
+        config.READY_FILE.write_text("ready")  # tells `toby start` the bar is up
         self.root.after(30, self._drain)
         self.root.after(40, self._tick)
         self.root.after(350, self._watch_files)
@@ -722,6 +722,8 @@ class Overlay:
 
 
 def run() -> int:
+    """The bar process. Started by the supervisor (supervisor.py), which owns toby.pid
+    and restarts this if it crashes. Exit code 0 means "went to sleep on purpose"."""
     config.ensure_home()
     logging.basicConfig(filename=config.LOG_FILE, level=logging.INFO,
                         format="%(asctime)s %(levelname)s %(threadName)s %(message)s")
@@ -729,18 +731,12 @@ def run() -> int:
     sys.excepthook = lambda *exc: log.critical("crash", exc_info=exc)
     threading.excepthook = lambda a: log.error("thread %s crashed", a.thread, exc_info=(a.exc_type, a.exc_value,
                                                                                          a.exc_traceback))
-    if config.running_pid():
-        log.info("already running; not starting a second bar")
-        return 1
-    config.STOP_FILE.unlink(missing_ok=True)
-    config.SHOW_FILE.unlink(missing_ok=True)
-    log.info("starting")
+    log.info("bar starting")
     overlay = Overlay(config.load())
     try:
         overlay.run()
     finally:
         if overlay.voice:
             overlay.voice.wait(3)
-        config.clear_pid()
-        log.info("stopped")
+        log.info("bar stopped")
     return 0

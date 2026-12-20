@@ -2,9 +2,10 @@
 
 Everything lives in %USERPROFILE%\\.toby (outside the repo, so your API key is never committed):
   config.json  settings (Groq key, model, voice)
-  toby.pid     id of the running Toby process, so `toby stop` / `toby status` can find it
+  toby.pid     id of the running Toby (the supervisor), so `toby stop` / `toby status` can find it
   stop.signal  created by `toby stop`; the running Toby sees it and goes to sleep
   show.signal  created by `toby start` when Toby is already running: pops the bar up
+  bar.ready    written by the bar once its window is up (so `toby start` knows)
   window.json  where you last dragged the on-screen bar
   toby.log     what the on-screen bar did (it has no console to print errors to)
   usage.json   AI tokens used today (Toby stops calling the AI past the daily budget)
@@ -25,6 +26,7 @@ CONFIG_FILE = HOME / "config.json"
 PID_FILE = HOME / "toby.pid"
 STOP_FILE = HOME / "stop.signal"
 SHOW_FILE = HOME / "show.signal"
+READY_FILE = HOME / "bar.ready"
 LOG_FILE = HOME / "toby.log"
 USAGE_FILE = HOME / "usage.json"
 NOTES_FILE = HOME / "notes.md"

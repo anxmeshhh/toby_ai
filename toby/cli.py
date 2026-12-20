@@ -6,6 +6,7 @@ everything else happens in the floating bar on your screen.
   toby status       awake or asleep? tokens used today?
   toby setup        API key, your name, voice
   toby autostart on|off|status   wake Toby when you log in to Windows
+  toby logs         what Toby has been doing (and why it failed, if it did)
 """
 
 from __future__ import annotations
@@ -100,15 +101,17 @@ def cmd_start(args) -> int:
 
 
 def _start_overlay() -> tuple[str, str]:
+    """Launch the supervisor, then wait until its bar says it's ready."""
+    config.READY_FILE.unlink(missing_ok=True)
     proc = launch_overlay()
-    deadline = time.time() + 15
+    deadline = time.time() + 20
     while time.time() < deadline:
-        if config.running_pid() == proc.pid:
+        if config.READY_FILE.exists() and config.running_pid() == proc.pid:
             return "ok", f"floating bar · pid {proc.pid}"
         if proc.poll() is not None:
-            return "fail", f"the bar exited (code {proc.returncode})"
+            return "fail", f"Toby exited (code {proc.returncode})"
         time.sleep(0.1)
-    return "fail", "the bar didn't come up in 15s"
+    return "fail", "the bar didn't come up in 20s"
 
 
 def cmd_stop(_args) -> int:
@@ -128,7 +131,9 @@ def cmd_stop(_args) -> int:
             time.sleep(0.1)
         if psutil.pid_exists(pid) and config.running_pid() == pid:
             try:
-                psutil.Process(pid).terminate()
+                proc = psutil.Process(pid)
+                for p in [*proc.children(recursive=True), proc]:  # the bar, then the supervisor
+                    p.terminate()
             except psutil.Error:
                 pass
             config.PID_FILE.unlink(missing_ok=True)
@@ -234,9 +239,43 @@ def cmd_autostart(args) -> int:
 
 
 def cmd_overlay(_args) -> int:
+    from .supervisor import run
+
+    return run()
+
+
+def cmd_bar(_args) -> int:
     from .overlay import run
 
     return run()
+
+
+def cmd_logs(args) -> int:
+    from rich.text import Text
+
+    styles = {"ERROR": "#ff5f5f", "CRITICAL": "bold #ff5f5f", "WARNING": "#ffaf5f"}
+
+    def show(line: str) -> None:
+        level = next((lv for lv in styles if f" {lv} " in line), None)
+        ui.console.print(Text(line, style=styles.get(level, "grey70")), soft_wrap=True)
+
+    if not config.LOG_FILE.exists():
+        ui.info("No log yet. It appears after the first `toby start`.")
+        return 0
+    lines = config.LOG_FILE.read_text("utf-8", "replace").splitlines()
+    for line in lines[-args.lines:]:
+        show(line)
+    if args.follow:
+        ui.info("following… Ctrl+C to stop")
+        with config.LOG_FILE.open(encoding="utf-8", errors="replace") as f:
+            f.seek(0, 2)
+            while True:
+                line = f.readline()
+                if line:
+                    show(line.rstrip("\n"))
+                else:
+                    time.sleep(0.3)
+    return 0
 
 
 def cmd_help(parser) -> int:
@@ -245,7 +284,8 @@ def cmd_help(parser) -> int:
                       ("toby stop", "put Toby to sleep"),
                       ("toby status", "awake or asleep?"),
                       ("toby setup", "API key, your name, voice"),
-                      ("toby autostart on", "wake up when you log in to Windows")):
+                      ("toby autostart on", "wake up when you log in to Windows"),
+                      ("toby logs", "what Toby has been doing")):
         scene.line(f"{cmd:<18} {what}", "grey70")
     ui.console.print(scene)
     return 0
@@ -265,7 +305,12 @@ def main(argv: list[str] | None = None) -> int:
     p = sub.add_parser("autostart", help="wake Toby at Windows login")
     p.add_argument("state", choices=["on", "off", "status"])
     p.set_defaults(fn=cmd_autostart)
-    sub.add_parser("overlay", help=argparse.SUPPRESS).set_defaults(fn=cmd_overlay)  # the bar itself
+    p = sub.add_parser("logs", help="show what Toby has been doing")
+    p.add_argument("-n", "--lines", type=int, default=30, help="how many lines (default 30)")
+    p.add_argument("-f", "--follow", action="store_true", help="keep showing new lines")
+    p.set_defaults(fn=cmd_logs)
+    sub.add_parser("overlay", help=argparse.SUPPRESS).set_defaults(fn=cmd_overlay)  # supervisor
+    sub.add_parser("bar", help=argparse.SUPPRESS).set_defaults(fn=cmd_bar)  # the window itself
 
     args = parser.parse_args(argv)
     if not getattr(args, "fn", None):

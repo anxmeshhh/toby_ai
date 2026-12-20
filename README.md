@@ -16,6 +16,7 @@ toby stop      put Toby to sleep (from any terminal)
 toby status    awake or asleep? tokens used today?
 toby setup     Groq API key, your name, voice
 toby autostart on | off | status   wake Toby when you log in to Windows
+toby logs      what Toby has been doing (-f to follow, -n 100 for more)
 ```
 
 ## Install
@@ -71,6 +72,7 @@ In the bar, just type:
 | --- | --- |
 | `toby/cli.py` | the `toby` command: start, stop, status, setup, autostart |
 | `toby/overlay.py` | the floating bar on screen (tkinter), hotkey, animations |
+| `toby/supervisor.py` | keeps the bar alive: restarts it if it crashes |
 | `toby/core.py` | the assistant: simple commands, tools, asking before risky ones |
 | `toby/bug.py` | the pixel beetle and its moods |
 | `toby/brain.py` | Groq AI and the tool-calling loop |
@@ -109,7 +111,7 @@ next phase. Boxes are ticked as work lands.
 - [x] Automated tests (pytest): core, brain with a fake Groq, tools, beetle frames, hidden bar
 - [ ] Settings inside the bar (`/settings`: name, voice, mute, model)
 - [ ] Clearer error messages
-- [ ] Crash safety: the bar restarts itself after an error; `toby logs` shows the log
+- [x] Crash safety: a supervisor restarts the bar after a crash (gives up after 3 in 2 min); `toby logs` shows the log
 
 ### Phase 4: Ears (talk to Toby)
 - [ ] Push-to-talk: hold a hotkey, speak, release; the beetle shows it's listening
