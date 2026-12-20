@@ -1,0 +1,106 @@
+"""The assistant itself, without any display.
+
+`Assistant.handle(text)` takes one request and returns Toby's reply. It runs on a
+worker thread, so the window stays smooth while Toby waits on the network.
+Anything the user should *see* goes through `events`, an object the on-screen bar
+provides:
+
+    events.thinking(on)                 the AI is working
+    events.waiting(seconds, why)        e.g. rate-limit pause
+    events.action_start(desc) -> id     a tool started (spinner line)
+    events.action_end(id, ok, note)     ...and finished (✓ / ✗)
+    events.confirm(question) -> bool    ask before something risky (blocks)
+
+Keeping the brain separate from the display is what let Toby move from the terminal
+to the floating bar without rewriting how it thinks.
+"""
+
+from __future__ import annotations
+
+import datetime as dt
+import re
+
+from . import config, tools
+from .brain import Brain, BrainError
+
+
+def greeting(cfg: dict) -> str:
+    hour = dt.datetime.now().hour
+    part = "morning" if 5 <= hour < 12 else "afternoon" if hour < 17 else "evening" if hour < 22 else "night"
+    name = config.user_name(cfg)
+    return f"Good {part}{', ' + name if name else ''}. Toby is online."
+
+
+class Assistant:
+    def __init__(self, cfg: dict, events):
+        self.cfg = cfg
+        self.events = events
+        self.brain = Brain(cfg, self.run_tool, events)
+
+    def handle(self, text: str) -> tuple[str, bool]:
+        """Returns (reply, ok). ok is False when something went wrong."""
+        try:
+            return self.quick_intent(text) or self.brain.ask(text), True
+        except BrainError as exc:
+            return str(exc), False
+
+    # ---- simple commands, no AI ---------------------------------------------------
+
+    def quick_intent(self, text: str) -> str | None:
+        """Common commands handled locally: instant, and they cost no AI tokens.
+        Returns None to let the AI handle it."""
+        t = text.lower().strip().rstrip(".!?")
+        t = re.sub(r"^(hey |ok )?toby[, ]*", "", t)
+        t = re.sub(r"^(please |can you |could you )", "", t)
+
+        if t in ("time", "what time is it", "what's the time", "whats the time"):
+            return f"It's {dt.datetime.now():%I:%M %p}.".replace(" 0", " ")
+        if t in ("date", "what's the date", "whats the date", "what day is it", "today's date"):
+            return f"Today is {dt.datetime.now():%A, %d %B %Y}."
+        if t in ("lock", "lock screen", "lock the pc", "lock my pc", "lock the laptop", "lock my laptop"):
+            self.run_tool("power", {"action": "lock"})
+            return "Locked."
+
+        m = re.fullmatch(r"(?:open|launch|start)\s+(.+)", t)
+        if not m:
+            return None
+        target = m.group(1).strip()
+        if target in tools.SITES or re.fullmatch(r"[\w-]+(\.[\w-]+)+(/\S*)?", target):
+            result = self.run_tool("open_web", {"url": target})
+            return None if result.startswith("error") else f"Opening {target}."
+        if tools.known_folder(target):
+            result = self.run_tool("open_path", {"path": target})
+            return None if result.startswith("error") else f"Opening {target}."
+        found = tools.find_app(target, min_score=85)  # strict: only confident matches
+        if found:
+            self.run_tool("open_app", {"name": target})
+            return f"Opening {found[0]}."
+        return None
+
+    # ---- running one tool -----------------------------------------------------------
+
+    def run_tool(self, name: str, args: dict) -> str:
+        """Run one tool: ask first if it's risky, and report progress to the display."""
+        spec = tools.TOOLS.get(name)
+        if not spec:
+            return f"error: there is no tool called {name}"
+        args = tools.clean_args(name, args)
+        desc = spec["describe"](args)
+        needs_ok = spec["confirm"](args) if callable(spec["confirm"]) else spec["confirm"]
+        if needs_ok and not self.events.confirm(f"Toby wants to: {desc}. Allow?"):
+            return "error: the user declined. Do not try again unless they ask."
+
+        action = self.events.action_start(desc)
+        try:
+            result = str(spec["fn"](**args))
+        except tools.ToolError as exc:
+            self.events.action_end(action, False, str(exc))
+            return f"error: {exc}"
+        except (TypeError, ValueError) as exc:
+            self.events.action_end(action, False, "bad arguments")
+            return f"error: bad arguments ({exc})"
+        except Exception as exc:  # a tool crashed: report it instead of killing Toby
+            self.events.action_end(action, False, str(exc) or exc.__class__.__name__)
+            return f"error: {exc}"
+        self.events.action_end(action, True, "")
+        return result

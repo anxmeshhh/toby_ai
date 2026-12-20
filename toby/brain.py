@@ -18,7 +18,9 @@ import json
 
 import groq
 
-from . import config, tools, ui
+import time
+
+from . import config, tools
 
 SYSTEM = """You are Toby, a personal assistant running in a terminal on the user's Windows laptop, in the spirit of JARVIS: calm, capable, lightly witty, never wordy.
 - Replies are shown in the terminal AND read aloud: 1-3 short sentences, plain text, no markdown, no lists, no emoji.
@@ -37,10 +39,14 @@ class BrainError(Exception):
 
 
 class Brain:
-    def __init__(self, cfg: dict, run_tool):
+    """`events` is whatever shows Toby on screen. The brain only calls
+    events.thinking(True/False) and events.waiting(seconds, why), never draws itself."""
+
+    def __init__(self, cfg: dict, run_tool, events):
         self.cfg = cfg
         self.model = cfg["model"]
-        self.run_tool = run_tool  # session's function: (name, args) -> result text
+        self.run_tool = run_tool  # assistant's function: (name, args) -> result text
+        self.events = events
         key = config.api_key(cfg)
         self.client = groq.Groq(api_key=key, timeout=40, max_retries=1) if key else None
         self.history: list[dict] = []
@@ -108,13 +114,17 @@ class Brain:
 
         for attempt in range(2):
             try:
-                with ui.thinking():
+                self.events.thinking(True)
+                try:
                     resp = self.client.chat.completions.create(**kwargs)
+                finally:
+                    self.events.thinking(False)
                 break
             except groq.RateLimitError as exc:
                 wait = _retry_after(exc)
                 if attempt == 0 and wait <= 30:
-                    ui.countdown(wait, "Groq rate limit, retrying")
+                    self.events.waiting(wait, "Groq rate limit, retrying")
+                    time.sleep(wait)
                     continue
                 raise BrainError("Groq's rate limit is maxed out right now. Give it a minute.") from None
             except groq.AuthenticationError:

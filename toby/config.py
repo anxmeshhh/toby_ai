@@ -3,7 +3,10 @@
 Everything lives in %USERPROFILE%\\.toby (outside the repo, so your API key is never committed):
   config.json  settings (Groq key, model, voice)
   toby.pid     id of the running Toby process, so `toby stop` / `toby status` can find it
-  stop.signal  created by `toby stop`; the running Toby sees it and shuts down
+  stop.signal  created by `toby stop`; the running Toby sees it and goes to sleep
+  show.signal  created by `toby start` when Toby is already running: pops the bar up
+  window.json  where you last dragged the on-screen bar
+  toby.log     what the on-screen bar did (it has no console to print errors to)
   usage.json   AI tokens used today (Toby stops calling the AI past the daily budget)
   notes.md     notes you ask Toby to take
 """
@@ -21,6 +24,8 @@ HOME = Path(os.environ.get("TOBY_HOME", Path.home() / ".toby"))
 CONFIG_FILE = HOME / "config.json"
 PID_FILE = HOME / "toby.pid"
 STOP_FILE = HOME / "stop.signal"
+SHOW_FILE = HOME / "show.signal"
+LOG_FILE = HOME / "toby.log"
 USAGE_FILE = HOME / "usage.json"
 NOTES_FILE = HOME / "notes.md"
 

@@ -1,17 +1,21 @@
 # Toby
 
-A JARVIS-style assistant that lives in your Windows terminal. You start it with a
-command, talk to it in plain English, and it does things on your PC: opens apps and
-sites, finds files, reports battery and memory, controls volume and media, sets
-timers, takes notes, locks or shuts down the machine. It answers in text and speaks
-with the built-in Windows voice.
+A JARVIS-style assistant for Windows. You wake it from the terminal, and it moves
+onto your screen as a floating bar with a little pixel beetle. Talk to it in plain
+English and it does things on your PC: opens apps and sites, finds files, reports
+battery and memory, controls volume and media, sets timers, takes notes, locks or
+shuts down the machine. It answers in text and speaks with the built-in Windows voice.
+
+The terminal is only for `toby start` and `toby stop`. Everything else happens on
+screen: **Ctrl+Space** shows or hides the bar, **Esc** hides it, drag the beetle to
+move it, right-click the beetle for a menu.
 
 ```
-toby start     boot Toby in this terminal
-toby stop      shut it down (from any terminal)
-toby status    running? tokens used today?
+toby start     wake Toby: checks in the terminal, then it moves on screen
+toby stop      put Toby to sleep (from any terminal)
+toby status    awake or asleep? tokens used today?
 toby setup     Groq API key, your name, voice
-toby autostart on | off | status   start Toby when you log in to Windows
+toby autostart on | off | status   wake Toby when you log in to Windows
 ```
 
 ## Install
@@ -30,7 +34,7 @@ take effect the next time you run `toby start`.
 
 ## Using it
 
-Inside Toby, just type:
+In the bar, just type:
 
 - `open chrome` · `open spotify` · `open downloads` · `open github.com`
 - `play lofi beats on youtube` · `search wikipedia for black holes`
@@ -46,14 +50,13 @@ Inside Toby, just type:
 | `/clear` | forget the conversation |
 | `/usage` | AI tokens used today |
 | `/status` | battery, CPU, memory |
-| `exit` | shut Toby down |
-
-Ctrl+C while Toby is thinking cancels that request. Ctrl+C at the prompt exits.
+| `/hide` or Esc | hide the bar (Ctrl+Space brings it back) |
+| `/quit` | put Toby to sleep |
 
 ## Safety
 
 - Shutdown, restart, sleep, sign out, running PowerShell, and opening `.exe`/script
-  files always ask **y/N** first.
+  files always ask first in the bar (Enter = Allow, Esc = Deny).
 - Closing an app is graceful: it gets the chance to ask you to save.
 - System processes (explorer, csrss, ...) are never closed.
 - The daily AI token budget (150K, under Groq's free 200K/day) is enforced. Past it,
@@ -64,10 +67,12 @@ Ctrl+C while Toby is thinking cancels that request. Ctrl+C at the prompt exits.
 | Path | What |
 | --- | --- |
 | `toby/cli.py` | the `toby` command: start, stop, status, setup, autostart |
-| `toby/session.py` | the life cycle: boot → listen → understand → act → respond → shutdown |
+| `toby/overlay.py` | the floating bar on screen (tkinter), hotkey, animations |
+| `toby/core.py` | the assistant: simple commands, tools, asking before risky ones |
+| `toby/bug.py` | the pixel beetle and its moods |
 | `toby/brain.py` | Groq AI and the tool-calling loop |
 | `toby/tools.py` | what Toby can do on the PC |
-| `toby/ui.py` | terminal animations (rich) |
+| `toby/ui.py` | the terminal scenes for start/stop/status (rich) |
 | `toby/voice.py` | Windows speech (SAPI) on a background thread |
 | `toby/config.py` | settings and state in `%USERPROFILE%\.toby` |
 | `docs/learn/` | how it all works, step by step |
@@ -77,7 +82,8 @@ the repo, so they are never committed.
 
 ## Roadmap
 
-- [x] **Phase 1, foundation:** terminal life cycle, boot animation, Groq brain with tools, voice, start/stop/status, autostart
+- [x] **Phase 1, foundation:** life cycle, Groq brain with tools, voice, start/stop/status, autostart
+- [x] **Phase 1.5, on screen:** floating bar, pixel beetle mascot, Ctrl+Space hotkey
 - [ ] **Phase 2, ears:** speech-to-text (hold a key and talk, then "Hey Toby")
 - [ ] **Phase 3, memory:** remember facts about you between sessions
 - [ ] **Phase 4, more skills:** weather, screenshots + vision, clipboard, window control, email/calendar
