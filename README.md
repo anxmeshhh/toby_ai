@@ -108,10 +108,11 @@ next phase. Boxes are ticked as work lands.
 - [ ] You try it: typing, actions, Allow/Deny, hotkey, start/stop
 - [ ] Fix whatever that turns up
 
-### Phase 3: Solid base
+### Phase 3: Solid base ✅
 - [x] Automated tests (pytest): core, brain with a fake Groq, tools, beetle frames, hidden bar
 - [x] Settings inside the bar (`/settings` or right-click the beetle): name, voice on/off, which voice, speed, model, daily token budget
 - [x] Clearer error messages: Groq timeouts, outages, unavailable models, too-long requests; Windows permission, missing file, no app for a file type
+- [x] Learning doc: `docs/learn/03-solid-base.md`
 - [x] Crash safety: a supervisor restarts the bar after a crash (gives up after 3 in 2 min); `toby logs` shows the log
 
 ### Phase 4: Ears (talk to Toby)
