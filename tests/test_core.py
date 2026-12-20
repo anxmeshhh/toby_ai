@@ -104,3 +104,15 @@ def test_unknown_tool(cfg, events):
 
 def test_greeting_uses_name(cfg):
     assert "Tester" in core.greeting(cfg)
+
+
+@pytest.mark.parametrize("exc, words", [
+    (PermissionError("denied"), "admin rights"),
+    (FileNotFoundError(2, "nope", "C:/x.txt"), "couldn't find C:/x.txt"),
+    (TimeoutError(), "took too long"),
+    (OSError(22, "x", None, 1155), "no app is set up"),
+    (OSError(22, "x", None, 1223), "cancelled"),
+    (RuntimeError("plain"), "plain"),
+])
+def test_friendly_errors(exc, words):
+    assert words in core.friendly(exc)

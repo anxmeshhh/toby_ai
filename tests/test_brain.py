@@ -167,3 +167,17 @@ def test_no_key(cfg, events):
     cfg["groq_api_key"] = ""
     with pytest.raises(brain.BrainError, match="toby setup"):
         brain.Brain(cfg, lambda n, a: "", events).ask("x")
+
+
+@pytest.mark.parametrize("error, words", [
+    (lambda: groq.APITimeoutError(request=httpx.Request("POST", "https://x")), "too long"),
+    (lambda: status_error(groq.InternalServerError, 503), "having trouble"),
+    (lambda: status_error(groq.NotFoundError, 404), "/settings"),
+    (lambda: status_error(groq.PermissionDeniedError, 403), "/settings"),
+    (lambda: status_error(groq.BadRequestError, 400, "context_length_exceeded"), "cleared our conversation"),
+])
+def test_clear_error_messages(make, error, words):
+    b = make(answer("earlier"), error())
+    b.ask("first")
+    with pytest.raises(brain.BrainError, match=words):
+        b.ask("second")

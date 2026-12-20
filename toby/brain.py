@@ -129,12 +129,24 @@ class Brain:
                 raise BrainError("Groq's rate limit is maxed out right now. Give it a minute.") from None
             except groq.AuthenticationError:
                 raise BrainError("My Groq API key was rejected. Run toby setup to fix it.") from None
+            except groq.APITimeoutError:  # (a kind of connection error, so it comes first)
+                raise BrainError("Groq took too long to answer. Try again in a moment.") from None
             except groq.APIConnectionError:
                 raise BrainError("I can't reach Groq. Check the internet connection.") from None
             except groq.BadRequestError as exc:
                 if attempt == 0 and "tool_use_failed" in str(exc):
                     continue  # the model wrote a malformed tool call; one retry usually fixes it
+                if "context_length" in str(exc) or "too large" in str(exc).lower():
+                    self.history.clear()  # start fresh so the next request fits
+                    raise BrainError("That was too much for me to read at once. I cleared our "
+                                     "conversation; try again.") from None
                 raise BrainError("Groq didn't accept that request. Try rephrasing.") from None
+            except groq.NotFoundError:
+                raise BrainError(f"The model {self.model} isn't available. Pick another one in /settings.") from None
+            except groq.PermissionDeniedError:
+                raise BrainError(f"Your Groq key can't use {self.model}. Pick another model in /settings.") from None
+            except groq.InternalServerError:
+                raise BrainError("Groq is having trouble right now. Try again in a minute.") from None
             except groq.APIStatusError as exc:
                 raise BrainError(f"Groq returned an error ({exc.status_code}). Try again shortly.") from None
         else:

@@ -18,10 +18,30 @@ to the floating bar without rewriting how it thinks.
 from __future__ import annotations
 
 import datetime as dt
+import logging
 import re
+import subprocess
 
 from . import config, tools
 from .brain import Brain, BrainError
+
+log = logging.getLogger("toby")
+
+
+def friendly(exc: BaseException) -> str:
+    """Turn a Python/Windows error into a short reason a person understands."""
+    winerror = getattr(exc, "winerror", None)
+    if winerror == 1223:
+        return "cancelled"
+    if winerror == 1155:
+        return "no app is set up to open that kind of file"
+    if isinstance(exc, PermissionError) or winerror == 5:
+        return "Windows didn't allow that (it may need admin rights)"
+    if isinstance(exc, FileNotFoundError):
+        return f"couldn't find {exc.filename}" if exc.filename else "couldn't find that"
+    if isinstance(exc, (subprocess.TimeoutExpired, TimeoutError)):
+        return "took too long, so I stopped it"
+    return str(exc) or exc.__class__.__name__
 
 
 def greeting(cfg: dict) -> str:
@@ -100,7 +120,9 @@ class Assistant:
             self.events.action_end(action, False, "bad arguments")
             return f"error: bad arguments ({exc})"
         except Exception as exc:  # a tool crashed: report it instead of killing Toby
-            self.events.action_end(action, False, str(exc) or exc.__class__.__name__)
-            return f"error: {exc}"
+            reason = friendly(exc)
+            log.warning("tool %s failed: %s", name, reason, exc_info=True)
+            self.events.action_end(action, False, reason)
+            return f"error: {reason}"
         self.events.action_end(action, True, "")
         return result

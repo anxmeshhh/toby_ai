@@ -620,7 +620,7 @@ class Overlay:
             reply, ok = self.assistant.handle(text)
         except Exception as exc:
             log.exception("request failed")
-            reply, ok = f"Something went wrong: {exc}", False
+            reply, ok = "Something broke on my side. Run  toby logs  in a terminal to see why.", False
         self._post("reply", reply, ok)
 
     # ============================================ events (called from worker thread) ==

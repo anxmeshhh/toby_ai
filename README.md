@@ -111,7 +111,7 @@ next phase. Boxes are ticked as work lands.
 ### Phase 3: Solid base
 - [x] Automated tests (pytest): core, brain with a fake Groq, tools, beetle frames, hidden bar
 - [x] Settings inside the bar (`/settings` or right-click the beetle): name, voice on/off, which voice, speed, model, daily token budget
-- [ ] Clearer error messages
+- [x] Clearer error messages: Groq timeouts, outages, unavailable models, too-long requests; Windows permission, missing file, no app for a file type
 - [x] Crash safety: a supervisor restarts the bar after a crash (gives up after 3 in 2 min); `toby logs` shows the log
 
 ### Phase 4: Ears (talk to Toby)
