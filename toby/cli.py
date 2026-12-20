@@ -237,6 +237,12 @@ def cmd_bar(_args) -> int:
     return run()
 
 
+def cmd_doctor(_args) -> int:
+    from . import doctor
+
+    return doctor.run(config.load())
+
+
 def cmd_logs(args) -> int:
     from rich.text import Text
 
@@ -272,7 +278,8 @@ def cmd_help(parser) -> int:
                       ("toby status", "awake or asleep?"),
                       ("toby setup", "guided setup: name, AI key, voice, startup"),
                       ("toby autostart on", "wake up when you log in to Windows"),
-                      ("toby logs", "what Toby has been doing")):
+                      ("toby logs", "what Toby has been doing"),
+                      ("toby doctor", "check everything, with fixes")):
         scene.line(f"{cmd:<18} {what}", "grey70")
     ui.console.print(scene)
     return 0
@@ -292,6 +299,7 @@ def main(argv: list[str] | None = None) -> int:
     p = sub.add_parser("autostart", help="wake Toby at Windows login")
     p.add_argument("state", choices=["on", "off", "status"])
     p.set_defaults(fn=cmd_autostart)
+    sub.add_parser("doctor", help="check everything and say how to fix problems").set_defaults(fn=cmd_doctor)
     p = sub.add_parser("logs", help="show what Toby has been doing")
     p.add_argument("-n", "--lines", type=int, default=30, help="how many lines (default 30)")
     p.add_argument("-f", "--follow", action="store_true", help="keep showing new lines")
