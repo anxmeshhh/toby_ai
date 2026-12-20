@@ -1,0 +1,169 @@
+"""The brain's tool-calling loop, against a fake Groq client (no network, no tokens)."""
+
+from types import SimpleNamespace as NS
+
+import groq
+import httpx
+import pytest
+
+from toby import brain, config
+
+
+def tool_call(name, args="{}", cid="c1"):
+    return NS(id=cid, type="function", function=NS(name=name, arguments=args))
+
+
+def answer(content="", calls=None, tokens=100):
+    return NS(choices=[NS(message=NS(content=content, tool_calls=calls))], usage=NS(total_tokens=tokens))
+
+
+class FakeGroq:
+    """Plays back scripted responses (or raises scripted errors) and records requests."""
+
+    def __init__(self, *script):
+        self.script = list(script)
+        self.requests = []
+        self.chat = NS(completions=NS(create=self.create))
+
+    def create(self, **kwargs):
+        self.requests.append(kwargs)
+        item = self.script.pop(0)
+        if isinstance(item, Exception):
+            raise item
+        return item
+
+
+def status_error(cls, code, body="", headers=None):
+    req = httpx.Request("POST", "https://api.groq.com/x")
+    resp = httpx.Response(code, request=req, headers=headers or {}, text=body)
+    return cls(body or "error", response=resp, body=None)
+
+
+@pytest.fixture
+def make(cfg, events):
+    def _make(*script, run_tool=None):
+        ran = []
+
+        def default_run(name, args):
+            ran.append((name, args))
+            return f"{name} ok"
+
+        b = brain.Brain(cfg, run_tool or default_run, events)
+        b.client = FakeGroq(*script)
+        b.ran = ran
+        return b
+
+    return _make
+
+
+def test_plain_answer(make, events):
+    b = make(answer("Hello there."))
+    assert b.ask("hi") == "Hello there."
+    assert events.kinds() == ["thinking", "thinking"]
+    assert [m["role"] for m in b.history] == ["user", "assistant"]
+
+
+def test_tool_round_trip(make):
+    b = make(answer(calls=[tool_call("system_status"), tool_call("notes", '{"action": "read"}', "c2")]),
+             answer("All good."))
+    assert b.ask("status and notes") == "All good."
+    assert b.ran == [("system_status", {}), ("notes", {"action": "read"})]
+    assert [m["role"] for m in b.history] == ["user", "assistant", "tool", "tool", "assistant"]
+    second = b.client.requests[1]["messages"]
+    assert [m["role"] for m in second] == ["system", "user", "assistant", "tool", "tool"]
+
+
+def test_bad_tool_arguments_become_empty(make):
+    b = make(answer(calls=[tool_call("system_status", "{not json")]), answer("ok"))
+    b.ask("x")
+    assert b.ran == [("system_status", {})]
+
+
+def test_tool_output_is_capped(make):
+    b = make(answer(calls=[tool_call("x")]), answer("ok"), run_tool=lambda n, a: "y" * 10_000)
+    b.ask("x")
+    assert len(b.history[2]["content"]) == brain.MAX_TOOL_OUTPUT
+
+
+def test_usage_is_counted(make):
+    make(answer("a", tokens=250)).ask("x")
+    assert config.usage_today()["tokens"] == 250
+
+
+def test_budget_stops_ai_calls(make, cfg):
+    cfg["daily_token_budget"] = 100
+    config.add_usage(150)
+    b = make()
+    with pytest.raises(brain.BrainError, match="budget"):
+        b.ask("x")
+    assert b.client.requests == [] and b.history == []
+
+
+def test_failure_rolls_back_history(make):
+    b = make(answer("first"), answer(calls=[tool_call("x")]),
+             groq.APIConnectionError(request=httpx.Request("POST", "https://x")))
+    b.ask("one")
+    with pytest.raises(brain.BrainError, match="reach Groq"):
+        b.ask("two")
+    assert [m["role"] for m in b.history] == ["user", "assistant"]  # turn two fully removed
+
+
+def test_rate_limit_waits_and_retries(make, events, monkeypatch):
+    monkeypatch.setattr(brain.time, "sleep", lambda s: None)
+    b = make(status_error(groq.RateLimitError, 429, headers={"retry-after": "3"}), answer("done"))
+    assert b.ask("x") == "done"
+    assert ("waiting", 3.0, "Groq rate limit, retrying") in events.log
+
+
+def test_long_rate_limit_gives_up(make, monkeypatch):
+    monkeypatch.setattr(brain.time, "sleep", lambda s: None)
+    b = make(status_error(groq.RateLimitError, 429, headers={"retry-after": "120"}))
+    with pytest.raises(brain.BrainError, match="rate limit"):
+        b.ask("x")
+
+
+def test_malformed_tool_call_is_retried_once(make):
+    bad = status_error(groq.BadRequestError, 400, "tool_use_failed")
+    b = make(bad, answer("fine"))
+    assert b.ask("x") == "fine"
+    b2 = make(bad, bad)
+    with pytest.raises(brain.BrainError):
+        b2.ask("x")
+
+
+def test_bad_key_message(make):
+    b = make(status_error(groq.AuthenticationError, 401))
+    with pytest.raises(brain.BrainError, match="toby setup"):
+        b.ask("x")
+
+
+def test_too_many_steps(make):
+    b = make(*[answer(calls=[tool_call("x")]) for _ in range(brain.MAX_STEPS)])
+    with pytest.raises(brain.BrainError, match="more steps"):
+        b.ask("loop forever")
+    assert b.history == []
+
+
+def test_history_window_keeps_recent_turns(make):
+    b = make(*[answer(f"r{i}") for i in range(10)])
+    for i in range(10):
+        b.ask(f"q{i}")
+    window = b._window()
+    users = [m["content"] for m in window if m["role"] == "user"]
+    assert users == [f"q{i}" for i in range(10 - brain.KEEP_TURNS, 10)]
+
+
+def test_reasoning_effort_only_for_gpt_oss(make, cfg):
+    b = make(answer("a"))
+    b.ask("x")
+    assert b.client.requests[0]["extra_body"] == {"reasoning_effort": "low"}
+    b.model = "llama-3.3-70b-versatile"
+    b.client = FakeGroq(answer("b"))
+    b.ask("y")
+    assert "extra_body" not in b.client.requests[0]
+
+
+def test_no_key(cfg, events):
+    cfg["groq_api_key"] = ""
+    with pytest.raises(brain.BrainError, match="toby setup"):
+        brain.Brain(cfg, lambda n, a: "", events).ask("x")

@@ -29,6 +29,9 @@ toby setup              # paste a Groq key from https://console.groq.com/keys
 toby start
 ```
 
+Run the tests with `python -m pytest`. They use a throwaway settings folder and fake
+every PC action, so they never open apps or show windows.
+
 `-e` (editable) means the command runs straight from this folder, so code changes
 take effect the next time you run `toby start`.
 
@@ -103,7 +106,7 @@ next phase. Boxes are ticked as work lands.
 - [ ] Fix whatever that turns up
 
 ### Phase 3: Solid base
-- [ ] Automated tests (pytest): core, brain with a fake Groq, tools, beetle frames
+- [x] Automated tests (pytest): core, brain with a fake Groq, tools, beetle frames, hidden bar
 - [ ] Settings inside the bar (`/settings`: name, voice, mute, model)
 - [ ] Clearer error messages
 - [ ] Crash safety: the bar restarts itself after an error; `toby logs` shows the log

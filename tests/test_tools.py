@@ -1,0 +1,164 @@
+"""Tools: each one does the right thing, with the PC side effects faked (see conftest)."""
+
+import pytest
+
+from toby import config, tools
+
+
+def test_every_tool_has_a_valid_schema():
+    for name, spec in tools.TOOLS.items():
+        fn = spec["schema"]["function"]
+        assert fn["name"] == name
+        assert fn["description"]
+        assert set(fn["parameters"]["required"]) <= set(fn["parameters"]["properties"])
+
+
+def test_schemas_stay_small():
+    """All schemas go with every AI request; Groq's free tier is ~8K tokens/minute."""
+    import json
+
+    assert len(json.dumps(tools.schemas())) / 4 < 1300
+
+
+def test_clean_args_drops_made_up_arguments():
+    assert tools.clean_args("notes", {"action": "add", "text": "x", "bogus": 1, "level": None}) == \
+        {"action": "add", "text": "x"}
+
+
+@pytest.mark.parametrize("query, expected", [
+    ("spotify", "Spotify"),
+    ("the whatsapp app", "WhatsApp"),
+    ("visual studio", "Visual Studio Code"),
+    ("word", "Word"),
+])
+def test_find_app_from_start_menu(query, expected):
+    label, kind, _ = tools.find_app(query)
+    assert (label, kind) == (expected, "appsfolder")
+
+
+def test_find_app_aliases_and_settings_pages():
+    assert tools.find_app("bluetooth settings")[1:] == ("uri", "ms-settings:bluetooth")
+    assert tools.find_app("settings")[1:] == ("uri", "ms-settings:")
+    assert tools.find_app("notepad")[1:] == ("cmd", "notepad")
+
+
+def test_find_app_rejects_nonsense():
+    assert tools.find_app("xyzzy flux capacitor") is None
+
+
+def test_open_app_launches_and_reports(pc):
+    assert tools.open_app("spotify") == "opened Spotify"
+    assert pc.launched == [("appsfolder", "SpotifyAB.SpotifyMusic!Spotify")]
+
+
+def test_open_app_unknown_suggests_closest():
+    with pytest.raises(tools.ToolError, match="Closest"):
+        tools.open_app("xyzzy")
+
+
+@pytest.mark.parametrize("kwargs, url", [
+    ({"url": "youtube"}, "https://www.youtube.com"),
+    ({"url": "github.com/anxmeshhh"}, "https://github.com/anxmeshhh"),
+    ({"url": "https://example.com"}, "https://example.com"),
+    ({"query": "lofi beats", "site": "youtube"}, "https://www.youtube.com/results?search_query=lofi+beats"),
+    ({"query": "black holes"}, "https://www.google.com/search?q=black+holes"),
+])
+def test_open_web(pc, kwargs, url):
+    tools.open_web(**kwargs)
+    assert pc.browser == [url]
+
+
+def test_open_web_needs_something():
+    with pytest.raises(tools.ToolError):
+        tools.open_web()
+
+
+def test_open_path_asks_first_only_for_runnable_files(tmp_path):
+    ask = tools.TOOLS["open_path"]["confirm"]
+    assert ask({"path": str(tmp_path / "setup.exe")})
+    assert ask({"path": str(tmp_path / "script.ps1")})
+    assert not ask({"path": str(tmp_path / "notes.txt")})
+    assert not ask({"path": "downloads"})
+
+
+def test_open_path_missing_file():
+    with pytest.raises(tools.ToolError, match="doesn't exist"):
+        tools.open_path("C:/definitely/not/here.txt")
+
+
+def test_find_files(tmp_path):
+    (tmp_path / "sub").mkdir()
+    (tmp_path / "sub" / "My_Resume.pdf").write_text("x")
+    (tmp_path / "node_modules").mkdir()
+    (tmp_path / "node_modules" / "resume.js").write_text("x")  # skipped folder
+    out = tools.find_files("resume", folder=str(tmp_path))
+    assert "My_Resume.pdf" in out and "node_modules" not in out
+
+
+def test_set_volume_presses_the_right_keys(pc):
+    assert tools.media_keys("set_volume", 30) == "volume set to 30%"
+    assert pc.keys == [(0xAE, 50), (0xAF, 15)]  # all the way down, then up 15 × 2%
+
+
+def test_media_keys(pc):
+    tools.media_keys("play_pause")
+    tools.media_keys("volume_up")
+    assert pc.keys == [(0xB3, 1), (0xAF, 5)]
+
+
+def test_power_confirms_everything_except_lock(pc):
+    ask = tools.TOOLS["power"]["confirm"]
+    assert not ask({"action": "lock"})
+    for action in ("sleep", "restart", "shutdown", "sign_out"):
+        assert ask({"action": action})
+    tools.power("lock")
+    assert pc.locked == 1
+    tools.power("shutdown")
+    assert pc.popen[-1][:3] == ["shutdown", "/s", "/t"]
+
+
+def test_run_command_always_confirms(pc):
+    assert tools.TOOLS["run_command"]["confirm"] is True
+    assert "fake output" in tools.run_command("Get-Date")
+
+
+def test_close_app_never_touches_system_processes(monkeypatch, pc):
+    fake = [type("P", (), {"info": {"name": n}})() for n in ("explorer.exe", "chrome.exe", "svchost.exe")]
+    monkeypatch.setattr(tools.psutil, "process_iter", lambda attrs: fake)
+    assert "chrome.exe" in tools.close_app("chrome")
+    with pytest.raises(tools.ToolError):
+        tools.close_app("explorer")
+    assert all("/F" not in cmd for cmd in pc.run)  # graceful close, never forced
+
+
+def test_timer_validation():
+    with pytest.raises(tools.ToolError):
+        tools.set_timer(0)
+    with pytest.raises(tools.ToolError):
+        tools.set_timer(60 * 25)
+
+
+def test_timer_fires(monkeypatch):
+    got = []
+    monkeypatch.setattr(tools, "notify", got.append)
+    assert "ends at" in tools.set_timer(0.0005, "tea")  # 30 ms
+    import time
+
+    time.sleep(0.3)
+    assert got == ["Time's up: tea"]
+
+
+def test_notes_round_trip():
+    assert tools.notes("read") == "no notes yet"
+    tools.notes("add", "buy milk")
+    tools.notes("add", "call mom")
+    out = tools.notes("read")
+    assert "buy milk" in out and "call mom" in out
+    assert config.NOTES_FILE.exists()
+    with pytest.raises(tools.ToolError):
+        tools.notes("add", "   ")
+
+
+def test_system_summary_mentions_the_basics():
+    s = tools.system_summary()
+    assert "cpu" in s and "memory" in s and "disk" in s

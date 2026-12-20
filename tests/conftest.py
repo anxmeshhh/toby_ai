@@ -1,0 +1,109 @@
+"""Shared test setup.
+
+Two safety rules for every test:
+  1. Toby's settings folder points at a throwaway temp folder (TOBY_HOME), set
+     *before* `toby` is imported, because config.py reads it at import time.
+  2. Nothing real happens on the PC: launching apps, opening the browser, key
+     presses, locking, PowerShell... are all swapped for fakes that just record
+     what would have happened (the `pc` fixture).
+"""
+
+from __future__ import annotations
+
+import os
+import shutil
+import tempfile
+from types import SimpleNamespace
+
+import pytest
+
+_HOME = tempfile.mkdtemp(prefix="toby-test-")
+os.environ["TOBY_HOME"] = _HOME
+os.environ.pop("GROQ_API_KEY", None)
+
+from toby import config, tools  # noqa: E402  (must come after TOBY_HOME is set)
+
+FAKE_APPS = [
+    ("Spotify", "SpotifyAB.SpotifyMusic!Spotify"),
+    ("WhatsApp", "WhatsAppDesktop!App"),
+    ("Visual Studio Code", "Microsoft.VisualStudioCode"),
+    ("Word", "Microsoft.Office.WINWORD.EXE.15"),
+    ("Windows PowerShell", "{1AC14E77}\\powershell.exe"),
+]
+
+
+@pytest.fixture(autouse=True)
+def clean_home():
+    """Every test starts with an empty settings folder."""
+    shutil.rmtree(_HOME, ignore_errors=True)
+    os.makedirs(_HOME, exist_ok=True)
+    yield
+
+
+@pytest.fixture(autouse=True)
+def pc(monkeypatch):
+    """Record PC side effects instead of doing them."""
+    log = SimpleNamespace(launched=[], opened=[], browser=[], keys=[], locked=0, popen=[], run=[])
+
+    monkeypatch.setattr(tools, "app_index", lambda refresh=False: FAKE_APPS)
+    monkeypatch.setattr(tools, "launch", lambda kind, target: log.launched.append((kind, target)))
+    monkeypatch.setattr(tools.webbrowser, "open", lambda url: log.browser.append(url))
+    monkeypatch.setattr(tools.os, "startfile", lambda p: log.opened.append(str(p)))
+    monkeypatch.setattr(tools, "_press", lambda vk, times=1: log.keys.append((vk, times)))
+    monkeypatch.setattr(tools.subprocess, "Popen", lambda *a, **k: log.popen.append(a[0]))
+
+    def fake_run(cmd, **kwargs):
+        log.run.append(cmd)
+        return SimpleNamespace(returncode=0, stdout=b"fake output", stderr=b"")
+
+    monkeypatch.setattr(tools.subprocess, "run", fake_run)
+
+    def lock():
+        log.locked += 1
+
+    monkeypatch.setattr(tools, "ctypes", SimpleNamespace(windll=SimpleNamespace(
+        user32=SimpleNamespace(LockWorkStation=lock))))
+    return log
+
+
+@pytest.fixture
+def cfg():
+    c = config.load()
+    c["groq_api_key"] = "test-key"
+    c["user_name"] = "Tester"
+    return c
+
+
+class FakeEvents:
+    """Stands in for the on-screen bar: records what Toby would show."""
+
+    def __init__(self, allow: bool = True):
+        self.allow = allow
+        self.log: list[tuple] = []
+        self._ids = 0
+
+    def thinking(self, on):
+        self.log.append(("thinking", on))
+
+    def waiting(self, seconds, why):
+        self.log.append(("waiting", seconds, why))
+
+    def action_start(self, desc):
+        self._ids += 1
+        self.log.append(("start", desc))
+        return self._ids
+
+    def action_end(self, aid, ok, note):
+        self.log.append(("end", ok, note))
+
+    def confirm(self, question):
+        self.log.append(("confirm", question))
+        return self.allow
+
+    def kinds(self):
+        return [e[0] for e in self.log]
+
+
+@pytest.fixture
+def events():
+    return FakeEvents()
