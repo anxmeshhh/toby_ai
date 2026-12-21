@@ -1,23 +1,38 @@
 # Toby
 
-A JARVIS-style assistant for Windows. You wake it from the terminal, and it moves
-onto your screen as a floating bar with a little pixel beetle. Talk to it in plain
-English and it does things on your PC: opens apps and sites, finds files, reports
-battery and memory, controls volume and media, sets timers, takes notes, locks or
-shuts down the machine. It answers in text and speaks with the built-in Windows voice.
+A JARVIS-style assistant for Windows. You wake it from the terminal, and from then on it
+lives on your screen as a full-screen **control room**: a glowing core ring in the middle,
+live panels around it, and a task roster that shows everything Toby is doing. Talk to it in
+plain English, typed or spoken, and it does things on your PC: opens apps and sites, finds
+files, reports battery and memory, controls volume and media, sets timers, takes notes,
+remembers things about you, searches your documents by meaning, locks or shuts down the
+machine. It answers in text and speaks with the built-in Windows voice.
 
-The terminal is only for `toby start` and `toby stop`. Everything else happens on
-screen: **Ctrl+Space** shows or hides the bar, **Esc** hides it, drag the beetle to
-move it, right-click the beetle for a menu.
+The terminal is only for starting and stopping Toby. Everything else happens on screen:
+**tap Ctrl+Space** to show or hide Toby, **hold it** to talk, **Esc** hides it, and
+**Ctrl+M** shrinks it to a small box in the corner.
 
 ```
-toby start     wake Toby: checks in the terminal, then it moves on screen
-toby stop      put Toby to sleep (from any terminal)
-toby status    awake or asleep? tokens used today?
-toby setup     guided setup again: name, AI key, voice, startup
-toby autostart on | off | status   wake Toby when you log in to Windows
-toby logs      what Toby has been doing (-f to follow, -n 100 for more)
+toby start       wake Toby: checks in the terminal, then it moves on screen
+toby stop        put Toby to sleep (from any terminal)
+toby status      awake or asleep? tokens used today?
+toby setup       guided setup again: name, AI key, voice, startup
+toby autostart   on | off | status: wake Toby when you log in to Windows
+toby hud         open the control room (also works while Toby is asleep)
+toby index       make your documents and Toby's own code searchable by meaning
+toby doctor      check everything and say how to fix each problem
+toby eval        test the AI on 16 real requests and score it (uses tokens)
+toby logs        what Toby has been doing (-f to follow, -n 100 for more)
 ```
+
+## Status right now
+
+- **Version 0.4.0**, 273 automated tests, CI green on every push.
+- **Built:** Phases 1 to 5c below: the on-screen assistant, voice input, memory,
+  several tasks at once, mini mode, search by meaning, and the control-room screen
+  with personal colors.
+- **Waiting on you:** a live test (Phases 2 and 4), running `toby index` and `toby eval`.
+- **Next:** UI changes you decide on, then Phase 6 (useful skills).
 
 ## Install
 
@@ -29,69 +44,108 @@ pip install -e .        # puts the `toby` command on your PATH
 toby start              # the first time, a short guided setup runs first
 ```
 
-Run the tests with `python -m pytest`. They use a throwaway settings folder and fake
-every PC action, so they never open apps or show windows.
+`-e` (editable) means the command runs straight from this folder. Code changes take
+effect the next time Toby starts, so after pulling changes run `toby stop` and `toby start`.
 
-`-e` (editable) means the command runs straight from this folder, so code changes
-take effect the next time you run `toby start`.
+The first start downloads a small embedding model (~70 MB, once) for search by meaning.
+After that it works offline.
+
+Run the tests with `python -m pytest`. They use a throwaway settings folder and fake
+every PC action, so they never open apps, show windows or download anything.
 
 ## Using it
 
-In the bar, just type:
+Type in the box at the bottom of the screen, or **hold Ctrl+Space and say it**, then let go:
 
 - `open chrome` · `open spotify` · `open downloads` · `open github.com`
 - `play lofi beats on youtube` · `search wikipedia for black holes`
 - `how's my battery?` · `what's using my memory?`
-- `set volume to 30` · `pause the music` · `next song`
-- `find my resume` · `set a 10 minute timer for tea` · `note: call mom at 8`
+- `make it quieter` · `skip this song` · `open the thing I write code in` (understood by
+  meaning, instantly, without the AI)
+- `find my resume` · `find my notes about neural networks` (searches inside your files)
+- `set a 10 minute timer for tea` · `note: call mom at 8`
+- `remember that my project folder is D:\work` · `what do you know about me?` · `forget my project folder`
 - `close notepad` · `lock my pc` · `shut down` (asks first)
 
-Or **hold the hotkey (Ctrl+Space) and just say it**, then let go. Tap the hotkey to
-show or hide the bar.
+**Several things at once:** send a new request while others are still running. Up to 3 run
+side by side; the rest wait their turn in the task roster.
+
+### The control room
+
+| Where | What it shows |
+| --- | --- |
+| Header | how many tasks are running, your colors, the clock |
+| Centre | a greeting, a one-line summary, and the **core**: a segmented ring that turns faster while Toby works, with the task load (running / 3) |
+| Left | **Usage limits** (AI tokens, voice minutes, memory), **Timers / now playing**, **PC pulse** (CPU line, memory, disk, battery, alerts) |
+| Right | **Tokens today** with a graph, the **Task roster** (working, queued, needs you, done; × cancels), **Activity** (a timestamped log of everything Toby does; found files are clickable) |
+| Bottom | **Ask Toby**: the latest lines and the input. When Toby needs permission it becomes **Waiting on you**, with Approve and Deny |
+
+**Your colors:** pick Cyan, Blue, Amber or Mono at the top, or **Custom** for any color.
+Your choice is saved.
+
+**Mini mode (Ctrl+M):** a small always-on-top box in the corner with the task list, so you
+can watch work happen while you use other apps. Double-click it to go back to full screen.
+
+Prefer the small floating bar? `/settings` → Main screen.
 
 | Command | What it does |
 | --- | --- |
 | `/help` | list commands |
+| `/hud` | open the control room |
 | `/mute`, `/unmute` | voice off or on |
 | `/clear` | forget the conversation |
 | `/usage` | AI tokens used today |
 | `/status` | battery, CPU, memory |
-| `/settings` | name, voice, speed, model, token budget |
-| `/hide` or Esc | hide the bar (Ctrl+Space brings it back) |
+| `/settings` | name, voice, speed, model, token budget, hotkey, main screen, voice input |
+| `/hide` or Esc | hide Toby (Ctrl+Space brings it back) |
 | `/quit` | put Toby to sleep |
 
-## Safety
+## Safety and privacy
 
 - Shutdown, restart, sleep, sign out, running PowerShell, and opening `.exe`/script
-  files always ask first in the bar (Enter = Allow, Esc = Deny).
+  files always ask first (Enter or Approve = yes, Esc or Deny = no).
 - Closing an app is graceful: it gets the chance to ask you to save.
 - System processes (explorer, csrss, ...) are never closed.
 - The daily AI token budget (150K, under Groq's free 200K/day) is enforced. Past it,
   local commands still work.
+- The mic is only on while you hold the hotkey. Audio is never saved to disk; there is a
+  daily voice limit (30 min).
+- Memory, past chats and the document index stay on your PC. Only the few snippets
+  relevant to a request go to the AI, inside that request.
+- Text found in tool results (web pages, files) is passed to the AI as data, never as
+  instructions.
 
 ## Where things live
 
 | Path | What |
 | --- | --- |
-| `toby/cli.py` | the `toby` command: start, stop, status, setup, autostart |
-| `toby/overlay.py` | the floating bar on screen (tkinter), hotkey, animations |
-| `toby/supervisor.py` | keeps the bar alive: restarts it if it crashes |
-| `toby/core.py` | the assistant: simple commands, tools, asking before risky ones |
-| `toby/bug.py` | the pixel beetle and its moods |
-| `toby/brain.py` | Groq AI and the tool-calling loop |
+| `toby/cli.py` | the `toby` command |
+| `toby/supervisor.py` | keeps Toby alive: restarts it if it crashes |
+| `toby/overlay.py` | the on-screen app: the small bar, hotkey, hold-to-talk, Allow/Deny |
+| `toby/hud.py` | the control room (main screen) and mini mode |
+| `toby/tasks.py` | several requests at once: queue, running, cancel |
+| `toby/core.py` | the assistant: local commands, tools, asking before risky ones |
+| `toby/brain.py` | Groq AI, the tool-calling loop, backup models |
 | `toby/tools.py` | what Toby can do on the PC |
-| `toby/ui.py` | the terminal scenes for start/stop/status (rich) |
+| `toby/ears.py` | recording and speech-to-text (Groq Whisper) |
 | `toby/voice.py` | Windows speech (SAPI) on a background thread |
-| `toby/config.py` | settings and state in `%USERPROFILE%\.toby` |
+| `toby/memory.py` | facts about you and past chats |
+| `toby/semantic.py` | local embeddings and the vector store (search by meaning) |
+| `toby/intents.py` | common commands understood by meaning, without the AI |
+| `toby/knowledge.py` | indexing your documents and Toby's own code |
+| `toby/doctor.py`, `toby/evals.py` | `toby doctor` and `toby eval` |
+| `toby/onboarding.py`, `toby/ui.py` | first-run setup and the terminal scenes |
+| `toby/bug.py`, `toby/widgets.py` | the beetle (small bar only) and bar widgets |
 | `docs/learn/` | how it all works, step by step |
 
-Your API key and settings are stored in `%USERPROFILE%\.toby\config.json`, outside
-the repo, so they are never committed.
+Your settings and data live in `%USERPROFILE%\.toby`, outside the repo, so they are never
+committed: `config.json` (settings, API key), `memory.json` (facts, editable),
+`vectors/` (search index), `usage.json`, `notes.md`, `toby.log`.
 
 ## Roadmap
 
 Each phase goes like this: agree on the scope → build → test (automated tests, plus
-you trying the bar) → write `docs/learn/NN-*.md` → commit and push → you check it →
+you trying it) → write `docs/learn/NN-*.md` → commit and push → you check it →
 next phase. Boxes are ticked as work lands.
 
 ### Phase 1: Foundation ✅
@@ -106,37 +160,35 @@ next phase. Boxes are ticked as work lands.
 - [x] Floating always-on-top bar, launched detached so the terminal is free
 - [x] Pixel beetle mascot with moods: idle, thinking, working, talking, happy, error, sleeping
 - [x] Ctrl+Space show/hide, drag to move, right-click menu, Windows 11 rounded corners
-- [x] Calmer welcome screen: greeting, live status line, rotating examples, suggestion chips, trust footer (AI connected · voice · asks before risky actions)
+- [x] Calmer welcome screen: greeting, live status line, rotating examples, suggestion chips, trust footer
 - [x] Guided first-run onboarding in the terminal: welcome, name, AI key (checked live), voice (with a test), startup, summary
-- [x] Self-review fixes: choose the hotkey in /settings (Ctrl+Space clashes with VS Code), live re-register with fallback if taken; bar never restores onto an unplugged monitor; greetings and "who are you" answered without the AI
+- [x] Self-review fixes: choose the hotkey in /settings, live re-register with fallback if taken; bar never restores onto an unplugged monitor; greetings answered without the AI
 - [x] Learning doc: `docs/learn/02-on-screen.md`
 - [ ] You try it: typing, actions, Allow/Deny, hotkey, start/stop
 - [ ] Fix whatever that turns up
 
 ### Phase 3: Solid base ✅
-- [x] Automated tests (pytest): core, brain with a fake Groq, tools, beetle frames, hidden bar
-- [x] Settings inside the bar (`/settings` or right-click the beetle): name, voice on/off, which voice, speed, model, daily token budget
+- [x] Automated tests (pytest): core, brain with a fake Groq, tools, beetle frames, hidden windows
+- [x] Settings inside the bar (`/settings`): name, voice on/off, which voice, speed, model, daily token budget
 - [x] Clearer error messages: Groq timeouts, outages, unavailable models, too-long requests; Windows permission, missing file, no app for a file type
+- [x] Crash safety: a supervisor restarts Toby after a crash (gives up after 3 in 2 min); `toby logs` shows the log
 - [x] Learning doc: `docs/learn/03-solid-base.md`
-- [x] Crash safety: a supervisor restarts the bar after a crash (gives up after 3 in 2 min); `toby logs` shows the log
 
 **Phase 3+: a stronger base and brain**
 - [x] Backup brain: when Groq rate-limits or is overloaded, switch to a backup model for 2 minutes instead of failing
-- [x] Follow-ups: "close it" uses the conversation; "do that again" / "one more time" repeats the last request
+- [x] Follow-ups: "close it" uses the conversation; "do that again" repeats the last request
 - [x] Prompt-injection safety: tool results go back labelled as data, and the AI is told never to obey text inside them
-- [x] Argument checks: tool inputs are checked against their schema; obvious slips are fixed ("5" → 5), real mistakes go back to the AI to correct
+- [x] Argument checks: tool inputs are checked against their schema; obvious slips are fixed ("5" → 5), real mistakes go back to the AI
 - [x] Leaner requests: older turns keep only what was said, not the tool chatter
-- [x] `toby doctor`: checks Python, packages, settings, AI key/models, usage, voice, mic (incl. Windows privacy), hotkey, apps, running, autostart, recent errors; prints the fix for each problem
-- [x] HUD: full-screen live dashboard (`/hud`, Dashboard chip, `toby hud`): CPU/memory/storage/battery/network/uptime panels, spinning reactor, boot scan, numbers that glide, quick-launch buttons
-- [x] HUD is Toby's main screen: type or hold-to-talk inside it; replies, actions and Allow/Deny (Enter/Esc) show under the reactor; the reactor and beetle react live to Toby's mood and your voice; hotkey tap toggles it; `/settings` → Main screen switches back to the small bar
-- [x] Redesign, "night pond" (not a Jarvis copy): the beetle sits still on a lily pad; ripples show its mood and your voice; fireflies drift and carry each finished action to its card. Live cards replace the stat panels: now playing, timers with countdowns, actions (found files are clickable), alerts only when they matter (battery, memory hog, disk, offline). Stats shrink to one quiet line
-- [x] `toby eval`: 16 real requests against the real AI, scored on right tool, right arguments, right answer, tokens and speed (tools are fakes: nothing on the PC is touched)
+- [x] `toby doctor`: 12 checks (Python, packages, settings, AI key/models, usage, voice, mic, hotkey, apps, running, autostart, recent errors), each with its fix
+- [x] `toby eval`: 16 real requests against the real AI, scored on right tool, right arguments, right answer, tokens and speed (tools are fakes)
 - [x] Safety net: GitHub Actions (Windows) runs ruff + all tests on every push
+- [x] Learning doc: `docs/learn/05-stronger-brain.md`
 
 ### Phase 4: Ears (talk to Toby) ✅ (built, needs your test)
 - [x] Push-to-talk: tap the hotkey = show/hide, **hold** it = talk, release = send; or click the mic in the input
-- [x] The beetle listens (sound waves follow your voice), live level meter, "Listening… release to send"
-- [x] Speech-to-text with Groq Whisper (`whisper-large-v3-turbo`); you chose cloud. Your words appear in quotes and run like typed text
+- [x] Live level meter, "Listening… release to send"
+- [x] Speech-to-text with Groq Whisper (`whisper-large-v3-turbo`); your words appear in quotes and run like typed text
 - [x] Trust: mic only on while held, nothing saved to disk, daily voice limit (30 min), clear messages for no mic / too short / didn't catch that
 - [x] Voice input on/off in `/settings`; Esc cancels while listening
 - [x] Learning doc: `docs/learn/04-ears.md`
@@ -146,22 +198,32 @@ next phase. Boxes are ticked as work lands.
 ### Phase 5: Memory (Toby knows *you*) ✅
 - [x] "Remember that my project folder is D:\work": facts saved locally (`memory.json`, editable)
 - [x] Used automatically ("open my project" just works); "what do you know about me?" / "forget …" (local, no tokens)
-- [x] HUD shows what Toby remembers (Session panel); facts leave the PC only inside an AI request (capped at 1,500 chars)
+- [x] Facts leave the PC only inside an AI request (capped at 1,500 chars); the HUD shows how many are saved
 - [x] Learning doc: `docs/learn/06-memory.md`
 
 ### Phase 5b: Many tasks at once + mini mode ✅
 - [x] Multitasking: send a new request while others are still running ("open notes and write xyz", then "check my calendar"); up to 3 run side by side
-- [x] Task list in the HUD: queued / running / waiting for your OK / done / failed, each with its own steps and answer
-- [x] Cancel a task; Allow/Deny prompts from different tasks take turns, never mix
-- [x] Mini mode: the HUD shrinks to a small always-on-top box (beetle + task list) so you can watch work happen while you use other apps; expand back anytime
+- [x] Task roster in the HUD: working / queued / needs you / done / failed, each with its age and answer
+- [x] Cancel a task (× in the roster); Allow/Deny prompts from different tasks take turns, never mix
+- [x] Mini mode (Ctrl+M): a small always-on-top box with the task list; double-click to expand
+- [x] Crash fix: Python's garbage collector now runs only on the main thread (it could free a window on a worker thread and kill the process)
+- [ ] Learning doc for multitasking and mini mode
 
-### Phase 5c: Semantic understanding (search by meaning)
-- [x] Local embeddings + vector store: private, offline, no extra cost
+### Phase 5c: Semantic understanding (search by meaning) ✅
+- [x] Local embeddings (fastembed, bge-small) + a vector store: private, offline, no extra cost
 - [x] Memory and past chats searchable by meaning ("what did I tell you about my exam?")
 - [x] App and command matching by meaning ("open the thing I write code in" → VS Code, without AI tokens)
 - [x] Toby's own project indexed: ask how Toby works
-- [x] Your documents (Documents, Desktop) indexed: find notes and files by what's in them
-- [x] HUD recall cards: related memories and files appear when you ask something
+- [x] Your documents (Documents, Desktop: txt, md, pdf, docx) indexed with `toby index`; the AI can search them
+- [x] Related memories and files show up in the Activity log when you ask something
+- [x] Learning doc: `docs/learn/07-semantic.md`
+
+### The screen: how the HUD got here
+- [x] v1: full-screen dashboard with a spinning reactor and CPU/memory/storage panels
+- [x] v2: "night pond" with live cards instead of stat panels (dropped: you preferred the HUD look)
+- [x] v3, now: the **control room**, cyan light on black glass: chamfered panels, segmented core ring, usage limits, timers, PC pulse, tokens, task roster, activity log, Approve/Deny, no beetle
+- [x] Personal colors: Cyan, Blue, Amber, Mono, or any custom color (saved)
+- [ ] Next UI changes: you decide
 
 ### Phase 6: Useful skills (daily driver)
 - [ ] Clipboard: summarize, translate, fix what you copied
@@ -171,13 +233,15 @@ next phase. Boxes are ticked as work lands.
 - [ ] Opt-in "what's on my screen?" with a vision model and a big visible indicator
 
 ### Phase 7: Proactive Toby (the JARVIS feel)
-- [ ] HUD alerts: battery low, an app hogging CPU/memory ("Chrome uses 4 GB, close it?"), disk almost full
+- [x] Alerts in the HUD: battery low, an app hogging memory, disk almost full, offline
+- [ ] Offer to act on them ("Chrome uses 4 GB, close it?")
 - [ ] Routines: "good morning" = briefing + your apps; custom routines in /settings
-- [ ] Focus mode: block distracting sites/apps for N minutes, with a countdown ring in the HUD
+- [ ] Focus mode: block distracting sites/apps for N minutes, with a countdown in the HUD
 - [ ] Reminders at a set time that survive restarts
 
 ### Phase 8: Polish and ship
 - [ ] Installer: no Python setup needed; onboarding without a terminal
-- [ ] HUD themes (cyan, amber, green), subtle toggleable sounds, reduced-motion option
+- [ ] The reference fonts bundled (Chakra Petch, Saira, JetBrains Mono); today it uses Bahnschrift and Cascadia Mono
+- [ ] Subtle toggleable sounds, reduced-motion option
 - [ ] Performance (HUD under 3% CPU) and accessibility (font size, high contrast)
 - [ ] Final docs: user guide + the full learning path in `docs/learn`
