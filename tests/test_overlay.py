@@ -10,7 +10,7 @@ import time
 
 import pytest
 
-from toby import core, ears, overlay
+from toby import core, ears, hud, overlay
 from toby.widgets import Chip
 
 
@@ -511,21 +511,42 @@ def test_main_screen_setting(ov):
     assert ov.cfg["main_screen"] == "bar"
 
 
-def test_hud_task_stack_and_cancel(hud_ov, monkeypatch):
+def test_hud_task_roster_and_cancel(hud_ov, monkeypatch):
     release = threading.Event()
     monkeypatch.setattr(hud_ov.assistant, "handle", lambda text: (release.wait(5), ("ok", True))[1])
     hud_ov._submit("write my essay")
     h = hud_ov.hud
     h._frame()
     shown = [h.c.itemcget(i, "text") for i in h.c.find_withtag("live") if h.c.type(i) == "text"]
-    assert "Running now" in shown and "write my essay" in shown and "1 running, 0 waiting" in shown
-    assert h.c.find_withtag("x_task:1")  # × to cancel it
-    h.close_card("task:1")
+    assert "write my essay" in shown and hud.spaced("WORKING") in shown and "1 / 3" in shown
+    assert any(a[1] == "YOU" and a[2] == "write my essay" for a in h.activity)  # logged
+    h.close_card("task:1")  # × on the roster cancels it
     release.set()
     assert wait_until(hud_ov, lambda: not hud_ov.busy)
     h._frame()
     shown = [h.c.itemcget(i, "text") for i in h.c.find_withtag("live") if h.c.type(i) == "text"]
-    assert hud_ov.runner.tasks[0].status == "cancelled" and "Finished" in shown
+    assert hud_ov.runner.tasks[0].status == "cancelled" and hud.spaced("CANCELLED") in shown
+
+
+def test_hud_approve_and_deny_buttons(hud_ov):
+    done, box = threading.Event(), {}
+    hud_ov._on_confirm("Toby wants to: shut down. Allow?", done, box)
+    h = hud_ov.hud
+    h._frame()
+    assert h.c.find_withtag("confirm_APPROVE") and h.c.find_withtag("confirm_DENY")
+    hud_ov._answer_confirm(True)
+    assert done.is_set() and box["ok"] is True
+
+
+def test_personal_colors(hud_ov):
+    h = hud_ov.hud
+    h.set_palette("amber")
+    h._frame()
+    assert hud.ACCENT == hud.PALETTES["amber"][0] and hud_ov.cfg["hud_palette"] == "amber"
+    h.set_palette("custom", "#ff00aa")
+    h._frame()
+    assert hud.ACCENT == "#ff00aa" and hud_ov.cfg["hud_accent"] == "#ff00aa"
+    hud.use_palette("cyan")
 
 
 def test_mini_mode(hud_ov, monkeypatch):

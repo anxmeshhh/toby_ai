@@ -956,6 +956,7 @@ class Overlay:
             Chip(buttons, label, lambda v=value: self._answer_confirm(v), bg=BG, fill=fill, hover=hover, fg=fg,
                  font=(FONT, 10), height=self._s(28), padx=self._s(14)).pack(side="left", padx=(0, self._s(8)))
         self.pending_confirm = (done, box, buttons)
+        self.confirm_question = question  # shown by the HUD's Approve/Deny
         self._set_bug("idle")
         self._status("Waiting for your OK", WARN)
         self.speak("I need your go-ahead for that.")
