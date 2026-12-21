@@ -157,7 +157,7 @@ class Brain:
 
         now = dt.datetime.now().strftime("%A %d %B %Y, %I:%M %p")
         messages = [{"role": "system", "content": SYSTEM.format(
-            now=now, user=config.user_name(self.cfg) or "unknown", memory=memory_block())},
+            now=now, user=config.user_name(self.cfg) or "unknown", memory=memory_block(next((m["content"] for m in reversed(convo) if m["role"] == "user"), "")))},
                     *self._window(convo)]
         model = self.current_model()
         switched = waited = retried = False
@@ -224,11 +224,16 @@ class Brain:
             self.events.thinking(False)
 
 
-def memory_block() -> str:
+def memory_block(query: str = "") -> str:
+    """Newest facts, plus earlier facts and chats related in meaning to this request."""
     from . import memory
 
     known = memory.for_prompt()
-    return f"\nWhat you remember about the user (use it; it's their own data):\n{known}" if known else ""
+    out = f"\nWhat you remember about the user (use it; it's their own data):\n{known}" if known else ""
+    extra = [it["text"] for it in memory.related(query) if it["text"] not in known] if query else []
+    if extra:
+        out += "\nRelated from earlier conversations:\n" + "\n".join(f"- {t[:300]}" for t in extra)
+    return out
 
 
 def tool_message(result) -> str:

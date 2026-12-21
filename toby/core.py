@@ -22,7 +22,7 @@ import logging
 import re
 import subprocess
 
-from . import config, tasks, tools
+from . import config, memory, tasks, tools
 from .brain import Brain, BrainError
 
 log = logging.getLogger("toby")
@@ -78,9 +78,14 @@ class Assistant:
         else:
             self.last_request = text
         try:
-            return self.quick_intent(text) or self.brain.ask(text), True
+            local = self.quick_intent(text)
+            if local:
+                return local, True
+            reply = self.brain.ask(text)
         except BrainError as exc:
             return str(exc), False
+        memory.remember_chat(text, reply)
+        return reply, True
 
     # ---- simple commands, no AI ---------------------------------------------------
 

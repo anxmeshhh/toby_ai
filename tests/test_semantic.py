@@ -1,0 +1,59 @@
+"""The vector store, and memory/chats found by meaning (with the fake embedder)."""
+
+from toby import brain, memory, semantic
+
+
+def test_index_add_search_remove_and_persist():
+    ix = semantic.index("t")
+    ix.add(["my physics exam is on friday", "I like green tea", "the wifi password is on the fridge"],
+           [{"kind": "fact"}, {"kind": "fact"}, {"kind": "chat"}])
+    best = ix.search("when is my exam", k=1)
+    assert best[0][1]["text"] == "my physics exam is on friday" and best[0][0] > 0.3
+    assert ix.search("exam", where=lambda it: it["kind"] == "chat", min_score=0.5) == []
+    assert ix.remove(lambda it: "tea" not in it["text"]) == 1
+    again = semantic.Index("t")  # reloaded from disk
+    assert len(again) == 2 and again.vectors.shape == (2, semantic.DIMS)
+
+
+def test_damaged_store_starts_empty():
+    semantic.DIR.mkdir(parents=True, exist_ok=True)
+    (semantic.DIR / "bad.json").write_text("{nope", "utf-8")
+    assert len(semantic.Index("bad")) == 0
+
+
+def test_facts_and_chats_are_searchable_by_meaning():
+    memory.remember("my physics exam is on friday")
+    memory.remember_chat("help me plan my exam week", "Sure: physics on Friday, maths on Monday.")
+    found = [it["text"] for it in memory.related("what did I say about my exam", min_score=0.1)]
+    assert any("physics exam" in t for t in found) and any("exam week" in t for t in found)
+    memory.forget("physics exam")
+    assert not any(it["text"] == "my physics exam is on friday" for it in semantic.index("memory").items)
+
+
+def test_related_memories_reach_the_prompt(cfg, events, monkeypatch):
+    from test_brain import FakeGroq, answer
+
+    monkeypatch.setattr(memory, "RELATED_MIN", 0.1)  # the fake embedder scores lower than the real model
+    for i in range(12):
+        memory.remember(f"unrelated fact number {i} about cooking pasta")
+    memory.remember_chat("my exam is on friday", "Good luck with the exam on Friday!")
+    b = brain.Brain(cfg, lambda n, a: "ok", events)
+    b.client = FakeGroq(answer("Friday."))
+    b.ask("when is my exam")
+    system = b.client.requests[0]["messages"][0]["content"]
+    assert "Related from earlier conversations" in system and "exam on Friday" in system
+
+
+def test_ai_replies_are_kept_for_later(cfg, events):
+    from toby import core
+
+    a = core.Assistant(cfg, events)
+    a.brain.ask = lambda text: "Your exam is on Friday."
+    a.handle("when is my exam?")
+    assert any("exam is on Friday" in it["text"] for it in semantic.index("memory").items)
+
+
+def test_works_without_semantic(monkeypatch):
+    monkeypatch.setattr(semantic, "available", lambda: False)
+    assert memory.remember("still saved as a plain fact")
+    assert memory.related("anything") == []

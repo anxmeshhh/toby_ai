@@ -14,7 +14,7 @@ from __future__ import annotations
 import datetime as dt
 import json
 
-from . import config
+from . import config, semantic
 
 MEMORY_FILE = config.HOME / "memory.json"
 MAX_FACTS = 100
@@ -44,6 +44,7 @@ def remember(fact: str) -> bool:
         return False
     items.append({"fact": fact, "added": dt.date.today().isoformat()})
     _save(items)
+    _index_add([fact], [{"kind": "fact", "added": items[-1]["added"]}])
     return True
 
 
@@ -54,7 +55,39 @@ def forget(about: str) -> list[str]:
     gone = [f["fact"] for f in items if about and about in f["fact"].lower()]
     if gone:
         _save([f for f in items if f["fact"] not in gone])
+        if semantic.available():
+            semantic.index("memory").remove(lambda it: not (it.get("kind") == "fact" and it["text"] in gone))
     return gone
+
+
+def _index_add(texts: list[str], metas: list[dict]) -> None:
+    """Also store it for search by meaning (optional: skipped if unavailable)."""
+    if not semantic.available():
+        return
+    try:
+        semantic.index("memory").add(texts, metas)
+    except semantic.SemanticUnavailable:
+        pass
+
+
+def remember_chat(said: str, reply: str) -> None:
+    """Keep a finished exchange so it can be recalled by meaning later."""
+    _index_add([f"You said: {said}\nToby answered: {reply}"],
+               [{"kind": "chat", "added": dt.date.today().isoformat()}])
+
+
+RELATED_MIN = 0.64  # bge-small: related items score 0.66+, unrelated ones reach ~0.62
+
+
+def related(query: str, k: int = 3, min_score: float | None = None) -> list[dict]:
+    """Facts and past chats that mean something close to `query`."""
+    if not semantic.available():
+        return []
+    try:
+        found = semantic.index("memory").search(query, k=k, min_score=RELATED_MIN if min_score is None else min_score)
+        return [it for _, it in found]
+    except semantic.SemanticUnavailable:
+        return []
 
 
 def for_prompt() -> str:

@@ -33,7 +33,7 @@ import tkinter as tk
 import tkinter.font as tkfont
 from ctypes import wintypes
 
-from . import bug, config, ears, tasks, tools
+from . import bug, config, ears, semantic, tasks, tools
 from .core import Assistant, greeting
 from .voice import Voice
 from .widgets import Chip, InputBox
@@ -1279,6 +1279,7 @@ class Overlay:
         tools.notify = self.notify
         threading.Thread(target=self._start_voice, daemon=True, name="toby-voice-init").start()
         threading.Thread(target=tools.app_index, daemon=True, name="toby-apps").start()
+        threading.Thread(target=semantic.warm_up, daemon=True, name="toby-semantic").start()
         threading.Thread(target=self._hotkey_thread, daemon=True, name="toby-hotkey").start()
         threading.Thread(target=self._check_brain, daemon=True, name="toby-brain-check").start()
         self._update_voice_status()

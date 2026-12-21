@@ -156,8 +156,8 @@ next phase. Boxes are ticked as work lands.
 - [x] Mini mode: the HUD shrinks to a small always-on-top box (beetle + task list) so you can watch work happen while you use other apps; expand back anytime
 
 ### Phase 5c: Semantic understanding (search by meaning)
-- [ ] Local embeddings + vector store: private, offline, no extra cost
-- [ ] Memory and past chats searchable by meaning ("what did I tell you about my exam?")
+- [x] Local embeddings + vector store: private, offline, no extra cost
+- [x] Memory and past chats searchable by meaning ("what did I tell you about my exam?")
 - [ ] App and command matching by meaning ("open the thing I write code in" → VS Code, without AI tokens)
 - [ ] Toby's own project indexed: ask how Toby works
 - [ ] Your documents (Documents, Desktop) indexed: find notes and files by what's in them

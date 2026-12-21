@@ -142,3 +142,29 @@ def assistant(cfg, events):
 
     a.brain.ask = no_ai
     return a
+
+
+@pytest.fixture(autouse=True)
+def fake_embeddings(monkeypatch):
+    """Tests never download the embedding model: words are hashed into a vector, so
+    texts sharing words are 'similar'. Enough to test the plumbing, not the model."""
+    import re
+    import zlib
+
+    import numpy as np
+
+    from toby import semantic
+
+    def embed(texts):
+        out = np.zeros((len(texts), semantic.DIMS), np.float32)
+        for row, text in enumerate(texts):
+            for word in re.findall(r"[a-z0-9]+", text.lower()):
+                out[row, zlib.crc32(word.encode()) % semantic.DIMS] += 1
+        return out / np.clip(np.linalg.norm(out, axis=1, keepdims=True), 1e-9, None)
+
+    monkeypatch.setattr(semantic, "embed", embed)
+    monkeypatch.setattr(semantic, "available", lambda: True)
+    monkeypatch.setattr(semantic, "DIR", semantic.config.HOME / "vectors")
+    semantic._indexes.clear()
+    yield
+    semantic._indexes.clear()
