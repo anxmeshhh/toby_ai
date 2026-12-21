@@ -529,13 +529,53 @@ def test_hud_task_roster_and_cancel(hud_ov, monkeypatch):
 
 
 def test_hud_approve_and_deny_buttons(hud_ov):
-    done, box = threading.Event(), {}
-    hud_ov._on_confirm("Toby wants to: shut down. Allow?", done, box)
+    answers = {}
+
+    def ask(name):
+        answers[name] = hud_ov.confirm(f"Toby wants to: {name}. Allow?")
+
+    first = threading.Thread(target=ask, args=("shut down",))
+    first.start()
+    assert wait_until(hud_ov, lambda: hud_ov.pending_confirm)
+    second = threading.Thread(target=ask, args=("empty the bin",))
+    second.start()
+    assert wait_until(hud_ov, lambda: len(hud_ov.confirm_waiting) == 2)
     h = hud_ov.hud
     h._frame()
-    assert h.c.find_withtag("confirm_APPROVE") and h.c.find_withtag("confirm_DENY")
-    hud_ov._answer_confirm(True)
-    assert done.is_set() and box["ok"] is True
+    assert h.c.find_withtag("ask_0_APPROVE") and h.c.find_withtag("ask_1_DENY")  # a row each
+    assert [text for _, _, text in h.ask_rows] == ["Shut down", "Empty the bin"]
+    h._answer_row(1, False)  # deny the second before its turn
+    h._answer_row(0, True)
+    first.join(2)
+    second.join(2)
+    assert answers == {"shut down": True, "empty the bin": False}
+    assert not hud_ov.pending_confirm and not hud_ov.confirm_waiting
+    assert any(fx[0] == "gone" for fx in h.fx)  # the rows slide away
+
+
+def test_roll_call_and_hover_lock(hud_ov):
+    h = hud_ov.hud
+    h.online = True
+    h._frame()
+    cx, cy, R = h.core_at
+    h._on_click(type("E", (), {"x": cx, "y": cy})())
+    assert h.roll and h.activity[0][1] == "ROLL"
+    h._frame()
+    shown = [h.c.itemcget(i, "text") for i in h.c.find_all() if h.c.type(i) == "text"]
+    assert hud.spaced("ROLL CALL") in shown
+    x1, y1, x2, y2 = h.panels[0]
+    h.mouse = ((x1 + x2) / 2, (y1 + y2) / 2)
+    h._frame()
+    shown = [h.c.itemcget(i, "text") for i in h.c.find_all() if h.c.type(i) == "text"]
+    assert h.locked == h.panels[0] and hud.spaced("LOCKED") in shown
+
+
+def test_scramble_settles():
+    h = type("H", (), {"scrambles": {}})()
+    first = hud.Hud.scramble(h, "k", "OPEN APP")
+    assert len(first) == 8 and first[4] == " "
+    h.scrambles["k"] = ("OPEN APP", 0)
+    assert hud.Hud.scramble(h, "k", "OPEN APP") == "OPEN APP"
 
 
 def test_personal_colors(hud_ov):

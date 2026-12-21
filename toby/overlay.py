@@ -911,9 +911,10 @@ class Overlay:
                 if task:
                     task.status = "waiting"
                 entry["shown"] = True
-                done, box = threading.Event(), {"ok": False}
-                self._post("confirm", question, done, box)
-                done.wait()
+                done, box = threading.Event(), {"ok": entry.get("early", False)}
+                if "early" not in entry:  # answered from the queue before its turn: no need to ask
+                    self._post("confirm", question, done, box)
+                    done.wait()
                 if task:
                     task.status = "running"
                     task.asking = None
@@ -992,6 +993,13 @@ class Overlay:
         self.speak("I need your go-ahead for that.")
         self._resize()
         self._focus()
+
+    def answer_entry(self, entry: dict, ok: bool) -> None:
+        """Approve or deny any request in the queue, not only the one on screen."""
+        if entry.get("shown"):
+            self._answer_confirm(ok)
+        elif entry in self.confirm_waiting:
+            entry["early"] = ok
 
     def _answer_confirm(self, ok: bool) -> None:
         if not self.pending_confirm:

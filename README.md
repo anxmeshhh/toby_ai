@@ -27,7 +27,7 @@ toby logs        what Toby has been doing (-f to follow, -n 100 for more)
 
 ## Status right now
 
-- **Version 0.4.0**, 281 automated tests, CI green on every push.
+- **Version 0.4.0**, 288 automated tests, CI green on every push.
 - **Built:** Phases 1 to 5c below: the on-screen assistant, voice input, memory,
   several tasks at once, mini mode, search by meaning, and the control-room screen
   with personal colors.
@@ -239,6 +239,7 @@ next phase. Boxes are ticked as work lands.
 - [x] Personal colors: Cyan, Blue, Amber, Mono, or any custom color (saved)
 - [x] Six connected pages from header tabs (Ctrl+1…6): Overview, Skills, Approvals, Tasks, Schedule, Usage; overview panels link to their pages
 - [x] New data behind them: usage history per day and per model (tokens in/out), every Allow/Deny decision with its wait, the tool and the exact command waiting for approval, when each skill ran
+- [x] Motion and type from the reference video: Chakra Petch, Saira and JetBrains Mono bundled (OFL, loaded only for Toby); tab icons; frame brackets; hover a panel to lock it; tasks circle the core as labelled markers; click the core for a roll call of Toby's parts; every waiting request gets its own Approve/Deny row that slides away when answered; detail titles decode into place; running task cards carry a moving light
 - [ ] Next UI changes: you decide
 
 ### Phase 6: Useful skills (daily driver)

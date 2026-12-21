@@ -139,7 +139,7 @@ def live_skills(h, t) -> None:
     x1, y1, x2, y2 = B["detail"]
     spec = tools.TOOLS[sel]
     h._badge(B["detail"], sel.replace("_", " ").upper(), H.ACCENT)
-    big = h._text(x1 + 18, y1 + 52, sel.replace("_", " ").upper(), 22, H.TITLE, font=h.font)
+    big = h._text(x1 + 18, y1 + 52, h.scramble("skill", sel.replace("_", " ").upper()), 22, H.TITLE, font=h.font)
     status = "ASKS FIRST" if spec["confirm"] else "IN USE" if sel in used else "READY"
     h._text(h.c.bbox(big)[2] + 12, y1 + 66, H.spaced(status), 7, H.ACCENT, font=h.font)
     h.c.create_line(x1 + 18, y1 + 92, x2 - 18, y1 + 92, fill=H.LINE, tags="live")
@@ -329,7 +329,8 @@ def live_approvals(h, t) -> None:
                 font=h.font)
         word, color = risk(tool)
         h._text(x2 - 18, y1 + 60, H.spaced(f"{word} RISK"), 7, color, "e", font=h.font)
-        bottom = lines(h, x1 + 18, y1 + 80, question_text(shown), 17, H.TITLE, x2 - x1 - 36, font=h.body)
+        bottom = lines(h, x1 + 18, y1 + 80, h.scramble("ask", question_text(shown)), 17, H.TITLE, x2 - x1 - 36,
+                   font=h.body)
         args = shown.get("args") or {}
         code = args.get("command") or args.get("path") or args.get("action") or json.dumps(args)[:120]
         y = bottom + 12
@@ -451,6 +452,11 @@ def live_tasks(h, t) -> None:
             if needs:
                 h._text(c0 + 12, y + 58, h.fit("Needs your OK", 9, c1 - c0 - 140), 9, H.AMBER, font=h.mono)
                 button(h, c1 - 12, y + 64, "REVIEW", lambda: h.set_page("approvals"), primary=False, width=80)
+            if task.status == "running":  # a light runs along the card's foot while it works
+                p = (now - task.created) * 0.6 % 1.4 - 0.2
+                a, b = c0 + (c1 - c0) * max(0, p), c0 + (c1 - c0) * min(1, p + 0.25)
+                if b > a:
+                    h.c.create_line(a, y + ch - 1, b, y + ch - 1, fill=H.ACCENT, width=2, tags="live")
             if task.status in ("running", "queued"):
                 tag = f"x_task:{task.id}"
                 h._text(c1 - 14, y + 8, "×", 11, H.DIM, "ne", tag=("live", tag))

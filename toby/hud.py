@@ -22,15 +22,18 @@ import ctypes
 import datetime as dt
 import math
 import os
+import random
 import re
 import socket
 import subprocess
+import sys
 import threading
 import time
 import tkinter as tk
 from collections import deque
 from ctypes import wintypes
 from dataclasses import dataclass, field
+from pathlib import Path
 from tkinter import font as tkfont
 
 import psutil
@@ -63,6 +66,21 @@ PAGE_TITLES = [("overview", "OVERVIEW"), ("skills", "SKILLS"), ("approvals", "AP
 PAGE_KEYS = [p for p, _ in PAGE_TITLES]
 MOOD_WORD = {"idle": "READY", "happy": "DONE", "thinking": "THINKING", "working": "WORKING", "talking": "SPEAKING",
              "listening": "LISTENING", "error": "PROBLEM", "sleeping": "SLEEPING"}
+
+
+FONTS = Path(__file__).parent / "assets" / "fonts"
+_fonts_loaded = False
+
+
+def load_fonts() -> None:
+    """Chakra Petch, Saira and JetBrains Mono ship with Toby (OFL). Load them for this process only:
+    nothing is installed on the PC."""
+    global _fonts_loaded
+    if _fonts_loaded or sys.platform != "win32":
+        return
+    _fonts_loaded = True
+    for ttf in FONTS.glob("*.ttf"):
+        ctypes.windll.gdi32.AddFontResourceExW(str(ttf), 0x10, 0)  # 0x10 = FR_PRIVATE
 
 
 def use_palette(name: str, custom: str = "") -> None:
@@ -300,18 +318,22 @@ class Hud:
         for n in range(1, 7):
             self.win.bind(f"<Control-Key-{n}>", lambda e, n=n: self.set_page(PAGE_KEYS[n - 1]))
         self.win.protocol("WM_DELETE_WINDOW", self.close)
+        load_fonts()
         families = set(tkfont.families(self.win))
-        self.font = next((f for f in ("Chakra Petch", "Bahnschrift SemiBold SemiConden", "Bahnschrift",
-                                      "Segoe UI Semibold") if f in families), "TkDefaultFont")
-        self.light = next((f for f in ("Saira Semi Condensed Light", "Bahnschrift Light SemiCondensed",
+        self.font = next((f for f in ("Chakra Petch SemiBold", "Chakra Petch", "Bahnschrift SemiBold SemiConden",
+                                      "Bahnschrift", "Segoe UI Semibold") if f in families), "TkDefaultFont")
+        self.light = next((f for f in ("Saira SemiCondensed Light", "Bahnschrift Light SemiCondensed",
                                        "Bahnschrift Light", "Segoe UI Light") if f in families), self.font)
-        self.body = next((f for f in ("Saira Semi Condensed", "Bahnschrift SemiCondensed", "Bahnschrift",
+        self.body = next((f for f in ("Saira SemiCondensed", "Bahnschrift SemiCondensed", "Bahnschrift",
                                       "Segoe UI") if f in families), "TkDefaultFont")
         self.mono = next((f for f in ("JetBrains Mono", "Cascadia Mono", "Consolas") if f in families),
                          "TkFixedFont")
         self.c = tk.Canvas(self.win, bg=BG, highlightthickness=0)
         self.c.pack(fill="both", expand=True)
         self.c.bind("<Double-Button-1>", lambda e: self.mini and self.toggle_mini())
+        self.c.bind("<Motion>", lambda e: setattr(self, "mouse", (e.x, e.y)))
+        self.c.bind("<Leave>", lambda e: setattr(self, "mouse", (-1, -1)))
+        self.c.bind("<Button-1>", self._on_click, add="+")
         self.alive, self.opened, self.closing = True, time.time(), 0.0
         self.last_t = time.time()
         self.data = sample()
@@ -330,6 +352,15 @@ class Hud:
         self.online = None  # None = use the shared watcher; tests can force True/False
         self.hog, self.playing, self.ticks = None, "", 0
         self.size = (0, 0)
+        self.mouse = (-1, -1)
+        self.panels: list[tuple] = []  # every panel on screen, for the hover lock
+        self.locked: tuple | None = None
+        self.roll = 0.0  # when the last roll call started
+        self.roll_result: tuple[int, int] = (0, 0)
+        self.fx: list[tuple] = []  # short effects: ripples and rows sliding away
+        self.core_at = (0, 0, 0)
+        self.scrambles: dict[str, tuple[str, float]] = {}
+        self.row_y: dict[int, float] = {}  # where each approval row is, so they glide
         self.mini = False
         self.page = "overview"
         self.pbox: dict[str, tuple] = {}  # panel boxes of the current page
@@ -602,6 +633,7 @@ class Hud:
         if (w, h, self.mini, self.page) != self.size:
             self.size = (w, h, self.mini, self.page)
             self.c.delete("all")
+            self.panels = []
             self._static_mini(w, h) if self.mini else self._static(w, h)
         now = time.time()
         t = now - self.opened
@@ -623,16 +655,20 @@ class Hud:
             if c.gone and now - c.gone > 0.3:
                 del self.cards[key]
         self.c.delete("live")
+        mx, my = self.mouse
+        self.locked = next((b for b in self.panels if b[0] <= mx <= b[2] and b[1] <= my <= b[3]), None)
         self._live_mini(w, h, t, dt_s) if self.mini else self._live(w, h, t, dt_s)
+        if not self.mini:
+            self._effects(now)
         self.win.after(FPS_MS, self._frame)
 
     # ------------------------------------------------------------------ drawing ----
 
     def _layout(self, w: int, h: int) -> dict:
-        fx1, fy1, fx2, fy2 = int(w * 0.03), int(h * 0.045), int(w * 0.97), int(h * 0.965)
+        fx1, fy1, fx2, fy2 = int(w * 0.03), int(h * 0.025), int(w * 0.97), int(h * 0.975)
         head = fy1 + int(h * 0.062)
         cw, gap = int(w * 0.215), int(h * 0.018)
-        y0, y_end = head + int(h * 0.028), fy2 - int(h * 0.03)
+        y0, y_end = head + int(h * 0.028), fy2 - int(h * 0.034)  # room for the footer inside the frame
         span = y_end - y0 - 2 * gap
 
         def column(x1, ratios):
@@ -667,6 +703,58 @@ class Hud:
             text = text[:-1]
         return text.rstrip() + "…"
 
+    def _effects(self, now: float) -> None:
+        """Motion layered on top: the hover lock, click ripples, answered rows sliding away."""
+        if self.locked:
+            x1, y1, x2, y2 = self.locked
+            k = 18
+            self.c.create_polygon(x1, y1, x2 - k, y1, x2, y1 + k, x2, y2, x1 + k, y2, x1, y2 - k, fill="",
+                                  outline=blend(LINE, ACCENT, 0.6), tags="live")
+            for x, y, dx, dy in ((x1, y1, 1, 1), (x2, y1, -1, 1), (x1, y2, 1, -1), (x2, y2, -1, -1)):
+                ox, oy = x - dx * 5, y - dy * 5
+                self.c.create_line(ox, oy + dy * 12, ox, oy, ox + dx * 12, oy, fill=ACCENT, width=2, tags="live")
+        keep = []
+        for fx in self.fx:
+            p = (now - fx[-1]) / 0.45
+            if p >= 1:
+                continue
+            keep.append(fx)
+            if fx[0] == "ripple":
+                _, x, y, _t = fx
+                r = 6 + 34 * p
+                self.c.create_oval(x - r, y - r, x + r, y + r, outline=blend(BG, ACCENT, 1 - p), width=2, tags="live")
+            else:  # a row that was answered slides right and fades
+                _, text, (x1, y1, x2, y2), ok, _t = fx
+                dx, fade = 80 * p * p, 1 - p
+                self.c.create_rectangle(x1 + dx, y1, x2 + dx, y2, fill=blend(PANEL, SURFACE, fade), width=0,
+                                        tags="live")
+                self._text(x1 + 24 + dx, (y1 + y2) / 2, text, 10, blend(PANEL, TEXT, fade), "w")
+                self._text(x2 - 20 + dx, (y1 + y2) / 2, spaced("APPROVED" if ok else "DENIED"), 8,
+                           blend(PANEL, MINT if ok else RED, fade), "e", font=self.font)
+        self.fx = keep
+
+    def _on_click(self, ev) -> None:
+        self.fx.append(("ripple", ev.x, ev.y, time.time()))
+        cx, cy, R = self.core_at
+        if self.page == "overview" and not self.mini and R and math.hypot(ev.x - cx, ev.y - cy) < R * 0.5:
+            self.roll_call()
+
+    def roll_call(self) -> None:
+        """Click the core: every part of Toby answers, and the ones that don't are named."""
+        from . import semantic
+
+        ov, cfg = self.ov, self.cfg
+        online = ONLINE["ok"] if self.online is None else self.online
+        parts = [("brain", bool(config.api_key(cfg)) and online), ("ears", cfg.get("voice_input", True)),
+                 ("voice", not (ov and ov.muted)), ("memory", True), ("search", semantic.available()),
+                 ("task slots", True)]
+        ok = sum(1 for _, up in parts if up)
+        self.roll, self.roll_result = time.time(), (ok, len(parts))
+        quiet = [name for name, up in parts if not up]
+        self.log("ROLL", f"{ok} of {len(parts)} parts answered." + (f" Not answering: {', '.join(quiet)}."
+                                                                     if quiet else " All good."),
+                 MINT if not quiet else AMBER)
+
     def _clickable(self, tag: str, action) -> None:
         self.c.tag_bind(tag, "<Button-1>", lambda e: action())
         self.c.tag_bind(tag, "<Enter>", lambda e: self.c.configure(cursor="hand2"))
@@ -682,6 +770,7 @@ class Hud:
         link: a page; clicking the title opens it (the overview's panels lead to their pages)."""
         x1, y1, x2, y2 = box
         k, b, S = 18, 14, "static"
+        self.panels.append(tuple(box))
         self.c.create_polygon(x1, y1, x2 - k, y1, x2, y1 + k, x2, y2, x1 + k, y2, x1, y2 - k, fill=PANEL,
                               outline=LINE, tags=S)
         self.c.create_line(x1, y1 + b, x1, y1, x1 + b, y1, fill=ACCENT, tags=S)
@@ -693,6 +782,8 @@ class Hud:
             self._clickable(f"open_{link}", lambda: self.set_page(link))
 
     def _badge(self, box, text: str, color: str) -> None:
+        if self.locked == tuple(box):  # the panel under the pointer is locked in
+            text, color = "LOCKED", TITLE
         x2, y = box[2] - 24, box[1] + 21
         item = self._text(x2 - 8, y, spaced(text), 7, color, "e", font=self.font)
         left = self.c.bbox(item)[0]
@@ -723,12 +814,14 @@ class Hud:
         L, S = self._layout(w, h), "static"
         fx1, fy1, fx2, fy2 = L["frame"]
         mid = (fy1 + L["head"]) / 2
-        self._text(fx1, fy1 - 16, spaced("TOBY  ·  YOUR PC ASSISTANT"), 10, ACCENT, "w", font=self.font, tag=S)
         for x in range(fx1 + 32, fx2, 32):  # the faint grid behind everything
             self.c.create_line(x, L["head"], x, fy2, fill=GRID, tags=S)
         for y in range(L["head"] + 32, fy2, 32):
             self.c.create_line(fx1, y, fx2, y, fill=GRID, tags=S)
         self.c.create_rectangle(fx1, fy1, fx2, fy2, outline=LINE, tags=S)
+        for x, y, dx, dy in ((fx1, fy1, 1, 1), (fx2, fy1, -1, 1), (fx1, fy2, 1, -1), (fx2, fy2, -1, -1)):
+            ox, oy = x - dx * 5, y - dy * 5  # brackets just outside the frame's corners
+            self.c.create_line(ox, oy + dy * 22, ox, oy, ox + dx * 22, oy, fill=ACCENT, width=2, tags=S)
         self.c.create_line(fx1, L["head"], fx2, L["head"], fill=LINE, tags=S)
         self._text(fx1 + 28, mid - 9, spaced("TOBY"), 15, TITLE, "w", font=self.font, tag=S)
         names = list(PALETTES) + ["custom"]
@@ -745,11 +838,13 @@ class Hud:
             self._text(x + 24, mid, spaced(name.upper()), 8, TEXT if on else DIM, "w", font=self.font, tag=(S, tag))
             self._clickable(tag, self.pick_color if name == "custom" else lambda n=name: self.set_palette(n))
             x += 84
-        page_name = dict(PAGE_TITLES)[self.page]
-        self._text(fx1 + 4, fy2 + 14, spaced(f"{page_name}   ·   TOBY {__version__}   ·   ESC HIDES ME   ·   "
-                                             "CTRL+1…6 SWITCH PAGES"), 7, DIM, "w", font=self.font, tag=S)
-        self._text(fx2 - 4, fy2 + 14, spaced("SHRINK TO A CORNER  (CTRL+M)"), 7, ACCENT, "e", font=self.font,
-                   tag=(S, "shrink"))
+        fy = fy2 - 14
+        for x in (fx1 + 18, fx2 - 18):  # footer rules, as in the corners of a scope
+            self.c.create_line(x, fy - 10, x, fy + 6, fill=LINE, tags=S)
+        self._text(fx1 + 30, fy, spaced(dict(PAGE_TITLES)[self.page]), 7, DIM, "w", font=self.mono, tag=S)
+        self._text(fx2 - 30, fy, spaced("SHRINK  CTRL+M"), 7, ACCENT, "e", font=self.mono, tag=(S, "shrink"))
+        self._text(self.c.bbox("shrink")[0] - 22, fy, spaced(f"CTRL+1…6 PAGES     ESC HIDES     TOBY {__version__}"),
+                   7, DIM, "e", font=self.mono, tag=S)
         self._clickable("shrink", self.toggle_mini)
         if self.page != "overview":
             from . import hud_pages
@@ -779,10 +874,36 @@ class Hud:
                                     width=0, tags=(S, tag))
             if on:
                 self.c.create_line(x + 10, y2 - 2, x + width - 14, y2 - 2, fill=ACCENT, width=2, tags=S)
-            item = self._text(x + (width - 4) / 2, (y1 + y2) / 2, spaced(title), 8, TITLE if on else DIM, "center",
-                              font=self.font, tag=(S, tag))
+            cy, color = (y1 + y2) / 2, TITLE if on else DIM
+            label = spaced(title)
+            lx = x + (width - 4) / 2 - (self.measure(label, 8, self.font) + 20) / 2
+            self._tab_icon(page, lx + 6, cy, color, (S, tag))
+            item = self._text(lx + 20, cy, label, 8, color, "w", font=self.font, tag=(S, tag))
             self.tab_x[page] = self.c.bbox(item)[2]
             self._clickable(tag, lambda p=page: self.set_page(p))
+
+    def _tab_icon(self, page: str, x: float, y: float, color: str, tag) -> None:
+        """Tiny line icons for the tabs, drawn so they follow the palette."""
+        c, k = self.c, {"tags": tag}
+        if page == "overview":
+            c.create_oval(x - 6, y - 6, x + 6, y + 6, outline=color, **k)
+            c.create_oval(x - 2, y - 2, x + 2, y + 2, fill=color, width=0, **k)
+        elif page == "skills":
+            c.create_oval(x - 3, y - 6, x + 3, y, outline=color, **k)
+            c.create_arc(x - 6, y + 1, x + 6, y + 13, start=0, extent=180, style="arc", outline=color, **k)
+        elif page == "approvals":
+            c.create_line(x - 5, y - 5, x, y - 7, x + 5, y - 5, x + 5, y, x, y + 6, x - 5, y, x - 5, y - 5,
+                          fill=color, **k)
+        elif page == "tasks":
+            c.create_rectangle(x - 6, y - 6, x + 6, y + 6, outline=color, **k)
+            for dx in (-2, 2):
+                c.create_line(x + dx, y - 3, x + dx, y + 3 if dx < 0 else y + 1, fill=color, **k)
+        elif page == "schedule":
+            c.create_oval(x - 6, y - 6, x + 6, y + 6, outline=color, **k)
+            c.create_line(x, y - 4, x, y, x + 3, y + 2, fill=color, **k)
+        else:  # usage
+            for i, hgt in enumerate((5, 10, 7)):
+                c.create_line(x - 4 + i * 4, y + 6, x - 4 + i * 4, y + 6 - hgt, fill=color, width=2, **k)
 
     def _core_static(self, L: dict) -> None:
         """The parts of the core that don't move: the ring of text, thin rings, connectors."""
@@ -937,9 +1058,28 @@ class Hud:
         if self.level:  # your voice swells a ring inside
             self.c.create_oval(*box(R * (0.2 + 0.2 * self.level)), outline=ACCENT, width=2 + 3 * self.level,
                                tags="live")
-        self._text(cx, cy - R * 0.2, spaced("TASK LOAD"), 8, DIM, "center", font=self.font)
-        self._text(cx, cy + R * 0.02, f"{busy} / {tasks.MAX_PARALLEL}", max(16, int(R * 0.15)), TITLE, "center",
-                   font=self.light)
+        self.core_at = (cx, cy, R)
+        mx, my = self.mouse
+        hover = math.hypot(mx - cx, my - cy) < R * 0.5
+        if hover:  # a sight on the core: it can be clicked
+            for a, b in (((cx - R * 1.25, cy), (cx + R * 1.25, cy)), ((cx, cy - R * 1.25), (cx, cy + R * 1.25))):
+                self.c.create_line(*a, *b, fill=blend(BG, ACCENT, 0.35), tags="live")
+        self._orbit(cx, cy, R, t)
+        since = time.time() - self.roll
+        ok, total = self.roll_result
+        if since < 3.5:  # roll call: a sonar sweep while the parts answer one by one
+            p = min(1.0, since / 1.2)
+            r = R * (0.45 + 0.85 * p)
+            self.c.create_oval(*box(r), outline=blend(BG, ACCENT, 1 - p), width=3, tags="live")
+            top = "ROLL CALL" if since < 1.6 else f"{ok} OF {total} RESPONDING"
+            value = f"{min(ok, int(since / 1.4 * ok))} / {total}" if since < 1.6 else f"{ok} / {total}"
+        else:
+            top = "CLICK FOR ROLL CALL" if hover else "TASK LOAD"
+            value = f"{busy} / {tasks.MAX_PARALLEL}"
+        self._text(cx, cy - R * 0.2, spaced(top), 8 if len(top) < 12 else 6, ACCENT if hover or since < 3.5 else DIM,
+                   "center", font=self.font)
+        self._text(cx, cy + R * 0.02, value.replace(" ", ""), max(14, int(R * 0.11)), TITLE, "center",
+                   font=self.mono)
         word = MOOD_WORD.get(self.mood, "READY")
         sub = f"{word}  ·  {need} NEED{'S' * (need == 1)} YOU" if need else word
         self._text(cx, cy + R * 0.25, spaced(sub), 7, AMBER if need else ACCENT, "center", font=self.font)
@@ -1099,33 +1239,95 @@ class Hud:
                 self._bind_once(item_tag, lambda p=link: self.open_link(p))
             y += 24
 
+    def _orbit(self, cx, cy, R, t) -> None:
+        """Each task in flight is a marker circling the core, labelled with what it's doing."""
+        live = [x for x in (self.ov.runner.tasks if self.ov else []) if x.active][:6]
+        for task in live:
+            a = task.id * 2.4 + t * (0.22 if task.status == "running" else 0.06)
+            x, y = cx + R * 1.04 * math.cos(a), cy - R * 1.04 * math.sin(a)
+            color = AMBER if task.status == "waiting" else ACCENT if task.status == "running" else DIM
+            self.c.create_polygon(x, y - 6, x + 6, y, x, y + 6, x - 6, y, fill="", outline=color, tags="live")
+            self.c.create_line(x - 9, y, x + 9, y, fill=color, tags="live")
+            self.c.create_line(x, y - 9, x, y + 9, fill=color, tags="live")
+            label = spaced(f"#{task.id} {ROSTER_WORD[task.status]}")
+            side = 1 if math.cos(a) >= 0 else -1
+            item = self._text(x + side * 12, y - 10, label, 6, TITLE if task.status != "queued" else DIM,
+                              "w" if side > 0 else "e", font=self.mono)
+            x1, y1, x2, y2 = self.c.bbox(item)
+            back = self.c.create_rectangle(x1 - 4, y1 - 1, x2 + 4, y2 + 1, fill=BG, outline=blend(BG, color, 0.6),
+                                           tags="live")
+            self.c.tag_lower(back, item)
+
     def _ask(self, box, queued) -> None:
         x1, y1, x2, y2 = box
         ov = self.ov
-        if ov and ov.pending_confirm:
+        waiting = [e for e in (ov.confirm_waiting if ov else []) if "early" not in e]
+        if ov and ov.pending_confirm and not any(e.get("shown") for e in waiting):  # asked outside confirm()
+            waiting.insert(0, {"question": getattr(ov, "confirm_question", ""), "shown": True, "asked": time.time()})
+        if waiting:
+            from .hud_pages import question_text, risk
+
             self.c.create_rectangle(x1 + 2, y1 + 6, x1 + 200, y1 + 36, fill=PANEL, width=0, tags="live")
             self._text(x1 + 16, y1 + 21, spaced("WAITING ON YOU"), 9, AMBER, "w", font=self.font)
-            self._badge(box, "1 PENDING", AMBER)
-            ry = y1 + 54
-            self.c.create_rectangle(x1 + 12, ry, x2 - 18, ry + 44, fill=SURFACE, width=0, tags="live")
-            self._text(x1 + 24, ry + 22, spaced("TOBY"), 9, TITLE, "w", font=self.font)
-            from .hud_pages import question_text
-
-            shown = next((e for e in ov.confirm_waiting if e.get("shown")), None)
-            question = question_text(shown) if shown else getattr(ov, "confirm_question", "") or "Allow this?"
-            self._text(x1 + 90, ry + 22, self.fit(question, 10, x2 - x1 - 330), 10, TEXT, "w")
-            for label, value, fill, fg, right in (("APPROVE", True, ACCENT, BG, x2 - 28),
-                                                  ("DENY", False, SURFACE, TEXT, x2 - 134)):
-                tag = f"confirm_{label}"
-                self.c.create_rectangle(right - 96, ry + 9, right, ry + 35, fill=fill, outline=ACCENT,
-                                        tags=("live", tag))
-                self._text(right - 48, ry + 22, spaced(label), 8, fg, "center", font=self.font, tag=("live", tag))
-                self._bind_once(tag, lambda v=value: ov._answer_confirm(v))
-            self._text(x1 + 16, ry + 54, "Enter approves, Esc denies.", 8, DIM)
+            self._badge(box, f"{len(waiting)} PENDING", AMBER)
+            waiting.sort(key=lambda e: not e.get("shown"))  # the one Enter/Esc answers goes first
+            rows = waiting[:max(1, int((y2 - y1 - 140) // 44))]
+            now = time.time()
+            for i, e in enumerate(rows):
+                key = id(e)
+                target = y1 + 48 + i * 44
+                ry = self.row_y.get(key, target + 20)
+                ry = self.row_y[key] = ry + (target - ry) * 0.25  # rows ease up into place
+                self.c.create_rectangle(x1 + 12, ry, x2 - 18, ry + 38, fill=SURFACE, width=0, tags="live")
+                self._text(x1 + 24, ry + 19, spaced((e.get("tool") or "toby").split("_")[0].upper()), 8, TITLE,
+                           "w", font=self.font)
+                text = question_text(e)
+                self._text(x1 + 100, ry + 12, self.fit(text, 10, x2 - x1 - 360), 10, TEXT, "w")
+                level, color = risk(e.get("tool", ""))
+                self._text(x1 + 100, ry + 28, f"{level}   {(e.get('tool') or 'ask').replace('_', ' ').upper()}   "
+                           f"waited {ago(now - e['asked'])}", 7, color, "w", font=self.mono)
+                for label, ok, fill, fg, right in (("APPROVE", True, ACCENT, BG, x2 - 28),
+                                                   ("DENY", False, PANEL, TEXT, x2 - 128)):
+                    tag = f"ask_{i}_{label}"
+                    self.c.create_polygon(right - 90, ry + 7, right - 6, ry + 7, right, ry + 13, right, ry + 31,
+                                          right - 90, ry + 31, fill=fill, outline=ACCENT if ok else LINE,
+                                          tags=("live", tag))
+                    self._text(right - 45, ry + 19, spaced(label), 8, fg, "center", font=self.font,
+                               tag=("live", tag))
+                    self._bind_once(tag, lambda i=i, ok=ok: self._answer_row(i, ok))
+            self.ask_rows = [(e, self.row_y[id(e)], text) for e, text in
+                             ((e, question_text(e)) for e in rows)]
+            more = len(waiting) - len(rows)
+            self._text(x1 + 16, y2 - 76, f"{more} more in the queue" if more else "Toby asks, you decide. "
+                       "Enter approves the first, Esc denies it.", 8, DIM, "w", font=self.mono)
+            self._text(x2 - 24, y2 - 76, spaced("OPEN QUEUE"), 8, ACCENT, "e", font=self.font,
+                       tag=("live", "open_queue"))
+            self._bind_once("open_queue", lambda: self.set_page("approvals"))
         elif ov:
             self._queue(box, t_now=time.time())
         else:
             self._text(x1 + 16, y1 + 56, "I'm asleep. Run  toby start  to talk to me.", 10, DIM)
+
+    def scramble(self, key: str, text: str) -> str:
+        """New text decodes into place: letters settle left to right over half a second."""
+        now = time.time()
+        old = self.scrambles.get(key)
+        if not old or old[0] != text:
+            old = self.scrambles[key] = (text, now)
+        p = (now - old[1]) / 0.5
+        if p >= 1:
+            return text
+        n = int(len(text) * p)
+        return text[:n] + "".join(c if c == " " else random.choice("abcdefghijklmnopqrstuvwxyz") for c in text[n:])
+
+    def _answer_row(self, i: int, ok: bool) -> None:
+        rows = getattr(self, "ask_rows", [])
+        if i >= len(rows) or not self.ov:
+            return
+        entry, ry, text = rows[i]
+        x1, _, x2, _ = self._layout(*self.size[:2])["bottom"]
+        self.fx.append(("gone", text, (x1 + 12, ry, x2 - 18, ry + 38), ok, time.time()))
+        self.ov.answer_entry(entry, ok)
 
     def _queue(self, box, t_now: float) -> None:
         """The queue: what's executing in Toby's worker slots, what's waiting, what's ready."""
