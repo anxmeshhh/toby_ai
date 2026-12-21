@@ -139,7 +139,7 @@ def live_skills(h, t) -> None:
     x1, y1, x2, y2 = B["detail"]
     spec = tools.TOOLS[sel]
     h._badge(B["detail"], sel.replace("_", " ").upper(), H.ACCENT)
-    big = h._text(x1 + 18, y1 + 52, h.scramble("skill", sel.replace("_", " ").upper()), 22, H.TITLE, font=h.font)
+    big = h._text(x1 + 18, y1 + 44, h.scramble("skill", sel.replace("_", " ").upper()), 19, H.TITLE, font=h.font)
     status = "ASKS FIRST" if spec["confirm"] else "IN USE" if sel in used else "READY"
     h._text(h.c.bbox(big)[2] + 12, y1 + 66, H.spaced(status), 7, H.ACCENT, font=h.font)
     h.c.create_line(x1 + 18, y1 + 92, x2 - 18, y1 + 92, fill=H.LINE, tags="live")
@@ -225,8 +225,8 @@ def _wiring(h, box) -> None:
     w = x2 - x1
     nw, nh = min(140, (w - 60) / 3), 50
     cx = (x1 + x2) / 2
-    ty = y1 + 60
-    room = y2 - y1 - 60 - 40
+    ty = y1 + 84
+    room = y2 - y1 - 84 - 40
     row1, row2 = ty + room * 0.42, ty + room * 0.78
     xs = [cx - nw - 14, cx, cx + nw + 14]
 
@@ -237,7 +237,7 @@ def _wiring(h, box) -> None:
                              outline=H.ACCENT if lead else H.LINE, tags="live")
         h._text(x, y - 12, H.spaced(title), 9, H.TITLE, "center", font=h.font)
         h._text(x, y + 3, H.spaced(status), 6, color, "center", font=h.font)
-        h._text(x, y + 16, sub, 7, H.DIM, "center", font=h.mono)
+        h._text(x, y + 16, h.fit(sub, 7, nw - 10, h.mono), 7, H.DIM, "center", font=h.mono)
 
     bus1 = (ty + nh / 2 + row1 - nh / 2) / 2
     bus2 = (row1 + nh / 2 + row2 - nh / 2) / 2
@@ -655,9 +655,9 @@ def live_usage(h, t) -> None:
         color = H.AMBER if frac >= 0.8 else H.ACCENT
         item = h._text(x1 + 18, y, H.spaced(name), 9, H.TEXT, font=h.font)
         h._text(h.c.bbox(item)[2] + 8, y + 2, H.spaced(period), 7, H.DIM, font=h.font)
-        h._text(x2 - 18, y - 4, f"{frac * 100:.0f}%", 15, color, "ne", font=h.mono)
-        h._segments(x1 + 18, y + 22, x2 - 18, frac, color, n=32)
-        h._text(x1 + 18, y + 34, note, 8, H.DIM)
+        h._text(x2 - 18, y - 6, f"{frac * 100:.0f}%", 13, color, "ne", font=h.mono)
+        h._segments(x1 + 18, y + 28, x2 - 18, frac, color, n=32)
+        h._text(x1 + 18, y + 40, note, 8, H.DIM)
         y += step
     lines(h, x1 + 18, y2 - 44, "> If Groq rate-limits me, I switch to a backup model for 2 minutes.", 9, H.ACCENT,
           x2 - x1 - 36)
@@ -688,12 +688,12 @@ def live_usage(h, t) -> None:
     big = h._text(x1 + 18, y1 + 54, k(month), 26, H.TITLE, font=h.mono)
     h._text(h.c.bbox(big)[2] + 10, y1 + 70, f"of {k(cap)}", 10, H.DIM)
     h._text(x2 - 18, y1 + 70, H.spaced("THIS MONTH"), 7, H.DIM, "ne", font=h.font)
-    by = y1 + 108
+    by = y1 + 118
     h._segments(x1 + 18, by, x2 - 18, month / cap if cap else 0, H.ACCENT, n=34, height=8)
     px = x1 + 18 + (x2 - x1 - 36) * min(1.0, pace / cap if cap else 0)
     h.c.create_line(px, by - 6, px, by + 14, fill=H.AMBER, width=2, tags="live")
     h._text(x1 + 18, by + 22, H.spaced(f"USED {month / cap * 100 if cap else 0:.0f}%"), 7, H.DIM, font=h.font)
-    h._text(px, by - 8, H.spaced(f"PACE {k(pace)}"), 7, H.AMBER, "s", font=h.font)
+    h._text(x2 - 18, by + 22, H.spaced(f"PACE {k(pace)}"), 7, H.AMBER, "ne", font=h.font)
     lines(h, x1 + 18, by + 50, f"> At this pace the month ends at {k(pace)} tokens, {pace / cap * 100 if cap else 0:.0f}%"
           " of the budget.", 9, H.TEXT, x2 - x1 - 36)
     lines(h, x1 + 18, by + 92, "> Past the daily budget, local commands still work. I don't stop.", 9, H.ACCENT,

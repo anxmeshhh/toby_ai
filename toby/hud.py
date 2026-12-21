@@ -331,7 +331,7 @@ class Hud:
         self.c = tk.Canvas(self.win, bg=BG, highlightthickness=0)
         self.c.pack(fill="both", expand=True)
         self.c.bind("<Double-Button-1>", lambda e: self.mini and self.toggle_mini())
-        self.c.bind("<Motion>", lambda e: setattr(self, "mouse", (e.x, e.y)))
+        self.c.bind("<Motion>", lambda e: setattr(self, "mouse", (e.x, e.y)))  # for the core's sight
         self.c.bind("<Leave>", lambda e: setattr(self, "mouse", (-1, -1)))
         self.c.bind("<Button-1>", self._on_click, add="+")
         self.alive, self.opened, self.closing = True, time.time(), 0.0
@@ -353,11 +353,9 @@ class Hud:
         self.hog, self.playing, self.ticks = None, "", 0
         self.size = (0, 0)
         self.mouse = (-1, -1)
-        self.panels: list[tuple] = []  # every panel on screen, for the hover lock
-        self.locked: tuple | None = None
         self.roll = 0.0  # when the last roll call started
         self.roll_result: tuple[int, int] = (0, 0)
-        self.fx: list[tuple] = []  # short effects: ripples and rows sliding away
+        self.fx: list[tuple] = []  # answered approval rows sliding away
         self.core_at = (0, 0, 0)
         self.scrambles: dict[str, tuple[str, float]] = {}
         self.row_y: dict[int, float] = {}  # where each approval row is, so they glide
@@ -633,7 +631,6 @@ class Hud:
         if (w, h, self.mini, self.page) != self.size:
             self.size = (w, h, self.mini, self.page)
             self.c.delete("all")
-            self.panels = []
             self._static_mini(w, h) if self.mini else self._static(w, h)
         now = time.time()
         t = now - self.opened
@@ -655,8 +652,6 @@ class Hud:
             if c.gone and now - c.gone > 0.3:
                 del self.cards[key]
         self.c.delete("live")
-        mx, my = self.mouse
-        self.locked = next((b for b in self.panels if b[0] <= mx <= b[2] and b[1] <= my <= b[3]), None)
         self._live_mini(w, h, t, dt_s) if self.mini else self._live(w, h, t, dt_s)
         if not self.mini:
             self._effects(now)
@@ -704,26 +699,14 @@ class Hud:
         return text.rstrip() + "…"
 
     def _effects(self, now: float) -> None:
-        """Motion layered on top: the hover lock, click ripples, answered rows sliding away."""
-        if self.locked:
-            x1, y1, x2, y2 = self.locked
-            k = 18
-            self.c.create_polygon(x1, y1, x2 - k, y1, x2, y1 + k, x2, y2, x1 + k, y2, x1, y2 - k, fill="",
-                                  outline=blend(LINE, ACCENT, 0.6), tags="live")
-            for x, y, dx, dy in ((x1, y1, 1, 1), (x2, y1, -1, 1), (x1, y2, 1, -1), (x2, y2, -1, -1)):
-                ox, oy = x - dx * 5, y - dy * 5
-                self.c.create_line(ox, oy + dy * 12, ox, oy, ox + dx * 12, oy, fill=ACCENT, width=2, tags="live")
+        """Motion layered on top: answered approval rows sliding away."""
         keep = []
         for fx in self.fx:
             p = (now - fx[-1]) / 0.45
             if p >= 1:
                 continue
             keep.append(fx)
-            if fx[0] == "ripple":
-                _, x, y, _t = fx
-                r = 6 + 34 * p
-                self.c.create_oval(x - r, y - r, x + r, y + r, outline=blend(BG, ACCENT, 1 - p), width=2, tags="live")
-            else:  # a row that was answered slides right and fades
+            if fx[0] == "gone":  # a row that was answered slides right and fades
                 _, text, (x1, y1, x2, y2), ok, _t = fx
                 dx, fade = 80 * p * p, 1 - p
                 self.c.create_rectangle(x1 + dx, y1, x2 + dx, y2, fill=blend(PANEL, SURFACE, fade), width=0,
@@ -734,7 +717,6 @@ class Hud:
         self.fx = keep
 
     def _on_click(self, ev) -> None:
-        self.fx.append(("ripple", ev.x, ev.y, time.time()))
         cx, cy, R = self.core_at
         if self.page == "overview" and not self.mini and R and math.hypot(ev.x - cx, ev.y - cy) < R * 0.5:
             self.roll_call()
@@ -770,7 +752,6 @@ class Hud:
         link: a page; clicking the title opens it (the overview's panels lead to their pages)."""
         x1, y1, x2, y2 = box
         k, b, S = 18, 14, "static"
-        self.panels.append(tuple(box))
         self.c.create_polygon(x1, y1, x2 - k, y1, x2, y1 + k, x2, y2, x1 + k, y2, x1, y2 - k, fill=PANEL,
                               outline=LINE, tags=S)
         self.c.create_line(x1, y1 + b, x1, y1, x1 + b, y1, fill=ACCENT, tags=S)
@@ -782,8 +763,6 @@ class Hud:
             self._clickable(f"open_{link}", lambda: self.set_page(link))
 
     def _badge(self, box, text: str, color: str) -> None:
-        if self.locked == tuple(box):  # the panel under the pointer is locked in
-            text, color = "LOCKED", TITLE
         x2, y = box[2] - 24, box[1] + 21
         item = self._text(x2 - 8, y, spaced(text), 7, color, "e", font=self.font)
         left = self.c.bbox(item)[0]
@@ -825,19 +804,20 @@ class Hud:
         self.c.create_line(fx1, L["head"], fx2, L["head"], fill=LINE, tags=S)
         self._text(fx1 + 28, mid - 9, spaced("TOBY"), 15, TITLE, "w", font=self.font, tag=S)
         names = list(PALETTES) + ["custom"]
-        x = fx2 - int(w * 0.11) - len(names) * 84
+        widths = [self.measure(spaced(n.upper()), 8, self.font) + 36 for n in names]
+        x = fx2 - int(w * 0.11) - sum(widths) - 6 * len(names)
         self._text(x - 14, mid, spaced("COLORS"), 8, DIM, "e", font=self.font, tag=S)
-        self._tabs(fx1 + int(w * 0.095), x - 90, fy1, L["head"])
+        self._tabs(fx1 + int(w * 0.11), x - 90, fy1, L["head"])
         current = self.cfg.get("hud_palette", "cyan")
-        for name in names:
+        for name, cw in zip(names, widths):
             tag, on = f"palette_{name}", name == current
             swatch = PALETTES[name][0] if name in PALETTES else (self.cfg.get("hud_accent") or "#ffffff")
-            self.c.create_rectangle(x, mid - 13, x + 78, mid + 13, fill=blend(BG, ACCENT, 0.22) if on else BG,
+            self.c.create_rectangle(x, mid - 13, x + cw, mid + 13, fill=blend(BG, ACCENT, 0.22) if on else BG,
                                     outline=ACCENT if on else LINE, tags=(S, tag))
             self.c.create_rectangle(x + 10, mid - 3, x + 16, mid + 3, fill=swatch, width=0, tags=(S, tag))
             self._text(x + 24, mid, spaced(name.upper()), 8, TEXT if on else DIM, "w", font=self.font, tag=(S, tag))
             self._clickable(tag, self.pick_color if name == "custom" else lambda n=name: self.set_palette(n))
-            x += 84
+            x += cw + 6
         fy = fy2 - 14
         for x in (fx1 + 18, fx2 - 18):  # footer rules, as in the corners of a scope
             self.c.create_line(x, fy - 10, x, fy + 6, fill=LINE, tags=S)
@@ -1000,7 +980,7 @@ class Hud:
         queued = [x for x in all_tasks if x.status == "queued"]
         done = [x for x in all_tasks if x.status == "done"]
         busy = len(running) + len(waiting)
-        self._text(fx1 + 28, mid + 13, f"{busy} task{'s' * (busy != 1)} running, {len(queued)} queued", 9, DIM, "w")
+        self._text(fx1 + 28, mid + 13, f"{busy} running · {len(queued)} queued", 8, DIM, "w", font=self.mono)
         asking = len(self.ov.confirm_waiting) if self.ov else 0
         if asking and "approvals" in getattr(self, "tab_x", {}):
             self._text(self.tab_x["approvals"] + 6, mid, str(asking), 8, AMBER, "w", font=self.mono)
@@ -1104,7 +1084,7 @@ class Hud:
             self._text(self.c.bbox(item)[2] + 8, y + 2, spaced(period), 7, DIM, font=self.font)
             self._text(x2 - 100, y, f"{frac * 100:.0f}%", 9, color, "ne", font=self.mono)
             self._text(x2 - 16, y + 1, note, 8, DIM, "ne")
-            self._segments(x1 + 16, y + 22, x2 - 16, frac, color)
+            self._segments(x1 + 16, y + 27, x2 - 16, frac, color)
             y += step
 
     def _timers(self, box) -> None:
@@ -1152,8 +1132,8 @@ class Hud:
         for name, frac, value, warn_high in rows:
             color = AMBER if warn_high and frac >= 0.9 else ACCENT
             self._text(x1 + 16, y, spaced(name), 7, DIM, font=self.font)
-            self._text(x2 - 16, y - 2, value, 9, color, "ne", font=self.mono)
-            self._segments(x1 + 16, y + 16, x2 - 16, frac, color, height=6)
+            self._text(x2 - 16, y - 3, value, 9, color, "ne", font=self.mono)
+            self._segments(x1 + 16, y + 20, x2 - 16, frac, color, height=6)
             y += 34
         for c in problems[:2]:
             self._text(x1 + 16, y, c.title, 9, AMBER)

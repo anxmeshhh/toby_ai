@@ -553,7 +553,7 @@ def test_hud_approve_and_deny_buttons(hud_ov):
     assert any(fx[0] == "gone" for fx in h.fx)  # the rows slide away
 
 
-def test_roll_call_and_hover_lock(hud_ov):
+def test_roll_call(hud_ov):
     h = hud_ov.hud
     h.online = True
     h._frame()
@@ -563,11 +563,7 @@ def test_roll_call_and_hover_lock(hud_ov):
     h._frame()
     shown = [h.c.itemcget(i, "text") for i in h.c.find_all() if h.c.type(i) == "text"]
     assert hud.spaced("ROLL CALL") in shown
-    x1, y1, x2, y2 = h.panels[0]
-    h.mouse = ((x1 + x2) / 2, (y1 + y2) / 2)
-    h._frame()
-    shown = [h.c.itemcget(i, "text") for i in h.c.find_all() if h.c.type(i) == "text"]
-    assert h.locked == h.panels[0] and hud.spaced("LOCKED") in shown
+
 
 
 def test_scramble_settles():
