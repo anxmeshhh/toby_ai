@@ -522,6 +522,27 @@ def memory(action: str, fact: str = "") -> str:
     return mem.for_prompt() or "nothing remembered yet"
 
 
+@tool("Search by meaning inside the user's documents (Documents, Desktop: txt, md, pdf, docx) or inside "
+      "Toby's own code and docs. Use for 'find my notes about X', 'that pdf about Y', or 'how does Toby do Z'.",
+      {"query": _str("What to look for, in plain words"),
+       "where": _str("documents or project (Toby itself)", enum=["documents", "project"])}, ["query"],
+      describe=lambda a: "searching your documents" if a.get("where", "documents") == "documents"
+      else "reading my own code")
+def search_knowledge(query: str, where: str = "documents") -> str:
+    from . import knowledge, semantic
+
+    if not semantic.available():
+        raise ToolError("search by meaning isn't set up (pip install fastembed)")
+    try:
+        hits = knowledge.search(query, where)
+    except semantic.SemanticUnavailable as exc:
+        raise ToolError(str(exc)) from None
+    if not hits:
+        return "nothing relevant found" + (" (run `toby index` if the documents were never indexed)"
+                                           if not len(semantic.index(where)) else "")
+    return "\n\n".join(f"{it['path']} (match {score:.2f}):\n{it['text'][:500]}" for score, it in hits)
+
+
 @tool("Save a note, or read back recent notes.",
       {"action": _str("add or read", enum=["add", "read"]), "text": _str("Note text, for add")}, ["action"],
       describe=lambda a: "saving a note" if a.get("action") == "add" else "reading notes")

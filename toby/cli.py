@@ -253,6 +253,27 @@ def cmd_eval(_args) -> int:
     return evals.run(config.load())
 
 
+def cmd_index(args) -> int:
+    """Index documents and/or Toby's project for search by meaning."""
+    from rich.progress import BarColumn, Progress, TextColumn
+
+    from . import knowledge, semantic
+
+    if not semantic.available():
+        ui.warn("Search by meaning needs fastembed:  pip install fastembed")
+        return 1
+    names = ["project", "documents"] if args.what == "all" else [args.what]
+    for name in names:
+        with Progress(TextColumn("  [white]{task.description:<10}"), BarColumn(), TextColumn("{task.fields[file]}",
+                      style="grey50"), console=ui.console, transient=True) as bar:
+            job = bar.add_task(name, total=None, file="loading the model…")
+            read, added = knowledge.build(name, lambda i, n, p, job=job: bar.update(job, completed=i, total=n,
+                                                                            file=p.name[:40]))
+        ui.console.print(f"  [bold #5fd787]✓[/] {name:<10} [grey70]{read} files read, {added} pieces added, "
+                         f"{len(semantic.index(name))} in the index[/]")
+    return 0
+
+
 def cmd_doctor(_args) -> int:
     from . import doctor
 
@@ -297,6 +318,7 @@ def cmd_help(parser) -> int:
                       ("toby logs", "what Toby has been doing"),
                       ("toby doctor", "check everything, with fixes"),
                       ("toby eval", "score the AI on real requests"),
+                      ("toby index", "make documents searchable by meaning"),
                       ("toby hud", "full-screen live dashboard")):
         scene.line(f"{cmd:<18} {what}", "grey70")
     ui.console.print(scene)
@@ -319,6 +341,9 @@ def main(argv: list[str] | None = None) -> int:
     p.set_defaults(fn=cmd_autostart)
     sub.add_parser("hud", help="full-screen live dashboard").set_defaults(fn=cmd_hud)
     sub.add_parser("eval", help="test the AI brain with real requests (uses tokens)").set_defaults(fn=cmd_eval)
+    p = sub.add_parser("index", help="index documents / Toby's code for search by meaning")
+    p.add_argument("what", nargs="?", default="all", choices=["all", "documents", "project"])
+    p.set_defaults(fn=cmd_index)
     sub.add_parser("doctor", help="check everything and say how to fix problems").set_defaults(fn=cmd_doctor)
     p = sub.add_parser("logs", help="show what Toby has been doing")
     p.add_argument("-n", "--lines", type=int, default=30, help="how many lines (default 30)")

@@ -14,7 +14,8 @@ dependencies = [
     "psutil>=5.9",
     "comtypes>=1.2",
     "sounddevice>=0.4",
-    "fastembed>=0.4",  # local embeddings for search by meaning (onnxruntime, no torch)
+    "fastembed>=0.4",
+    "pypdf>=4",  # read PDFs for the documents index  # local embeddings for search by meaning (onnxruntime, no torch)
 ]
 
 [project.scripts]

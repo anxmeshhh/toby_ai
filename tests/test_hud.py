@@ -90,8 +90,13 @@ def test_found_files_are_clickable():
 def test_timer_card_and_alert_cards(root, cfg, monkeypatch):
     from toby import tools
 
+    for t in tools.active_timers():  # timers left by other tests
+        t.cancel()
     tools.TOOLS["set_timer"]["fn"](minutes=5, label="tea")
     monkeypatch.setattr(hud, "now_playing", lambda: "Lofi Girl - Snowman")
+    calm = hud.sample()
+    calm.update(bat=80.0, plugged=True, mem=50.0, disk_free=50e9)
+    monkeypatch.setattr(hud, "sample", lambda prev=None: dict(calm))  # not this PC's real state
     h = hud.Hud(root, cfg)
     h.online = False
     h._sample()
