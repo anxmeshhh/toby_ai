@@ -692,6 +692,12 @@ class Overlay:
         button(r, "HUD" if main == "hud" else "Bar", self._toggle_main_screen)
         value(r, "full-screen dashboard" if main == "hud" else "small floating bar", FAINT)
 
+        r = row("After opening")
+        after = self.cfg.get("hud_after_open", "corner")
+        button(r, after.title(), self._cycle_after_open)
+        value(r, {"corner": "Toby shrinks to a corner box", "full": "Toby stays full screen",
+                  "hide": "Toby hides"}.get(after, ""), FAINT)
+
         r = row("Hotkey")
         button(r, "‹", lambda: self._cycle_hotkey(-1))
         value(r, self.cfg.get("hotkey", "ctrl+space"))
@@ -779,6 +785,12 @@ class Overlay:
 
     def _toggle_main_screen(self) -> None:
         self.cfg["main_screen"] = "bar" if self.cfg.get("main_screen", "hud") == "hud" else "hud"
+        self._save_settings()
+
+    def _cycle_after_open(self) -> None:
+        order = ["corner", "full", "hide"]
+        now = self.cfg.get("hud_after_open", "corner")
+        self.cfg["hud_after_open"] = order[(order.index(now) + 1) % 3 if now in order else 0]
         self._save_settings()
 
     def _toggle_voice_input(self) -> None:
@@ -1265,6 +1277,8 @@ class Overlay:
         if self.visible:
             self.hide()
         self.hud = hud.Hud(self.root, self.cfg, ov=self)
+        if getattr(self, "hud_mini", False):  # come back the way it was left: the corner box
+            self.hud.toggle_mini()
 
     def _watch_files(self) -> None:
         """`toby stop` and a repeated `toby start` talk to us through small files."""

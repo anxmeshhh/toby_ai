@@ -585,6 +585,7 @@ def test_related_memories_become_recall_cards(hud_ov, monkeypatch):
 def test_every_hud_page_draws(hud_ov, monkeypatch, page):
     release = threading.Event()
     monkeypatch.setattr(hud_ov.assistant, "handle", lambda text: (release.wait(5), ("ok", True))[1])
+    hud_ov.cfg["hud_after_open"] = "full"  # stay full screen for this test
     hud_ov._submit("write my essay")
     hud_ov.results.append(("open_app", {"name": "notepad"}, "opened"))
     hud_ov.result_times.append(time.time())
@@ -623,3 +624,57 @@ def test_approvals_page_queues_and_records_decisions(hud_ov, monkeypatch):
     assert box["ok"] is True and not hud_ov.confirm_waiting
     saved = config.decisions()[-1]
     assert saved["ok"] and saved["tool"] == "run_command" and saved["task"] == "tidy my pc"
+
+
+def stub_window_manager(h, monkeypatch):
+    for wm in ("overrideredirect", "attributes", "geometry"):
+        monkeypatch.setattr(h.win, wm, lambda *a, **k: None)
+
+
+def test_toby_steps_aside_after_opening_something(hud_ov, monkeypatch):
+    h = hud_ov.hud
+    stub_window_manager(h, monkeypatch)
+    focused = []
+    monkeypatch.setattr(h, "focus", lambda: focused.append(1))
+    hud_ov._on_result("open_app", {"name": "mail"}, "opened Mail")
+    h._frame()
+    assert h.mini and not focused  # shrank to the corner; the new app keeps the keyboard
+    shown = [h.c.itemcget(i, "text") for i in h.c.find_all() if h.c.type(i) == "text"]
+    assert hud.spaced("TOBY") in shown and h.entry.winfo_manager()  # the box has its own input
+
+
+def test_after_open_setting(hud_ov, monkeypatch):
+    h = hud_ov.hud
+    stub_window_manager(h, monkeypatch)
+    hud_ov.cfg["hud_after_open"] = "full"
+    hud_ov._on_result("open_web", {"url": "gmail.com"}, "opened")
+    h._frame()
+    assert not h.mini and not h.closing
+    hud_ov.cfg["hud_after_open"] = "hide"
+    hud_ov._on_result("open_web", {"url": "gmail.com"}, "opened")
+    h._frame()
+    assert h.closing
+    hud_ov._cycle_after_open()
+    assert hud_ov.cfg["hud_after_open"] == "corner"
+
+
+def test_hotkey_brings_toby_back_as_it_was(hud_ov, monkeypatch):
+    stub_window_manager(hud_ov.hud, monkeypatch)
+    hud_ov.hud.toggle_mini()
+    hud_ov.toggle()  # tap: hide
+    hud_ov.hud._destroy()
+    monkeypatch.setattr(hud.Hud, "toggle_mini", lambda self, focus=True: setattr(self, "mini", not self.mini))
+    hud_ov.toggle()  # tap again: back in the corner, not full screen
+    assert hud_ov.hud_open() and hud_ov.hud.mini
+
+
+def test_corner_box_asks_for_approval(hud_ov, monkeypatch):
+    h = hud_ov.hud
+    stub_window_manager(h, monkeypatch)
+    h.toggle_mini()
+    done, box = threading.Event(), {}
+    hud_ov._on_confirm("Toby wants to: shut down. Allow?", done, box)
+    h._frame()
+    assert [t for t in h.bound if t.startswith("btn_APPROVE")]
+    hud_ov._answer_confirm(False)
+    assert done.is_set() and box["ok"] is False

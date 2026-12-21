@@ -52,7 +52,8 @@ TAG_COLOR = {"YOU": DIM, "FAILED": RED, "ALERT": AMBER, "MEMORY": VIOLET, "DONE"
 FPS_MS = 33
 EVENT_SECONDS = 45  # how long a result counts as fresh
 TASK_SECONDS = 25  # mini mode: a finished task stays listed this long
-MINI_W = 380
+MINI_W = 400
+OPENERS = ("open_app", "open_web", "open_path")  # results that put something on screen
 
 # how fast the core turns in each of Toby's moods, and what it says
 MOODS = {"idle": 0.4, "thinking": 3.0, "working": 2.2, "talking": 1.4, "listening": 0.8, "happy": 1.2,
@@ -339,6 +340,8 @@ class Hud:
             self.entry = tk.Entry(self.c, bg=SURFACE, fg=TEXT, insertbackground=ACCENT, relief="flat",
                                   font=(self.body, 12), highlightthickness=0, bd=0)
             self.entry.bind("<Return>", self._on_enter)
+            # the corner box is borderless, and Windows won't give it the keyboard on a click by itself
+            self.entry.bind("<Button-1>", lambda e: self.mini and self.win.focus_force(), add="+")
         watch_internet()
         self.focus()
         self._sample()
@@ -455,23 +458,35 @@ class Hud:
 
     # ------------------------------------------------------------------ mini mode --
 
-    def toggle_mini(self) -> None:
-        """Full screen ⇄ a small always-on-top box in the corner, to watch work happen."""
+    def toggle_mini(self, focus: bool = True) -> None:
+        """Full screen ⇄ a small always-on-top box in the corner, to watch work happen.
+        focus=False when Toby shrinks itself, so the app it just opened keeps the keyboard."""
         self.mini = not self.mini
+        if self.ov:
+            self.ov.hud_mini = self.mini  # the hotkey brings it back the same way
         if self.mini:
             self.win.attributes("-fullscreen", False)
             self.win.overrideredirect(True)
             self.win.attributes("-topmost", True)
             self._mini_geometry()
+            if focus:
+                self.focus()
         else:
+            self._mini_h = 0
             self.win.overrideredirect(False)
             self.win.attributes("-topmost", False)
             self.win.attributes("-fullscreen", True)
             self.focus()
 
+    def _mini_height(self) -> int:
+        asking = bool(self.ov and self.ov.pending_confirm)
+        return 70 + 42 * max(1, min(4, len(self._mini_tasks()))) + (64 if asking else 0) + (52 if self.entry else 0)
+
     def _mini_geometry(self) -> None:
-        rows = min(5, len(self._mini_tasks()))
-        height = 84 + 44 * max(1, rows)
+        height = self._mini_height()
+        if getattr(self, "_mini_h", 0) == height:
+            return
+        self._mini_h = height
         sw, sh = self.win.winfo_screenwidth(), self.win.winfo_screenheight()
         self.win.geometry(f"{MINI_W}x{height}+{sw - MINI_W - 24}+{sh - height - 64}")
 
@@ -479,7 +494,7 @@ class Hud:
         if not self.ov:
             return []
         now = time.time()
-        return [t for t in self.ov.runner.tasks if t.active or now - t.finished < TASK_SECONDS][-5:]
+        return [t for t in self.ov.runner.tasks if t.active or now - t.finished < TASK_SECONDS][-4:]
 
     def upsert(self, card: Card) -> None:
         old = self.cards.get(card.key)
@@ -502,12 +517,22 @@ class Hud:
             if made:
                 kind, title, lines, links = made
                 self.upsert(Card(f"r{self.results_seen}", kind, title, lines, links))
+                if name in OPENERS and kind == "done":
+                    self.step_aside()
             self.results_seen += 1
         found_lists = self.ov.related if self.ov else []
         for found in found_lists[self.related_seen:]:
             for n, (kind, text, path) in enumerate(found):
                 self.upsert(Card(f"recall{self.related_seen}.{n}", "recall", *recall_card(kind, text, path)))
             self.related_seen += 1
+
+    def step_aside(self) -> None:
+        """Toby just opened something: get out of its way (setting: After opening)."""
+        after = self.cfg.get("hud_after_open", "corner")
+        if after == "corner" and not self.mini:
+            self.toggle_mini(focus=False)
+        elif after == "hide":
+            self.close()
 
     def dismiss(self, key: str) -> None:
         card = self.cards.get(key)
@@ -559,6 +584,8 @@ class Hud:
     def close(self) -> None:
         if not self.closing:
             self.closing = time.time()
+            if self.ov:
+                self.ov.hud_mini = self.mini  # reopen the same way
 
     def _destroy(self) -> None:
         self.alive = False
@@ -781,31 +808,56 @@ class Hud:
                 self._text((px + bend) / 2, py - 8, spaced(label), 7, DIM, "s", font=self.font, tag=S)
 
     def _static_mini(self, w: int, h: int) -> None:
-        self.c.create_rectangle(1, 1, w - 2, h - 2, outline=LINE, tags="static")
-        self.c.create_line(1, 15, 1, 1, 15, 1, fill=ACCENT, tags="static")
-        self.c.create_line(w - 16, h - 2, w - 2, h - 2, w - 2, h - 16, fill=ACCENT, tags="static")
-        self._text(w - 14, h - 10, "Double-click to open full screen", 8, DIM, "se", tag="static")
+        S = "static"
+        self.c.create_rectangle(1, 1, w - 2, h - 2, fill=PANEL, outline=LINE, tags=S)
+        self.c.create_line(1, 15, 1, 1, 15, 1, fill=ACCENT, tags=S)
+        self.c.create_line(w - 16, h - 2, w - 2, h - 2, w - 2, h - 16, fill=ACCENT, tags=S)
+        self._text(w - 12, 12, "⤢", 11, DIM, "ne", tag=(S, "expand"))
+        self._clickable("expand", self.toggle_mini)
+        if self.entry:
+            y = h - 46
+            self.c.create_rectangle(10, y, w - 10, y + 34, fill=BG, outline=LINE, tags=S)
+            self._text(22, y + 17, "›", 13, ACCENT, "w", tag=S)
+            self.c.create_window(38, y + 17, window=self.entry, anchor="w", width=w - 58, tags=S)
 
     def _live_mini(self, w: int, h: int, t: float, dt_s: float) -> None:
+        self._mini_geometry()
         self.phase += dt_s * MOODS.get(self.mood, MOODS["idle"])
         lead = int(self.phase * 2) % 8
         for i in range(8):  # a tiny core ring
-            self.c.create_arc(18, 14, 62, 58, start=90 - i * 45 - 5, extent=-35, style="arc", width=5,
+            self.c.create_arc(14, 12, 54, 52, start=90 - i * 45 - 5, extent=-35, style="arc", width=5,
                               outline=ACCENT if i in (lead, (lead + 4) % 8) else blend(BG, ACCENT, 0.3), tags="live")
-        status = self.ov.subtitle.cget("text") if self.ov else "Watching over your PC."
-        self._text(78, 16, spaced("TOBY"), 12, TITLE, font=self.font)
-        self._text(78, 40, self.fit(status, 10, w - 92), 10, self.ov.subtitle.cget("fg") if self.ov else DIM)
+        ov = self.ov
+        status = ov.subtitle.cget("text") if ov else "Watching over your PC."
+        self._text(68, 12, spaced("TOBY"), 11, TITLE, font=self.font)
+        self._text(68, 34, self.fit(status, 9, w - 100), 9, ov.subtitle.cget("fg") if ov else DIM)
+        y = 64
         rows = self._mini_tasks()
         if not rows:
-            self._text(16, 76, "Nothing running. Hold the hotkey and ask me something.", 9, DIM)
-        y = 72
+            last = self.feed_rows()[-1:] if ov else []
+            text = last[0][2].replace("\n", " ") if last else "Nothing running. Type below or hold the hotkey."
+            self._text(16, y + 4, self.fit(text, 9, w - 32), 9, DIM)
+            y += 42
         for task in rows:
             color = STATUS_COLOR.get(task.status, ACCENT)
             pulse = 0.5 + 0.5 * math.sin(t * 5) if task.status == "running" else 1
-            self.c.create_rectangle(16, y + 7, 22, y + 13, fill=blend(BG, color, pulse), width=0, tags="live")
-            self._text(34, y, self.fit(task.text, 10, w - 50), 10, TEXT)
-            self._text(34, y + 19, self.fit(task_detail(task), 9, w - 50), 9, DIM)
-            y += 44
+            self.c.create_rectangle(16, y + 6, 22, y + 12, fill=blend(BG, color, pulse), width=0, tags="live")
+            self._text(32, y, self.fit(task.text, 10, w - 110), 10, TEXT)
+            self._text(w - 16, y + 1, spaced(ROSTER_WORD[task.status]), 6, color, "ne", font=self.font)
+            self._text(32, y + 18, self.fit(task_detail(task), 8, w - 48), 8, DIM)
+            y += 42
+        if ov and ov.pending_confirm:
+            from . import hud_pages
+
+            shown = next((e for e in ov.confirm_waiting if e.get("shown")), None)
+            question = hud_pages.question_text(shown) if shown else "Allow this?"
+            self.c.create_rectangle(8, y - 2, w - 8, y + 58, fill=blend(PANEL, AMBER, 0.08), outline=AMBER,
+                                    tags="live")
+            self._text(18, y + 6, self.fit(question, 10, w - 36), 10, AMBER)
+            hud_pages.button(self, w - 18, y + 40, "APPROVE", lambda: ov._answer_confirm(True), width=90)
+            hud_pages.button(self, w - 116, y + 40, "DENY", lambda: ov._answer_confirm(False), primary=False,
+                             width=70)
+            self._text(18, y + 40, "Enter / Esc", 8, DIM, "w")
 
     def _centered(self, y, parts, size, font=None) -> None:
         """Several differently colored pieces on one line, centered as a whole."""
