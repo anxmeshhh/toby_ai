@@ -433,6 +433,55 @@ def test_hud_command_opens_dashboard(ov, monkeypatch):
     from toby import hud
 
     opened = []
-    monkeypatch.setattr(hud, "Hud", lambda root, cfg: opened.append(cfg) or type("H", (), {"alive": True})())
+    monkeypatch.setattr(hud, "Hud", lambda root, cfg, ov=None: opened.append(ov) or type("H", (), {"alive": True, "closing": 0})())
     ov._slash("/hud")
     assert opened
+
+
+# ---- the HUD as the main screen ------------------------------------------------------
+
+@pytest.fixture
+def hud_ov(ov, hidden_hud):
+    ov.cfg["main_screen"] = "hud"
+    ov.open_hud()
+    yield ov
+    if ov.hud.alive:
+        ov.hud._destroy()
+
+
+def test_hud_typing_runs_through_the_bar(hud_ov, pc):
+    h = hud_ov.hud
+    assert h.ov is hud_ov and h.entry is not None
+    h.entry.insert(0, "open spotify")
+    h._on_enter()
+    assert wait_until(hud_ov, lambda: not hud_ov.busy and hud_ov.typing is None)
+    texts_seen = [r[2] for r in h.feed_rows()]
+    assert "open spotify" in texts_seen and "Opening Spotify." in texts_seen
+    h._frame()  # conversation drawn under the reactor without errors
+
+
+def test_hud_mood_follows_toby(hud_ov):
+    hud_ov._set_bug("thinking")
+    assert hud_ov.hud.mood == "thinking"
+    hud_ov.hud._frame()
+
+
+def test_hud_confirm_with_enter_and_escape(hud_ov):
+    done, box = threading.Event(), {}
+    hud_ov._on_confirm("Toby wants to: shut down. Allow?", done, box)
+    hud_ov.hud._frame()
+    hud_ov.hud._on_escape()
+    assert done.is_set() and box["ok"] is False and hud_ov.hud.alive  # Esc denied, HUD stays
+
+
+def test_hotkey_toggles_the_hud(hud_ov):
+    hud_ov.toggle()
+    assert hud_ov.hud.closing  # closing
+    hud_ov.hud._destroy()
+    hud_ov.toggle()
+    assert hud_ov.hud_open()
+
+
+def test_main_screen_setting(ov):
+    ov._toggle_main_screen()
+    assert ov.cfg["main_screen"] == "bar"

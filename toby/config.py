@@ -42,6 +42,7 @@ DEFAULTS = {
     # Groq's free tier allows ~200K tokens/day on gpt-oss-120b; stay safely under it.
     "daily_token_budget": 150_000,
     "hotkey": "ctrl+space",  # shows/hides the bar; see overlay.HOTKEYS for the choices
+    "main_screen": "hud",  # what the hotkey opens: "hud" (full screen) or "bar" (small floating bar)
     "voice_input": True,  # hold the hotkey to talk (Groq Whisper)
     "stt_model": "whisper-large-v3-turbo",
     "daily_audio_minutes": 30,  # voice-input limit per day (Groq free tier allows far more)

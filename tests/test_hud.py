@@ -25,24 +25,8 @@ def test_sample_reads_the_pc():
     assert 0 <= second["mem"] <= 100
 
 
-class HiddenTop(tk.Toplevel):
-    """A Toplevel that stays hidden: no full screen, no focus stealing during tests."""
-
-    def __init__(self, *a, **k):
-        super().__init__(*a, **k)
-        self.withdraw()
-
-    def attributes(self, *a):
-        if a[:1] != ("-fullscreen",):
-            return super().attributes(*a)
-
-    def focus_force(self):
-        pass
-
-
 @pytest.fixture
-def root(monkeypatch):
-    monkeypatch.setattr(hud.tk, "Toplevel", HiddenTop)
+def root(hidden_hud):
     for _ in range(5):
         try:
             r = tk.Tk()

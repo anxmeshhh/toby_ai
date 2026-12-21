@@ -1,6 +1,11 @@
 """Toby's HUD: a full-screen, live system dashboard with a spinning "reactor".
 
-Open it with /hud or the Dashboard chip in the bar, or `toby hud`. Esc closes it.
+It is Toby's main screen: type or hold the hotkey and talk right here. Replies,
+actions and Allow/Deny show under the reactor, and the reactor reacts to Toby's
+mood (spins fast while thinking, pulses with your voice while listening).
+The HUD doesn't run anything itself: it reads the bar's state every frame and hands
+what you type to the bar, so brain, tools, voice and safety are shared.
+Open: hotkey tap, /hud, the Dashboard chip, or `toby hud`. Esc hides it.
 
 Two drawing layers keep it smooth on a plain tk Canvas:
   static  frame, titles, launch buttons: drawn once
@@ -29,6 +34,11 @@ BG, PANEL, LINE, FAINT = "#03101a", "#061925", "#0e3142", "#123a4c"
 DIM, TEXT, CYAN, GLOW, AMBER, RED = "#4b8aa0", "#d4f1ff", "#5fd7ff", "#1d8fbf", "#f5b45b", "#ff6b6b"
 FPS_MS = 33
 HISTORY = 90  # samples kept for the graphs (one per second)
+# How the reactor behaves in each of Toby's moods: (spin speed, arc color)
+MOODS = {"idle": (1.0, GLOW), "thinking": (4.0, CYAN), "working": (2.6, CYAN), "talking": (1.6, CYAN),
+         "listening": (0.8, CYAN), "happy": (1.6, "#5fd787"), "error": (0.6, RED), "sleeping": (0.2, FAINT)}
+MOOD_LABEL = {"thinking": "THINKING", "working": "WORKING", "talking": "SPEAKING", "listening": "LISTENING",
+              "happy": "DONE", "error": "PROBLEM", "sleeping": "GOING TO SLEEP"}
 ICONS = {"terminal": "\uE756", "browser": "\uE774", "files": "\uE8B7", "monitor": "\uE9D2"}
 
 
@@ -73,13 +83,13 @@ def ease(k: float) -> float:
 
 
 class Hud:
-    def __init__(self, root: tk.Misc, cfg: dict, on_close=None):
-        self.cfg, self.on_close = cfg, on_close
+    def __init__(self, root: tk.Misc, cfg: dict, on_close=None, ov=None):
+        self.cfg, self.on_close, self.ov = cfg, on_close, ov  # ov: the running bar (None when standalone)
         self.win = tk.Toplevel(root, bg=BG)
         self.win.attributes("-alpha", 0.0)  # invisible first, then fade in (no flash)
         self.win.title("Toby HUD")
         self.win.attributes("-fullscreen", True)
-        self.win.bind("<Escape>", lambda e: self.close())
+        self.win.bind("<Escape>", self._on_escape)
         self.win.protocol("WM_DELETE_WINDOW", self.close)
         families = set(tkfont.families(self.win))
         self.font = next((f for f in ("Bahnschrift", "Segoe UI") if f in families), "TkDefaultFont")
@@ -88,12 +98,18 @@ class Hud:
         self.c = tk.Canvas(self.win, bg=BG, highlightthickness=0)
         self.c.pack(fill="both", expand=True)
         self.alive, self.opened, self.closing = True, time.time(), 0.0
+        self.phase, self.last_t = 0.0, time.time()
+        self.entry = None
+        if ov is not None:
+            self.entry = tk.Entry(self.c, bg=PANEL, fg=TEXT, insertbackground=CYAN, relief="flat",
+                                  font=(self.font, 14), highlightthickness=0, bd=0)
+            self.entry.bind("<Return>", self._on_enter)
         self.data = sample()
         self.cpu_hist = collections.deque([0.0] * HISTORY, maxlen=HISTORY)
         self.net_hist = collections.deque([0.0] * HISTORY, maxlen=HISTORY)
         self.shown: dict[str, float] = collections.defaultdict(float)
         self.size = (0, 0)
-        self.win.focus_force()
+        self.focus()
         self._sample()
         self._frame()
 
@@ -119,6 +135,8 @@ class Hud:
             self._static(w, h)
         t = time.time() - self.opened
         intro = ease(t / 1.1)
+        self.phase += (time.time() - self.last_t) * MOODS.get(self.mood, MOODS["idle"])[0]
+        self.last_t = time.time()
         if self.closing:
             alpha = 1 - (time.time() - self.closing) / 0.25
             if alpha <= 0:
@@ -132,6 +150,53 @@ class Hud:
         self.c.delete("live")
         self._live(w, h, t, intro)
         self.win.after(FPS_MS, self._frame)
+
+    @property
+    def mood(self) -> str:
+        return self.ov.bug_state if self.ov else "idle"
+
+    @property
+    def level(self) -> float:
+        return self.ov.recorder.level if self.ov and self.ov.recorder.recording else 0.0
+
+    def focus(self) -> None:
+        self.win.focus_force()
+        if self.entry:
+            self.entry.focus_set()
+
+    def _on_enter(self, _ev=None) -> str:
+        """Hand what was typed to the bar, exactly as if typed there."""
+        ov = self.ov
+        if ov.pending_confirm:
+            ov._answer_confirm(True)
+            return "break"
+        text = self.entry.get().strip()
+        if text:
+            self.entry.delete(0, "end")
+            ov.entry.delete(0, "end")
+            ov.entry.insert(0, text)
+            ov._on_enter()
+        return "break"
+
+    def _on_escape(self, _ev=None) -> str:
+        if self.ov and (self.ov.pending_confirm or self.ov.recorder.recording):
+            self.ov._on_escape()  # deny / stop listening
+        else:
+            self.close()
+        return "break"
+
+    def feed_rows(self) -> list[tuple[str, str, str, str]]:
+        """(icon, icon color, text, text color) for each line in the bar's feed."""
+        rows = []
+        for row in self.ov.feed.winfo_children() if self.ov else ():
+            labels = [w for w in row.winfo_children() if isinstance(w, tk.Label)]
+            if not labels:
+                continue
+            icon = labels[0] if len(labels) > 1 else None
+            text = labels[-1]
+            rows.append((icon.cget("text") if icon else "", icon.cget("fg") if icon else DIM,
+                         text.cget("text"), text.cget("fg")))
+        return rows
 
     def close(self) -> None:
         if not self.closing:
@@ -151,7 +216,7 @@ class Hud:
         top, gap = int(h * 0.22), int(h * 0.04)
         ys = [top + i * (ph + gap) for i in range(3)]
         return {"m": m, "pw": pw, "ph": ph, "ys": ys, "left": m, "right": w - m - pw,
-                "cx": w // 2, "cy": int(h * 0.5), "R": int(min(w * 0.15, h * 0.24))}
+                "cx": w // 2, "cy": int(h * 0.42), "R": int(min(w * 0.13, h * 0.2))}
 
     def _text(self, x, y, text, size, color=TEXT, anchor="nw", light=False, tag="live", font=None):
         return self.c.create_text(x, y, text=text, fill=color, anchor=anchor, tags=tag,
@@ -162,17 +227,14 @@ class Hud:
         m = L["m"]
         # header
         self._text(m, int(h * 0.04), "TOBY  /  DESKTOP", 9, DIM, tag=S)
-        self._text(m, int(h * 0.065), spaced("T.O.B.Y."), 34, CYAN, light=True, tag=S)
+        title = self._text(m, int(h * 0.065), spaced("T.O.B.Y."), 34, CYAN, light=True, tag=S)
         self._text(m + 2, int(h * 0.135), spaced("PERSONAL COMMAND SYSTEM"), 9, DIM, tag=S)
-        rows = bug.frame("idle", 0)  # the beetle, small, top-left of the title
-        px = max(2, h // 300)
-        bx, by = m + int(w * 0.17), int(h * 0.065)
-        for y, row in enumerate(rows):
-            for x, ch in enumerate(row):
-                color = bug.PALETTE.get(ch)
-                if color:
-                    self.c.create_rectangle(bx + x * px, by + y * px, bx + x * px + px, by + y * px + px,
-                                            fill=color, width=0, tags=S)
+        px = max(2, h // 300)  # the live beetle next to the title; cells recolored each frame
+        bx, by = self.c.bbox(title)[2] + 24, int(h * 0.06)
+        self.cells = [[self.c.create_rectangle(bx + x * px, by + y * px, bx + x * px + px, by + y * px + px,
+                                               fill=BG, width=0, tags=S) for x in range(bug.WIDTH)]
+                      for y in range(bug.HEIGHT)]
+        self.cell_colors = [[BG] * bug.WIDTH for _ in range(bug.HEIGHT)]
         # panels
         titles = (("COMPUTE", "MEMORY", "STORAGE"), ("POWER RESERVE", "NETWORK I/O", "SESSION"))
         for x, names in ((L["left"], titles[0]), (L["right"], titles[1])):
@@ -187,21 +249,30 @@ class Hud:
                                cx + r1 * math.cos(a), cy + r1 * math.sin(a),
                                fill=GLOW if i % 10 == 0 else FAINT, width=1, tags=S)
         self._text(cx, cy - R * 1.32, spaced("SYSTEM REACTOR"), 10, DIM, "s", tag=S)
-        self._text(cx, cy + R * 1.22, spaced("LOCAL TELEMETRY") + "   ·   " + spaced("ONLINE"), 9, DIM, "n", tag=S)
+        if self.entry:
+            iw, ih, iy = int(w * 0.34), int(h * 0.05), int(h * 0.69)
+            self.c.create_rectangle(cx - iw / 2, iy, cx + iw / 2, iy + ih, fill=PANEL, outline=GLOW, tags=S)
+            self.c.create_text(cx - iw / 2 + 16, iy + ih / 2, text="›", fill=CYAN, font=(self.font, 16),
+                               anchor="w", tags=S)
+            self.c.create_window(cx - iw / 2 + 34, iy + ih / 2, window=self.entry, anchor="w",
+                                 width=iw - 50, tags=S)
+        else:
+            self._text(cx, cy + R * 1.22, spaced("LOCAL TELEMETRY") + "   ·   " + spaced("ONLINE"), 9, DIM, "n",
+                       tag=S)
         # launch buttons
         names = (("terminal", "TERMINAL", "Command line"), ("browser", "BROWSER", "Explore the web"),
                  ("files", "FILES", "Your workspace"), ("monitor", "MONITOR", "Task Manager"))
         span = int(w * 0.09)
-        by = int(h * 0.88)
+        by = int(h * 0.9)
         for i, (key, label, sub) in enumerate(names):
             bx = cx + (i - 1.5) * span
-            r = int(h * 0.032)
+            r = int(h * 0.026)
             tag = f"btn_{key}"
             self.c.create_oval(bx - r, by - r, bx + r, by + r, fill=PANEL, outline=LINE, width=1.5,
                                tags=(S, tag, tag + "_ring"))
             self._text(bx, by, ICONS[key], 15, CYAN, "center", tag=(S, tag), font=self.icons)
             self._text(bx, by + r + 10, spaced(label), 8, TEXT, "n", tag=(S, tag))
-            self._text(bx, by + r + 28, sub, 8, DIM, "n", tag=(S, tag))
+            self._text(bx, by + r + 26, sub, 7, DIM, "n", tag=(S, tag))
             self.c.tag_bind(tag, "<Enter>", lambda e, t=tag: (self.c.itemconfigure(t + "_ring", outline=CYAN),
                                                                self.c.configure(cursor="hand2")))
             self.c.tag_bind(tag, "<Leave>", lambda e, t=tag: (self.c.itemconfigure(t + "_ring", outline=LINE),
@@ -209,7 +280,7 @@ class Hud:
             self.c.tag_bind(tag, "<Button-1>", lambda e, k=key: self.launch(k))
         # footer
         self._text(m, h - m, f"TOBY  /  v{__version__}", 8, DIM, "sw", tag=S)
-        self._text(w - m, h - m, "ESC TO CLOSE   ·   /HUD FROM THE BAR", 8, DIM, "se", tag=S)
+        self._text(w - m, h - m, "ESC TO HIDE   ·   TAP THE HOTKEY TO BRING ME BACK", 8, DIM, "se", tag=S)
 
     def _panel(self, x, y, w, h, title) -> None:
         S, k = "static", 10
@@ -263,15 +334,25 @@ class Hud:
         self._text(R0 + 16, y3 + ph - 12, f"UPTIME  ·  {(config.user_name(self.cfg) or 'you').upper()}", 7, DIM, "w")
 
         self._reactor(L["cx"], L["cy"], L["R"], t, intro)
+        rows = bug.frame(self.mood, t, self.level)
+        for y, row in enumerate(rows):
+            for x, ch in enumerate(row):
+                c = bug.PALETTE.get(ch, BG)
+                if self.cell_colors[y][x] != c:
+                    self.cell_colors[y][x] = c
+                    self.c.itemconfigure(self.cells[y][x], fill=c)
+        if self.ov:
+            self._conversation(w, h, L["cx"], L["cy"] + L["R"] * 1.18)
         if intro < 1:  # boot scan line sweeping down the screen
             y = intro * h
             self.c.create_line(0, y, w, y, fill=GLOW, width=2, tags="live")
             self.c.create_line(0, y - 6, w, y - 6, fill=LINE, width=1, tags="live")
 
     def _big(self, x, y, value, unit) -> None:
-        self._text(x, y, value, 24, TEXT, light=True)
+        item = self._text(x, y, value, 24, TEXT, light=True)
         if unit:
-            self._text(x + 4 + len(value) * 15, y + 14, unit, 8, DIM)
+            box = self.c.bbox(item)
+            self._text(box[2] + 8, box[3] - 6, unit, 8, DIM, "sw")
 
     def _spark(self, x, y, w, h, values, top) -> None:
         pts = []
@@ -297,13 +378,18 @@ class Hud:
     def _reactor(self, cx, cy, R, t, intro) -> None:
         s, d = self.shown, self.data
         box = lambda r: (cx - r, cy - r, cx + r, cy + r)  # noqa: E731
+        color = MOODS.get(self.mood, MOODS["idle"])[1]
+        ph = self.phase
+        if self.level:  # listening: a ring that swells with your voice
+            r = R * (0.62 + 0.3 * self.level)
+            self.c.create_oval(*box(r), outline=CYAN, width=2 + 4 * self.level, tags="live")
         # outer spinning segments
         for i in range(3):
-            self.c.create_arc(*box(R * 0.98), start=t * 25 + i * 120, extent=55 * intro, style="arc",
-                              outline=GLOW, width=3, tags="live")
+            self.c.create_arc(*box(R * 0.98), start=ph * 25 + i * 120, extent=55 * intro, style="arc",
+                              outline=color, width=3, tags="live")
         # counter-rotating dashes
         for i in range(12):
-            self.c.create_arc(*box(R * 0.86), start=-t * 15 + i * 30, extent=14 * intro, style="arc",
+            self.c.create_arc(*box(R * 0.86), start=-ph * 15 + i * 30, extent=14 * intro, style="arc",
                               outline=FAINT, width=6, tags="live")
         # CPU load arc with a soft glow underneath
         self._ring(cx, cy, R * 0.72, 0, CYAN, 10)
@@ -318,11 +404,38 @@ class Hud:
         self.c.create_oval(*box(R * (0.5 + 0.12 * p)), outline="#%02x%02x%02x" % shade, width=2, tags="live")
         self.c.create_oval(*box(R * 0.5), outline=LINE, width=1, tags="live")
         # centre readout
-        self._text(cx, cy - R * 0.3, spaced("COMPUTE ACTIVITY"), 8, DIM, "center")
+        label = MOOD_LABEL.get(self.mood)
+        self._text(cx, cy - R * 0.26, spaced(label) if label else spaced("COMPUTE ACTIVITY"), 7,
+                   color if label else DIM, "center")
         self._text(cx, cy, f"{s['cpu']:.0f}", int(R * 0.22), TEXT, "center", light=True)
-        self._text(cx, cy + R * 0.28, spaced("PROCESSOR LOAD"), 8, DIM, "center")
+        self._text(cx, cy + R * 0.24, spaced("PROCESSOR LOAD"), 7, DIM, "center")
         bat = f"Battery {d['bat']:.0f}%" if d["bat"] is not None else "AC power"
         self._text(cx, cy - R * 1.24, f"Memory {s['mem']:.0f}%   ·   {bat}", 9, DIM, "s")
+
+    def _conversation(self, w, h, cx, y) -> None:
+        """Toby's status line, then the latest lines of the conversation under the input."""
+        ov = self.ov
+        status = ov.subtitle.cget("text")
+        self._text(cx, y, status, 11, ov.subtitle.cget("fg"), "n")
+        top, bottom = int(h * 0.75), int(h * 0.865)
+        width = int(w * 0.42)
+        rows = self.feed_rows()
+        if ov.pending_confirm:
+            rows.append(("", DIM, "Enter = allow   ·   Esc = deny", AMBER))
+        if not rows:
+            self._text(cx, top + 4, f"Type a command, or hold {ov.hotkey_label or 'the hotkey'} and talk",
+                       9, DIM, "n")
+            return
+        for icon, icon_color, text, color in reversed(rows):  # newest at the bottom, older ones above
+            item = self._text(cx - width / 2 + 22, bottom, text, 11, color, "sw")
+            self.c.itemconfigure(item, width=width - 22)
+            box = self.c.bbox(item)
+            if box[1] < top:
+                self.c.delete(item)
+                break
+            if icon:
+                self._text(cx - width / 2, box[1], icon, 11, icon_color, "nw")
+            bottom = box[1] - 4
 
     # ------------------------------------------------------------------ buttons ----
 

@@ -306,7 +306,15 @@ class Overlay:
         elif then:
             then()
 
+    def hud_open(self) -> bool:
+        h = getattr(self, "hud", None)
+        return bool(h and h.alive and not h.closing)
+
     def show(self) -> None:
+        if self.hud_open():  # the HUD is the main screen: bring it forward instead of the bar
+            self.hud.win.lift()
+            self.hud.focus()
+            return
         self.visible = True
         self.root.deiconify()
         self.root.lift()
@@ -340,7 +348,10 @@ class Overlay:
         self._fade(0.0, self.root.withdraw)
 
     def toggle(self) -> None:
-        self.hide() if self.visible else self.show()
+        if self.cfg.get("main_screen", "hud") == "hud":
+            self.hud.close() if self.hud_open() else self.open_hud()
+        else:
+            self.hide() if self.visible else self.show()
 
     def _drag_start(self, ev) -> None:
         self._drag = (ev.x_root - self.x, ev.y_root - self.y)
@@ -652,6 +663,11 @@ class Overlay:
             value(r, f"hold {self.hotkey_label or 'the hotkey'} · {used:.0f} of "
                      f"{self.cfg.get('daily_audio_minutes', 30)} min today", FAINT)
 
+        r = row("Main screen")
+        main = self.cfg.get("main_screen", "hud")
+        button(r, "HUD" if main == "hud" else "Bar", self._toggle_main_screen)
+        value(r, "full-screen dashboard" if main == "hud" else "small floating bar", FAINT)
+
         r = row("Hotkey")
         button(r, "‹", lambda: self._cycle_hotkey(-1))
         value(r, self.cfg.get("hotkey", "ctrl+space"))
@@ -735,6 +751,10 @@ class Overlay:
     def _change_rate(self, step: int) -> None:
         self.cfg["voice_rate"] = max(-10, min(10, int(self.cfg["voice_rate"]) + step))
         self._apply_voice()
+        self._save_settings()
+
+    def _toggle_main_screen(self) -> None:
+        self.cfg["main_screen"] = "bar" if self.cfg.get("main_screen", "hud") == "hud" else "hud"
         self._save_settings()
 
     def _toggle_voice_input(self) -> None:
@@ -1165,11 +1185,13 @@ class Overlay:
         """The full-screen dashboard. The bar hides while it's open."""
         from . import hud
 
-        if getattr(self, "hud", None) and self.hud.alive:
+        if self.hud_open():
             self.hud.win.lift()
+            self.hud.focus()
             return
-        self.hide()
-        self.hud = hud.Hud(self.root, self.cfg)
+        if self.visible:
+            self.hide()
+        self.hud = hud.Hud(self.root, self.cfg, ov=self)
 
     def _watch_files(self) -> None:
         """`toby stop` and a repeated `toby start` talk to us through small files."""
@@ -1190,7 +1212,10 @@ class Overlay:
 
     def _wake(self) -> None:
         """First appearance: the beetle wakes up and says hello."""
-        self.show()
+        if self.cfg.get("main_screen", "hud") == "hud":
+            self.open_hud()
+        else:
+            self.show()
         self.root.after(250, self._style_window)
         self.title.configure(text=greeting(self.cfg).split(".")[0])
 
@@ -1207,6 +1232,8 @@ class Overlay:
             return
         self.quitting = True
         log.info("going to sleep: %s", reason)
+        if self.hud_open():
+            self.hud.close()
         if self.pending_confirm:
             self._answer_confirm(False)
         if not self.visible:

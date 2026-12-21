@@ -107,3 +107,25 @@ class FakeEvents:
 @pytest.fixture
 def events():
     return FakeEvents()
+
+
+@pytest.fixture
+def hidden_hud(monkeypatch):
+    """Make the HUD's window stay hidden: no full screen, no focus stealing during tests."""
+    import tkinter as tk
+
+    from toby import hud
+
+    class HiddenTop(tk.Toplevel):
+        def __init__(self, *a, **k):
+            super().__init__(*a, **k)
+            self.withdraw()
+
+        def attributes(self, *a):
+            if a[:1] != ("-fullscreen",):
+                return super().attributes(*a)
+
+        def focus_force(self):
+            pass
+
+    monkeypatch.setattr(hud.tk, "Toplevel", HiddenTop)
