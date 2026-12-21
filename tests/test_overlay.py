@@ -678,3 +678,23 @@ def test_corner_box_asks_for_approval(hud_ov, monkeypatch):
     assert [t for t in h.bound if t.startswith("btn_APPROVE")]
     hud_ov._answer_confirm(False)
     assert done.is_set() and box["ok"] is False
+
+
+def test_ask_panel_queue_lanes(hud_ov, monkeypatch):
+    release = threading.Event()
+    monkeypatch.setattr(hud_ov.assistant, "handle",
+                        lambda text: (release.wait(5), ("ok", True))[1] if text != "quick" else ("Done quick.", True))
+    monkeypatch.setattr(core.tasks, "MAX_PARALLEL", 1)
+    hud_ov._submit("quick")
+    assert wait_until(hud_ov, lambda: not hud_ov.busy)
+    hud_ov._submit("write my essay")
+    hud_ov._submit("check my calendar")
+    h = hud_ov.hud
+    h._frame()
+    shown = [h.c.itemcget(i, "text") for i in h.c.find_all() if h.c.type(i) == "text"]
+    for lane in ("EXECUTING", "IN QUEUE", "READY"):
+        assert hud.spaced(lane) in shown
+    assert "write my essay" in shown and "check my calendar" in shown and hud.spaced("NEXT") in shown
+    assert any(t.startswith("quick: Done quick") for t in shown)
+    release.set()
+    assert wait_until(hud_ov, lambda: not hud_ov.busy)

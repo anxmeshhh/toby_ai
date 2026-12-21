@@ -644,7 +644,7 @@ class Hud:
 
         left = column(fx1 + int(w * 0.018), (0.27, 0.36, 0.37))
         right = column(fx2 - int(w * 0.018) - cw, (0.31, 0.32, 0.37))
-        bottom = (left[0][2] + int(w * 0.02), y_end - int(span * 0.3), right[0][0] - int(w * 0.02), y_end)
+        bottom = (left[0][2] + int(w * 0.02), y_end - int(span * 0.34), right[0][0] - int(w * 0.02), y_end)
         top = y0 + int(h * 0.11)  # under the greeting
         R = int(min((bottom[1] - top) * 0.42, (right[0][0] - left[0][2]) * 0.3))
         return {"frame": (fx1, fy1, fx2, fy2), "head": head, "left": left, "right": right, "bottom": bottom,
@@ -1123,20 +1123,64 @@ class Hud:
                 self._bind_once(tag, lambda v=value: ov._answer_confirm(v))
             self._text(x1 + 16, ry + 54, "Enter approves, Esc denies.", 8, DIM)
         elif ov:
-            self._badge(box, MOOD_WORD.get(self.mood, "READY"), ACCENT)
-            rows = self.feed_rows()[-3:]
-            if not rows:
-                self._text(x1 + 16, y1 + 56, f"Type below, or hold {ov.hotkey_label or 'the hotkey'} and talk.", 10,
-                           DIM)
-            y = y1 + 52
-            for icon, icon_color, text, color in rows:
-                self._text(x1 + 16, y, icon or "·", 10, icon_color)
-                self._text(x1 + 36, y, self.fit(text.replace("\n", " "), 10, x2 - x1 - 60), 10, color)
-                y += 22
+            self._queue(box, t_now=time.time())
         else:
             self._text(x1 + 16, y1 + 56, "I'm asleep. Run  toby start  to talk to me.", 10, DIM)
-        if queued:
-            self._text(x2 - 24, y2 - 8, spaced(f"{len(queued)} MORE IN THE QUEUE"), 7, DIM, "se", font=self.font)
+
+    def _queue(self, box, t_now: float) -> None:
+        """The queue: what's executing in Toby's worker slots, what's waiting, what's ready."""
+        x1, y1, x2, y2 = box
+        ov = self.ov
+        all_tasks = list(ov.runner.tasks)
+        lanes = [("EXECUTING", [x for x in all_tasks if x.status in ("running", "waiting")], ACCENT),
+                 ("IN QUEUE", [x for x in all_tasks if x.status == "queued"], DIM),
+                 ("READY", [x for x in reversed(all_tasks) if not x.active], MINT)]
+        busy = len(lanes[0][1])
+        self._badge(box, f"{busy} / {tasks.MAX_PARALLEL} SLOTS BUSY" if busy else MOOD_WORD.get(self.mood, "READY"),
+                    ACCENT)
+        bottom = y2 - 88  # room for the latest line and the input
+        gap = 14
+        width = (x2 - x1 - 32 - 2 * gap) / 3
+        for n, (label, items, color) in enumerate(lanes):
+            lx = x1 + 16 + n * (width + gap)
+            self._text(lx, y1 + 50, spaced(label), 7, color, font=self.font)
+            self._text(lx + width, y1 + 50, str(len(items)), 8, DIM, "ne", font=self.mono)
+            self.c.create_line(lx, y1 + 66, lx + width, y1 + 66, fill=blend(PANEL, color, 0.5), tags="live")
+            y = y1 + 74
+            if not items:
+                self._text(lx, y + 2, {"EXECUTING": "Nothing running.", "IN QUEUE": "No one waiting.",
+                                       "READY": "Nothing finished yet."}[label], 9, DIM)
+            for i, task in enumerate(items):
+                if y + 25 > bottom:  # the lane's count above says how many there are in all
+                    break
+                self.c.create_rectangle(lx, y, lx + width, y + 25, fill=SURFACE, width=0, tags="live")
+                self.c.create_rectangle(lx, y, lx + 2, y + 25, fill=STATUS_COLOR.get(task.status, color), width=0,
+                                        tags="live")
+                mx, my = lx + 14, y + 12.5
+                if task.status == "running":
+                    self.c.create_arc(mx - 5, my - 5, mx + 5, my + 5, start=-t_now * 360 % 360, extent=270,
+                                      style="arc", outline=ACCENT, width=2, tags="live")
+                    side = f"SLOT {i + 1}  {ago(t_now - task.created)}"
+                elif task.status == "waiting":
+                    self.c.create_oval(mx - 4, my - 4, mx + 4, my + 4, fill=AMBER, width=0, tags="live")
+                    side = "NEEDS YOU"
+                elif task.status == "queued":
+                    self._text(mx, my, str(i + 1), 8, DIM, "center", font=self.mono)
+                    side = "NEXT" if i == 0 else f"#{i + 1} IN LINE"
+                else:
+                    self._text(mx, my, {"done": "✓", "failed": "✗"}.get(task.status, "–"), 9,
+                               STATUS_COLOR.get(task.status, MINT), "center")
+                    side = ago(t_now - task.finished)
+                tag = self._text(lx + width - 8, my, spaced(side) if not side[0].isdigit() else side, 6,
+                                 AMBER if task.status == "waiting" else DIM, "e", font=self.font)
+                room = self.c.bbox(tag)[0] - (lx + 28) - 8
+                text = task.text if task.active else f"{task.text}: {task_detail(task)}"
+                self._text(lx + 28, my, self.fit(text, 9, room), 9, TEXT if task.active else DIM, "w")
+                y += 28
+        last = next((r for r in reversed(self.feed_rows())  # Toby's latest line, not what you said
+                     if r[0] != "›" and not r[2].startswith("\u201c")), None)
+        line = last[2].replace("\n", " ") if last else f"Type below, or hold {ov.hotkey_label or 'the hotkey'} and talk."
+        self._text(x1 + 16, y2 - 80, self.fit(line, 10, x2 - x1 - 40), 10, last[3] if last else DIM)
 
 
 def run_standalone(cfg: dict) -> int:
