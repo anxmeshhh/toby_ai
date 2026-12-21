@@ -518,7 +518,7 @@ def test_hud_task_roster_and_cancel(hud_ov, monkeypatch):
     h = hud_ov.hud
     h._frame()
     shown = [h.c.itemcget(i, "text") for i in h.c.find_withtag("live") if h.c.type(i) == "text"]
-    assert "write my essay" in shown and hud.spaced("WORKING") in shown and "1 / 3" in shown
+    assert "write my essay" in shown and hud.spaced("WORKING") in shown and "1/3" in shown
     assert any(a[1] == "YOU" and a[2] == "write my essay" for a in h.activity)  # logged
     h.close_card("task:1")  # × on the roster cancels it
     release.set()
