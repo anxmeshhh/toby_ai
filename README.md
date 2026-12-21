@@ -142,10 +142,11 @@ next phase. Boxes are ticked as work lands.
 - [ ] You try it: hold the hotkey and say "open spotify"
 - Skipped by choice: "Hey Toby" wake word (push-to-talk only)
 
-### Phase 5: Memory (Toby knows *you*)
-- [ ] "Remember that my project folder is D:\work": facts saved locally (`memory.json`, editable)
-- [ ] Used automatically ("open my project" just works); "what do you know about me?" / "forget …"
-- [ ] HUD Memory panel shows what Toby remembers; nothing leaves the PC except what a request needs
+### Phase 5: Memory (Toby knows *you*) ✅
+- [x] "Remember that my project folder is D:\work": facts saved locally (`memory.json`, editable)
+- [x] Used automatically ("open my project" just works); "what do you know about me?" / "forget …" (local, no tokens)
+- [x] HUD shows what Toby remembers (Session panel); facts leave the PC only inside an AI request (capped at 1,500 chars)
+- [x] Learning doc: `docs/learn/06-memory.md`
 
 ### Phase 6: Useful skills (daily driver)
 - [ ] Clipboard: summarize, translate, fix what you copied

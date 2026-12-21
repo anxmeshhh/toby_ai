@@ -129,3 +129,16 @@ def hidden_hud(monkeypatch):
             pass
 
     monkeypatch.setattr(hud.tk, "Toplevel", HiddenTop)
+
+
+@pytest.fixture
+def assistant(cfg, events):
+    from toby import core
+
+    a = core.Assistant(cfg, events)
+
+    def no_ai(text):
+        raise AssertionError(f"AI should not be called for: {text}")
+
+    a.brain.ask = no_ai
+    return a

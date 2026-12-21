@@ -496,6 +496,25 @@ def set_timer(minutes: float, label: str = "timer") -> str:
     return f"timer '{label}' set, ends at {ends} (only while Toby is running)"
 
 
+@tool("Remember a lasting fact about the user (preferences, paths, names), forget one, or list them. "
+      "Use when the user says remember/forget, or states something they'd want you to know next time.",
+      {"action": _str("What to do", enum=["remember", "forget", "list"]),
+       "fact": _str("The fact, e.g. 'project folder is D:\\work'; for forget, a word it contains")}, ["action"],
+      describe=lambda a: {"remember": "remembering that", "forget": "forgetting that"}.get(a.get("action"),
+                                                                                         "checking my memory"))
+def memory(action: str, fact: str = "") -> str:
+    from . import memory as mem
+
+    if action == "remember":
+        if not fact.strip():
+            raise ToolError("nothing to remember")
+        return "saved" if mem.remember(fact) else "already known"
+    if action == "forget":
+        gone = mem.forget(fact)
+        return f"forgot: {'; '.join(gone)}" if gone else "nothing matched"
+    return mem.for_prompt() or "nothing remembered yet"
+
+
 @tool("Save a note, or read back recent notes.",
       {"action": _str("add or read", enum=["add", "read"]), "text": _str("Note text, for add")}, ["action"],
       describe=lambda a: "saving a note" if a.get("action") == "add" else "reading notes")

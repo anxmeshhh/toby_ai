@@ -92,6 +92,9 @@ class Assistant:
         talk = self.small_talk(t)
         if talk:
             return talk
+        recall = self.memory_intent(text)
+        if recall:
+            return recall
         if t in ("time", "what time is it", "what's the time", "whats the time"):
             return f"It's {dt.datetime.now():%I:%M %p}.".replace(" 0", " ")
         if t in ("date", "what's the date", "whats the date", "what day is it", "today's date"):
@@ -131,6 +134,27 @@ class Assistant:
         if found:
             self.run_tool("open_app", {"name": target})
             return f"Opening {found[0]}."
+        return None
+
+    def memory_intent(self, text: str) -> str | None:
+        """"remember that…", "forget…", "what do you know about me": handled locally."""
+        from . import memory
+
+        t = re.sub(r"^(hey |ok )?toby[, ]*", "", text.strip(), flags=re.I).rstrip("!?")
+        m = re.fullmatch(r"(?:please )?remember (?:that )?(?!to )(.+)", t, re.I)
+        if m:
+            fact = re.sub(r"^my ", "your ", m.group(1).strip(" ."), flags=re.I)
+            return "Got it, I'll remember that." if memory.remember(m.group(1)) else f"I already know {fact}."
+        m = re.fullmatch(r"(?:please )?forget (?:about |that )?(.+)", t, re.I)
+        if m and m.group(1).lower() not in ("it", "that", "everything"):
+            about = re.sub(r"^(my|the) ", "", m.group(1).strip(" ."), flags=re.I)
+            gone = memory.forget(about)
+            return f"Forgotten: {'; '.join(gone)}." if gone else f"I don't have anything about {about}."
+        if re.fullmatch(r"what do you (know|remember) about me|what do you remember|show (your |my )?memory", t.lower()):
+            known = memory.facts()
+            if not known:
+                return "Nothing yet. Tell me \"remember that …\" and I will."
+            return "Here's what I remember: " + "; ".join(f["fact"] for f in known[-8:]) + "."
         return None
 
     def small_talk(self, t: str) -> str | None:

@@ -5,17 +5,6 @@ import pytest
 from toby import core, tools
 
 
-@pytest.fixture
-def assistant(cfg, events):
-    a = core.Assistant(cfg, events)
-
-    def no_ai(text):
-        raise AssertionError(f"AI should not be called for: {text}")
-
-    a.brain.ask = no_ai
-    return a
-
-
 @pytest.mark.parametrize("text", ["what time is it", "Hey Toby, what's the time?", "time"])
 def test_time_is_local(assistant, text):
     reply, ok = assistant.handle(text)

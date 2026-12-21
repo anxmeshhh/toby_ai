@@ -28,7 +28,7 @@ from tkinter import font as tkfont
 
 import psutil
 
-from . import __version__, bug, config
+from . import __version__, bug, config, memory
 
 BG, PANEL, LINE, FAINT = "#03101a", "#061925", "#0e3142", "#123a4c"
 DIM, TEXT, CYAN, GLOW, AMBER, RED = "#4b8aa0", "#d4f1ff", "#5fd7ff", "#1d8fbf", "#f5b45b", "#ff6b6b"
@@ -99,6 +99,7 @@ class Hud:
         self.c.pack(fill="both", expand=True)
         self.alive, self.opened, self.closing = True, time.time(), 0.0
         self.phase, self.last_t = 0.0, time.time()
+        self.frame_no, self.known = 0, []
         self.entry = None
         if ov is not None:
             self.entry = tk.Entry(self.c, bg=PANEL, fg=TEXT, insertbackground=CYAN, relief="flat",
@@ -147,6 +148,7 @@ class Hud:
         for key in ("cpu", "mem", "disk", "bat", "down"):  # numbers glide toward the real value
             real = self.data[key] or 0
             self.shown[key] += (real - self.shown[key]) * (0.12 if intro >= 1 else 0.06)
+        self.frame_no += 1
         self.c.delete("live")
         self._live(w, h, t, intro)
         self.win.after(FPS_MS, self._frame)
@@ -332,6 +334,12 @@ class Hud:
         self._text(R0 + 16, y2 + ph - 12, f"UPLOAD  {up} {up_unit}", 7, DIM, "w")
         self._big(R0 + 16, y3 + 44, duration(d["uptime"]), "")
         self._text(R0 + 16, y3 + ph - 12, f"UPTIME  ·  {(config.user_name(self.cfg) or 'you').upper()}", 7, DIM, "w")
+        if self.frame_no % 30 == 1:  # memory.json read about once a second
+            self.known = memory.facts()
+        if self.known:
+            latest = self.known[-1]["fact"]
+            self._text(R0 + 16, y3 + ph * 0.62, f"I REMEMBER {len(self.known)}  ·  {latest[:38]}"
+                       + ("…" if len(latest) > 38 else ""), 7, CYAN, "w")
 
         self._reactor(L["cx"], L["cy"], L["R"], t, intro)
         rows = bug.frame(self.mood, t, self.level)
