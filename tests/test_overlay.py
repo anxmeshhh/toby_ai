@@ -511,19 +511,21 @@ def test_main_screen_setting(ov):
     assert ov.cfg["main_screen"] == "bar"
 
 
-def test_hud_shows_tasks_and_cancel_from_card(hud_ov, monkeypatch):
+def test_hud_task_stack_and_cancel(hud_ov, monkeypatch):
     release = threading.Event()
     monkeypatch.setattr(hud_ov.assistant, "handle", lambda text: (release.wait(5), ("ok", True))[1])
     hud_ov._submit("write my essay")
     h = hud_ov.hud
     h._frame()
-    card = h.cards["task:1"]
-    assert card.title == "write my essay" and card.lines[0] == "Working"
-    h.close_card("task:1")  # × on a running task cancels it
+    shown = [h.c.itemcget(i, "text") for i in h.c.find_withtag("live") if h.c.type(i) == "text"]
+    assert "Running now" in shown and "write my essay" in shown and "1 running, 0 waiting" in shown
+    assert h.c.find_withtag("x_task:1")  # × to cancel it
+    h.close_card("task:1")
     release.set()
     assert wait_until(hud_ov, lambda: not hud_ov.busy)
     h._frame()
-    assert hud_ov.runner.tasks[0].status == "cancelled" and h.cards["task:1"].kind == "cancelled"
+    shown = [h.c.itemcget(i, "text") for i in h.c.find_withtag("live") if h.c.type(i) == "text"]
+    assert hud_ov.runner.tasks[0].status == "cancelled" and "Finished" in shown
 
 
 def test_mini_mode(hud_ov, monkeypatch):
