@@ -117,3 +117,14 @@ def test_dismiss(root, cfg):
     h.dismiss("x")
     assert h.cards["x"].gone
     h._destroy()
+
+
+@pytest.mark.parametrize("kind, text, path, title", [
+    ("fact", "my exam is on Friday", "", "You told me"),
+    ("chat", "You said: plan my exam\nToby answered: Physics on Friday.", "", "We talked about this"),
+    ("document", "ml-week3.md\nNeural networks learn weights.", "C:\\docs\\ml-week3.md", "ml-week3.md"),
+])
+def test_recall_cards(kind, text, path, title):
+    got_title, lines, links = hud.recall_card(kind, text, path)
+    assert got_title == title and lines
+    assert links == ([path] if path else [])

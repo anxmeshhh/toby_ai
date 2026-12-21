@@ -213,6 +213,18 @@ def card_for_result(name: str, args: dict, result: str) -> tuple[str, str, list[
     return "done", name.replace("_", " ").capitalize(), [first[:80]] if first else [], []
 
 
+def recall_card(kind: str, text: str, path: str) -> tuple[str, list[str], list[str]]:
+    """(title, lines, links) for something Toby recalled."""
+    if kind == "document":
+        snippet = " ".join(text.split("\n", 1)[-1].split())[:90]
+        return os.path.basename(path), [snippet], [path]
+    if kind == "chat":
+        said = text.split("\n")[0].removeprefix("You said: ")
+        answer = text.split("Toby answered: ")[-1]
+        return "We talked about this", [f"You: {said}"[:90], f"Me: {answer}"[:90]], []
+    return "You told me", [text[:90]], []
+
+
 @dataclass
 class Card:
     key: str
@@ -269,11 +281,11 @@ class Hud:
         self.next_ripple = 0.0
         self.flies = [Firefly() for _ in range(14)]
         self.results_seen = len(ov.results) if ov is not None else 0
+        self.related_seen = len(ov.related) if ov is not None else 0
         self.online = None  # None = use the shared watcher; tests can force True/False
         self.hog, self.playing, self.ticks = None, "", 0
         self.size = (0, 0)
         self.mini = False
-        self._fonts: dict[tuple, tkfont.Font] = {}
         self.entry = None
         if ov is not None:
             self.entry = tk.Entry(self.c, bg=SURFACE, fg=TEXT, insertbackground=FIREFLY, relief="flat",
@@ -406,6 +418,12 @@ class Hud:
                 kind, title, lines, links = made
                 self.upsert(Card(f"r{self.results_seen}", kind, title, lines, links, born=time.time() + FLIGHT))
             self.results_seen += 1
+        found_lists = self.ov.related if self.ov else []
+        for found in found_lists[self.related_seen:]:
+            for n, (kind, text, path) in enumerate(found):
+                self.upsert(Card(f"recall{self.related_seen}.{n}", "recall", *recall_card(kind, text, path),
+                                 born=time.time() + FLIGHT + 0.15 * n))
+            self.related_seen += 1
 
     def dismiss(self, key: str) -> None:
         card = self.cards.get(key)
@@ -506,11 +524,16 @@ class Hud:
 
     def fit(self, text: str, size: int, width: float, font: str | None = None) -> str:
         """Shorten text with … until it fits `width` pixels in that font."""
-        key = (font or self.body, size)
-        f = self._fonts.get(key) or self._fonts.setdefault(key, tkfont.Font(root=self.win, family=key[0], size=size))
-        if f.measure(text) <= width:
+        # No tkfont.Font objects kept: their cleanup calls Tk, and Tk aborts if that
+        # happens on a background thread. Ask Tk to measure directly instead.
+        spec = (font or self.body, size)
+
+        def measure(s: str) -> int:
+            return int(self.win.tk.call("font", "measure", spec, s))
+
+        if measure(text) <= width:
             return text
-        while text and f.measure(text + "…") > width:
+        while text and measure(text + "…") > width:
             text = text[:-1]
         return text.rstrip() + "…"
 

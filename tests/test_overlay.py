@@ -531,6 +531,10 @@ def test_mini_mode(hud_ov, monkeypatch):
     hud_ov._submit("check my calendar")
     assert wait_until(hud_ov, lambda: not hud_ov.busy)
     h = hud_ov.hud
+    # Real borderless/fullscreen switches rebuild the native window, and a later Tk
+    # window in the same process can then crash; the test checks Toby's side only.
+    for wm in ("overrideredirect", "attributes", "geometry"):
+        monkeypatch.setattr(h.win, wm, lambda *a, **k: None)
     h.toggle_mini()
     assert h.mini
     h._frame()
@@ -539,3 +543,16 @@ def test_mini_mode(hud_ov, monkeypatch):
     h.toggle_mini()
     assert not h.mini
     h._frame()
+
+
+def test_related_memories_become_recall_cards(hud_ov, monkeypatch):
+    from toby import memory
+
+    monkeypatch.setattr(memory, "RELATED_MIN", 0.1)
+    memory.remember("my physics exam is on friday")
+    monkeypatch.setattr(hud_ov.assistant, "handle", lambda text: ("Friday.", True))
+    hud_ov._submit("when is my physics exam")
+    assert wait_until(hud_ov, lambda: hud_ov.related and not hud_ov.busy)
+    hud_ov.hud._frame()
+    cards = [c for c in hud_ov.hud.cards.values() if c.kind == "recall"]
+    assert cards and cards[0].title == "You told me" and "physics exam" in cards[0].lines[0]

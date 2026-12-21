@@ -33,7 +33,7 @@ import tkinter as tk
 import tkinter.font as tkfont
 from ctypes import wintypes
 
-from . import bug, config, ears, knowledge, semantic, tasks, tools
+from . import bug, config, ears, knowledge, memory, semantic, tasks, tools
 from .core import Assistant, greeting
 from .voice import Voice
 from .widgets import Chip, InputBox
@@ -62,6 +62,7 @@ WIDTH = 640  # at 100% scaling
 PAD = 18
 SPIN = "⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏"
 EXIT_WORDS = {"exit", "quit", "bye toby", "goodbye toby", "go to sleep", "stop toby", "shutdown toby"}
+RECALL_DOC_MIN = 0.7  # documents must be clearly related to pop up on their own
 COLLAPSE_AFTER = 40  # seconds of quiet before the bar goes back to its welcome state
 WINDOW_FILE = config.HOME / "window.json"
 READY_SUBTITLE = "What can I do for you?"
@@ -91,6 +92,24 @@ WM_HOTKEY, WM_REREGISTER = 0x0312, 0x8001  # 0x8001 = WM_APP + 1, our own "hotke
 
 user32 = ctypes.windll.user32
 user32.GetAsyncKeyState.restype = ctypes.c_short  # high bit set = key is down
+
+
+
+def find_related(text: str, inbox) -> None:
+    """Worker thread: memories and documents related to a request, for the HUD's recall cards."""
+    found = []
+    try:
+        for it in memory.related(text, k=2):
+            if it.get("kind") == "chat" and it["text"].lower().startswith(f"you said: {text.lower()}"):
+                continue  # the same request again isn't a memory worth showing
+            found.append(("chat" if it.get("kind") == "chat" else "fact", it["text"], ""))
+        for score, it in knowledge.search(text, "documents", k=2):
+            if score >= RECALL_DOC_MIN:
+                found.append(("document", it["text"], it["path"]))
+    except Exception:
+        log.exception("recall failed")
+    if found:
+        inbox.put(("related", found[:3]))
 
 
 class _POINT(ctypes.Structure):
@@ -124,6 +143,7 @@ class Overlay:
         self._voices: list[str] | None = None
         self.recorder = ears.Recorder()
         self.results: list[tuple[str, dict, str]] = []  # finished tool calls, read by the HUD
+        self.related: list[list[tuple[str, str, str]]] = []  # recall results per request, read by the HUD
         self.runner = tasks.Runner(lambda text: self.assistant.handle(text), lambda t: self._post("task_done", t))
         self.confirm_lock = threading.Lock()  # Allow/Deny prompts from different tasks take turns
         self.talk_source = ""  # "hold" (hotkey held) or "click" (mic button)
@@ -820,6 +840,8 @@ class Overlay:
             self.voice.stop()
         self._set_bug("thinking")
         self.runner.submit(text, spoken)
+        # the thread gets only the inbox, never self: Tk dies if a background thread drops the last reference to a window
+        threading.Thread(target=find_related, args=(text, self.inbox), daemon=True, name="toby-recall").start()
         n = len(self.runner.active())
         self._status("Thinking…" if n == 1 else f"Working on {n} things…")
 
@@ -948,6 +970,9 @@ class Overlay:
         done.set()
         self._set_bug("thinking" if ok else "idle")
         self._status("Thinking…" if ok else READY_SUBTITLE)
+
+    def _on_related(self, found: list) -> None:
+        self.related.append(found)
 
     def _on_task_done(self, task: tasks.Task) -> None:
         if task.status == "cancelled":
