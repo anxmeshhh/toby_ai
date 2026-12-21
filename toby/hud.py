@@ -36,17 +36,19 @@ from tkinter import font as tkfont
 
 import psutil
 
-from . import bug, config, tools
+from . import bug, config, tasks, tools
 
 BG, SURFACE, LINE = "#070d14", "#0d1822", "#1b2d3b"
 TEXT, DIM, FAINT = "#e6f2f7", "#7d93a3", "#3a5060"
 CYAN, AMBER, CORAL, MINT, VIOLET = "#5fd7ff", "#f5c46b", "#ff7a6b", "#6ee0a0", "#a99bff"
 PAD, PAD_EDGE, FIREFLY = "#0e2620", "#1d4436", "#ffe38a"
-KIND_COLOR = {"done": MINT, "failed": CORAL, "info": CYAN, "timer": AMBER, "media": CYAN, "alert": CORAL,
+KIND_COLOR = {"task": CYAN, "waiting": AMBER, "cancelled": FAINT, "done": MINT, "failed": CORAL, "info": CYAN, "timer": AMBER, "media": CYAN, "alert": CORAL,
               "recall": VIOLET}
 FPS_MS = 33
 EVENT_SECONDS = 45  # how long an action card stays
 MAX_EVENTS = 4
+TASK_SECONDS = 25  # a finished task's card stays this long
+MINI_W = 380
 FLIGHT = 0.5  # seconds a firefly takes to carry a result to its card
 
 # per mood: (seconds between ripples, ripple color, fireflies awake)
@@ -248,6 +250,7 @@ class Hud:
         self.win.title("Toby")
         self.win.attributes("-fullscreen", True)
         self.win.bind("<Escape>", self._on_escape)
+        self.win.bind("<Control-m>", lambda e: self.toggle_mini())
         self.win.protocol("WM_DELETE_WINDOW", self.close)
         families = set(tkfont.families(self.win))
         self.font = next((f for f in ("Bahnschrift", "Segoe UI") if f in families), "TkDefaultFont")
@@ -255,6 +258,7 @@ class Hud:
         self.body = "Segoe UI" if "Segoe UI" in families else self.font
         self.c = tk.Canvas(self.win, bg=BG, highlightthickness=0)
         self.c.pack(fill="both", expand=True)
+        self.c.bind("<Double-Button-1>", lambda e: self.mini and self.toggle_mini())
         self.alive, self.opened, self.closing = True, time.time(), 0.0
         self.last_t = time.time()
         self.data = sample()
@@ -268,6 +272,8 @@ class Hud:
         self.online = None  # None = use the shared watcher; tests can force True/False
         self.hog, self.playing, self.ticks = None, "", 0
         self.size = (0, 0)
+        self.mini = False
+        self._fonts: dict[tuple, tkfont.Font] = {}
         self.entry = None
         if ov is not None:
             self.entry = tk.Entry(self.c, bg=SURFACE, fg=TEXT, insertbackground=FIREFLY, relief="flat",
@@ -317,14 +323,77 @@ class Hud:
             self.upsert(Card(key, "timer", str(t.label).capitalize(), side="left", ttl=None, ends=t.ends,
                              total=t.total))
         for key, card in self.cards.items():  # standing cards leave when their reason is gone
-            if card.ttl is None and key not in live and not card.gone:
+            if card.ttl is None and key.split(":")[0] in ("alert", "media", "timer") and key not in live \
+                    and not card.gone:
                 card.gone = time.time()
+        if self.mini:
+            self._mini_geometry()
         self.win.after(1000, self._sample)
+
+    def _sync_tasks(self) -> None:
+        """Every task that's active or just finished gets a live card in the "now" column."""
+        if not self.ov:
+            return
+        now, live = time.time(), set()
+        for t in list(self.ov.runner.tasks):
+            if not t.active and now - t.finished > TASK_SECONDS:
+                continue
+            key = f"task:{t.id}"
+            live.add(key)
+            if t.status in ("done", "failed"):
+                detail = t.reply.split("\n")[0][:56]
+            else:
+                detail = (t.last_step[:1].upper() + t.last_step[1:] + "…") if t.last_step else ""
+            kind = {"done": "done", "failed": "failed", "waiting": "waiting", "cancelled": "cancelled"}.get(t.status,
+                                                                                                        "task")
+            title = t.text if len(t.text) <= 34 else t.text[:33] + "…"
+            self.upsert(Card(key, kind, title, [tasks.STATUS_WORDS[t.status]] + ([detail] if detail else []),
+                             side="left", ttl=None))
+        for key, card in self.cards.items():
+            if key.startswith("task:") and key not in live and not card.gone:
+                card.gone = now
+
+    def close_card(self, key: str) -> None:
+        """× on a card: cancel the task if it's still going, otherwise just put the card away."""
+        if key.startswith("task:") and self.ov:
+            task_id = int(key.split(":")[1])
+            if any(t.id == task_id and t.active for t in self.ov.runner.tasks):
+                self.ov.runner.cancel(task_id)
+                return
+        self.dismiss(key)
+
+    # ------------------------------------------------------------------ mini mode --
+
+    def toggle_mini(self) -> None:
+        """Full screen ⇄ a small always-on-top box in the corner, to watch work happen."""
+        self.mini = not self.mini
+        if self.mini:
+            self.win.attributes("-fullscreen", False)
+            self.win.overrideredirect(True)
+            self.win.attributes("-topmost", True)
+            self._mini_geometry()
+        else:
+            self.win.overrideredirect(False)
+            self.win.attributes("-topmost", False)
+            self.win.attributes("-fullscreen", True)
+            self.focus()
+
+    def _mini_geometry(self) -> None:
+        rows = min(5, len(self._mini_tasks()))
+        height = 84 + 44 * max(1, rows)
+        sw, sh = self.win.winfo_screenwidth(), self.win.winfo_screenheight()
+        self.win.geometry(f"{MINI_W}x{height}+{sw - MINI_W - 24}+{sh - height - 64}")
+
+    def _mini_tasks(self) -> list:
+        if not self.ov:
+            return []
+        now = time.time()
+        return [t for t in self.ov.runner.tasks if t.active or now - t.finished < TASK_SECONDS][-5:]
 
     def upsert(self, card: Card) -> None:
         old = self.cards.get(card.key)
         if old and not old.gone:
-            old.title, old.lines, old.ends = card.title, card.lines, card.ends  # update in place
+            old.kind, old.title, old.lines, old.ends = card.kind, card.title, card.lines, card.ends  # in place
         else:
             self.cards[card.key] = card
 
@@ -401,10 +470,10 @@ class Hud:
         w, h = self.c.winfo_width(), self.c.winfo_height()
         if w < 50:
             w, h = self.win.winfo_screenwidth(), self.win.winfo_screenheight()
-        if (w, h) != self.size:
-            self.size = (w, h)
+        if (w, h, self.mini) != self.size:
+            self.size = (w, h, self.mini)
             self.c.delete("all")
-            self._static(w, h)
+            self._static_mini(w, h) if self.mini else self._static(w, h)
         now = time.time()
         t = now - self.opened
         if self.closing:
@@ -418,8 +487,9 @@ class Hud:
         for key in self.shown:
             self.shown[key] += (self.data[key] - self.shown[key]) * 0.1
         self._take_results()
+        self._sync_tasks()
         self.c.delete("live")
-        self._live(w, h, t, dt_s)
+        self._live_mini(w, h, t) if self.mini else self._live(w, h, t, dt_s)
         self.win.after(FPS_MS, self._frame)
 
     # ------------------------------------------------------------------ drawing ----
@@ -433,6 +503,16 @@ class Hud:
     def _text(self, x, y, text, size, color=TEXT, anchor="nw", font=None, tag="live"):
         return self.c.create_text(x, y, text=text, fill=color, anchor=anchor, tags=tag,
                                   font=(font or self.body, size))
+
+    def fit(self, text: str, size: int, width: float, font: str | None = None) -> str:
+        """Shorten text with … until it fits `width` pixels in that font."""
+        key = (font or self.body, size)
+        f = self._fonts.get(key) or self._fonts.setdefault(key, tkfont.Font(root=self.win, family=key[0], size=size))
+        if f.measure(text) <= width:
+            return text
+        while text and f.measure(text + "…") > width:
+            text = text[:-1]
+        return text.rstrip() + "…"
 
     def _round(self, x1, y1, x2, y2, r, fill, outline="", tag="live"):
         pts = [x1 + r, y1, x2 - r, y1, x2, y1, x2, y1 + r, x2, y2 - r, x2, y2, x2 - r, y2, x1 + r, y2,
@@ -454,17 +534,57 @@ class Hud:
             self.c.create_line(cx, cy, cx + R * 0.9 * math.cos(a), cy + R * 0.77 * math.sin(a), fill="#12322a",
                                tags=S)
         # the beetle on the pad: cells created once, recolored each frame
-        bx, by = cx - bug.WIDTH * px / 2, cy - bug.HEIGHT * px / 2 - R * 0.05
-        self.cells = [[self.c.create_rectangle(bx + x * px, by + y * px, bx + (x + 1) * px, by + (y + 1) * px,
-                                               fill="", width=0, tags=S) for x in range(bug.WIDTH)]
-                      for y in range(bug.HEIGHT)]
-        self.cell_colors = [[""] * bug.WIDTH for _ in range(bug.HEIGHT)]
+        self._make_beetle(cx - bug.WIDTH * px / 2, cy - bug.HEIGHT * px / 2 - R * 0.05, px)
         if self.entry:
             iw, ih, iy = int(w * 0.36), int(h * 0.052), int(h * 0.635)
             self._round(cx - iw / 2, iy, cx + iw / 2, iy + ih, ih / 2, SURFACE, LINE, S)
             self.c.create_window(cx - iw / 2 + ih / 2, iy + ih / 2, window=self.entry, anchor="w",
                                  width=iw - ih, tags=S)
         self._text(w - L["m"], h - L["m"], "Esc hides me. Tap the hotkey to bring me back.", 9, FAINT, "se", tag=S)
+        self._text(w - L["m"], h - L["m"] - 22, "Shrink to a corner  (Ctrl+M)", 10, CYAN, "se",
+                            tag=(S, "shrink"))
+        self.c.tag_bind("shrink", "<Button-1>", lambda e: self.toggle_mini())
+        self.c.tag_bind("shrink", "<Enter>", lambda e: self.c.configure(cursor="hand2"))
+        self.c.tag_bind("shrink", "<Leave>", lambda e: self.c.configure(cursor=""))
+
+    def _make_beetle(self, bx: float, by: float, px: int) -> None:
+        """Beetle cells, created once and recolored each frame by _draw_beetle."""
+        self.cells = [[self.c.create_rectangle(bx + x * px, by + y * px, bx + (x + 1) * px, by + (y + 1) * px,
+                                               fill="", width=0, tags="static") for x in range(bug.WIDTH)]
+                      for y in range(bug.HEIGHT)]
+        self.cell_colors = [[""] * bug.WIDTH for _ in range(bug.HEIGHT)]
+
+    def _draw_beetle(self, t: float) -> None:
+        for y, row in enumerate(bug.frame(self.mood, t, self.level)):
+            for x, ch in enumerate(row):
+                c = bug.PALETTE.get(ch, "")
+                if self.cell_colors[y][x] != c:
+                    self.cell_colors[y][x] = c
+                    self.c.itemconfigure(self.cells[y][x], fill=c)
+
+    def _static_mini(self, w: int, h: int) -> None:
+        self.c.create_rectangle(1, 1, w - 2, h - 2, outline=LINE, tags="static")
+        self._make_beetle(14, 12, 3)
+        self._text(w - 14, h - 10, "Double-click to open full screen", 8, FAINT, "se", tag="static")
+
+    def _live_mini(self, w: int, h: int, t: float) -> None:
+        self._draw_beetle(t)
+        status = self.ov.subtitle.cget("text") if self.ov else "Watching over your PC."
+        self._text(92, 18, "Toby", 13, TEXT, font=self.font)
+        self._text(92, 42, self.fit(status, 10, w - 106), 10, self.ov.subtitle.cget("fg") if self.ov else DIM)
+        rows = self._mini_tasks()
+        if not rows:
+            self._text(16, 76, "Nothing running. Hold the hotkey and ask me something.", 9, FAINT)
+        y = 72
+        for task in rows:
+            color = {"done": MINT, "failed": CORAL, "waiting": AMBER, "cancelled": FAINT}.get(task.status, CYAN)
+            pulse = 0.5 + 0.5 * math.sin(t * 5) if task.status == "running" else 1
+            self.c.create_oval(16, y + 7, 24, y + 15, fill=blend(BG, color, pulse), width=0, tags="live")
+            self._text(34, y, self.fit(task.text, 10, w - 50), 10, TEXT)
+            detail = task.reply.split("\n")[0] if task.status in ("done", "failed") else \
+                (task.last_step or tasks.STATUS_WORDS[task.status])
+            self._text(34, y + 19, self.fit(detail, 9, w - 50), 9, DIM)
+            y += 44
 
     def _live(self, w: int, h: int, t: float, dt_s: float) -> None:
         L, d = self._layout(w, h), self.data
@@ -489,7 +609,7 @@ class Hud:
         for c in right[MAX_EVENTS:]:
             c.gone = c.gone or time.time()
         if not left:
-            self._text(m, L["top"], "Music and timers show up here.", 10, FAINT)
+            self._text(m, L["top"], "Your tasks, music and timers show up here.", 10, FAINT)
         self._column(left, m, L["top"], L["cw"], +1, (cx, cy))
         self._column(right[:MAX_EVENTS + 2], w - m - L["cw"], L["top"], L["cw"], -1, (cx, cy))
         clock = time.time()
@@ -531,13 +651,7 @@ class Hud:
             if glow > 0.05:
                 self.c.create_oval(x - 6, y - 6, x + 6, y + 6, fill=blend(BG, "#3d3416", glow), width=0, tags="live")
                 self.c.create_oval(x - 2, y - 2, x + 2, y + 2, fill=blend(BG, FIREFLY, glow), width=0, tags="live")
-        rows = bug.frame(self.mood, t, self.level)
-        for y, row in enumerate(rows):
-            for x, ch in enumerate(row):
-                c = bug.PALETTE.get(ch, "")
-                if self.cell_colors[y][x] != c:
-                    self.cell_colors[y][x] = c
-                    self.c.itemconfigure(self.cells[y][x], fill=c)
+        self._draw_beetle(t)
 
     def _column(self, cards: list[Card], x: int, y: float, cw: int, direction: int, heart) -> None:
         now = time.time()
@@ -559,7 +673,9 @@ class Hud:
             landed = max(0.0, 1 - (now - card.born) / 0.8)  # the card glows briefly where the firefly landed
             self._round(x1, y, x1 + cw, y + ch, 14, blend(BG, SURFACE, k), blend(BG, FIREFLY, landed * 0.7))
             self.c.create_oval(x1 + 16, y + 18, x1 + 24, y + 26, fill=blend(BG, accent, k), width=0, tags="live")
-            self._text(x1 + 34, y + 12, card.title, 12, blend(BG, TEXT, k), font=self.font)
+            room = cw - 34 - (70 if card.kind == "timer" else 34)
+            self._text(x1 + 34, y + 12, self.fit(card.title, 12, room, self.font), 12, blend(BG, TEXT, k),
+                       font=self.font)
             if card.kind == "timer":
                 left_s = card.ends - now
                 self._text(x1 + cw - 16, y + 10, countdown(left_s), 16, blend(BG, AMBER, k), "ne", font=self.font)
@@ -571,19 +687,20 @@ class Hud:
             for i, line in enumerate(card.lines):
                 linked = i < len(card.links)
                 tag = f"link_{card.key}_{i}"
-                self._text(x1 + 34, y + 38 + 21 * i, line, 10, blend(BG, CYAN if linked else DIM, k),
+                self._text(x1 + 34, y + 38 + 21 * i, self.fit(line, 10, cw - 50), 10,
+                           blend(BG, CYAN if linked else DIM, k),
                            tag=("live", tag) if linked else "live")
                 if linked and tag not in self.bound:
                     self.bound.add(tag)
                     self.c.tag_bind(tag, "<Button-1>", lambda e, p=card.links[i]: self.open_link(p))
                     self.c.tag_bind(tag, "<Enter>", lambda e: self.c.configure(cursor="hand2"))
                     self.c.tag_bind(tag, "<Leave>", lambda e: self.c.configure(cursor=""))
-            if card.side == "right":
+            if card.side == "right" or card.key.startswith("task:"):
                 tag = f"x_{card.key}"
                 self._text(x1 + cw - 14, y + 10, "×", 13, blend(BG, FAINT, k), "ne", tag=("live", tag))
                 if tag not in self.bound:
                     self.bound.add(tag)
-                    self.c.tag_bind(tag, "<Button-1>", lambda e, key=card.key: self.dismiss(key))
+                    self.c.tag_bind(tag, "<Button-1>", lambda e, key=card.key: self.close_card(key))
             y += (ch + 12) * k
 
     def _conversation(self, w, h, cx) -> None:

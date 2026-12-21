@@ -149,11 +149,11 @@ next phase. Boxes are ticked as work lands.
 - [x] HUD shows what Toby remembers (Session panel); facts leave the PC only inside an AI request (capped at 1,500 chars)
 - [x] Learning doc: `docs/learn/06-memory.md`
 
-### Phase 5b: Many tasks at once + mini mode
+### Phase 5b: Many tasks at once + mini mode ✅
 - [x] Multitasking: send a new request while others are still running ("open notes and write xyz", then "check my calendar"); up to 3 run side by side
-- [ ] Task list in the HUD: queued / running / waiting for your OK / done / failed, each with its own steps and answer
+- [x] Task list in the HUD: queued / running / waiting for your OK / done / failed, each with its own steps and answer
 - [x] Cancel a task; Allow/Deny prompts from different tasks take turns, never mix
-- [ ] Mini mode: the HUD shrinks to a small always-on-top box (beetle + task list) so you can watch work happen while you use other apps; expand back anytime
+- [x] Mini mode: the HUD shrinks to a small always-on-top box (beetle + task list) so you can watch work happen while you use other apps; expand back anytime
 
 ### Phase 5c: Semantic understanding (search by meaning)
 - [ ] Local embeddings + vector store: private, offline, no extra cost

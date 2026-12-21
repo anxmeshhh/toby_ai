@@ -509,3 +509,33 @@ def test_hotkey_toggles_the_hud(hud_ov):
 def test_main_screen_setting(ov):
     ov._toggle_main_screen()
     assert ov.cfg["main_screen"] == "bar"
+
+
+def test_hud_shows_tasks_and_cancel_from_card(hud_ov, monkeypatch):
+    release = threading.Event()
+    monkeypatch.setattr(hud_ov.assistant, "handle", lambda text: (release.wait(5), ("ok", True))[1])
+    hud_ov._submit("write my essay")
+    h = hud_ov.hud
+    h._frame()
+    card = h.cards["task:1"]
+    assert card.title == "write my essay" and card.lines[0] == "Working"
+    h.close_card("task:1")  # × on a running task cancels it
+    release.set()
+    assert wait_until(hud_ov, lambda: not hud_ov.busy)
+    h._frame()
+    assert hud_ov.runner.tasks[0].status == "cancelled" and h.cards["task:1"].kind == "cancelled"
+
+
+def test_mini_mode(hud_ov, monkeypatch):
+    monkeypatch.setattr(hud_ov.assistant, "handle", lambda text: ("Calendar is clear.", True))
+    hud_ov._submit("check my calendar")
+    assert wait_until(hud_ov, lambda: not hud_ov.busy)
+    h = hud_ov.hud
+    h.toggle_mini()
+    assert h.mini
+    h._frame()
+    shown = [h.c.itemcget(i, "text") for i in h.c.find_withtag("live") if h.c.type(i) == "text"]
+    assert "check my calendar" in shown and "Calendar is clear." in shown
+    h.toggle_mini()
+    assert not h.mini
+    h._frame()
