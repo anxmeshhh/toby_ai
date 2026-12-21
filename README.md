@@ -262,3 +262,25 @@ next phase. Boxes are ticked as work lands.
 - [ ] Subtle toggleable sounds, reduced-motion option
 - [ ] Performance (HUD under 3% CPU) and accessibility (font size, high contrast)
 - [ ] Final docs: user guide + the full learning path in `docs/learn`
+
+## Future enhancements
+
+Ideas past Phase 8. Not planned yet; each one gets a scope talk before it is built.
+
+- **Offline brain:** a local model (for example through Ollama) as the last backup, so
+  Toby still thinks when the internet is down or the daily token budget is spent.
+- **Offline ears:** local speech-to-text (faster-whisper), so your voice never leaves the PC.
+- **Wake word, opt-in:** "Hey Toby" detected on the PC only, off by default, with the mic
+  indicator always visible while it listens.
+- **A more natural voice:** neural text-to-speech as an option next to the Windows voice.
+- **Safer secrets:** keep the AI key in Windows Credential Manager instead of `config.json`.
+- **Plug-in skills:** drop a Python file into `%USERPROFILE%\.toby\skills` and Toby picks
+  it up, with the same schema checks and Allow/Deny as built-in tools.
+- **Calendar and email:** read today's agenda and draft replies (Outlook or Google), always
+  asking before anything is sent.
+- **Plans you can see:** long requests shown as steps in the Tasks page, each step
+  approvable or skippable on its own.
+- **Memory editor in the HUD:** view, edit and delete saved facts without opening `memory.json`.
+- **Phone companion:** send a request to Toby from your phone on the same Wi-Fi.
+- **Multi-monitor HUD:** choose which screen the control room and mini mode open on.
+- **Updates in place:** `toby update` pulls the latest version and restarts Toby.
