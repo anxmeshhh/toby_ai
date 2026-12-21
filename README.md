@@ -149,6 +149,20 @@ next phase. Boxes are ticked as work lands.
 - [x] HUD shows what Toby remembers (Session panel); facts leave the PC only inside an AI request (capped at 1,500 chars)
 - [x] Learning doc: `docs/learn/06-memory.md`
 
+### Phase 5b: Many tasks at once + mini mode
+- [ ] Multitasking: send a new request while others are still running ("open notes and write xyz", then "check my calendar"); up to 3 run side by side
+- [ ] Task list in the HUD: queued / running / waiting for your OK / done / failed, each with its own steps and answer
+- [ ] Cancel a task; Allow/Deny prompts from different tasks take turns, never mix
+- [ ] Mini mode: the HUD shrinks to a small always-on-top box (beetle + task list) so you can watch work happen while you use other apps; expand back anytime
+
+### Phase 5c: Semantic understanding (search by meaning)
+- [ ] Local embeddings + vector store: private, offline, no extra cost
+- [ ] Memory and past chats searchable by meaning ("what did I tell you about my exam?")
+- [ ] App and command matching by meaning ("open the thing I write code in" → VS Code, without AI tokens)
+- [ ] Toby's own project indexed: ask how Toby works
+- [ ] Your documents (Documents, Desktop) indexed: find notes and files by what's in them
+- [ ] HUD recall cards: related memories and files appear when you ask something
+
 ### Phase 6: Useful skills (daily driver)
 - [ ] Clipboard: summarize, translate, fix what you copied
 - [ ] Windows: switch to, minimize, snap, arrange, close by name
