@@ -22,7 +22,7 @@ import logging
 import re
 import subprocess
 
-from . import config, tools
+from . import config, tasks, tools
 from .brain import Brain, BrainError
 
 log = logging.getLogger("toby")
@@ -183,6 +183,9 @@ class Assistant:
 
     def run_tool(self, name: str, args: dict) -> str:
         """Run one tool: ask first if it's risky, and report progress to the display."""
+        task = tasks.current()
+        if task and task.cancelled.is_set():
+            return "error: the user cancelled this task. Stop, and just say it was cancelled."
         spec = tools.TOOLS.get(name)
         if not spec:
             return f"error: there is no tool called {name}"

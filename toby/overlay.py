@@ -33,7 +33,7 @@ import tkinter as tk
 import tkinter.font as tkfont
 from ctypes import wintypes
 
-from . import bug, config, ears, tools
+from . import bug, config, ears, tasks, tools
 from .core import Assistant, greeting
 from .voice import Voice
 from .widgets import Chip, InputBox
@@ -124,6 +124,8 @@ class Overlay:
         self._voices: list[str] | None = None
         self.recorder = ears.Recorder()
         self.results: list[tuple[str, dict, str]] = []  # finished tool calls, read by the HUD
+        self.runner = tasks.Runner(lambda text: self.assistant.handle(text), lambda t: self._post("task_done", t))
+        self.confirm_lock = threading.Lock()  # Allow/Deny prompts from different tasks take turns
         self.talk_source = ""  # "hold" (hotkey held) or "click" (mic button)
         self.hotkey_vk = 0x20
         self.hotkey_label = "ctrl+space"
@@ -485,7 +487,7 @@ class Overlay:
         self.activity += 1
         if command.startswith("/"):
             self._slash(command)
-        elif not self.busy:
+        else:
             self.history.append(command)
             self.history_pos = len(self.history)
             self._submit(command)
@@ -563,9 +565,6 @@ class Overlay:
             self.quit("you said goodbye")
         elif text.startswith("/"):
             self._slash(text)
-        elif self.busy:
-            self._feed_open()
-            self._line("Still working on the last one…", DIM, italic=True)
         else:
             self._submit(text)
         return "break"
@@ -808,9 +807,10 @@ class Overlay:
         self._schedule_collapse()
 
     def _submit(self, text: str, spoken: bool = False) -> None:
+        if not self.runner.active():  # a fresh start; with tasks running, keep their lines
+            self.turn_ok = True
+            self._feed_clear()
         self.busy = True
-        self.turn_ok = True
-        self._feed_clear()
         self._feed_open()
         if spoken:
             self._line(f"“{text}”", FG, icon=ICON_MIC, icon_color=ACCENT, icon_font=self.icon_font)
@@ -819,17 +819,9 @@ class Overlay:
         if self.voice:
             self.voice.stop()
         self._set_bug("thinking")
-        self._status("Thinking…")
-        threading.Thread(target=self._work, args=(text,), daemon=True, name="toby-work").start()
-
-    def _work(self, text: str) -> None:
-        """Worker thread: never touch widgets here, only post messages."""
-        try:
-            reply, ok = self.assistant.handle(text)
-        except Exception:
-            log.exception("request failed")
-            reply, ok = "Something broke on my side. Run  toby logs  in a terminal to see why.", False
-        self._post("reply", reply, ok)
+        self.runner.submit(text, spoken)
+        n = len(self.runner.active())
+        self._status("Thinking…" if n == 1 else f"Working on {n} things…")
 
     # ============================================ events (called from worker thread) ==
 
@@ -853,17 +845,29 @@ class Overlay:
 
     def action_start(self, desc: str) -> int:
         aid = next(self.action_ids)
+        task = tasks.current()
+        if task:
+            task.steps.append([desc, None])
         self._post("action_start", aid, desc)
         return aid
 
     def action_end(self, aid: int, ok: bool, note: str) -> None:
+        task = tasks.current()
+        if task and task.steps:
+            task.steps[-1][1] = ok
         self._post("action_end", aid, ok, note)
 
     def confirm(self, question: str) -> bool:
-        done, box = threading.Event(), {"ok": False}
-        self._post("confirm", question, done, box)
-        done.wait()
-        return box["ok"]
+        task = tasks.current()
+        with self.confirm_lock:  # one question on screen at a time
+            if task:
+                task.status = "waiting"
+            done, box = threading.Event(), {"ok": False}
+            self._post("confirm", question, done, box)
+            done.wait()
+            if task:
+                task.status = "running"
+            return box["ok"]
 
     def notify(self, msg: str) -> None:
         self._post("notify", msg)
@@ -945,15 +949,28 @@ class Overlay:
         self._set_bug("thinking" if ok else "idle")
         self._status("Thinking…" if ok else READY_SUBTITLE)
 
+    def _on_task_done(self, task: tasks.Task) -> None:
+        if task.status == "cancelled":
+            self.busy = bool(self.runner.active())
+            self._line(f"Cancelled: {task.text}", DIM, icon="–", icon_color=DIM)
+            if not self.busy:
+                self._status(READY_SUBTITLE)
+                self._set_bug("idle")
+            return
+        self._on_reply(task.reply, task.ok)
+
     def _on_reply(self, reply: str, ok: bool) -> None:
-        self.busy = False
+        still = len(self.runner.active())
+        self.busy = bool(still)
         self.thinking_since = None
-        self._status(READY_SUBTITLE)
+        self._status(READY_SUBTITLE if not still else f"Still working on {still} more…")
         self._set_bug("talking")
         self._say(reply, color=FG if ok else WARN)
         talk_time = min(4.0, 0.6 + len(reply) / 45)
         if not ok:
             self.root.after(int(talk_time * 1000), lambda: self._set_bug("error", 1.6))
+        elif still:
+            self.root.after(int(talk_time * 1000), lambda: self.busy and self._set_bug("working"))
         elif self.actions and self.turn_ok:
             self.root.after(int(talk_time * 1000), lambda: self._set_bug("happy", 1.2))
         else:
@@ -1045,9 +1062,9 @@ class Overlay:
             return
         if not self.visible:
             self.show()
-        if self.busy or self.pending_confirm:
+        if self.pending_confirm:
             self._feed_open()
-            self._line("Still working on the last one…", DIM, italic=True)
+            self._line("Answer the question above first.", DIM, italic=True)
             return
         if self.voice:
             self.voice.stop()
@@ -1105,7 +1122,7 @@ class Overlay:
             self._post("heard_error", "Something broke while listening. Run  toby logs  to see why.")
 
     def _on_heard(self, text: str) -> None:
-        self.busy = False
+        self.busy = bool(self.runner.active())
         self.thinking_since = None
         if not text:
             self._status(READY_SUBTITLE)
@@ -1118,7 +1135,7 @@ class Overlay:
         self._submit(text, spoken=True)
 
     def _on_heard_error(self, message: str) -> None:
-        self.busy = False
+        self.busy = bool(self.runner.active())
         self.thinking_since = None
         self._status(READY_SUBTITLE)
         self._line(message, WARN, icon="!", icon_color=WARN)

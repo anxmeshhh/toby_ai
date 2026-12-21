@@ -26,6 +26,7 @@ from __future__ import annotations
 import datetime as dt
 import json
 import logging
+import threading
 import time
 
 import groq
@@ -74,6 +75,7 @@ class Brain:
         key = config.api_key(cfg)
         self.client = groq.Groq(api_key=key, timeout=40, max_retries=1) if key else None
         self.history: list[dict] = []
+        self.lock = threading.Lock()
         self.backup_model = ""
         self.backup_until = 0.0
         self.last_model = ""  # the model that answered the last call (for toby eval)
@@ -83,49 +85,52 @@ class Brain:
         self.history.clear()
 
     def ask(self, text: str) -> str:
+        """Several tasks can ask at once: each works on its own copy of the conversation,
+        and only a finished exchange is added back to the shared history (so a failed
+        or half-done request never leaves a broken tool exchange behind)."""
         if not self.client:
             raise BrainError("I don't have a brain connected yet. Run toby setup and add a Groq API key.")
-        mark = len(self.history)
-        self.history.append({"role": "user", "content": text})
-        try:
-            for _ in range(MAX_STEPS):
-                msg = self._complete()
-                if not msg.tool_calls:
-                    reply = (msg.content or "").strip() or "Done."
-                    self.history.append({"role": "assistant", "content": reply})
-                    return reply
-                self.history.append({
-                    "role": "assistant",
-                    "content": msg.content or "",
-                    "tool_calls": [{"id": c.id, "type": "function",
-                                    "function": {"name": c.function.name, "arguments": c.function.arguments}}
-                                   for c in msg.tool_calls],
-                })
-                for call in msg.tool_calls:
-                    try:
-                        args = json.loads(call.function.arguments or "{}")
-                    except ValueError:
-                        args = None
-                    if isinstance(args, dict):
-                        result = self.run_tool(call.function.name, args)
-                    else:
-                        result = "error: the arguments were not a valid JSON object. Call the tool again."
-                    self.history.append({"role": "tool", "tool_call_id": call.id, "content": tool_message(result)})
-            raise BrainError("That took more steps than I expected, so I stopped there.")
-        except BaseException:
-            # Never leave half a tool exchange in the history: Groq rejects it next time.
-            del self.history[mark:]
-            raise
+        with self.lock:
+            convo = list(self.history)
+        mark = len(convo)
+        convo.append({"role": "user", "content": text})
+        for _ in range(MAX_STEPS):
+            msg = self._complete(convo)
+            if not msg.tool_calls:
+                reply = (msg.content or "").strip() or "Done."
+                convo.append({"role": "assistant", "content": reply})
+                with self.lock:
+                    self.history.extend(convo[mark:])
+                return reply
+            convo.append({
+                "role": "assistant",
+                "content": msg.content or "",
+                "tool_calls": [{"id": c.id, "type": "function",
+                                "function": {"name": c.function.name, "arguments": c.function.arguments}}
+                               for c in msg.tool_calls],
+            })
+            for call in msg.tool_calls:
+                try:
+                    args = json.loads(call.function.arguments or "{}")
+                except ValueError:
+                    args = None
+                if isinstance(args, dict):
+                    result = self.run_tool(call.function.name, args)
+                else:
+                    result = "error: the arguments were not a valid JSON object. Call the tool again."
+                convo.append({"role": "tool", "tool_call_id": call.id, "content": tool_message(result)})
+        raise BrainError("That took more steps than I expected, so I stopped there.")
 
     # -- one request to Groq ---------------------------------------------------------
 
-    def _window(self) -> list[dict]:
-        """The part of the history sent to Groq: the last KEEP_TURNS exchanges, with the
-        tool calls/results of all but the latest FULL_TURNS removed."""
-        users = [i for i, m in enumerate(self.history) if m["role"] == "user"]
+    def _window(self, convo: list[dict] | None = None) -> list[dict]:
+        """The part of the conversation sent to Groq: the last KEEP_TURNS exchanges, with
+        the tool calls/results of all but the latest FULL_TURNS removed."""
+        convo = self.history if convo is None else convo
+        users = [i for i, m in enumerate(convo) if m["role"] == "user"]
         start = users[-KEEP_TURNS] if len(users) > KEEP_TURNS else 0
         full_from = users[-FULL_TURNS] if len(users) >= FULL_TURNS else 0
-        return [m for i, m in enumerate(self.history[start:], start)
+        return [m for i, m in enumerate(convo[start:], start)
                 if i >= full_from or not (m["role"] == "tool" or m.get("tool_calls"))]
 
     def current_model(self) -> str:
@@ -145,7 +150,7 @@ class Brain:
             notice(f"Main brain is {why}, using {short_name(backup)} for a bit")
         return backup
 
-    def _complete(self):
+    def _complete(self, convo: list[dict]):
         used = config.usage_today()["tokens"]
         if used >= self.cfg["daily_token_budget"]:
             raise BrainError("I've used today's AI token budget. Simple commands still work; the rest resets tomorrow.")
@@ -153,7 +158,7 @@ class Brain:
         now = dt.datetime.now().strftime("%A %d %B %Y, %I:%M %p")
         messages = [{"role": "system", "content": SYSTEM.format(
             now=now, user=config.user_name(self.cfg) or "unknown", memory=memory_block())},
-                    *self._window()]
+                    *self._window(convo)]
         model = self.current_model()
         switched = waited = retried = False
         while True:

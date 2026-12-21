@@ -131,6 +131,26 @@ def memory_hog() -> tuple[str, float] | None:
 
 
 user32 = ctypes.windll.user32
+ONLINE = {"ok": True, "watching": False}
+
+
+def watch_internet() -> None:
+    """One background check for the whole process (every 20 s). It must not hold a
+    window: if a thread drops the last reference to a Tk window, Tk aborts."""
+    if ONLINE["watching"]:
+        return
+    ONLINE["watching"] = True
+
+    def loop():
+        while True:
+            try:
+                socket.create_connection(("1.1.1.1", 53), timeout=2).close()
+                ONLINE["ok"] = True
+            except OSError:
+                ONLINE["ok"] = False
+            time.sleep(20)
+
+    threading.Thread(target=loop, daemon=True, name="toby-online").start()
 
 
 def now_playing() -> str:
@@ -245,14 +265,15 @@ class Hud:
         self.next_ripple = 0.0
         self.flies = [Firefly() for _ in range(14)]
         self.results_seen = len(ov.results) if ov is not None else 0
-        self.online, self.hog, self.playing, self.ticks = True, None, "", 0
+        self.online = None  # None = use the shared watcher; tests can force True/False
+        self.hog, self.playing, self.ticks = None, "", 0
         self.size = (0, 0)
         self.entry = None
         if ov is not None:
             self.entry = tk.Entry(self.c, bg=SURFACE, fg=TEXT, insertbackground=FIREFLY, relief="flat",
                                   font=(self.body, 13), highlightthickness=0, bd=0)
             self.entry.bind("<Return>", self._on_enter)
-        threading.Thread(target=self._watch_internet, daemon=True, name="toby-hud-net").start()
+        watch_internet()
         self.focus()
         self._sample()
         self._frame()
@@ -272,15 +293,6 @@ class Hud:
         if self.entry:
             self.entry.focus_set()
 
-    def _watch_internet(self) -> None:
-        while self.alive:
-            try:
-                socket.create_connection(("1.1.1.1", 53), timeout=2).close()
-                self.online = True
-            except OSError:
-                self.online = False
-            time.sleep(20)
-
     def _sample(self) -> None:
         """Once a second: readings, alerts, music and timers → cards."""
         if not self.alive:
@@ -292,7 +304,8 @@ class Hud:
         if self.ticks % 2 == 1:
             self.playing = now_playing()
         live = set()
-        for key, title, detail in alerts(d, self.online, self.hog):
+        online = ONLINE["ok"] if self.online is None else self.online
+        for key, title, detail in alerts(d, online, self.hog):
             live.add(f"alert:{key}")
             self.upsert(Card(f"alert:{key}", "alert", title, [detail], ttl=None))
         if self.playing:

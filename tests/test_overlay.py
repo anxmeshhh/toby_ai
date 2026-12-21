@@ -124,15 +124,37 @@ def test_confirm_allow_and_deny(ov):
         assert ov.pending_confirm is None
 
 
-def test_busy_bar_refuses_a_second_request(ov, monkeypatch):
+def test_second_request_runs_alongside_the_first(ov, monkeypatch):
     release = threading.Event()
-    monkeypatch.setattr(ov.assistant, "handle", lambda text: (release.wait(5), ("done", True))[1])
+    seen = []
+
+    def handle(text):
+        seen.append(text)
+        if text == "slow thing":
+            release.wait(5)
+        return f"{text} done", True
+
+    monkeypatch.setattr(ov.assistant, "handle", handle)
     submit(ov, "slow thing")
-    submit(ov, "another")
-    pump(ov)
-    assert "Still working on the last one" in texts(ov)
+    submit(ov, "check my calendar")
+    assert wait_until(ov, lambda: "check my calendar done" in texts(ov))
+    assert ov.busy and [t.status for t in ov.runner.tasks] == ["running", "done"]
+    assert "Still working on 1 more" in ov.subtitle.cget("text")
+    release.set()
+    assert wait_until(ov, lambda: not ov.busy and ov.typing is None)
+    assert sorted(seen) == ["check my calendar", "slow thing"]
+
+
+def test_cancel_a_task(ov, monkeypatch):
+    release = threading.Event()
+    monkeypatch.setattr(ov.assistant, "handle", lambda text: (release.wait(5), ("late answer", True))[1])
+    submit(ov, "slow thing")
+    task = ov.runner.tasks[-1]
+    ov.runner.cancel(task.id)
     release.set()
     assert wait_until(ov, lambda: not ov.busy)
+    assert task.status == "cancelled" and "Cancelled: slow thing" in texts(ov)
+    assert "late answer" not in texts(ov)
 
 
 def test_errors_turn_the_beetle_red(ov, monkeypatch):
