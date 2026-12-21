@@ -168,3 +168,15 @@ def fake_embeddings(monkeypatch):
     semantic._indexes.clear()
     yield
     semantic._indexes.clear()
+
+
+@pytest.fixture(autouse=True)
+def collect_on_main_thread():
+    """Free each test's Tk windows here, on the main thread. Otherwise Python's cycle
+    collector may free them later on a worker thread, and Tk aborts (0x80000003)."""
+    import gc
+
+    gc.disable()  # as in the app: no collection on worker threads mid-test
+    yield
+    gc.collect()
+    gc.enable()

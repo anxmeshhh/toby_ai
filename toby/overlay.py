@@ -22,6 +22,7 @@ How it runs:
 from __future__ import annotations
 
 import ctypes
+import gc
 import itertools
 import json
 import logging
@@ -847,6 +848,10 @@ class Overlay:
 
     # ============================================ events (called from worker thread) ==
 
+    def _collect(self) -> None:
+        gc.collect()
+        self.root.after(10_000, self._collect)
+
     def _post(self, *msg) -> None:
         self.inbox.put(msg)
 
@@ -1310,6 +1315,11 @@ class Overlay:
         threading.Thread(target=self._check_brain, daemon=True, name="toby-brain-check").start()
         self._update_voice_status()
         self.root.after(3500, self._rotate_example)
+        # Python's cycle collector runs on whichever thread is allocating; if that's a
+        # worker and it frees an old HUD's Tk objects, Tk aborts the process. So collect
+        # only here, on the main thread.
+        gc.disable()
+        self._collect()
         config.READY_FILE.write_text("ready")  # tells `toby start` the bar is up
         self.root.after(30, self._drain)
         self.root.after(40, self._tick)
