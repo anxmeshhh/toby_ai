@@ -142,26 +142,26 @@ next phase. Boxes are ticked as work lands.
 - [ ] You try it: hold the hotkey and say "open spotify"
 - Skipped by choice: "Hey Toby" wake word (push-to-talk only)
 
-### Phase 5: Memory
-- [ ] "Remember that…": facts about you, saved locally (SQLite)
-- [ ] Preferences (favorite apps, music, browser) used automatically
-- [ ] Short summaries of past conversations, so Toby has context after a restart
+### Phase 5: Memory (Toby knows *you*)
+- [ ] "Remember that my project folder is D:\work": facts saved locally (`memory.json`, editable)
+- [ ] Used automatically ("open my project" just works); "what do you know about me?" / "forget …"
+- [ ] HUD Memory panel shows what Toby remembers; nothing leaves the PC except what a request needs
 
-### Phase 6: More skills
-- [ ] Windows: switch, minimize, snap, close by name
-- [ ] Brightness; Wi-Fi/Bluetooth on or off
-- [ ] Clipboard: read, summarize, rewrite; screenshot to a file
-- [ ] Weather (Open-Meteo, no key); quick web answers with sources
-- [ ] Files: create, rename, move (asks first); open a project in VS Code
-- [ ] Not yet: "look at my screen". The current Groq key has no vision model
+### Phase 6: Useful skills (daily driver)
+- [ ] Clipboard: summarize, translate, fix what you copied
+- [ ] Windows: switch to, minimize, snap, arrange, close by name
+- [ ] Files: recent files, move/rename in bulk (asks first), open a project in VS Code
+- [ ] Instant local answers without AI: calculator, unit conversion; weather (Open-Meteo, no key)
+- [ ] Opt-in "what's on my screen?" with a vision model and a big visible indicator
 
-### Phase 7: Routines and proactive Toby
-- [ ] Reminders at a set time ("remind me at 6") that survive restarts
-- [ ] Battery-low and "you've been working 2h" nudges (can be turned off)
-- [ ] Morning briefing: time, weather, reminders, battery
-- [ ] Modes: "work mode" opens your set of apps and sites in one go. *Your list*
+### Phase 7: Proactive Toby (the JARVIS feel)
+- [ ] HUD alerts: battery low, an app hogging CPU/memory ("Chrome uses 4 GB, close it?"), disk almost full
+- [ ] Routines: "good morning" = briefing + your apps; custom routines in /settings
+- [ ] Focus mode: block distracting sites/apps for N minutes, with a countdown ring in the HUD
+- [ ] Reminders at a set time that survive restarts
 
 ### Phase 8: Polish and ship
-- [ ] More beetle moods and small touches; light theme option
-- [ ] One-file installer (PyInstaller), so Toby runs without setting up Python
+- [ ] Installer: no Python setup needed; onboarding without a terminal
+- [ ] HUD themes (cyan, amber, green), subtle toggleable sounds, reduced-motion option
+- [ ] Performance (HUD under 3% CPU) and accessibility (font size, high contrast)
 - [ ] Final docs: user guide + the full learning path in `docs/learn`
