@@ -123,6 +123,7 @@ class Overlay:
         self.settings_open = False
         self._voices: list[str] | None = None
         self.recorder = ears.Recorder()
+        self.results: list[tuple[str, dict, str]] = []  # finished tool calls, read by the HUD
         self.talk_source = ""  # "hold" (hotkey held) or "click" (mic button)
         self.hotkey_vk = 0x20
         self.hotkey_label = "ctrl+space"
@@ -840,6 +841,12 @@ class Overlay:
 
     def waiting(self, seconds: float, why: str) -> None:
         self._post("line", f"{why} in {seconds:.0f}s…", WARN, "◷")
+
+    def result(self, name: str, args: dict, result: str) -> None:
+        self._post("result", name, args, result)
+
+    def _on_result(self, name: str, args: dict, result: str) -> None:
+        self.results.append((name, args, result))
 
     def notice(self, text: str) -> None:
         self._post("line", text, DIM, "↻")

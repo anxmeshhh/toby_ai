@@ -210,4 +210,7 @@ class Assistant:
             self.events.action_end(action, False, reason)
             return f"error: {reason}"
         self.events.action_end(action, True, "")
+        report = getattr(self.events, "result", None)  # the HUD turns results into cards
+        if report:
+            report(name, args, result)
         return result

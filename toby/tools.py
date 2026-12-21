@@ -468,6 +468,12 @@ def run_command(command: str) -> str:
 _timers: list[threading.Timer] = []
 
 
+def active_timers() -> list[threading.Timer]:
+    """Timers still counting down (each has .label, .ends and .total)."""
+    _timers[:] = [t for t in _timers if t.is_alive()]
+    return list(_timers)
+
+
 def _nice_minutes(minutes) -> str:
     try:
         m = float(minutes)
@@ -490,6 +496,7 @@ def set_timer(minutes: float, label: str = "timer") -> str:
         raise ToolError("timers can be 1 second to 24 hours")
     t = threading.Timer(minutes * 60, lambda: notify(f"Time's up: {label}"))
     t.daemon = True
+    t.label, t.total, t.ends = label, minutes * 60, time.time() + minutes * 60  # for the live timer card
     t.start()
     _timers.append(t)
     ends = (dt.datetime.now() + dt.timedelta(minutes=minutes)).strftime("%I:%M %p").lstrip("0")

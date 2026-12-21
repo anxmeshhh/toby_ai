@@ -1,46 +1,61 @@
-"""Toby's HUD: a full-screen, live system dashboard with a spinning "reactor".
+"""Toby's main screen: a night pond.
 
-It is Toby's main screen: type or hold the hotkey and talk right here. Replies,
-actions and Allow/Deny show under the reactor, and the reactor reacts to Toby's
-mood (spins fast while thinking, pulses with your voice while listening).
-The HUD doesn't run anything itself: it reads the bar's state every frame and hands
-what you type to the bar, so brain, tools, voice and safety are shared.
-Open: hotkey tap, /hud, the Dashboard chip, or `toby hud`. Esc hides it.
+    the heart    the beetle sits on a lily pad in the middle and never moves.
+                 Ripples spread from the pad: slow when idle, quick while thinking,
+                 swelling with your voice while you talk. Fireflies drift around it;
+                 more wake up while Toby works.
+    left         "now": music that's playing, running timers with a countdown
+    right        "news": what Toby just did, alerts, things Toby remembered.
+                 When an action finishes, a firefly flies from the pad to its card
+                 and the card lights up where it lands.
 
-Two drawing layers keep it smooth on a plain tk Canvas:
-  static  frame, titles, launch buttons: drawn once
-  live    numbers, gauges, graphs, reactor: redrawn ~30 times a second
+PC stats sit in one quiet line at the bottom and only become a card when they
+matter (battery low, an app hogging memory, disk almost full, offline).
 
-Every number on screen eases toward its real value (shown += (real - shown) * 0.12
-per frame), so values count up when the HUD opens and glide when they change.
+The screen runs nothing itself: it reads the bar's state every frame and hands what
+you type to the bar, so brain, tools, voice and Allow/Deny are shared.
+Open: hotkey tap, /hud, or `toby hud`. Esc hides it.
 """
 
 from __future__ import annotations
 
-import collections
+import ctypes
 import datetime as dt
 import math
 import os
+import random
+import re
+import socket
+import subprocess
+import threading
 import time
 import tkinter as tk
-import webbrowser
+from ctypes import wintypes
+from dataclasses import dataclass, field
 from tkinter import font as tkfont
 
 import psutil
 
-from . import __version__, bug, config, memory
+from . import bug, config, tools
 
-BG, PANEL, LINE, FAINT = "#03101a", "#061925", "#0e3142", "#123a4c"
-DIM, TEXT, CYAN, GLOW, AMBER, RED = "#4b8aa0", "#d4f1ff", "#5fd7ff", "#1d8fbf", "#f5b45b", "#ff6b6b"
+BG, SURFACE, LINE = "#070d14", "#0d1822", "#1b2d3b"
+TEXT, DIM, FAINT = "#e6f2f7", "#7d93a3", "#3a5060"
+CYAN, AMBER, CORAL, MINT, VIOLET = "#5fd7ff", "#f5c46b", "#ff7a6b", "#6ee0a0", "#a99bff"
+PAD, PAD_EDGE, FIREFLY = "#0e2620", "#1d4436", "#ffe38a"
+KIND_COLOR = {"done": MINT, "failed": CORAL, "info": CYAN, "timer": AMBER, "media": CYAN, "alert": CORAL,
+              "recall": VIOLET}
 FPS_MS = 33
-HISTORY = 90  # samples kept for the graphs (one per second)
-# How the reactor behaves in each of Toby's moods: (spin speed, arc color)
-MOODS = {"idle": (1.0, GLOW), "thinking": (4.0, CYAN), "working": (2.6, CYAN), "talking": (1.6, CYAN),
-         "listening": (0.8, CYAN), "happy": (1.6, "#5fd787"), "error": (0.6, RED), "sleeping": (0.2, FAINT)}
-MOOD_LABEL = {"thinking": "THINKING", "working": "WORKING", "talking": "SPEAKING", "listening": "LISTENING",
-              "happy": "DONE", "error": "PROBLEM", "sleeping": "GOING TO SLEEP"}
-ICONS = {"terminal": "\uE756", "browser": "\uE774", "files": "\uE8B7", "monitor": "\uE9D2"}
+EVENT_SECONDS = 45  # how long an action card stays
+MAX_EVENTS = 4
+FLIGHT = 0.5  # seconds a firefly takes to carry a result to its card
 
+# per mood: (seconds between ripples, ripple color, fireflies awake)
+MOODS = {"idle": (3.2, "#1f5a6e", 5), "thinking": (0.55, CYAN, 12), "working": (0.75, CYAN, 14),
+         "talking": (0.9, CYAN, 8), "listening": (9.0, CYAN, 6), "happy": (1.0, MINT, 10),
+         "error": (1.4, CORAL, 4), "sleeping": (6.0, FAINT, 1)}
+
+
+# ------------------------------------------------------------------ readings ---------
 
 def sample(prev: dict | None = None) -> dict:
     """One reading of the PC. Network speed needs the previous reading."""
@@ -73,85 +88,176 @@ def duration(seconds: float) -> str:
     return f"{m // 1440}d {m // 60 % 24}h" if m >= 1440 else f"{m // 60}h {m % 60:02d}m"
 
 
-def spaced(text: str) -> str:
-    """Letter-spacing, which tk fonts can't do."""
-    return " ".join(text)
+def countdown(seconds: float) -> str:
+    s = max(0, int(seconds))
+    return f"{s // 3600}:{s // 60 % 60:02d}:{s % 60:02d}" if s >= 3600 else f"{s // 60}:{s % 60:02d}"
 
 
 def ease(k: float) -> float:
     return 1 - (1 - min(1.0, max(0.0, k))) ** 3
 
 
+def blend(a: str, b: str, k: float) -> str:
+    """Color between a and b (k=0 → a, 1 → b). tk has no transparency, so fades blend."""
+    k = min(1.0, max(0.0, k))
+    pa = [int(a[i:i + 2], 16) for i in (1, 3, 5)]
+    pb = [int(b[i:i + 2], 16) for i in (1, 3, 5)]
+    return "#%02x%02x%02x" % tuple(round(x + (y - x) * k) for x, y in zip(pa, pb))
+
+
+def alerts(d: dict, online: bool, hog: tuple[str, float] | None) -> list[tuple[str, str, str]]:
+    """(key, title, detail) for each thing worth interrupting you about right now."""
+    out = []
+    if d["bat"] is not None and not d["plugged"] and d["bat"] <= 20:
+        out.append(("battery", f"Battery at {d['bat']:.0f}%", "Plug in soon."))
+    if d["mem"] >= 90:
+        detail = f"{hog[0]} is using {hog[1]:.1f} GB." if hog else "Close something you're not using."
+        out.append(("memory", f"Memory is {d['mem']:.0f}% full", detail))
+    if d["disk_free"] < 5e9:
+        out.append(("disk", f"Only {d['disk_free'] / 1e9:.1f} GB of disk left", "Empty Downloads or the Recycle Bin."))
+    if not online:
+        out.append(("offline", "You're offline", "Simple commands still work. The AI needs internet."))
+    return out
+
+
+def memory_hog() -> tuple[str, float] | None:
+    """The app using the most memory, as (name, GB)."""
+    best = None
+    for p in psutil.process_iter(["name", "memory_info"]):
+        info = p.info.get("memory_info")
+        if info and (best is None or info.rss > best[1]):
+            best = (p.info.get("name") or "?", info.rss)
+    return (best[0].removesuffix(".exe").capitalize(), best[1] / 2**30) if best else None
+
+
+user32 = ctypes.windll.user32
+
+
+def now_playing() -> str:
+    """What's playing, read from window titles: Spotify shows "Artist - Song" while it
+    plays, and a browser shows "<video> - YouTube" on the active tab.
+    shortcut: window titles only see Spotify and the active browser tab; use Windows'
+    media session API (winrt) if other players matter."""
+    found = []
+
+    @ctypes.WINFUNCTYPE(ctypes.c_bool, wintypes.HWND, wintypes.LPARAM)
+    def each(hwnd, _):
+        if user32.IsWindowVisible(hwnd):
+            buf = ctypes.create_unicode_buffer(300)
+            user32.GetWindowTextW(hwnd, buf, 300)
+            title = buf.value
+            if " - YouTube" in title:
+                found.append(title.split(" - YouTube")[0])
+            elif " - " in title:
+                pid = wintypes.DWORD()
+                user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
+                try:
+                    if psutil.Process(pid.value).name().lower() == "spotify.exe":
+                        found.append(title)
+                except psutil.Error:
+                    pass
+        return True
+
+    user32.EnumWindows(each, 0)
+    return found[0] if found else ""
+
+
+def card_for_result(name: str, args: dict, result: str) -> tuple[str, str, list[str], list[str]] | None:
+    """Turn a finished tool call into (kind, title, lines, clickable paths), or None."""
+    first = result.strip().splitlines()[0] if result.strip() else ""
+    if result.startswith("error:"):
+        return "failed", "That didn't work", [result[6:].strip()[:80]], []
+    if name in ("open_app", "close_app"):
+        verb = "Opened" if name == "open_app" else "Closed"
+        return "done", f"{verb} {str(args.get('name', 'the app')).title()}", [], []
+    if name == "open_web":
+        return "done", f"Opened {args.get('query') or args.get('url') or 'the web'}", [], []
+    if name == "open_path":
+        return "done", f"Opened {args.get('path', 'the folder')}", [], []
+    if name == "find_files":
+        paths = [ln for ln in result.splitlines() if re.match(r"^[A-Za-z]:\\", ln)]
+        if not paths:
+            return "info", "No files found", [first[:80]], []
+        title = f"Found {len(paths)} file{'s' * (len(paths) != 1)}"
+        return "info", title, [os.path.basename(p) for p in paths[:4]], paths[:4]
+    if name == "notes":
+        return ("done", "Note saved", [str(args.get("text", ""))[:80]], []) if args.get("action") == "add" else None
+    if name == "memory" and args.get("action") == "remember":
+        return "recall", "I'll remember that", [str(args.get("fact", ""))[:80]], []
+    if name == "system_status":
+        return "info", "Your PC", [first[:80]], []
+    if name in ("set_timer", "media_keys", "power"):
+        return None  # timers get their own live card; media and power speak for themselves
+    return "done", name.replace("_", " ").capitalize(), [first[:80]] if first else [], []
+
+
+@dataclass
+class Card:
+    key: str
+    kind: str
+    title: str
+    lines: list[str] = field(default_factory=list)
+    links: list[str] = field(default_factory=list)
+    side: str = "right"
+    born: float = field(default_factory=time.time)  # in the future while its firefly is flying
+    ttl: float | None = EVENT_SECONDS
+    ends: float = 0.0  # timers: when it rings
+    total: float = 0.0  # timers: full length, for the progress line
+    gone: float = 0.0  # when it started leaving
+    pos: tuple[float, float] | None = None  # where it was last drawn (the firefly's target)
+
+
+class Firefly:
+    """Drifts around the pad on a slow, wobbly orbit."""
+
+    def __init__(self):
+        self.angle = random.uniform(0, math.tau)
+        self.speed = random.uniform(0.05, 0.16) * random.choice((-1, 1))
+        self.dist = random.uniform(1.15, 1.75)
+        self.wobble = random.uniform(0, math.tau)
+        self.blink = random.uniform(0.7, 1.6)
+
+
+# ------------------------------------------------------------------ the screen -------
+
 class Hud:
     def __init__(self, root: tk.Misc, cfg: dict, on_close=None, ov=None):
         self.cfg, self.on_close, self.ov = cfg, on_close, ov  # ov: the running bar (None when standalone)
         self.win = tk.Toplevel(root, bg=BG)
         self.win.attributes("-alpha", 0.0)  # invisible first, then fade in (no flash)
-        self.win.title("Toby HUD")
+        self.win.title("Toby")
         self.win.attributes("-fullscreen", True)
         self.win.bind("<Escape>", self._on_escape)
         self.win.protocol("WM_DELETE_WINDOW", self.close)
         families = set(tkfont.families(self.win))
         self.font = next((f for f in ("Bahnschrift", "Segoe UI") if f in families), "TkDefaultFont")
         self.light = next((f for f in ("Bahnschrift Light", "Segoe UI Light") if f in families), self.font)
-        self.icons = next((f for f in ("Segoe Fluent Icons", "Segoe MDL2 Assets") if f in families), self.font)
+        self.body = "Segoe UI" if "Segoe UI" in families else self.font
         self.c = tk.Canvas(self.win, bg=BG, highlightthickness=0)
         self.c.pack(fill="both", expand=True)
         self.alive, self.opened, self.closing = True, time.time(), 0.0
-        self.phase, self.last_t = 0.0, time.time()
-        self.frame_no, self.known = 0, []
+        self.last_t = time.time()
+        self.data = sample()
+        self.shown = {"cpu": 0.0, "mem": 0.0}
+        self.cards: dict[str, Card] = {}
+        self.bound: set[str] = set()
+        self.ripples: list[tuple[float, float, str]] = []  # (born, strength, color)
+        self.next_ripple = 0.0
+        self.flies = [Firefly() for _ in range(14)]
+        self.results_seen = len(ov.results) if ov is not None else 0
+        self.online, self.hog, self.playing, self.ticks = True, None, "", 0
+        self.size = (0, 0)
         self.entry = None
         if ov is not None:
-            self.entry = tk.Entry(self.c, bg=PANEL, fg=TEXT, insertbackground=CYAN, relief="flat",
-                                  font=(self.font, 14), highlightthickness=0, bd=0)
+            self.entry = tk.Entry(self.c, bg=SURFACE, fg=TEXT, insertbackground=FIREFLY, relief="flat",
+                                  font=(self.body, 13), highlightthickness=0, bd=0)
             self.entry.bind("<Return>", self._on_enter)
-        self.data = sample()
-        self.cpu_hist = collections.deque([0.0] * HISTORY, maxlen=HISTORY)
-        self.net_hist = collections.deque([0.0] * HISTORY, maxlen=HISTORY)
-        self.shown: dict[str, float] = collections.defaultdict(float)
-        self.size = (0, 0)
+        threading.Thread(target=self._watch_internet, daemon=True, name="toby-hud-net").start()
         self.focus()
         self._sample()
         self._frame()
 
-    # ------------------------------------------------------------------ loop -------
-
-    def _sample(self) -> None:
-        if not self.alive:
-            return
-        self.data = sample(self.data)
-        self.cpu_hist.append(self.data["cpu"])
-        self.net_hist.append(self.data["down"])
-        self.win.after(1000, self._sample)
-
-    def _frame(self) -> None:
-        if not self.alive:
-            return
-        w, h = self.c.winfo_width(), self.c.winfo_height()
-        if w < 50:
-            w, h = self.win.winfo_screenwidth(), self.win.winfo_screenheight()
-        if (w, h) != self.size:
-            self.size = (w, h)
-            self.c.delete("all")
-            self._static(w, h)
-        t = time.time() - self.opened
-        intro = ease(t / 1.1)
-        self.phase += (time.time() - self.last_t) * MOODS.get(self.mood, MOODS["idle"])[0]
-        self.last_t = time.time()
-        if self.closing:
-            alpha = 1 - (time.time() - self.closing) / 0.25
-            if alpha <= 0:
-                return self._destroy()
-        else:
-            alpha = min(1.0, t / 0.35)
-        self.win.attributes("-alpha", max(0.0, alpha))
-        for key in ("cpu", "mem", "disk", "bat", "down"):  # numbers glide toward the real value
-            real = self.data[key] or 0
-            self.shown[key] += (real - self.shown[key]) * (0.12 if intro >= 1 else 0.06)
-        self.frame_no += 1
-        self.c.delete("live")
-        self._live(w, h, t, intro)
-        self.win.after(FPS_MS, self._frame)
+    # ------------------------------------------------------------------ state ------
 
     @property
     def mood(self) -> str:
@@ -165,6 +271,70 @@ class Hud:
         self.win.focus_force()
         if self.entry:
             self.entry.focus_set()
+
+    def _watch_internet(self) -> None:
+        while self.alive:
+            try:
+                socket.create_connection(("1.1.1.1", 53), timeout=2).close()
+                self.online = True
+            except OSError:
+                self.online = False
+            time.sleep(20)
+
+    def _sample(self) -> None:
+        """Once a second: readings, alerts, music and timers → cards."""
+        if not self.alive:
+            return
+        self.ticks += 1
+        self.data = d = sample(self.data)
+        if d["mem"] >= 90 and self.ticks % 10 == 1:
+            self.hog = memory_hog()
+        if self.ticks % 2 == 1:
+            self.playing = now_playing()
+        live = set()
+        for key, title, detail in alerts(d, self.online, self.hog):
+            live.add(f"alert:{key}")
+            self.upsert(Card(f"alert:{key}", "alert", title, [detail], ttl=None))
+        if self.playing:
+            live.add("media")
+            self.upsert(Card("media", "media", "Now playing", [self.playing[:48]], side="left", ttl=None))
+        for t in tools.active_timers():
+            key = f"timer:{id(t)}"
+            live.add(key)
+            self.upsert(Card(key, "timer", str(t.label).capitalize(), side="left", ttl=None, ends=t.ends,
+                             total=t.total))
+        for key, card in self.cards.items():  # standing cards leave when their reason is gone
+            if card.ttl is None and key not in live and not card.gone:
+                card.gone = time.time()
+        self.win.after(1000, self._sample)
+
+    def upsert(self, card: Card) -> None:
+        old = self.cards.get(card.key)
+        if old and not old.gone:
+            old.title, old.lines, old.ends = card.title, card.lines, card.ends  # update in place
+        else:
+            self.cards[card.key] = card
+
+    def _take_results(self) -> None:
+        """New tool results from the bar become cards, each carried there by a firefly."""
+        results = self.ov.results if self.ov else []
+        for name, args, result in results[self.results_seen:]:
+            made = card_for_result(name, args, str(result))
+            if made:
+                kind, title, lines, links = made
+                self.upsert(Card(f"r{self.results_seen}", kind, title, lines, links, born=time.time() + FLIGHT))
+            self.results_seen += 1
+
+    def dismiss(self, key: str) -> None:
+        card = self.cards.get(key)
+        if card and not card.gone:
+            card.gone = time.time()
+
+    def open_link(self, path: str) -> None:
+        """Show a found file in Explorer, selected, rather than running it."""
+        subprocess.Popen(["explorer", "/select,", path])
+
+    # ------------------------------------------------------------------ input ------
 
     def _on_enter(self, _ev=None) -> str:
         """Hand what was typed to the bar, exactly as if typed there."""
@@ -182,7 +352,7 @@ class Hud:
 
     def _on_escape(self, _ev=None) -> str:
         if self.ov and (self.ov.pending_confirm or self.ov.recorder.recording):
-            self.ov._on_escape()  # deny / stop listening
+            self.ov._on_escape()  # say no / stop listening
         else:
             self.close()
         return "break"
@@ -200,6 +370,8 @@ class Hud:
                          text.cget("text"), text.cget("fg")))
         return rows
 
+    # ------------------------------------------------------------------ loop -------
+
     def close(self) -> None:
         if not self.closing:
             self.closing = time.time()
@@ -210,231 +382,209 @@ class Hud:
         if self.on_close:
             self.on_close()
 
-    # ------------------------------------------------------------------ layout -----
+    def _frame(self) -> None:
+        if not self.alive:
+            return
+        w, h = self.c.winfo_width(), self.c.winfo_height()
+        if w < 50:
+            w, h = self.win.winfo_screenwidth(), self.win.winfo_screenheight()
+        if (w, h) != self.size:
+            self.size = (w, h)
+            self.c.delete("all")
+            self._static(w, h)
+        now = time.time()
+        t = now - self.opened
+        if self.closing:
+            alpha = 1 - (now - self.closing) / 0.25
+            if alpha <= 0:
+                return self._destroy()
+        else:
+            alpha = min(1.0, t / 0.35)
+        self.win.attributes("-alpha", max(0.0, alpha))
+        dt_s, self.last_t = now - self.last_t, now
+        for key in self.shown:
+            self.shown[key] += (self.data[key] - self.shown[key]) * 0.1
+        self._take_results()
+        self.c.delete("live")
+        self._live(w, h, t, dt_s)
+        self.win.after(FPS_MS, self._frame)
+
+    # ------------------------------------------------------------------ drawing ----
 
     def _layout(self, w: int, h: int) -> dict:
-        m = int(w * 0.035)
-        pw, ph = int(w * 0.21), int(h * 0.19)
-        top, gap = int(h * 0.22), int(h * 0.04)
-        ys = [top + i * (ph + gap) for i in range(3)]
-        return {"m": m, "pw": pw, "ph": ph, "ys": ys, "left": m, "right": w - m - pw,
-                "cx": w // 2, "cy": int(h * 0.42), "R": int(min(w * 0.13, h * 0.2))}
+        m = int(w * 0.04)
+        R = int(min(w * 0.11, h * 0.17))  # lily pad radius
+        return {"m": m, "cx": w // 2, "cy": int(h * 0.37), "R": R, "cw": int(w * 0.24),
+                "top": int(h * 0.2), "px": max(3, int(R * 0.06))}
 
-    def _text(self, x, y, text, size, color=TEXT, anchor="nw", light=False, tag="live", font=None):
+    def _text(self, x, y, text, size, color=TEXT, anchor="nw", font=None, tag="live"):
         return self.c.create_text(x, y, text=text, fill=color, anchor=anchor, tags=tag,
-                                  font=(font or (self.light if light else self.font), size))
+                                  font=(font or self.body, size))
+
+    def _round(self, x1, y1, x2, y2, r, fill, outline="", tag="live"):
+        pts = [x1 + r, y1, x2 - r, y1, x2, y1, x2, y1 + r, x2, y2 - r, x2, y2, x2 - r, y2, x1 + r, y2,
+               x1, y2, x1, y2 - r, x1, y1 + r, x1, y1]
+        return self.c.create_polygon(pts, smooth=True, fill=fill, outline=outline, tags=tag)
 
     def _static(self, w: int, h: int) -> None:
         L, S = self._layout(w, h), "static"
-        m = L["m"]
-        # header
-        self._text(m, int(h * 0.04), "TOBY  /  DESKTOP", 9, DIM, tag=S)
-        title = self._text(m, int(h * 0.065), spaced("T.O.B.Y."), 34, CYAN, light=True, tag=S)
-        self._text(m + 2, int(h * 0.135), spaced("PERSONAL COMMAND SYSTEM"), 9, DIM, tag=S)
-        px = max(2, h // 300)  # the live beetle next to the title; cells recolored each frame
-        bx, by = self.c.bbox(title)[2] + 24, int(h * 0.06)
-        self.cells = [[self.c.create_rectangle(bx + x * px, by + y * px, bx + x * px + px, by + y * px + px,
-                                               fill=BG, width=0, tags=S) for x in range(bug.WIDTH)]
+        cx, cy, R, px = L["cx"], L["cy"], L["R"], L["px"]
+        # the lily pad: a circle with a notch, and a few faint veins
+        notch = 0.22
+        pts = [(cx, cy)]
+        for i in range(73):
+            a = -math.pi / 2 + notch + (math.tau - 2 * notch) * i / 72
+            pts.append((cx + R * math.cos(a), cy + R * 0.86 * math.sin(a)))
+        self.c.create_polygon(*[v for p in pts for v in p], fill=PAD, outline=PAD_EDGE, width=2, tags=S)
+        for i in range(7):
+            a = -math.pi / 2 + notch + (math.tau - 2 * notch) * (i + 0.5) / 7
+            self.c.create_line(cx, cy, cx + R * 0.9 * math.cos(a), cy + R * 0.77 * math.sin(a), fill="#12322a",
+                               tags=S)
+        # the beetle on the pad: cells created once, recolored each frame
+        bx, by = cx - bug.WIDTH * px / 2, cy - bug.HEIGHT * px / 2 - R * 0.05
+        self.cells = [[self.c.create_rectangle(bx + x * px, by + y * px, bx + (x + 1) * px, by + (y + 1) * px,
+                                               fill="", width=0, tags=S) for x in range(bug.WIDTH)]
                       for y in range(bug.HEIGHT)]
-        self.cell_colors = [[BG] * bug.WIDTH for _ in range(bug.HEIGHT)]
-        # panels
-        titles = (("COMPUTE", "MEMORY", "STORAGE"), ("POWER RESERVE", "NETWORK I/O", "SESSION"))
-        for x, names in ((L["left"], titles[0]), (L["right"], titles[1])):
-            for y, name in zip(L["ys"], names):
-                self._panel(x, y, L["pw"], L["ph"], name)
-        # reactor tick ring
-        cx, cy, R = L["cx"], L["cy"], L["R"]
-        for i in range(120):
-            a = math.radians(i * 3)
-            r1 = R * (1.08 if i % 10 else 1.04)
-            self.c.create_line(cx + R * 1.12 * math.cos(a), cy + R * 1.12 * math.sin(a),
-                               cx + r1 * math.cos(a), cy + r1 * math.sin(a),
-                               fill=GLOW if i % 10 == 0 else FAINT, width=1, tags=S)
-        self._text(cx, cy - R * 1.32, spaced("SYSTEM REACTOR"), 10, DIM, "s", tag=S)
+        self.cell_colors = [[""] * bug.WIDTH for _ in range(bug.HEIGHT)]
         if self.entry:
-            iw, ih, iy = int(w * 0.34), int(h * 0.05), int(h * 0.69)
-            self.c.create_rectangle(cx - iw / 2, iy, cx + iw / 2, iy + ih, fill=PANEL, outline=GLOW, tags=S)
-            self.c.create_text(cx - iw / 2 + 16, iy + ih / 2, text="›", fill=CYAN, font=(self.font, 16),
-                               anchor="w", tags=S)
-            self.c.create_window(cx - iw / 2 + 34, iy + ih / 2, window=self.entry, anchor="w",
-                                 width=iw - 50, tags=S)
-        else:
-            self._text(cx, cy + R * 1.22, spaced("LOCAL TELEMETRY") + "   ·   " + spaced("ONLINE"), 9, DIM, "n",
-                       tag=S)
-        # launch buttons
-        names = (("terminal", "TERMINAL", "Command line"), ("browser", "BROWSER", "Explore the web"),
-                 ("files", "FILES", "Your workspace"), ("monitor", "MONITOR", "Task Manager"))
-        span = int(w * 0.09)
-        by = int(h * 0.9)
-        for i, (key, label, sub) in enumerate(names):
-            bx = cx + (i - 1.5) * span
-            r = int(h * 0.026)
-            tag = f"btn_{key}"
-            self.c.create_oval(bx - r, by - r, bx + r, by + r, fill=PANEL, outline=LINE, width=1.5,
-                               tags=(S, tag, tag + "_ring"))
-            self._text(bx, by, ICONS[key], 15, CYAN, "center", tag=(S, tag), font=self.icons)
-            self._text(bx, by + r + 10, spaced(label), 8, TEXT, "n", tag=(S, tag))
-            self._text(bx, by + r + 26, sub, 7, DIM, "n", tag=(S, tag))
-            self.c.tag_bind(tag, "<Enter>", lambda e, t=tag: (self.c.itemconfigure(t + "_ring", outline=CYAN),
-                                                               self.c.configure(cursor="hand2")))
-            self.c.tag_bind(tag, "<Leave>", lambda e, t=tag: (self.c.itemconfigure(t + "_ring", outline=LINE),
-                                                               self.c.configure(cursor="")))
-            self.c.tag_bind(tag, "<Button-1>", lambda e, k=key: self.launch(k))
-        # footer
-        self._text(m, h - m, f"TOBY  /  v{__version__}", 8, DIM, "sw", tag=S)
-        self._text(w - m, h - m, "ESC TO HIDE   ·   TAP THE HOTKEY TO BRING ME BACK", 8, DIM, "se", tag=S)
+            iw, ih, iy = int(w * 0.36), int(h * 0.052), int(h * 0.635)
+            self._round(cx - iw / 2, iy, cx + iw / 2, iy + ih, ih / 2, SURFACE, LINE, S)
+            self.c.create_window(cx - iw / 2 + ih / 2, iy + ih / 2, window=self.entry, anchor="w",
+                                 width=iw - ih, tags=S)
+        self._text(w - L["m"], h - L["m"], "Esc hides me. Tap the hotkey to bring me back.", 9, FAINT, "se", tag=S)
 
-    def _panel(self, x, y, w, h, title) -> None:
-        S, k = "static", 10
-        self.c.create_rectangle(x, y, x + w, y + h, fill=PANEL, outline="", tags=S)
-        for (ax, ay, dx, dy) in ((x, y, 1, 1), (x + w, y, -1, 1), (x, y + h, 1, -1), (x + w, y + h, -1, -1)):
-            self.c.create_line(ax, ay + dy * k, ax, ay, ax + dx * k, ay, fill=GLOW, width=1.5, tags=S)
-        self.c.create_rectangle(x + 14, y + 17, x + 28, y + 19, fill=CYAN, width=0, tags=S)
-        self._text(x + 36, y + 11, spaced(title), 8, CYAN, tag=S)
-        self.c.create_line(x + 14, y + 32, x + w - 14, y + 32, fill=LINE, tags=S)
-
-    # ------------------------------------------------------------------ live -------
-
-    def _live(self, w: int, h: int, t: float, intro: float) -> None:
-        L, d, s = self._layout(w, h), self.data, self.shown
-        m, pw, ph, (y1, y2, y3) = L["m"], L["pw"], L["ph"], L["ys"]
+    def _live(self, w: int, h: int, t: float, dt_s: float) -> None:
+        L, d = self._layout(w, h), self.data
+        m, cx, cy, R = L["m"], L["cx"], L["cy"], L["R"]
         now = dt.datetime.now()
-        # header: link status + clock
-        linked = bool(config.api_key(self.cfg))
-        blink = CYAN if int(t * 2) % 2 else GLOW
-        self.c.create_oval(w / 2 - 70, int(h * 0.07) - 3, w / 2 - 64, int(h * 0.07) + 3, fill=blink, width=0,
-                           tags="live")
-        self._text(w / 2 - 56, int(h * 0.07), spaced("LIVE LINK") + "  /  " + ("GROQ" if linked else "LOCAL"),
-                   9, DIM, "w")
-        self._text(w - m, int(h * 0.05), now.strftime("%H:%M"), 34, TEXT, "ne", light=True)
-        self._text(w - m, int(h * 0.125), now.strftime("%a %d %b %Y").upper(), 9, DIM, "ne")
+        below = self.c.bbox(self._text(m, m * 0.8, "Toby", 26, TEXT, font=self.light))[3] + 2
+        name = config.user_name(self.cfg)
+        part = "morning" if now.hour < 12 else "afternoon" if now.hour < 17 else "evening"
+        self._text(m + 2, below, f"Good {part}{', ' + name if name else ''}.", 11, DIM)
+        self._text(w - m, m * 0.8, now.strftime("%H:%M"), 26, TEXT, "ne", font=self.light)
+        self._text(w - m, below, now.strftime("%A %d %B").replace(" 0", " "), 11, DIM, "ne")
 
-        # left column
-        L0 = L["left"]
-        self._big(L0 + 16, y1 + 44, f"{s['cpu']:.1f}%", "CPU LOAD")
-        self._spark(L0 + 16, y1 + ph - 22, pw - 32, ph * 0.32, self.cpu_hist, 100)
-        self._text(L0 + 16, y1 + ph - 12, f"{psutil.cpu_count()} CORES  ·  PROCESSOR ACTIVITY", 7, DIM, "w")
-        self._gauge_panel(L0, y2, pw, ph, s["mem"], f"{d['mem_used'] / 2**30:.1f} GiB",
-                          f"OF {d['mem_total'] / 2**30:.1f} GiB IN USE", CYAN)
-        self._gauge_panel(L0, y3, pw, ph, s["disk"], f"{d['disk_free'] / 1e9:.0f} GB", "FREE  ·  HOME DRIVE", CYAN)
+        self._pond(cx, cy, R, t, dt_s)
+        status = self.ov.subtitle.cget("text") if self.ov else "Watching over your PC."
+        self._text(cx, cy + R * 1.3, status, 13, self.ov.subtitle.cget("fg") if self.ov else DIM, "n")
+        if self.ov:
+            self._conversation(w, h, cx)
 
-        # right column
-        R0 = L["right"]
-        if d["bat"] is None:
-            self._gauge_panel(R0, y1, pw, ph, 100, "AC POWER", "NO BATTERY", CYAN)
-        else:
-            low = d["bat"] < 20 and not d["plugged"]
-            state = "CHARGING" if d["plugged"] and d["bat"] < 100 else "PLUGGED IN" if d["plugged"] else "ON BATTERY"
-            self._gauge_panel(R0, y1, pw, ph, s["bat"], state, "BATTERY CAPACITY", RED if low else AMBER)
-        value, unit = speed(s["down"])
-        self._big(R0 + 16, y2 + 44, f"↓ {value}", unit)
-        peak = max(max(self.net_hist), 50_000)
-        self._spark(R0 + 16, y2 + ph - 22, pw - 32, ph * 0.32, self.net_hist, peak)
-        up, up_unit = speed(d["up"])
-        self._text(R0 + 16, y2 + ph - 12, f"UPLOAD  {up} {up_unit}", 7, DIM, "w")
-        self._big(R0 + 16, y3 + 44, duration(d["uptime"]), "")
-        self._text(R0 + 16, y3 + ph - 12, f"UPTIME  ·  {(config.user_name(self.cfg) or 'you').upper()}", 7, DIM, "w")
-        if self.frame_no % 30 == 1:  # memory.json read about once a second
-            self.known = memory.facts()
-        if self.known:
-            latest = self.known[-1]["fact"]
-            self._text(R0 + 16, y3 + ph * 0.62, f"I REMEMBER {len(self.known)}  ·  {latest[:38]}"
-                       + ("…" if len(latest) > 38 else ""), 7, CYAN, "w")
+        left = [c for c in self.cards.values() if c.side == "left"]
+        right = sorted([c for c in self.cards.values() if c.side == "right"],
+                       key=lambda c: (c.kind != "alert", -c.born))
+        for c in right[MAX_EVENTS:]:
+            c.gone = c.gone or time.time()
+        if not left:
+            self._text(m, L["top"], "Music and timers show up here.", 10, FAINT)
+        self._column(left, m, L["top"], L["cw"], +1, (cx, cy))
+        self._column(right[:MAX_EVENTS + 2], w - m - L["cw"], L["top"], L["cw"], -1, (cx, cy))
+        clock = time.time()
+        for key, c in list(self.cards.items()):
+            if c.ttl and not c.gone and clock - c.born > c.ttl:
+                c.gone = clock
+            if c.gone and clock - c.gone > 0.3:
+                del self.cards[key]
 
-        self._reactor(L["cx"], L["cy"], L["R"], t, intro)
+        down, unit = speed(d["down"])
+        bat = (f"Battery {d['bat']:.0f}%{' charging' if d['plugged'] and d['bat'] < 100 else ''}"
+               if d["bat"] is not None else "On AC power")
+        self._text(m, h - m, f"{bat}      CPU {self.shown['cpu']:.0f}%      Memory {self.shown['mem']:.0f}%      "
+                                  f"Down {down} {unit}      On for {duration(d['uptime'])}", 10, DIM, "sw")
+
+    def _pond(self, cx, cy, R, t, dt_s) -> None:
+        gap, color, awake = MOODS.get(self.mood, MOODS["idle"])
+        now = time.time()
+        if self.level > 0.15 and now >= self.next_ripple:  # your voice drops pebbles in the pond
+            self.ripples.append((now, 0.4 + self.level, CYAN))
+            self.next_ripple = now + 0.22
+        elif now >= self.next_ripple:
+            self.ripples.append((now, 1.0, color))
+            self.next_ripple = now + gap
+        life = 2.8
+        self.ripples = [r for r in self.ripples if now - r[0] < life]
+        for born, strength, col in self.ripples:
+            k = (now - born) / life
+            r = R * (1.0 + 0.9 * ease(k) * strength)
+            self.c.create_oval(cx - r, cy - r * 0.86, cx + r, cy + r * 0.86, outline=blend(col, BG, k),
+                               width=2 if k < 0.5 else 1, tags=("live", "ripple"))
+        self.c.tag_lower("ripple")  # under the lily pad
+        for i, f in enumerate(self.flies):  # fireflies; sleepy ones are dark
+            f.angle += f.speed * dt_s * (2.5 if self.mood in ("thinking", "working") else 1)
+            dist = R * (f.dist + 0.08 * math.sin(t * 0.9 + f.wobble))
+            x = cx + dist * math.cos(f.angle)
+            y = cy + dist * 0.8 * math.sin(f.angle) + 6 * math.sin(t * 1.3 + f.wobble)
+            glow = (0.55 + 0.45 * math.sin(t * f.blink + f.wobble)) * (1.0 if i < awake else 0.0)
+            if glow > 0.05:
+                self.c.create_oval(x - 6, y - 6, x + 6, y + 6, fill=blend(BG, "#3d3416", glow), width=0, tags="live")
+                self.c.create_oval(x - 2, y - 2, x + 2, y + 2, fill=blend(BG, FIREFLY, glow), width=0, tags="live")
         rows = bug.frame(self.mood, t, self.level)
         for y, row in enumerate(rows):
             for x, ch in enumerate(row):
-                c = bug.PALETTE.get(ch, BG)
+                c = bug.PALETTE.get(ch, "")
                 if self.cell_colors[y][x] != c:
                     self.cell_colors[y][x] = c
                     self.c.itemconfigure(self.cells[y][x], fill=c)
-        if self.ov:
-            self._conversation(w, h, L["cx"], L["cy"] + L["R"] * 1.18)
-        if intro < 1:  # boot scan line sweeping down the screen
-            y = intro * h
-            self.c.create_line(0, y, w, y, fill=GLOW, width=2, tags="live")
-            self.c.create_line(0, y - 6, w, y - 6, fill=LINE, width=1, tags="live")
 
-    def _big(self, x, y, value, unit) -> None:
-        item = self._text(x, y, value, 24, TEXT, light=True)
-        if unit:
-            box = self.c.bbox(item)
-            self._text(box[2] + 8, box[3] - 6, unit, 8, DIM, "sw")
+    def _column(self, cards: list[Card], x: int, y: float, cw: int, direction: int, heart) -> None:
+        now = time.time()
+        for card in sorted(cards, key=lambda c: c.born) if direction > 0 else cards:
+            lines = card.lines + ([""] if card.kind == "timer" else [])
+            ch = 44 + 21 * len(lines)
+            card.pos = (x + cw / 2, y + ch / 2)
+            if now < card.born:  # its firefly is still flying here from the pad
+                k = ease(1 - (card.born - now) / FLIGHT)
+                fx = heart[0] + (card.pos[0] - heart[0]) * k
+                fy = heart[1] + (card.pos[1] - heart[1]) * k - 60 * math.sin(math.pi * k)  # a little arc
+                self.c.create_oval(fx - 9, fy - 9, fx + 9, fy + 9, fill="#3d3416", width=0, tags="live")
+                self.c.create_oval(fx - 3, fy - 3, fx + 3, fy + 3, fill=FIREFLY, width=0, tags="live")
+                y += (ch + 12)
+                continue
+            k = ease((now - card.born) / 0.35) * (1 - (ease((now - card.gone) / 0.3) if card.gone else 0))
+            accent = KIND_COLOR.get(card.kind, CYAN)
+            x1 = x + (1 - k) * 24 * direction
+            landed = max(0.0, 1 - (now - card.born) / 0.8)  # the card glows briefly where the firefly landed
+            self._round(x1, y, x1 + cw, y + ch, 14, blend(BG, SURFACE, k), blend(BG, FIREFLY, landed * 0.7))
+            self.c.create_oval(x1 + 16, y + 18, x1 + 24, y + 26, fill=blend(BG, accent, k), width=0, tags="live")
+            self._text(x1 + 34, y + 12, card.title, 12, blend(BG, TEXT, k), font=self.font)
+            if card.kind == "timer":
+                left_s = card.ends - now
+                self._text(x1 + cw - 16, y + 10, countdown(left_s), 16, blend(BG, AMBER, k), "ne", font=self.font)
+                frac = 1 - left_s / card.total if card.total else 0
+                self.c.create_line(x1 + 34, y + ch - 16, x1 + cw - 16, y + ch - 16, fill=blend(BG, LINE, k), width=3,
+                                   capstyle="round", tags="live")
+                self.c.create_line(x1 + 34, y + ch - 16, x1 + 34 + (cw - 50) * min(1, max(0.01, frac)), y + ch - 16,
+                                   fill=blend(BG, AMBER, k), width=3, capstyle="round", tags="live")
+            for i, line in enumerate(card.lines):
+                linked = i < len(card.links)
+                tag = f"link_{card.key}_{i}"
+                self._text(x1 + 34, y + 38 + 21 * i, line, 10, blend(BG, CYAN if linked else DIM, k),
+                           tag=("live", tag) if linked else "live")
+                if linked and tag not in self.bound:
+                    self.bound.add(tag)
+                    self.c.tag_bind(tag, "<Button-1>", lambda e, p=card.links[i]: self.open_link(p))
+                    self.c.tag_bind(tag, "<Enter>", lambda e: self.c.configure(cursor="hand2"))
+                    self.c.tag_bind(tag, "<Leave>", lambda e: self.c.configure(cursor=""))
+            if card.side == "right":
+                tag = f"x_{card.key}"
+                self._text(x1 + cw - 14, y + 10, "×", 13, blend(BG, FAINT, k), "ne", tag=("live", tag))
+                if tag not in self.bound:
+                    self.bound.add(tag)
+                    self.c.tag_bind(tag, "<Button-1>", lambda e, key=card.key: self.dismiss(key))
+            y += (ch + 12) * k
 
-    def _spark(self, x, y, w, h, values, top) -> None:
-        pts = []
-        for i, v in enumerate(values):
-            pts += [x + w * i / (len(values) - 1), y - h * min(1.0, v / top)]
-        self.c.create_polygon(x, y, *pts, x + w, y, fill="#082a3a", outline="", tags="live")
-        self.c.create_line(*pts, fill=CYAN, width=1.5, tags="live")
-
-    def _gauge_panel(self, x, y, w, h, pct, value, caption, color) -> None:
-        r = min(h * 0.28, w * 0.15)
-        gx, gy = x + 16 + r, y + 32 + (h - 32) / 2
-        self._ring(gx, gy, r, pct / 100, color, 5)
-        self._text(gx, gy, f"{pct:.0f}%", 11, TEXT, "center")
-        self._text(gx + r + 18, gy - 4, value, 20, TEXT, "sw", light=True)
-        self._text(gx + r + 18, gy + 6, caption, 7, DIM, "nw")
-
-    def _ring(self, x, y, r, frac, color, width, start=90.0) -> None:
-        self.c.create_oval(x - r, y - r, x + r, y + r, outline=FAINT, width=width, tags="live")
-        if frac > 0.002:
-            self.c.create_arc(x - r, y - r, x + r, y + r, start=start, extent=-359.9 * min(frac, 1.0),
-                              style="arc", outline=color, width=width, tags="live")
-
-    def _reactor(self, cx, cy, R, t, intro) -> None:
-        s, d = self.shown, self.data
-        box = lambda r: (cx - r, cy - r, cx + r, cy + r)  # noqa: E731
-        color = MOODS.get(self.mood, MOODS["idle"])[1]
-        ph = self.phase
-        if self.level:  # listening: a ring that swells with your voice
-            r = R * (0.62 + 0.3 * self.level)
-            self.c.create_oval(*box(r), outline=CYAN, width=2 + 4 * self.level, tags="live")
-        # outer spinning segments
-        for i in range(3):
-            self.c.create_arc(*box(R * 0.98), start=ph * 25 + i * 120, extent=55 * intro, style="arc",
-                              outline=color, width=3, tags="live")
-        # counter-rotating dashes
-        for i in range(12):
-            self.c.create_arc(*box(R * 0.86), start=-ph * 15 + i * 30, extent=14 * intro, style="arc",
-                              outline=FAINT, width=6, tags="live")
-        # CPU load arc with a soft glow underneath
-        self._ring(cx, cy, R * 0.72, 0, CYAN, 10)
-        frac = s["cpu"] / 100 * intro
-        if frac > 0.002:
-            for width, color in ((16, "#0b3d52"), (8, CYAN)):
-                self.c.create_arc(*box(R * 0.72), start=90, extent=-359.9 * min(frac, 1), style="arc",
-                                  outline=color, width=width, tags="live")
-        # breathing pulse ring
-        p = (t % 2.4) / 2.4
-        shade = int(0x1d + (0x03 - 0x1d) * p), int(0x8f + (0x10 - 0x8f) * p), int(0xbf + (0x1a - 0xbf) * p)
-        self.c.create_oval(*box(R * (0.5 + 0.12 * p)), outline="#%02x%02x%02x" % shade, width=2, tags="live")
-        self.c.create_oval(*box(R * 0.5), outline=LINE, width=1, tags="live")
-        # centre readout
-        label = MOOD_LABEL.get(self.mood)
-        self._text(cx, cy - R * 0.26, spaced(label) if label else spaced("COMPUTE ACTIVITY"), 7,
-                   color if label else DIM, "center")
-        self._text(cx, cy, f"{s['cpu']:.0f}", int(R * 0.22), TEXT, "center", light=True)
-        self._text(cx, cy + R * 0.24, spaced("PROCESSOR LOAD"), 7, DIM, "center")
-        bat = f"Battery {d['bat']:.0f}%" if d["bat"] is not None else "AC power"
-        self._text(cx, cy - R * 1.24, f"Memory {s['mem']:.0f}%   ·   {bat}", 9, DIM, "s")
-
-    def _conversation(self, w, h, cx, y) -> None:
-        """Toby's status line, then the latest lines of the conversation under the input."""
+    def _conversation(self, w, h, cx) -> None:
+        """The latest lines of the conversation, under the input."""
         ov = self.ov
-        status = ov.subtitle.cget("text")
-        self._text(cx, y, status, 11, ov.subtitle.cget("fg"), "n")
-        top, bottom = int(h * 0.75), int(h * 0.865)
+        top, bottom = int(h * 0.72), int(h * 0.865)
         width = int(w * 0.42)
         rows = self.feed_rows()
         if ov.pending_confirm:
-            rows.append(("", DIM, "Enter = allow   ·   Esc = deny", AMBER))
+            rows.append(("", DIM, "Press Enter to allow it, or Esc to say no.", AMBER))
         if not rows:
-            self._text(cx, top + 4, f"Type a command, or hold {ov.hotkey_label or 'the hotkey'} and talk",
-                       9, DIM, "n")
+            self._text(cx, top + 4, f"Type here, or hold {ov.hotkey_label or 'the hotkey'} and talk.", 10, FAINT, "n")
             return
-        for icon, icon_color, text, color in reversed(rows):  # newest at the bottom, older ones above
+        for icon, icon_color, text, color in reversed(rows):  # newest at the bottom
             item = self._text(cx - width / 2 + 22, bottom, text, 11, color, "sw")
             self.c.itemconfigure(item, width=width - 22)
             box = self.c.bbox(item)
@@ -442,27 +592,8 @@ class Hud:
                 self.c.delete(item)
                 break
             if icon:
-                self._text(cx - width / 2, box[1], icon, 11, icon_color, "nw")
+                self._text(cx - width / 2, box[1], icon, 11, icon_color)
             bottom = box[1] - 4
-
-    # ------------------------------------------------------------------ buttons ----
-
-    def launch(self, key: str) -> None:
-        try:
-            if key == "terminal":
-                try:
-                    os.startfile("wt.exe")
-                except OSError:
-                    os.startfile("cmd.exe")
-            elif key == "browser":
-                webbrowser.open("https://www.google.com")
-            elif key == "files":
-                os.startfile(os.path.expanduser("~"))
-            elif key == "monitor":
-                os.startfile("taskmgr.exe")
-        except OSError:
-            return  # e.g. the user said no to Task Manager's admin prompt
-        self.close()
 
 
 def run_standalone(cfg: dict) -> int:

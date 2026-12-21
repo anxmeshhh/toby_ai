@@ -457,7 +457,9 @@ def test_hud_typing_runs_through_the_bar(hud_ov, pc):
     assert wait_until(hud_ov, lambda: not hud_ov.busy and hud_ov.typing is None)
     texts_seen = [r[2] for r in h.feed_rows()]
     assert "open spotify" in texts_seen and "Opening Spotify." in texts_seen
-    h._frame()  # conversation drawn under the reactor without errors
+    assert any(r[0] == "open_app" for r in hud_ov.results)
+    h._frame()  # conversation and the firefly carrying the result, drawn without errors
+    assert any(c.title == "Opened Spotify" for c in h.cards.values())
 
 
 def test_hud_mood_follows_toby(hud_ov):

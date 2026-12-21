@@ -13,7 +13,8 @@ def test_helpers():
     assert hud.speed(2_500_000) == ("2.5", "MB/s")
     assert hud.duration(3 * 3600 + 10 * 60) == "3h 10m"
     assert hud.duration(2 * 86400 + 5 * 3600) == "2d 5h"
-    assert hud.spaced("TOBY") == "T O B Y"
+    assert hud.countdown(272) == "4:32" and hud.countdown(3725) == "1:02:05"
+    assert hud.blend("#000000", "#ffffff", 0.5) == "#808080"
     assert hud.ease(0) == 0 and hud.ease(1) == 1 and hud.ease(5) == 1
 
 
@@ -56,16 +57,58 @@ def test_no_battery(root, cfg):
     h.data.update(bat=None)
     h._frame()
     texts = [h.c.itemcget(i, "text") for i in h.c.find_withtag("live") if h.c.type(i) == "text"]
-    assert "AC POWER" in texts
+    assert any("On AC power" in t for t in texts)
     h._destroy()
 
 
-def test_launch_buttons(root, cfg, monkeypatch):
-    opened = []
-    monkeypatch.setattr(hud.os, "startfile", lambda p: opened.append(p))
-    monkeypatch.setattr(hud.webbrowser, "open", lambda u: opened.append(u))
+def test_alerts():
+    d = {"bat": 15.0, "plugged": False, "mem": 93.0, "disk_free": 3e9}
+    keys = [k for k, _, _ in hud.alerts(d, online=False, hog=("Chrome", 3.1))]
+    assert keys == ["battery", "memory", "disk", "offline"]
+    assert "Chrome is using 3.1 GB" in hud.alerts(d, True, ("Chrome", 3.1))[1][2]
+    calm = {"bat": 80.0, "plugged": False, "mem": 50.0, "disk_free": 50e9}
+    assert hud.alerts(calm, True, None) == []
+
+
+@pytest.mark.parametrize("name, args, result, kind, title", [
+    ("open_app", {"name": "spotify"}, "opened", "done", "Opened Spotify"),
+    ("find_files", {"name": "resume"}, "C:\\Users\\me\\resume.pdf\nD:\\cv.docx", "info", "Found 2 files"),
+    ("notes", {"action": "add", "text": "buy milk"}, "saved", "done", "Note saved"),
+    ("memory", {"action": "remember", "fact": "I like tea"}, "saved", "recall", "I'll remember that"),
+    ("open_app", {"name": "x"}, "error: no app called x", "failed", "That didn't work"),
+])
+def test_result_cards(name, args, result, kind, title):
+    made = hud.card_for_result(name, args, result)
+    assert made[0] == kind and made[1] == title
+
+
+def test_found_files_are_clickable():
+    _, _, lines, links = hud.card_for_result("find_files", {}, "C:\\a\\resume.pdf")
+    assert lines == ["resume.pdf"] and links == ["C:\\a\\resume.pdf"]
+
+
+def test_timer_card_and_alert_cards(root, cfg, monkeypatch):
+    from toby import tools
+
+    tools.TOOLS["set_timer"]["fn"](minutes=5, label="tea")
+    monkeypatch.setattr(hud, "now_playing", lambda: "Lofi Girl - Snowman")
     h = hud.Hud(root, cfg)
-    for key in ("terminal", "browser", "files", "monitor"):
-        h.launch(key)
-    assert opened[0] == "wt.exe" and "google" in opened[1] and opened[3] == "taskmgr.exe"
+    h.online = False
+    h._sample()
+    kinds = sorted(c.kind for c in h.cards.values())
+    assert kinds == ["alert", "media", "timer"]
+    h.opened -= 2
+    h._frame()
+    texts = [h.c.itemcget(i, "text") for i in h.c.find_withtag("live") if h.c.type(i) == "text"]
+    assert "Tea" in texts and "Now playing" in texts and "You're offline" in texts
+    for t in tools.active_timers():
+        t.cancel()
+    h._destroy()
+
+
+def test_dismiss(root, cfg):
+    h = hud.Hud(root, cfg)
+    h.upsert(hud.Card("x", "done", "Opened Spotify"))
+    h.dismiss("x")
+    assert h.cards["x"].gone
     h._destroy()

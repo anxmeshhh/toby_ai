@@ -129,6 +129,7 @@ next phase. Boxes are ticked as work lands.
 - [x] `toby doctor`: checks Python, packages, settings, AI key/models, usage, voice, mic (incl. Windows privacy), hotkey, apps, running, autostart, recent errors; prints the fix for each problem
 - [x] HUD: full-screen live dashboard (`/hud`, Dashboard chip, `toby hud`): CPU/memory/storage/battery/network/uptime panels, spinning reactor, boot scan, numbers that glide, quick-launch buttons
 - [x] HUD is Toby's main screen: type or hold-to-talk inside it; replies, actions and Allow/Deny (Enter/Esc) show under the reactor; the reactor and beetle react live to Toby's mood and your voice; hotkey tap toggles it; `/settings` → Main screen switches back to the small bar
+- [x] Redesign, "night pond" (not a Jarvis copy): the beetle sits still on a lily pad; ripples show its mood and your voice; fireflies drift and carry each finished action to its card. Live cards replace the stat panels: now playing, timers with countdowns, actions (found files are clickable), alerts only when they matter (battery, memory hog, disk, offline). Stats shrink to one quiet line
 - [x] `toby eval`: 16 real requests against the real AI, scored on right tool, right arguments, right answer, tokens and speed (tools are fakes: nothing on the PC is touched)
 - [x] Safety net: GitHub Actions (Windows) runs ruff + all tests on every push
 
