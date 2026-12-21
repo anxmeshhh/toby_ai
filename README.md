@@ -27,7 +27,7 @@ toby logs        what Toby has been doing (-f to follow, -n 100 for more)
 
 ## Status right now
 
-- **Version 0.4.0**, 273 automated tests, CI green on every push.
+- **Version 0.4.0**, 281 automated tests, CI green on every push.
 - **Built:** Phases 1 to 5c below: the on-screen assistant, voice input, memory,
   several tasks at once, mini mode, search by meaning, and the control-room screen
   with personal colors.
@@ -80,6 +80,18 @@ side by side; the rest wait their turn in the task roster.
 | Right | **Tokens today** with a graph, the **Task roster** (working, queued, needs you, done; × cancels), **Activity** (a timestamped log of everything Toby does; found files are clickable) |
 | Bottom | **Ask Toby**: the latest lines and the input. When Toby needs permission it becomes **Waiting on you**, with Approve and Deny |
 
+**Pages:** the tabs in the header (or **Ctrl+1 … Ctrl+6**) switch between six pages. Panel
+titles with a **›** on the overview open the matching page.
+
+| Page | What's on it |
+| --- | --- |
+| Overview | everything above |
+| Skills | every tool Toby has, the selected one in detail (what it does, calls, last result), **how Toby is wired** (brain → backups, ears, voice, memory, search, each with its live state), a live transcript, and handoffs (each skill Toby used) |
+| Approvals | the queue of requests waiting on you, the request in detail (the exact command, risk, why Toby asks) with **Approve / Deny**, decisions today by hour, and the safety rules |
+| Tasks | the command box with counts, and the board: queued, running, needs you (with Review), done |
+| Schedule | running timers, today on a 24-hour timeline (tasks, skills, timers, approvals), the session log |
+| Usage | tokens today, last 7 days, this month and on pace; daily tokens by model for 14 days; usage limits; tokens in/out per model; the monthly budget with a pace marker |
+
 **Your colors:** pick Cyan, Blue, Amber or Mono at the top, or **Custom** for any color.
 Your choice is saved.
 
@@ -122,7 +134,8 @@ Prefer the small floating bar? `/settings` → Main screen.
 | `toby/cli.py` | the `toby` command |
 | `toby/supervisor.py` | keeps Toby alive: restarts it if it crashes |
 | `toby/overlay.py` | the on-screen app: the small bar, hotkey, hold-to-talk, Allow/Deny |
-| `toby/hud.py` | the control room (main screen) and mini mode |
+| `toby/hud.py` | the control room (main screen), its header and tabs, and mini mode |
+| `toby/hud_pages.py` | the other pages: Skills, Approvals, Tasks, Schedule, Usage |
 | `toby/tasks.py` | several requests at once: queue, running, cancel |
 | `toby/core.py` | the assistant: local commands, tools, asking before risky ones |
 | `toby/brain.py` | Groq AI, the tool-calling loop, backup models |
@@ -140,7 +153,8 @@ Prefer the small floating bar? `/settings` → Main screen.
 
 Your settings and data live in `%USERPROFILE%\.toby`, outside the repo, so they are never
 committed: `config.json` (settings, API key), `memory.json` (facts, editable),
-`vectors/` (search index), `usage.json`, `notes.md`, `toby.log`.
+`vectors/` (search index), `usage.json` and `usage_history.json` (tokens per day and model),
+`decisions.json` (your Allow/Deny answers), `notes.md`, `toby.log`.
 
 ## Roadmap
 
@@ -223,6 +237,8 @@ next phase. Boxes are ticked as work lands.
 - [x] v2: "night pond" with live cards instead of stat panels (dropped: you preferred the HUD look)
 - [x] v3, now: the **control room**, cyan light on black glass: chamfered panels, segmented core ring, usage limits, timers, PC pulse, tokens, task roster, activity log, Approve/Deny, no beetle
 - [x] Personal colors: Cyan, Blue, Amber, Mono, or any custom color (saved)
+- [x] Six connected pages from header tabs (Ctrl+1…6): Overview, Skills, Approvals, Tasks, Schedule, Usage; overview panels link to their pages
+- [x] New data behind them: usage history per day and per model (tokens in/out), every Allow/Deny decision with its wait, the tool and the exact command waiting for approval, when each skill ran
 - [ ] Next UI changes: you decide
 
 ### Phase 6: Useful skills (daily driver)

@@ -579,3 +579,47 @@ def test_related_memories_become_recall_cards(hud_ov, monkeypatch):
     hud_ov.hud._frame()
     cards = [c for c in hud_ov.hud.cards.values() if c.kind == "recall"]
     assert cards and cards[0].title == "You told me" and "physics exam" in cards[0].lines[0]
+
+
+@pytest.mark.parametrize("page", ["overview", "skills", "approvals", "tasks", "schedule", "usage"])
+def test_every_hud_page_draws(hud_ov, monkeypatch, page):
+    release = threading.Event()
+    monkeypatch.setattr(hud_ov.assistant, "handle", lambda text: (release.wait(5), ("ok", True))[1])
+    hud_ov._submit("write my essay")
+    hud_ov.results.append(("open_app", {"name": "notepad"}, "opened"))
+    hud_ov.result_times.append(time.time())
+    h = hud_ov.hud
+    h.set_page(page)
+    h._frame()
+    shown = [h.c.itemcget(i, "text") for i in h.c.find_all() if h.c.type(i) == "text"]
+    assert hud.spaced(dict(hud.PAGE_TITLES)[page]) in shown  # its tab, lit
+    if page in ("tasks", "overview"):
+        assert "write my essay" in shown
+    if page == "skills":
+        assert hud.spaced("OPEN APP") in shown and hud.spaced("HOW TOBY IS WIRED") in shown
+    release.set()
+    assert wait_until(hud_ov, lambda: not hud_ov.busy)
+
+
+def test_approvals_page_queues_and_records_decisions(hud_ov, monkeypatch):
+    from toby import config
+
+    task = core.tasks.Task(1, "tidy my pc")
+    task.asking = ("run_command", {"command": "Remove-Item junk"})
+    monkeypatch.setattr(core.tasks, "current", lambda: task)
+    box = {}
+    worker = threading.Thread(target=lambda: box.setdefault("ok", hud_ov.confirm("Toby wants to: run X. Allow?")))
+    worker.start()
+    assert wait_until(hud_ov, lambda: hud_ov.pending_confirm)
+    h = hud_ov.hud
+    h.set_page("approvals")
+    h._frame()
+    shown = [h.c.itemcget(i, "text") for i in h.c.find_all() if h.c.type(i) == "text"]
+    assert "Run X" in shown and "$ Remove-Item junk" in shown
+    approve = [t for t in h.bound if t.startswith("btn_APPROVE")]
+    assert approve  # a live Approve button
+    hud_ov._answer_confirm(True)
+    worker.join(2)
+    assert box["ok"] is True and not hud_ov.confirm_waiting
+    saved = config.decisions()[-1]
+    assert saved["ok"] and saved["tool"] == "run_command" and saved["task"] == "tidy my pc"

@@ -212,6 +212,8 @@ class Assistant:
             return f"error: invalid arguments: {'; '.join(problems)}. Fix them and call {name} again."
         desc = spec["describe"](args)
         needs_ok = spec["confirm"](args) if callable(spec["confirm"]) else spec["confirm"]
+        if needs_ok and (task := tasks.current()):
+            task.asking = (name, args)
         if needs_ok and not self.events.confirm(f"Toby wants to: {desc}. Allow?"):
             return "error: the user declined. Do not try again unless they ask."
 

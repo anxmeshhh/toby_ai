@@ -208,7 +208,8 @@ class Brain:
 
         self.last_model, self.last_usage = model, resp.usage
         if resp.usage:
-            config.add_usage(resp.usage.total_tokens)
+            config.add_usage(resp.usage.total_tokens, model, getattr(resp.usage, "prompt_tokens", 0),
+                             getattr(resp.usage, "completion_tokens", 0))
         return resp.choices[0].message
 
 

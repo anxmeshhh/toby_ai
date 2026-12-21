@@ -235,3 +235,13 @@ def test_clear_error_messages(make, error, words, monkeypatch):
     b.ask("first")
     with pytest.raises(brain.BrainError, match=words):
         b.ask("second")
+
+
+def test_usage_history_by_model():
+    from toby import config
+
+    config.add_usage(1000, "openai/gpt-oss-120b", 800, 200)
+    config.add_usage(50, "openai/gpt-oss-20b", 40, 10)
+    today = config.usage_today()
+    assert today["tokens"] == 1050 and today["models"]["openai/gpt-oss-120b"] == {"in": 800, "out": 200, "calls": 1}
+    assert config.usage_history()[today["date"]]["tokens"] == 1050

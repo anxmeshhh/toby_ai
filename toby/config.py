@@ -30,6 +30,8 @@ HUD_FILE = HOME / "hud.signal"  # `toby hud` asks the running bar to open the da
 READY_FILE = HOME / "bar.ready"
 LOG_FILE = HOME / "toby.log"
 USAGE_FILE = HOME / "usage.json"
+HISTORY_FILE = HOME / "usage_history.json"  # one entry per day, for the HUD's Usage page
+DECISIONS_FILE = HOME / "decisions.json"  # Allow/Deny answers, for the HUD's Approvals page
 NOTES_FILE = HOME / "notes.md"
 
 DEFAULTS = {
@@ -126,19 +128,54 @@ def usage_today() -> dict:
     return u
 
 
-def add_usage(tokens: int) -> dict:
+def _read_json(path: Path, default):
+    try:
+        return json.loads(path.read_text("utf-8"))
+    except (OSError, ValueError):
+        return default
+
+
+def usage_history() -> dict:
+    """{date: today's usage dict as it was at the end of that day}."""
+    hist = _read_json(HISTORY_FILE, {})
+    return hist if isinstance(hist, dict) else {}
+
+
+def _save_usage(u: dict) -> dict:
+    ensure_home()
+    USAGE_FILE.write_text(json.dumps(u), "utf-8")
+    hist = usage_history()
+    hist[u["date"]] = u
+    keep = sorted(hist)[-400:]
+    HISTORY_FILE.write_text(json.dumps({d: hist[d] for d in keep}), "utf-8")
+    return u
+
+
+def add_usage(tokens: int, model: str = "", prompt: int = 0, completion: int = 0) -> dict:
     u = usage_today()
     u["tokens"] += int(tokens or 0)
     u["calls"] += 1
+    if model:
+        m = u.setdefault("models", {}).setdefault(model, {"in": 0, "out": 0, "calls": 0})
+        m["in"] += int(prompt or 0)
+        m["out"] += int(completion or 0)
+        m["calls"] += 1
+    return _save_usage(u)
+
+
+def decisions() -> list[dict]:
+    """Recent Allow/Deny answers: {asked, answered, ok, question, tool, task}."""
+    found = _read_json(DECISIONS_FILE, [])
+    return found if isinstance(found, list) else []
+
+
+def add_decision(d: dict) -> None:
     ensure_home()
-    USAGE_FILE.write_text(json.dumps(u), "utf-8")
-    return u
+    DECISIONS_FILE.write_text(json.dumps((decisions() + [d])[-500:]), "utf-8")
 
 
 def add_audio(seconds: float) -> dict:
     """Count seconds of speech sent for transcription today."""
     u = usage_today()
     u["audio_seconds"] = round(u.get("audio_seconds", 0.0) + seconds, 1)
-    ensure_home()
-    USAGE_FILE.write_text(json.dumps(u), "utf-8")
-    return u
+    return _save_usage(u)

@@ -57,6 +57,9 @@ MINI_W = 380
 # how fast the core turns in each of Toby's moods, and what it says
 MOODS = {"idle": 0.4, "thinking": 3.0, "working": 2.2, "talking": 1.4, "listening": 0.8, "happy": 1.2,
          "error": 0.4, "sleeping": 0.1}
+PAGE_TITLES = [("overview", "OVERVIEW"), ("skills", "SKILLS"), ("approvals", "APPROVALS"), ("tasks", "TASKS"),
+               ("schedule", "SCHEDULE"), ("usage", "USAGE")]
+PAGE_KEYS = [p for p, _ in PAGE_TITLES]
 MOOD_WORD = {"idle": "READY", "happy": "DONE", "thinking": "THINKING", "working": "WORKING", "talking": "SPEAKING",
              "listening": "LISTENING", "error": "PROBLEM", "sleeping": "SLEEPING"}
 
@@ -292,6 +295,9 @@ class Hud:
         self.win.attributes("-fullscreen", True)
         self.win.bind("<Escape>", self._on_escape)
         self.win.bind("<Control-m>", lambda e: self.toggle_mini())
+        self.win.bind("<Return>", lambda e: self.ov and self.ov.pending_confirm and self.ov._answer_confirm(True))
+        for n in range(1, 7):
+            self.win.bind(f"<Control-Key-{n}>", lambda e, n=n: self.set_page(PAGE_KEYS[n - 1]))
         self.win.protocol("WM_DELETE_WINDOW", self.close)
         families = set(tkfont.families(self.win))
         self.font = next((f for f in ("Chakra Petch", "Bahnschrift SemiBold SemiConden", "Bahnschrift",
@@ -324,6 +330,10 @@ class Hud:
         self.hog, self.playing, self.ticks = None, "", 0
         self.size = (0, 0)
         self.mini = False
+        self.page = "overview"
+        self.pbox: dict[str, tuple] = {}  # panel boxes of the current page
+        self.sel_skill = ""
+        self.history = config.usage_history()
         self.entry = None
         if ov is not None:
             self.entry = tk.Entry(self.c, bg=SURFACE, fg=TEXT, insertbackground=ACCENT, relief="flat",
@@ -361,6 +371,8 @@ class Hud:
 
             self.usage = config.usage_today()
             self.facts = len(memory.facts())
+            if self.page == "usage":
+                self.history = config.usage_history()
         self.token_hist.append(self.usage.get("tokens", 0))
         if d["mem"] >= 90 and self.ticks % 10 == 1:
             self.hog = memory_hog()
@@ -425,6 +437,14 @@ class Hud:
         if self.entry:
             self.entry.configure(insertbackground=ACCENT)
         self.size = (0, 0)  # redraw the fixed parts in the new colors
+
+    def set_page(self, page: str) -> None:
+        """Switch tabs: Overview, Skills, Approvals, Tasks, Schedule, Usage."""
+        if page != self.page:
+            self.page = page
+            self.size = (0, 0)  # redraw the panels for this page
+            if page == "usage":
+                self.history = config.usage_history()
 
     def pick_color(self) -> None:
         from tkinter import colorchooser
@@ -552,8 +572,8 @@ class Hud:
         w, h = self.c.winfo_width(), self.c.winfo_height()
         if w < 50:
             w, h = self.win.winfo_screenwidth(), self.win.winfo_screenheight()
-        if (w, h, self.mini) != self.size:
-            self.size = (w, h, self.mini)
+        if (w, h, self.mini, self.page) != self.size:
+            self.size = (w, h, self.mini, self.page)
             self.c.delete("all")
             self._static_mini(w, h) if self.mini else self._static(w, h)
         now = time.time()
@@ -630,15 +650,20 @@ class Hud:
             self.bound.add(tag)
             self._clickable(tag, action)
 
-    def _panel(self, box, title: str) -> None:
-        """Chamfered glass panel: two cut corners, hairline border, accent brackets."""
+    def _panel(self, box, title: str, link: str = "") -> None:
+        """Chamfered glass panel: two cut corners, hairline border, accent brackets.
+        link: a page; clicking the title opens it (the overview's panels lead to their pages)."""
         x1, y1, x2, y2 = box
         k, b, S = 18, 14, "static"
         self.c.create_polygon(x1, y1, x2 - k, y1, x2, y1 + k, x2, y2, x1 + k, y2, x1, y2 - k, fill=PANEL,
                               outline=LINE, tags=S)
         self.c.create_line(x1, y1 + b, x1, y1, x1 + b, y1, fill=ACCENT, tags=S)
         self.c.create_line(x2 - b, y2, x2, y2, x2, y2 - b, fill=ACCENT, tags=S)
-        self._text(x1 + 16, y1 + 21, spaced(title), 9, TITLE, "w", font=self.font, tag=S)
+        tag = (S, f"open_{link}") if link else S
+        item = self._text(x1 + 16, y1 + 21, spaced(title), 9, TITLE, "w", font=self.font, tag=tag)
+        if link:
+            self._text(self.c.bbox(item)[2] + 8, y1 + 21, "›", 11, ACCENT, "w", tag=tag)
+            self._clickable(f"open_{link}", lambda: self.set_page(link))
 
     def _badge(self, box, text: str, color: str) -> None:
         x2, y = box[2] - 24, box[1] + 21
@@ -680,22 +705,35 @@ class Hud:
         self.c.create_line(fx1, L["head"], fx2, L["head"], fill=LINE, tags=S)
         self._text(fx1 + 28, mid - 9, spaced("TOBY"), 15, TITLE, "w", font=self.font, tag=S)
         names = list(PALETTES) + ["custom"]
-        x = fx2 - int(w * 0.12) - len(names) * 84
+        x = fx2 - int(w * 0.11) - len(names) * 84
         self._text(x - 14, mid, spaced("COLORS"), 8, DIM, "e", font=self.font, tag=S)
+        self._tabs(fx1 + int(w * 0.095), x - 90, fy1, L["head"])
         current = self.cfg.get("hud_palette", "cyan")
         for name in names:
             tag, on = f"palette_{name}", name == current
             swatch = PALETTES[name][0] if name in PALETTES else (self.cfg.get("hud_accent") or "#ffffff")
-            self.c.create_rectangle(x, mid - 13, x + 76, mid + 13, fill=blend(BG, ACCENT, 0.22) if on else BG,
+            self.c.create_rectangle(x, mid - 13, x + 78, mid + 13, fill=blend(BG, ACCENT, 0.22) if on else BG,
                                     outline=ACCENT if on else LINE, tags=(S, tag))
             self.c.create_rectangle(x + 10, mid - 3, x + 16, mid + 3, fill=swatch, width=0, tags=(S, tag))
             self._text(x + 24, mid, spaced(name.upper()), 8, TEXT if on else DIM, "w", font=self.font, tag=(S, tag))
             self._clickable(tag, self.pick_color if name == "custom" else lambda n=name: self.set_palette(n))
             x += 84
-        for box, title in zip(L["left"] + L["right"], ("USAGE LIMITS", "TIMERS / NOW", "PC PULSE", "TOKENS TODAY",
-                                                       "TASK ROSTER", "ACTIVITY")):
-            self._panel(box, title)
-        self._panel(L["bottom"], "ASK TOBY")
+        page_name = dict(PAGE_TITLES)[self.page]
+        self._text(fx1 + 4, fy2 + 14, spaced(f"{page_name}   ·   TOBY {__version__}   ·   ESC HIDES ME   ·   "
+                                             "CTRL+1…6 SWITCH PAGES"), 7, DIM, "w", font=self.font, tag=S)
+        self._text(fx2 - 4, fy2 + 14, spaced("SHRINK TO A CORNER  (CTRL+M)"), 7, ACCENT, "e", font=self.font,
+                   tag=(S, "shrink"))
+        self._clickable("shrink", self.toggle_mini)
+        if self.page != "overview":
+            from . import hud_pages
+
+            hud_pages.STATIC[self.page](self, (L["left"][0][0], L["y0"], L["right"][0][2], L["left"][2][3]))
+            return
+        for box, title, link in zip(L["left"] + L["right"], ("USAGE LIMITS", "TIMERS / NOW", "PC PULSE",
+                                                             "TOKENS TODAY", "TASK ROSTER", "ACTIVITY"),
+                                    ("usage", "schedule", "", "usage", "tasks", "skills")):
+            self._panel(box, title, link)
+        self._panel(L["bottom"], "ASK TOBY", "approvals")
         self._core_static(L)
         b = L["bottom"]
         if self.entry:
@@ -703,11 +741,21 @@ class Hud:
             self.c.create_rectangle(b[0] + 16, ey, b[2] - 22, ey + 38, fill=SURFACE, outline=LINE, tags=S)
             self._text(b[0] + 30, ey + 19, "›", 15, ACCENT, "w", tag=S)
             self.c.create_window(b[0] + 50, ey + 19, window=self.entry, anchor="w", width=b[2] - b[0] - 90, tags=S)
-        self._text(fx1 + 4, fy2 + 14, spaced(f"TOBY {__version__}   ·   ESC HIDES ME   ·   TAP THE HOTKEY TO COME BACK"),
-                   7, DIM, "w", font=self.font, tag=S)
-        self._text(fx2 - 4, fy2 + 14, spaced("SHRINK TO A CORNER  (CTRL+M)"), 7, ACCENT, "e", font=self.font,
-                   tag=(S, "shrink"))
-        self._clickable("shrink", self.toggle_mini)
+
+    def _tabs(self, x1: float, x2: float, y1: float, y2: float) -> None:
+        """The header's page tabs; the current one is lit and underlined."""
+        S, width = "static", min(150, (x2 - x1) / len(PAGE_TITLES))
+        self.tab_x: dict[str, float] = {}
+        for i, (page, title) in enumerate(PAGE_TITLES):
+            x, on, tag = x1 + i * width, page == self.page, f"tab_{page}"
+            self.c.create_rectangle(x, y1 + 1, x + width - 4, y2 - 1, fill=blend(BG, ACCENT, 0.1) if on else BG,
+                                    width=0, tags=(S, tag))
+            if on:
+                self.c.create_line(x + 10, y2 - 2, x + width - 14, y2 - 2, fill=ACCENT, width=2, tags=S)
+            item = self._text(x + (width - 4) / 2, (y1 + y2) / 2, spaced(title), 8, TITLE if on else DIM, "center",
+                              font=self.font, tag=(S, tag))
+            self.tab_x[page] = self.c.bbox(item)[2]
+            self._clickable(tag, lambda p=page: self.set_page(p))
 
     def _core_static(self, L: dict) -> None:
         """The parts of the core that don't move: the ring of text, thin rings, connectors."""
@@ -780,6 +828,14 @@ class Hud:
         done = [x for x in all_tasks if x.status == "done"]
         busy = len(running) + len(waiting)
         self._text(fx1 + 28, mid + 13, f"{busy} task{'s' * (busy != 1)} running, {len(queued)} queued", 9, DIM, "w")
+        asking = len(self.ov.confirm_waiting) if self.ov else 0
+        if asking and "approvals" in getattr(self, "tab_x", {}):
+            self._text(self.tab_x["approvals"] + 6, mid, str(asking), 8, AMBER, "w", font=self.mono)
+        if self.page != "overview":
+            from . import hud_pages
+
+            hud_pages.LIVE[self.page](self, t)
+            return
 
         name = config.user_name(self.cfg) or "there"
         part = "morning" if now.hour < 12 else "afternoon" if now.hour < 17 else "evening"
@@ -1001,7 +1057,10 @@ class Hud:
             ry = y1 + 54
             self.c.create_rectangle(x1 + 12, ry, x2 - 18, ry + 44, fill=SURFACE, width=0, tags="live")
             self._text(x1 + 24, ry + 22, spaced("TOBY"), 9, TITLE, "w", font=self.font)
-            question = getattr(ov, "confirm_question", "") or "Allow this?"
+            from .hud_pages import question_text
+
+            shown = next((e for e in ov.confirm_waiting if e.get("shown")), None)
+            question = question_text(shown) if shown else getattr(ov, "confirm_question", "") or "Allow this?"
             self._text(x1 + 90, ry + 22, self.fit(question, 10, x2 - x1 - 330), 10, TEXT, "w")
             for label, value, fill, fg, right in (("APPROVE", True, ACCENT, BG, x2 - 28),
                                                   ("DENY", False, SURFACE, TEXT, x2 - 134)):

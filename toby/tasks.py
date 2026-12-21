@@ -52,6 +52,7 @@ class Task:
     created: float = field(default_factory=time.time)
     finished: float = 0.0
     cancelled: threading.Event = field(default_factory=threading.Event)
+    asking: tuple[str, dict] | None = None  # the tool waiting for your OK, for the HUD
 
     @property
     def active(self) -> bool:

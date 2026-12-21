@@ -1,0 +1,700 @@
+"""The control room's other pages, one per tab in the header.
+
+    SKILLS     every tool Toby has, the selected one in detail, how Toby is wired
+               (brain, backups, ears, voice, memory, search), live transcript, handoffs
+    APPROVALS  questions waiting on you, the request in detail with Approve / Deny,
+               decisions today by hour, and the safety rules
+    TASKS      the command box with counts, and the board: queued, running, needs you, done
+    SCHEDULE   timers, today on a 24-hour timeline, the session log
+    USAGE      tokens today / 7 days / month / pace, daily tokens by model, limits,
+               per-model table, the monthly budget
+
+Each page has `static_<page>(h, box)` (panels, drawn once) and `live_<page>(h, t)`
+(everything that changes, drawn every frame). `h` is the Hud; colors are read from
+the hud module each time so personal colors apply everywhere.
+"""
+
+from __future__ import annotations
+
+import calendar
+import datetime as dt
+import json
+import time
+
+from . import config, semantic, tools
+from . import hud as H
+
+GROQ_FREE_DAILY = 200_000  # Groq's free tier for gpt-oss-120b, tokens per day
+
+
+def cols(x1: int, x2: int, ratios, gap: int) -> list[tuple[int, int]]:
+    """Split [x1, x2] into columns by ratio, with gaps between them."""
+    room, out, x = x2 - x1 - gap * (len(ratios) - 1), [], x1
+    for r in ratios:
+        out.append((int(x), int(x + room * r)))
+        x += room * r + gap
+    return out
+
+
+def k(n: float) -> str:
+    """12400 → 12.4K, 1250000 → 1.25M."""
+    n = float(n)
+    return f"{n / 1e6:.2f}M" if n >= 1e6 else f"{n / 1e3:.1f}K" if n >= 1e3 else f"{n:.0f}"
+
+
+def describe(name: str) -> str:
+    return tools.TOOLS[name]["schema"]["function"]["description"]
+
+
+def risk(tool: str) -> tuple[str, str]:
+    return {"power": ("HIGH", H.RED), "run_command": ("HIGH", H.RED)}.get(tool, ("MEDIUM", H.AMBER))
+
+
+def short_model(name: str) -> str:
+    return str(name).split("/")[-1]
+
+
+def lines(h, x, y, text, size, color, width, font=None, tag="live"):
+    """Wrapped text; returns its bottom edge."""
+    item = h._text(x, y, text, size, color, font=font, tag=tag)
+    h.c.itemconfigure(item, width=width)
+    return h.c.bbox(item)[3]
+
+
+def chip(h, x, y, text, color=None, fill=None, tag="live") -> int:
+    """A small boxed label; returns its right edge."""
+    color = color or H.ACCENT
+    item = h._text(x + 7, y, H.spaced(text), 7, color, "w", font=h.font, tag=tag)
+    right = h.c.bbox(item)[2] + 7
+    rect = h.c.create_rectangle(x, y - 10, right, y + 10, outline=H.BADGE_LINE if color == H.ACCENT else color,
+                                fill=fill or "", tags=tag)
+    h.c.tag_lower(rect, item)
+    return right
+
+
+def button(h, x2, y, label, action, primary=True, width=104) -> None:
+    tag = f"btn_{label}_{int(x2)}"
+    h.c.create_rectangle(x2 - width, y - 13, x2, y + 13, fill=H.ACCENT if primary else H.SURFACE, outline=H.ACCENT,
+                         tags=("live", tag))
+    h._text(x2 - width / 2, y, H.spaced(label), 8, H.BG if primary else H.TEXT, "center", font=h.font,
+            tag=("live", tag))
+    h._bind_once(tag, action)
+
+
+def header_row(h, x, y, names_x, size=7) -> None:
+    for name, nx, anchor in names_x:
+        h._text(nx, y, H.spaced(name), size, H.DIM, anchor, font=h.font)
+
+
+# ------------------------------------------------------------------ skills -----------
+
+def static_skills(h, C) -> None:
+    x1, y1, x2, y2 = C
+    g = int(h.size[0] * 0.012)
+    (a0, a1), (b0, b1), (c0, c1) = cols(x1, x2, (0.28, 0.42, 0.30), g)
+    mid = y1 + int((y2 - y1) * 0.5)
+    h.pbox = {"list": (a0, y1, a1, y2), "detail": (b0, y1, b1, mid - g // 2), "transcript": (b0, mid + g // 2, b1, y2),
+              "chart": (c0, y1, c1, y1 + int((y2 - y1) * 0.56)), "handoffs": (c0, y1 + int((y2 - y1) * 0.56) + g, c1, y2)}
+    for key, title in (("list", "SKILLS"), ("detail", "SKILL DETAIL"), ("transcript", "LIVE TRANSCRIPT"),
+                       ("chart", "HOW TOBY IS WIRED"), ("handoffs", "HANDOFFS")):
+        h._panel(h.pbox[key], title)
+
+
+def live_skills(h, t) -> None:
+    ov, B = h.ov, h.pbox
+    results = list(ov.results) if ov else []
+    times = list(ov.result_times) if ov else []
+    used: dict[str, int] = {}
+    last: dict[str, tuple[float, str]] = {}
+    for (name, _args, result), when in zip(results, times):
+        used[name] = used.get(name, 0) + 1
+        last[name] = (when, str(result))
+    names = list(tools.TOOLS)
+    sel = h.sel_skill if h.sel_skill in tools.TOOLS else names[0]
+
+    x1, y1, x2, y2 = B["list"]
+    asks = [n for n in names if tools.TOOLS[n]["confirm"]]
+    h._badge(B["list"], f"{len(names)} SKILLS", H.ACCENT)
+    y = y1 + 50
+    row = max(40, min(56, (y2 - y1 - 90) // max(1, len(names))))
+    for name in names:
+        if y + row > y2 - 34:
+            break
+        spec, on = tools.TOOLS[name], name == sel
+        tag = f"skill_{name}"
+        h.c.create_rectangle(x1 + 6, y, x2 - 6, y + row - 4, fill=H.SURFACE if on else H.PANEL, width=0,
+                             tags=("live", tag))
+        h._text(x1 + 18, y + 8, H.spaced(name.replace("_", " ").upper()), 9, H.TITLE if on else H.TEXT, font=h.font,
+                tag=("live", tag))
+        status, color = (("ASKS FIRST", H.AMBER) if spec["confirm"] else
+                         (f"USED {used[name]}×", H.ACCENT) if used.get(name) else ("READY", H.DIM))
+        h._text(x2 - 18, y + 9, H.spaced(status), 7, color, "ne", font=h.font, tag=("live", tag))
+        if row >= 48:
+            h._text(x1 + 18, y + 28, h.fit(describe(name), 8, x2 - x1 - 36), 8, H.DIM, tag=("live", tag))
+        h._bind_once(tag, lambda n=name: setattr(h, "sel_skill", n))
+        y += row
+    h._text(x1 + 18, y2 - 16, H.spaced(f"{len(used)} USED  ·  {len(asks)} ASK FIRST  ·  {len(names) - len(used)} "
+                                       "IDLE"), 7, H.DIM, "sw", font=h.font)
+
+    x1, y1, x2, y2 = B["detail"]
+    spec = tools.TOOLS[sel]
+    h._badge(B["detail"], sel.replace("_", " ").upper(), H.ACCENT)
+    big = h._text(x1 + 18, y1 + 52, sel.replace("_", " ").upper(), 22, H.TITLE, font=h.font)
+    status = "ASKS FIRST" if spec["confirm"] else "IN USE" if sel in used else "READY"
+    h._text(h.c.bbox(big)[2] + 12, y1 + 66, H.spaced(status), 7, H.ACCENT, font=h.font)
+    h.c.create_line(x1 + 18, y1 + 92, x2 - 18, y1 + 92, fill=H.LINE, tags="live")
+    h._text(x1 + 18, y1 + 102, H.spaced("WHAT IT DOES"), 7, H.DIM, font=h.font)
+    bottom = lines(h, x1 + 18, y1 + 120, describe(sel), 11, H.TEXT, x2 - x1 - 36)
+    params = spec["schema"]["function"]["parameters"]["properties"]
+    stats = [("CALLS", str(used.get(sel, 0))),
+             ("LAST USED", H.ago(time.time() - last[sel][0]) + " ago" if sel in last else "never"),
+             ("ASKS FIRST", "yes" if spec["confirm"] else "no"), ("INPUTS", str(len(params)))]
+    y = bottom + 16
+    cw = (x2 - x1 - 36) / 4
+    for i, (label, value) in enumerate(stats):
+        x = x1 + 18 + i * cw
+        h.c.create_line(x, y, x + cw - 12, y, fill=H.LINE, tags="live")
+        h._text(x, y + 8, H.spaced(label), 7, H.DIM, font=h.font)
+        h._text(x, y + 24, value, 12, H.TEXT, font=h.mono)
+    y += 62
+    if params and y + 40 < y2:
+        h._text(x1 + 18, y, H.spaced("INPUTS"), 7, H.DIM, font=h.font)
+        x = x1 + 80
+        for p in params:
+            if x + 90 > x2:
+                break
+            x = chip(h, x, y + 6, p) + 8
+        y += 30
+    if sel in last and y + 30 < y2:
+        h._text(x1 + 18, y, H.spaced("LAST RESULT"), 7, H.DIM, font=h.font)
+        h._text(x1 + 18, y + 16, h.fit(last[sel][1].replace("\n", "  "), 9, x2 - x1 - 36), 9, H.TEXT, font=h.mono)
+
+    x1, y1, x2, y2 = B["transcript"]
+    h._badge(B["transcript"], "STREAMING", H.ACCENT)
+    rows = list(h.activity)[: max(1, int((y2 - y1 - 80) / 22))][::-1]
+    y = y1 + 54
+    for when, tag, text, _color, _link in rows:
+        h._text(x1 + 18, y, time.strftime("%H:%M:%S", time.localtime(when)), 9, H.DIM, font=h.mono)
+        h._text(x1 + 104, y, ">", 9, H.ACCENT, font=h.mono)
+        h._text(x1 + 124, y, h.fit(f"{tag.title()}: {text}", 9, x2 - x1 - 142), 9, H.TEXT, font=h.mono)
+        y += 22
+    h._text(x1 + 104, y, ">  " + ("_" if int(t * 2) % 2 else " "), 9, H.ACCENT, font=h.mono)
+
+    _wiring(h, B["chart"])
+
+    x1, y1, x2, y2 = B["handoffs"]
+    h._badge(B["handoffs"], f"{len(results)} THIS SESSION", H.ACCENT)
+    if not results:
+        h._text(x1 + 18, y1 + 56, "Each time I use a skill, it's handed off here.", 9, H.DIM)
+    y = y1 + 52
+    for (name, args, result), when in list(zip(results, times))[::-1]:
+        if y + 38 > y2 - 6:
+            break
+        first = h._text(x1 + 18, y, H.spaced("TOBY"), 8, H.TITLE, font=h.font)
+        to = h._text(h.c.bbox(first)[2] + 6, y + 1, "to", 8, H.DIM)
+        h._text(h.c.bbox(to)[2] + 6, y, H.spaced(name.replace("_", " ").upper()), 8, H.ACCENT, font=h.font)
+        h._text(x2 - 18, y, H.ago(time.time() - when) + " ago", 8, H.DIM, "ne")
+        made = H.card_for_result(name, args, str(result))
+        summary = made[1] if made else str(result).split("\n")[0]
+        h._text(x1 + 18, y + 17, h.fit(summary, 9, x2 - x1 - 36), 9, H.TEXT)
+        h.c.create_line(x1 + 12, y + 37, x2 - 12, y + 37, fill=H.LINE, tags="live")
+        y += 44
+
+
+def _wiring(h, box) -> None:
+    """Toby's parts as an org chart: the brain on top, everything it routes to below."""
+    from . import brain as brain_mod
+
+    x1, y1, x2, y2 = box
+    ov, cfg = h.ov, h.cfg
+    model = cfg.get("model", "openai/gpt-oss-120b")
+    b1 = brain_mod.BACKUP.get(model, "")
+    b2 = brain_mod.BACKUP.get(b1, "")
+    br = ov.assistant.brain if ov and getattr(ov, "assistant", None) else None
+    on_backup = bool(br and br.backup_model and time.time() < br.backup_until)
+    busy = any(tk.status == "running" for tk in (ov.runner.tasks if ov else []))
+    rec = bool(ov and ov.recorder.recording)
+    top = ("TOBY", "BACKUP ACTIVE" if on_backup else "WORKING" if busy else "READY", short_model(model))
+    kids = [("EARS", "OFF" if not cfg.get("voice_input", True) else "LISTENING" if rec else "READY", "whisper"),
+            ("VOICE", "MUTED" if ov and ov.muted else "SPEAKING" if h.mood == "talking" else "READY", "windows voice"),
+            ("MEMORY", f"{h.facts} FACTS", "memory.json"),
+            ("BACKUP", "IN USE" if on_backup and br.backup_model == b1 else "STANDBY", short_model(b1) or "none"),
+            ("BACKUP 2", "IN USE" if on_backup and br.backup_model == b2 else "STANDBY", short_model(b2) or "none"),
+            ("SEARCH", "READY" if semantic.available() else "OFF", "bge-small")]
+    h._badge(box, "1 BRAIN, 6 PARTS", H.ACCENT)
+    w = x2 - x1
+    nw, nh = min(140, (w - 60) / 3), 50
+    cx = (x1 + x2) / 2
+    ty = y1 + 60
+    room = y2 - y1 - 60 - 40
+    row1, row2 = ty + room * 0.42, ty + room * 0.78
+    xs = [cx - nw - 14, cx, cx + nw + 14]
+
+    def node(x, y, title, status, sub, lead=False):
+        color = H.AMBER if status in ("BACKUP ACTIVE", "IN USE", "LISTENING", "SPEAKING") else \
+            H.DIM if status in ("OFF", "MUTED", "STANDBY") else H.ACCENT
+        h.c.create_rectangle(x - nw / 2, y - nh / 2, x + nw / 2, y + nh / 2, fill=H.SURFACE if lead else H.BG,
+                             outline=H.ACCENT if lead else H.LINE, tags="live")
+        h._text(x, y - 12, H.spaced(title), 9, H.TITLE, "center", font=h.font)
+        h._text(x, y + 3, H.spaced(status), 6, color, "center", font=h.font)
+        h._text(x, y + 16, sub, 7, H.DIM, "center", font=h.mono)
+
+    bus1 = (ty + nh / 2 + row1 - nh / 2) / 2
+    bus2 = (row1 + nh / 2 + row2 - nh / 2) / 2
+    h.c.create_line(cx, ty + nh / 2, cx, bus1, fill=H.LINE, tags="live")
+    h.c.create_line(xs[0], bus1, xs[2], bus1, fill=H.LINE, tags="live")
+    for x in xs:
+        h.c.create_line(x, bus1, x, row1 - nh / 2, fill=H.LINE, tags="live")
+        h.c.create_line(x, bus2, x, row2 - nh / 2, fill=H.LINE, tags="live")
+    for gx in ((xs[0] + xs[1]) / 2, (xs[1] + xs[2]) / 2):
+        h.c.create_line(gx, bus1, gx, bus2, fill=H.LINE, tags="live")
+        h.c.create_oval(gx - 3, bus1 - 3, gx + 3, bus1 + 3, fill=H.ACCENT, width=0, tags="live")
+    h.c.create_line(xs[0], bus2, xs[2], bus2, fill=H.LINE, tags="live")
+    node(cx, ty, *top, lead=True)
+    for x, part in zip(xs, kids[:3]):
+        node(x, row1, *part)
+    for x, part in zip(xs, kids[3:]):
+        node(x, row2, *part)
+    h._text(cx, y2 - 14, H.spaced("TOBY ROUTES THE WORK. EACH PART DOES ONE JOB."), 7, H.DIM, "s", font=h.font)
+
+
+# ------------------------------------------------------------------ approvals --------
+
+WHY = {"power": "This can't be undone from here, so I always ask first.",
+       "run_command": "PowerShell can change anything on your PC. Read the command before you approve.",
+       "open_path": "This file can run a program. Only approve it if you trust where it came from."}
+RULES = [("Shut down, restart, sleep, sign out", "ASK"), ("Lock the PC", "AUTO"),
+         ("Run a PowerShell command", "ASK"), ("Open a program or script (.exe, .bat, .ps1 …)", "ASK"),
+         ("Open apps, files, folders and sites", "AUTO"), ("Close system processes (explorer, csrss …)", "NEVER")]
+
+
+def static_approvals(h, C) -> None:
+    x1, y1, x2, y2 = C
+    g = int(h.size[0] * 0.012)
+    (a0, a1), (b0, b1) = cols(x1, x2, (0.62, 0.38), g)
+    mid = y1 + int((y2 - y1) * 0.62)
+    (c0, c1), (d0, d1) = cols(x1, x2, (0.5, 0.5), g)
+    h.pbox = {"queue": (a0, y1, a1, mid - g // 2), "request": (b0, y1, b1, mid - g // 2),
+              "decisions": (c0, mid + g // 2, c1, y2), "rules": (d0, mid + g // 2, d1, y2)}
+    for key, title in (("queue", "APPROVAL QUEUE"), ("request", "REQUEST"), ("decisions", "DECISIONS"),
+                       ("rules", "SAFETY RULES")):
+        h._panel(h.pbox[key], title)
+
+
+def question_text(entry: dict) -> str:
+    q = entry.get("question", "")
+    q = q.removeprefix("Toby wants to: ").removesuffix(". Allow?").strip()
+    return q[:1].upper() + q[1:] if q else "Allow this?"
+
+
+def live_approvals(h, t) -> None:
+    ov, B, now = h.ov, h.pbox, time.time()
+    waiting = list(ov.confirm_waiting) if ov else []
+    x1, y1, x2, y2 = B["queue"]
+    h._badge(B["queue"], f"{len(waiting)} WAITING ON YOU" if waiting else "ALL CLEAR",
+                 H.AMBER if waiting else H.ACCENT)
+    w = x2 - x1
+    cx = [x1 + 18, x1 + 18 + w * 0.2, x1 + 18 + w * 0.34, x2 - 140, x2 - 18]
+    header_row(h, x1, y1 + 54, [("FROM", cx[0], "nw"), ("TYPE", cx[1], "nw"), ("REQUEST", cx[2], "nw"),
+                                ("RISK", cx[3], "nw"), ("WAITED", cx[4], "ne")])
+    y = y1 + 78
+    if not waiting:
+        lines(h, x1 + 18, y + 8, "Nothing is waiting on you. When I need permission for something risky, it lines "
+              "up here, and the request on the right gets Approve and Deny.", 10, H.DIM, w - 36)
+    for e in waiting:
+        if y + 52 > y2 - 8:
+            break
+        if e.get("shown"):
+            h.c.create_rectangle(x1 + 8, y - 6, x2 - 8, y + 44, fill=H.SURFACE, width=0, tags="live")
+        h._text(cx[0], y + 4, h.fit(e.get("task") or "you", 9, cx[1] - cx[0] - 12), 9, H.TITLE)
+        chip(h, cx[1], y + 10, (e.get("tool") or "action").replace("_", " ").upper())
+        h._text(cx[2], y, h.fit(question_text(e), 11, cx[3] - cx[2] - 16), 11, H.TEXT)
+        h._text(cx[2], y + 20, "On screen now" if e.get("shown") else "Next in line", 8, H.DIM)
+        word, color = risk(e.get("tool", ""))
+        h._text(cx[3], y + 4, H.spaced(word), 7, color, font=h.font)
+        h._text(cx[4], y + 4, H.ago(now - e["asked"]), 9, H.DIM, "ne", font=h.mono)
+        y += 52
+
+    x1, y1, x2, y2 = B["request"]
+    shown = next((e for e in waiting if e.get("shown")), None)
+    if not shown:
+        h._badge(B["request"], "NONE", H.DIM)
+        lines(h, x1 + 18, y1 + 58, "No request right now. Risky actions always stop here first, so nothing that "
+              "can't be undone happens without you.", 10, H.DIM, x2 - x1 - 36)
+    else:
+        h._badge(B["request"], f"WAITED {H.ago(now - shown['asked'])}", H.AMBER)
+        tool = shown.get("tool") or "action"
+        right = chip(h, x1 + 18, y1 + 60, tool.replace("_", " ").upper())
+        h._text(right + 10, y1 + 60, H.spaced("FOR: " + (shown.get("task") or "you").upper()[:40]), 7, H.TEXT, "w",
+                font=h.font)
+        word, color = risk(tool)
+        h._text(x2 - 18, y1 + 60, H.spaced(f"{word} RISK"), 7, color, "e", font=h.font)
+        bottom = lines(h, x1 + 18, y1 + 80, question_text(shown), 17, H.TITLE, x2 - x1 - 36, font=h.body)
+        args = shown.get("args") or {}
+        code = args.get("command") or args.get("path") or args.get("action") or json.dumps(args)[:120]
+        y = bottom + 12
+        h.c.create_rectangle(x1 + 18, y, x2 - 18, y + 40, fill=H.BG, outline=H.LINE, tags="live")
+        h._text(x1 + 30, y + 20, h.fit(f"$ {code}", 10, x2 - x1 - 60, h.mono), 10, H.TEXT, "w", font=h.mono)
+        y += 54
+        h._text(x1 + 18, y, H.spaced("TOBY SAYS"), 7, H.ACCENT, font=h.font)
+        lines(h, x1 + 18, y + 16, WHY.get(tool, "I ask before anything risky."), 10, H.TEXT, x2 - x1 - 36)
+        button(h, x1 + 18 + 110, y2 - 30, "APPROVE", lambda: ov._answer_confirm(True))
+        button(h, x1 + 18 + 220, y2 - 30, "DENY", lambda: ov._answer_confirm(False), primary=False)
+        h._text(x2 - 18, y2 - 30, "Enter approves, Esc denies", 8, H.DIM, "e")
+
+    x1, y1, x2, y2 = B["decisions"]
+    today = dt.date.today()
+    done = [d for d in (ov.decisions if ov else config.decisions())
+            if "answered" in d and dt.date.fromtimestamp(d["answered"]) == today]
+    yes = sum(1 for d in done if d.get("ok"))
+    wait = sum(d["answered"] - d["asked"] for d in done) / len(done) if done else 0
+    h._badge(B["decisions"], "TODAY", H.ACCENT)
+    stats = [("APPROVED TODAY", str(yes), H.ACCENT), ("DENIED", str(len(done) - yes), H.TEXT),
+             ("AVG WAIT", H.ago(wait) if done else "–", H.TEXT), ("ASKED TODAY", str(len(done)), H.TEXT)]
+    sw = (x2 - x1) * 0.42
+    for i, (label, value, color) in enumerate(stats):
+        x = x1 + 18 + (i % 2) * sw / 2
+        y = y1 + 56 + (i // 2) * (y2 - y1 - 70) / 2
+        h.c.create_line(x, y, x + sw / 2 - 14, y, fill=H.LINE, tags="live")
+        h._text(x, y + 8, H.spaced(label), 7, H.DIM, font=h.font)
+        h._text(x, y + 24, value, 20, color, font=h.mono)
+    bx1, bx2, by1, by2 = x1 + 36 + sw, x2 - 18, y1 + 76, y2 - 30
+    h._text(bx1, y1 + 56, H.spaced("DECISIONS BY HOUR"), 7, H.DIM, font=h.font)
+    counts = [0] * 24
+    for d in done:
+        counts[dt.datetime.fromtimestamp(d["answered"]).hour] += 1
+    top, bw = max(counts + [1]), (bx2 - bx1) / 24
+    for hour, n in enumerate(counts):
+        bh = max(3, (by2 - by1) * n / top) if n else 3
+        color = H.ACCENT if hour == dt.datetime.now().hour else H.blend(H.PANEL, H.ACCENT, 0.45 if n else 0.15)
+        h.c.create_rectangle(bx1 + hour * bw + 1, by2 - bh, bx1 + (hour + 1) * bw - 2, by2, fill=color, width=0,
+                             tags="live")
+    for hour, anchor in ((0, "nw"), (12, "n"), (23, "ne")):
+        h._text(bx1 + (hour + (0.5 if anchor == "n" else 1 if anchor == "ne" else 0)) * bw, by2 + 6, f"{hour:02d}:00",
+                7, H.DIM, anchor, font=h.mono)
+
+    x1, y1, x2, y2 = B["rules"]
+    h._badge(B["rules"], "ALWAYS ON", H.ACCENT)
+    y, step = y1 + 52, (y2 - y1 - 60) / len(RULES)
+    for text, mode in RULES:
+        color = {"ASK": H.AMBER, "AUTO": H.ACCENT, "NEVER": H.RED}[mode]
+        h._text(x1 + 18, y + step / 2, text, 10, H.TEXT, "w")
+        h.c.create_rectangle(x2 - 88, y + step / 2 - 11, x2 - 18, y + step / 2 + 11, outline=color, tags="live")
+        h._text(x2 - 53, y + step / 2, H.spaced(mode), 7, color, "center", font=h.font)
+        h.c.create_line(x1 + 12, y + step, x2 - 12, y + step, fill=H.LINE, tags="live")
+        y += step
+
+
+# ------------------------------------------------------------------ tasks ------------
+
+def static_tasks(h, C) -> None:
+    x1, y1, x2, y2 = C
+    g = int(h.size[0] * 0.012)
+    top = y1 + int((y2 - y1) * 0.17)
+    h.pbox = {"command": (x1, y1, x2, top), "board": (x1, top + g, x2, y2)}
+    h._panel(h.pbox["command"], "COMMAND")
+    h._panel(h.pbox["board"], "TASK BOARD")
+    if h.entry:
+        ex2 = x1 + int((x2 - x1) * 0.6)
+        ey = y1 + 52
+        h.c.create_rectangle(x1 + 18, ey, ex2, ey + 42, fill=H.BG, outline=H.LINE, tags="static")
+        h._text(x1 + 30, ey + 21, H.spaced("ASK TOBY"), 8, H.ACCENT, "w", font=h.font, tag="static")
+        h.c.create_window(x1 + 110, ey + 21, window=h.entry, anchor="w", width=ex2 - x1 - 110 - 10, tags="static")
+
+
+def live_tasks(h, t) -> None:
+    ov, B, now = h.ov, h.pbox, time.time()
+    all_tasks = list(ov.runner.tasks) if ov else []
+    groups = [("QUEUED", [x for x in all_tasks if x.status == "queued"]),
+              ("RUNNING", [x for x in all_tasks if x.status == "running"]),
+              ("NEEDS YOU", [x for x in all_tasks if x.status == "waiting"]),
+              ("DONE", [x for x in reversed(all_tasks) if not x.active])]
+    x1, y1, x2, y2 = B["command"]
+    h._badge(B["command"], H.MOOD_WORD.get(h.mood, "READY"), H.ACCENT)
+    status = ov.subtitle.cget("text") if ov else "I'm asleep. Run  toby start."
+    h._text(x1 + 18, y2 - 14, H.spaced("TOBY"), 7, H.ACCENT, "sw", font=h.font)
+    h._text(x1 + 64, y2 - 13, h.fit(status, 9, (x2 - x1) * 0.5), 9, H.DIM, "sw")
+    done_today = [x for x in all_tasks if x.status == "done"]
+    stats = [("DONE", len(done_today), H.TEXT), ("RUNNING", len(groups[1][1]), H.ACCENT),
+             ("NEEDS YOU", len(groups[2][1]), H.AMBER), ("FAILED", sum(x.status == "failed" for x in all_tasks),
+                                                         H.RED)]
+    sx = x1 + (x2 - x1) * 0.64
+    sw = (x2 - 18 - sx) / 4
+    for i, (label, n, color) in enumerate(stats):
+        h._text(sx + i * sw, y1 + 52, H.spaced(label), 7, H.DIM, font=h.font)
+        h._text(sx + i * sw, y1 + 68, str(n), 22, color if n else H.TEXT, font=h.mono)
+
+    x1, y1, x2, y2 = B["board"]
+    h._badge(B["board"], f"{len(groups[1][1])} RUNNING", H.ACCENT)
+    for (label, items), (c0, c1) in zip(groups, cols(x1 + 14, x2 - 14, (0.25,) * 4, 14)):
+        h._text(c0 + 4, y1 + 54, H.spaced(label), 7, H.DIM, font=h.font)
+        h._text(c1 - 4, y1 + 54, str(len(items)), 8, H.DIM, "ne", font=h.mono)
+        h.c.create_line(c0, y1 + 72, c1, y1 + 72, fill=H.LINE, tags="live")
+        y = y1 + 82
+        if not items:
+            h._text(c0 + 4, y + 4, "Nothing here.", 9, H.DIM)
+        for n, task in enumerate(items):
+            needs = task.status == "waiting"
+            ch = 86 if needs else 66
+            if y + ch > y2 - 30:
+                h._text(c0 + 4, y + 4, f"{len(items) - n} more", 8, H.DIM)
+                break
+            fill = H.blend(H.PANEL, H.AMBER, 0.08) if needs else H.SURFACE
+            h.c.create_polygon(c0, y, c1 - 10, y, c1, y + 10, c1, y + ch, c0, y + ch, fill=fill,
+                               outline=H.blend(H.LINE, H.AMBER, 0.5) if needs else "", tags="live")
+            h._text(c0 + 12, y + 10, h.fit(task.text, 11, c1 - c0 - 40), 11, H.TEXT if task.active else H.DIM)
+            color = H.STATUS_COLOR.get(task.status, H.ACCENT)
+            h._text(c0 + 12, y + 34, f"#{task.id}", 8, color, font=h.mono)
+            age = H.ago(now - (task.created if task.active else task.finished))
+            meta = h.fit(H.task_detail(task), 8, c1 - c0 - 110, h.mono) if task.status != "waiting" else ""
+            h._text(c1 - 12, y + 34, f"{meta}  {age}".strip(), 8, H.DIM, "ne", font=h.mono)
+            if needs:
+                h._text(c0 + 12, y + 58, h.fit("Needs your OK", 9, c1 - c0 - 140), 9, H.AMBER, font=h.mono)
+                button(h, c1 - 12, y + 64, "REVIEW", lambda: h.set_page("approvals"), primary=False, width=80)
+            if task.status in ("running", "queued"):
+                tag = f"x_task:{task.id}"
+                h._text(c1 - 14, y + 8, "×", 11, H.DIM, "ne", tag=("live", tag))
+                h._bind_once(tag, lambda key=f"task:{task.id}": h.close_card(key))
+            y += ch + 10
+
+
+# ------------------------------------------------------------------ schedule ---------
+
+def static_schedule(h, C) -> None:
+    x1, y1, x2, y2 = C
+    g = int(h.size[0] * 0.012)
+    (a0, a1), (b0, b1) = cols(x1, x2, (0.3, 0.7), g)
+    mid = y1 + int((y2 - y1) * 0.55)
+    h.pbox = {"timers": (a0, y1, a1, y2), "today": (b0, y1, b1, mid - g // 2), "log": (b0, mid + g // 2, b1, y2)}
+    for key, title in (("timers", "TIMERS & REMINDERS"), ("today", "TODAY"), ("log", "SESSION LOG")):
+        h._panel(h.pbox[key], title)
+
+
+def live_schedule(h, t) -> None:
+    ov, B, now = h.ov, h.pbox, time.time()
+    timers = sorted((c for c in h.cards.values() if c.kind == "timer" and not c.gone), key=lambda c: c.ends)
+    x1, y1, x2, y2 = B["timers"]
+    h._badge(B["timers"], f"{len(timers)} RUNNING" if timers else "NONE", H.ACCENT if timers else H.DIM)
+    y = y1 + 52
+    for c in timers:
+        if y + 64 > y2 - 80:
+            break
+        h.c.create_rectangle(x1 + 8, y, x2 - 8, y + 58, fill=H.SURFACE if c is timers[0] else H.PANEL, width=0,
+                             tags="live")
+        h._text(x1 + 20, y + 8, c.title, 12, H.TEXT)
+        h._text(x1 + 20, y + 30, f"rings at {time.strftime('%H:%M', time.localtime(c.ends))}", 8, H.DIM, font=h.mono)
+        h._text(x2 - 20, y + 8, H.countdown(c.ends - now), 14, H.AMBER, "ne", font=h.mono)
+        frac = 1 - (c.ends - now) / c.total if c.total else 0
+        h._segments(x1 + 20, y + 46, x2 - 20, frac, H.AMBER, n=28, height=4)
+        y += 66
+    if not timers:
+        lines(h, x1 + 18, y + 4, "No timers running. Say \u201cset a timer for 10 minutes\u201d.", 10, H.DIM,
+              x2 - x1 - 36)
+    lines(h, x1 + 18, y2 - 64, "> Reminders that survive restarts, and routines like \u201cgood morning\u201d, "
+          "arrive in Phase 7.", 9, H.ACCENT, x2 - x1 - 36)
+
+    x1, y1, x2, y2 = B["today"]
+    stamp = dt.datetime.now()
+    h._badge(B["today"], f"NOW {stamp:%H:%M}", H.ACCENT)
+    midnight = dt.datetime.combine(dt.date.today(), dt.time()).timestamp()
+    lx1, lx2 = x1 + 110, x2 - 24
+
+    def x_at(ts: float) -> float:
+        return lx1 + (lx2 - lx1) * min(1.0, max(0.0, (ts - midnight) / 86400))
+
+    for hour in range(0, 24, 3):
+        h._text(x_at(midnight + hour * 3600), y1 + 54, f"{hour:02d}:00", 8, H.DIM, "n", font=h.mono)
+    all_tasks = list(ov.runner.tasks) if ov else []
+    decisions = [d.get("answered", 0) for d in (ov.decisions if ov else [])]
+    lanes = [("TASKS", [(x.created, x.finished or now) for x in all_tasks], []),
+             ("SKILLS", [], list(ov.result_times) if ov else []),
+             ("TIMERS", [(c.ends - c.total, c.ends) for c in timers], []),
+             ("APPROVALS", [], decisions)]
+    lane_h = (y2 - y1 - 120) / len(lanes)
+    y = y1 + 80
+    for name, blocks, ticks in lanes:
+        h._text(x1 + 18, y + lane_h / 2, H.spaced(name), 7, H.TEXT, "w", font=h.font)
+        h.c.create_line(lx1, y + lane_h, lx2, y + lane_h, fill=H.LINE, tags="live")
+        for start, end in blocks:
+            a, b = x_at(start), x_at(end)
+            h.c.create_rectangle(a, y + lane_h * 0.25, max(b, a + 4), y + lane_h * 0.75,
+                                 fill=H.blend(H.PANEL, H.ACCENT, 0.55), outline=H.ACCENT if end > now else "",
+                                 tags="live")
+        for ts in ticks:
+            if ts >= midnight:
+                a = x_at(ts)
+                h.c.create_line(a, y + lane_h * 0.25, a, y + lane_h * 0.75, fill=H.ACCENT, width=2, tags="live")
+        y += lane_h
+    nx = x_at(now)
+    h.c.create_line(nx, y1 + 72, nx, y, fill=H.ACCENT, width=2, tags="live")
+    h._text(x1 + 18, y2 - 14, "> Blocks are tasks and timers from start to finish. Ticks are single actions.", 8,
+            H.DIM, "sw")
+
+    x1, y1, x2, y2 = B["log"]
+    finished = [x for x in reversed(all_tasks) if not x.active]
+    h._badge(B["log"], "THIS SESSION", H.ACCENT)
+    if not finished:
+        h._text(x1 + 18, y1 + 56, "Finished tasks are logged here with what came of them.", 9, H.DIM)
+    y = y1 + 52
+    for task in finished:
+        if y + 24 > y2 - 34:
+            break
+        color = H.STATUS_COLOR.get(task.status, H.ACCENT)
+        h._text(x1 + 18, y, time.strftime("%H:%M", time.localtime(task.finished)), 9, H.DIM, font=h.mono)
+        h._text(x1 + 74, y + 1, H.spaced(H.ROSTER_WORD[task.status]), 7, color, font=h.font)
+        h._text(x1 + 170, y, h.fit(task.text, 10, (x2 - x1) * 0.38), 10, H.TEXT)
+        h._text(x2 - 18, y, h.fit(H.task_detail(task), 8, (x2 - x1) * 0.36, h.mono), 8, color, "ne", font=h.mono)
+        y += 26
+    if finished:
+        took = [x.finished - x.created for x in finished if x.finished]
+        avg = sum(took) / len(took) if took else 0
+        h._text(x1 + 18, y2 - 14, f"> {sum(x.status == 'done' for x in finished)} done, "
+                f"{sum(x.status == 'failed' for x in finished)} failed. A task takes {H.ago(avg)} on average.", 9,
+                H.ACCENT, "sw")
+
+
+# ------------------------------------------------------------------ usage ------------
+
+def static_usage(h, C) -> None:
+    x1, y1, x2, y2 = C
+    g = int(h.size[0] * 0.012)
+    r1 = y1 + int((y2 - y1) * 0.17)
+    r2 = r1 + g + int((y2 - y1) * 0.44)
+    (a0, a1), (b0, b1) = cols(x1, x2, (0.66, 0.34), g)
+    h.pbox = {"tokens": (x1, y1, x2, r1), "chart": (a0, r1 + g, a1, r2), "limits": (b0, r1 + g, b1, r2),
+              "models": (a0, r2 + g, a1, y2), "month": (b0, r2 + g, b1, y2)}
+    for key, title in (("tokens", "TOKENS"), ("chart", "DAILY TOKENS BY MODEL"), ("limits", "USAGE LIMITS"),
+                       ("models", "BY MODEL, TODAY"), ("month", "MONTHLY TOKENS")):
+        h._panel(h.pbox[key], title)
+
+
+def live_usage(h, t) -> None:
+    B, cfg = h.pbox, h.cfg
+    hist = dict(h.history)
+    today = dt.date.today()
+    hist[today.isoformat()] = h.usage
+    budget = int(cfg.get("daily_token_budget", 150_000))
+
+    def tokens_on(day: dt.date) -> int:
+        return int(hist.get(day.isoformat(), {}).get("tokens", 0))
+
+    week = sum(tokens_on(today - dt.timedelta(days=i)) for i in range(7))
+    month = sum(tokens_on(today.replace(day=d)) for d in range(1, today.day + 1))
+    days = calendar.monthrange(today.year, today.month)[1]
+    pace = month / today.day * days
+    calls7 = sum(int(hist.get((today - dt.timedelta(days=i)).isoformat(), {}).get("calls", 0)) for i in range(7))
+
+    x1, y1, x2, y2 = B["tokens"]
+    h._badge(B["tokens"], "FREE TIER", H.ACCENT)
+    stats = [("TODAY", k(h.usage.get("tokens", 0)), f"of {k(budget)} daily budget"),
+             ("LAST 7 DAYS", k(week), f"{calls7} AI calls"), ("THIS MONTH", k(month), "month to date"),
+             ("ON PACE FOR", k(pace), f"of a {k(budget * days)} monthly budget")]
+    for (c0, c1), (label, value, sub) in zip(cols(x1 + 18, x2 - 18, (0.25,) * 4, 24), stats):
+        h.c.create_line(c0, y1 + 50, c1, y1 + 50, fill=H.LINE, tags="live")
+        h._text(c0, y1 + 58, H.spaced(label), 7, H.DIM, font=h.font)
+        big = h._text(c0, y1 + 72, value, 20, H.TITLE, font=h.mono)
+        h._text(c0, h.c.bbox(big)[3] + 2, sub, 8, H.DIM)
+
+    x1, y1, x2, y2 = B["chart"]
+    h._badge(B["chart"], "LAST 14 DAYS", H.ACCENT)
+    days14 = [today - dt.timedelta(days=13 - i) for i in range(14)]
+    models: list[str] = []
+    for d in days14:
+        for m in hist.get(d.isoformat(), {}).get("models", {}):
+            if m not in models:
+                models.append(m)
+    shades = [H.ACCENT, H.blend(H.ACCENT, H.BG, 0.35), H.blend(H.ACCENT, H.BG, 0.6), H.blend(H.ACCENT, H.BG, 0.75)]
+    x = x1 + 18
+    for i, m in enumerate(models[:4] or ["no calls yet"]):
+        h.c.create_rectangle(x, y1 + 56, x + 8, y1 + 64, fill=shades[i], width=0, tags="live")
+        item = h._text(x + 14, y1 + 60, H.spaced(short_model(m).upper()), 7, H.DIM, "w", font=h.font)
+        x = h.c.bbox(item)[2] + 18
+    h._text(x2 - 18, y1 + 60, H.spaced(f"TODAY {k(h.usage.get('tokens', 0))}"), 7, H.TEXT, "e", font=h.font)
+    cx1, cx2, cy1, cy2 = x1 + 70, x2 - 18, y1 + 84, y2 - 34
+    top = max([tokens_on(d) for d in days14] + [1000])
+    for i in range(5):
+        gy = cy2 - (cy2 - cy1) * i / 4
+        h.c.create_line(cx1, gy, cx2, gy, fill=H.GRID, tags="live")
+        h._text(cx1 - 8, gy, k(top * i / 4), 7, H.DIM, "e", font=h.mono)
+    bw = (cx2 - cx1) / 14
+    for i, d in enumerate(days14):
+        day = hist.get(d.isoformat(), {})
+        parts = [(m, v.get("in", 0) + v.get("out", 0)) for m, v in day.get("models", {}).items()]
+        counted = sum(v for _, v in parts)
+        if day.get("tokens", 0) > counted:
+            parts.append(("other", day["tokens"] - counted))
+        base = cy2
+        for m, v in parts:
+            bh = (cy2 - cy1) * v / top
+            color = shades[models.index(m) % 4] if m in models else H.blend(H.ACCENT, H.BG, 0.75)
+            h.c.create_rectangle(cx1 + i * bw + 5, base - bh, cx1 + (i + 1) * bw - 5, base, fill=color, width=0,
+                                 tags="live")
+            base -= bh
+        h._text(cx1 + (i + 0.5) * bw, cy2 + 8, "TODAY" if d == today else str(d.day), 7,
+                H.TEXT if d == today else H.DIM, "n", font=h.font if d == today else h.mono)
+
+    x1, y1, x2, y2 = B["limits"]
+    audio = float(cfg.get("daily_audio_minutes", 30)) * 60
+    from . import memory
+
+    rows = [("TOBY BUDGET", "DAILY", h.usage.get("tokens", 0) / budget if budget else 0, f"resets in {H.until_midnight()}"),
+            ("GROQ FREE TIER", "DAILY", h.usage.get("tokens", 0) / GROQ_FREE_DAILY, "200K tokens a day"),
+            ("VOICE", "DAILY", h.usage.get("audio_seconds", 0.0) / audio if audio else 0,
+             f"{h.usage.get('audio_seconds', 0.0) / 60:.1f} of {audio / 60:.0f} min"),
+            ("MEMORY", "FACTS", h.facts / memory.MAX_FACTS, f"{h.facts} of {memory.MAX_FACTS}")]
+    high = max(r[2] for r in rows)
+    h._badge(B["limits"], "ALL UNDER 80%" if high < 0.8 else "NEAR A LIMIT", H.ACCENT if high < 0.8 else H.AMBER)
+    y, step = y1 + 54, (y2 - y1 - 100) / len(rows)
+    for name, period, frac, note in rows:
+        color = H.AMBER if frac >= 0.8 else H.ACCENT
+        item = h._text(x1 + 18, y, H.spaced(name), 9, H.TEXT, font=h.font)
+        h._text(h.c.bbox(item)[2] + 8, y + 2, H.spaced(period), 7, H.DIM, font=h.font)
+        h._text(x2 - 18, y - 4, f"{frac * 100:.0f}%", 15, color, "ne", font=h.mono)
+        h._segments(x1 + 18, y + 22, x2 - 18, frac, color, n=32)
+        h._text(x1 + 18, y + 34, note, 8, H.DIM)
+        y += step
+    lines(h, x1 + 18, y2 - 44, "> If Groq rate-limits me, I switch to a backup model for 2 minutes.", 9, H.ACCENT,
+          x2 - x1 - 36)
+
+    x1, y1, x2, y2 = B["models"]
+    today_models = h.usage.get("models", {})
+    h._badge(B["models"], "TODAY", H.ACCENT)
+    w = x2 - x1
+    cxs = [(x1 + 18, "MODEL", "nw"), (x1 + w * 0.45, "TOKENS IN", "ne"), (x1 + w * 0.6, "TOKENS OUT", "ne"),
+           (x1 + w * 0.75, "CALLS", "ne"), (x2 - 18, "PER CALL", "ne")]
+    header_row(h, x1, y1 + 54, [(n, x, a) for x, n, a in cxs])
+    y = y1 + 78
+    if not today_models:
+        h._text(x1 + 18, y + 4, "No AI calls yet today. Local commands don't use tokens.", 10, H.DIM)
+    for m, v in sorted(today_models.items(), key=lambda kv: -(kv[1].get("in", 0) + kv[1].get("out", 0))):
+        if y + 24 > y2 - 8:
+            break
+        total, calls = v.get("in", 0) + v.get("out", 0), max(1, v.get("calls", 0))
+        values = [short_model(m), k(v.get("in", 0)), k(v.get("out", 0)), str(v.get("calls", 0)), k(total / calls)]
+        for (x, _, anchor), value in zip(cxs, values):
+            h._text(x, y, value, 10, H.ACCENT if anchor == "nw" else H.TEXT, anchor, font=h.mono)
+        h.c.create_line(x1 + 12, y + 20, x2 - 12, y + 20, fill=H.LINE, tags="live")
+        y += 26
+
+    x1, y1, x2, y2 = B["month"]
+    cap = budget * days
+    h._badge(B["month"], "ON PACE" if pace <= cap else "OVER PACE", H.ACCENT if pace <= cap else H.AMBER)
+    big = h._text(x1 + 18, y1 + 54, k(month), 26, H.TITLE, font=h.mono)
+    h._text(h.c.bbox(big)[2] + 10, y1 + 70, f"of {k(cap)}", 10, H.DIM)
+    h._text(x2 - 18, y1 + 70, H.spaced("THIS MONTH"), 7, H.DIM, "ne", font=h.font)
+    by = y1 + 108
+    h._segments(x1 + 18, by, x2 - 18, month / cap if cap else 0, H.ACCENT, n=34, height=8)
+    px = x1 + 18 + (x2 - x1 - 36) * min(1.0, pace / cap if cap else 0)
+    h.c.create_line(px, by - 6, px, by + 14, fill=H.AMBER, width=2, tags="live")
+    h._text(x1 + 18, by + 22, H.spaced(f"USED {month / cap * 100 if cap else 0:.0f}%"), 7, H.DIM, font=h.font)
+    h._text(px, by - 8, H.spaced(f"PACE {k(pace)}"), 7, H.AMBER, "s", font=h.font)
+    lines(h, x1 + 18, by + 50, f"> At this pace the month ends at {k(pace)} tokens, {pace / cap * 100 if cap else 0:.0f}%"
+          " of the budget.", 9, H.TEXT, x2 - x1 - 36)
+    lines(h, x1 + 18, by + 92, "> Past the daily budget, local commands still work. I don't stop.", 9, H.ACCENT,
+          x2 - x1 - 36)
+
+
+STATIC = {"skills": static_skills, "approvals": static_approvals, "tasks": static_tasks, "schedule": static_schedule,
+          "usage": static_usage}
+LIVE = {"skills": live_skills, "approvals": live_approvals, "tasks": live_tasks, "schedule": live_schedule,
+        "usage": live_usage}

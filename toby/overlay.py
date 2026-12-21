@@ -144,6 +144,9 @@ class Overlay:
         self._voices: list[str] | None = None
         self.recorder = ears.Recorder()
         self.results: list[tuple[str, dict, str]] = []  # finished tool calls, read by the HUD
+        self.result_times: list[float] = []  # when each of those finished
+        self.confirm_waiting: list[dict] = []  # Allow/Deny questions not answered yet (first one is on screen)
+        self.decisions: list[dict] = config.decisions()  # answered ones
         self.related: list[list[tuple[str, str, str]]] = []  # recall results per request, read by the HUD
         self.runner = tasks.Runner(lambda text: self.assistant.handle(text), lambda t: self._post("task_done", t))
         self.confirm_lock = threading.Lock()  # Allow/Deny prompts from different tasks take turns
@@ -866,6 +869,7 @@ class Overlay:
 
     def _on_result(self, name: str, args: dict, result: str) -> None:
         self.results.append((name, args, result))
+        self.result_times.append(time.time())
 
     def notice(self, text: str) -> None:
         self._post("line", text, DIM, "↻")
@@ -886,15 +890,29 @@ class Overlay:
 
     def confirm(self, question: str) -> bool:
         task = tasks.current()
-        with self.confirm_lock:  # one question on screen at a time
-            if task:
-                task.status = "waiting"
-            done, box = threading.Event(), {"ok": False}
-            self._post("confirm", question, done, box)
-            done.wait()
-            if task:
-                task.status = "running"
-            return box["ok"]
+        tool, args = (task.asking if task and task.asking else ("", {}))
+        entry = {"asked": time.time(), "question": question, "tool": tool, "args": args,
+                 "task": task.text if task else "", "shown": False}
+        self.confirm_waiting.append(entry)
+        try:
+            with self.confirm_lock:  # one question on screen at a time
+                if task:
+                    task.status = "waiting"
+                entry["shown"] = True
+                done, box = threading.Event(), {"ok": False}
+                self._post("confirm", question, done, box)
+                done.wait()
+                if task:
+                    task.status = "running"
+                    task.asking = None
+        finally:
+            self.confirm_waiting.remove(entry)
+        entry.update(answered=time.time(), ok=box["ok"])
+        del entry["shown"]
+        entry["args"] = {k: str(v)[:200] for k, v in args.items()}
+        self.decisions.append(entry)
+        config.add_decision(entry)
+        return box["ok"]
 
     def notify(self, msg: str) -> None:
         self._post("notify", msg)
