@@ -825,7 +825,7 @@ class Overlay:
         """Worker thread: never touch widgets here, only post messages."""
         try:
             reply, ok = self.assistant.handle(text)
-        except Exception as exc:
+        except Exception:
             log.exception("request failed")
             reply, ok = "Something broke on my side. Run  toby logs  in a terminal to see why.", False
         self._post("reply", reply, ok)

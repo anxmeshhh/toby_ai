@@ -111,7 +111,7 @@ def step_brain(cfg: dict) -> None:
             _say("Skipped. I'll handle simple commands until you add a key.", style="#f5b45b")
             break
         candidate = dict(cfg, groq_api_key=key or cfg["groq_api_key"])
-        status, detail = ui.check("checking the key", lambda: check_connection(candidate))
+        status, detail = ui.check("checking the key", lambda: check_connection(candidate))  # noqa: B023
         if status == "fail":
             _say("That key was rejected. Check you copied all of it, then try again.", style="#ff6b6b")
             continue

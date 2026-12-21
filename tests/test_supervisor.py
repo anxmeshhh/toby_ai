@@ -51,7 +51,7 @@ def test_stop_request_wins_over_exit_code(fake_bar):
         config.STOP_FILE.write_text("stop")
         return 1  # killed while stopping
 
-    runs = fake_bar()
+    fake_bar()
     supervisor.subprocess.call = call
     assert supervisor.run() == 0
     assert not config.STOP_FILE.exists()

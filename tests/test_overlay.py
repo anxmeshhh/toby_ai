@@ -110,7 +110,7 @@ def test_actions_show_spinner_then_tick(ov, pc):
 def test_confirm_allow_and_deny(ov):
     for answer in (True, False):
         result = {}
-        t = threading.Thread(target=lambda: result.setdefault("ok", ov.confirm("Toby wants to: x. Allow?")),
+        t = threading.Thread(target=lambda: result.setdefault("ok", ov.confirm("Toby wants to: x. Allow?")),  # noqa: B023
                              daemon=True)
         t.start()
         assert wait_until(ov, lambda: ov.pending_confirm is not None)

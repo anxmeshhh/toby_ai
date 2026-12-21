@@ -65,8 +65,8 @@ def cmd_start(args) -> int:
             time.sleep(1.0)
         return 0
 
-    from .brain import check_connection
     from . import tools
+    from .brain import check_connection
 
     cfg = config.load()
     if not cfg.get("onboarded") and sys.stdin.isatty():
@@ -93,7 +93,7 @@ def cmd_start(args) -> int:
             scene.set("happy")
             scene.subtitle = "awake"
             scene.line("Toby is on your screen.", "bold white")
-            scene.line(f"ctrl+space shows or hides it · toby stop puts it to sleep", "grey50")
+            scene.line("ctrl+space shows or hides it · toby stop puts it to sleep", "grey50")
             time.sleep(0 if quick else 1.4)
             scene.set("idle")
             time.sleep(0.2)

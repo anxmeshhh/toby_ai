@@ -11,7 +11,6 @@ from __future__ import annotations
 import ctypes
 import datetime as dt
 import json
-import os
 import sys
 from dataclasses import dataclass
 from importlib import metadata
@@ -280,7 +279,7 @@ def run(cfg) -> int:
 
         def go(fn=fn):
             r = fn(cfg)
-            holder["r"] = r
+            holder["r"] = r  # noqa: B023 (called right away, inside the loop)
             return r.status, r.detail
 
         status, detail = ui.check(label, go)
