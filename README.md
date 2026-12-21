@@ -158,7 +158,7 @@ next phase. Boxes are ticked as work lands.
 ### Phase 5c: Semantic understanding (search by meaning)
 - [x] Local embeddings + vector store: private, offline, no extra cost
 - [x] Memory and past chats searchable by meaning ("what did I tell you about my exam?")
-- [ ] App and command matching by meaning ("open the thing I write code in" → VS Code, without AI tokens)
+- [x] App and command matching by meaning ("open the thing I write code in" → VS Code, without AI tokens)
 - [ ] Toby's own project indexed: ask how Toby works
 - [ ] Your documents (Documents, Desktop) indexed: find notes and files by what's in them
 - [ ] HUD recall cards: related memories and files appear when you ask something

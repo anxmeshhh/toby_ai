@@ -127,7 +127,7 @@ class Assistant:
 
         m = re.fullmatch(r"(?:open|launch|start)\s+(.+)", t)
         if not m:
-            return None
+            return self.meaning_intent(t)
         target = m.group(1).strip()
         if target in tools.SITES or re.fullmatch(r"[\w-]+(\.[\w-]+)+(/\S*)?", target):
             result = self.run_tool("open_web", {"url": target})
@@ -139,7 +139,19 @@ class Assistant:
         if found:
             self.run_tool("open_app", {"name": target})
             return f"Opening {found[0]}."
-        return None
+        return self.meaning_intent(t)
+
+    def meaning_intent(self, t: str) -> str | None:
+        """Common commands matched by meaning ("make it quieter", "open the thing I write
+        code in"), still without the AI. Only confident matches; the rest go to the AI."""
+        from . import intents
+
+        hit = intents.match(t)
+        if not hit:
+            return None
+        tool, args, reply, _ = hit
+        result = self.run_tool(tool, args)
+        return None if result.startswith("error") else reply
 
     def memory_intent(self, text: str) -> str | None:
         """"remember that…", "forget…", "what do you know about me": handled locally."""
