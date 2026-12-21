@@ -127,6 +127,7 @@ next phase. Boxes are ticked as work lands.
 - [x] Argument checks: tool inputs are checked against their schema; obvious slips are fixed ("5" → 5), real mistakes go back to the AI to correct
 - [x] Leaner requests: older turns keep only what was said, not the tool chatter
 - [x] `toby doctor`: checks Python, packages, settings, AI key/models, usage, voice, mic (incl. Windows privacy), hotkey, apps, running, autostart, recent errors; prints the fix for each problem
+- [x] HUD: full-screen live dashboard (`/hud`, Dashboard chip, `toby hud`): CPU/memory/storage/battery/network/uptime panels, spinning reactor, boot scan, numbers that glide, quick-launch buttons
 - [ ] `toby eval`: a test bench that runs real requests against the real AI and scores them
 - [ ] Safety net: GitHub Actions runs the tests and a linter on every push
 

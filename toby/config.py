@@ -26,6 +26,7 @@ CONFIG_FILE = HOME / "config.json"
 PID_FILE = HOME / "toby.pid"
 STOP_FILE = HOME / "stop.signal"
 SHOW_FILE = HOME / "show.signal"
+HUD_FILE = HOME / "hud.signal"  # `toby hud` asks the running bar to open the dashboard
 READY_FILE = HOME / "bar.ready"
 LOG_FILE = HOME / "toby.log"
 USAGE_FILE = HOME / "usage.json"

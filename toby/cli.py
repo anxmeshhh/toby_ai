@@ -237,6 +237,16 @@ def cmd_bar(_args) -> int:
     return run()
 
 
+def cmd_hud(_args) -> int:
+    """Open the dashboard: in the running bar, or on its own if Toby is asleep."""
+    if config.running_pid():
+        config.HUD_FILE.write_text("hud")
+        return 0
+    from . import hud
+
+    return hud.run_standalone(config.load())
+
+
 def cmd_doctor(_args) -> int:
     from . import doctor
 
@@ -279,7 +289,8 @@ def cmd_help(parser) -> int:
                       ("toby setup", "guided setup: name, AI key, voice, startup"),
                       ("toby autostart on", "wake up when you log in to Windows"),
                       ("toby logs", "what Toby has been doing"),
-                      ("toby doctor", "check everything, with fixes")):
+                      ("toby doctor", "check everything, with fixes"),
+                      ("toby hud", "full-screen live dashboard")):
         scene.line(f"{cmd:<18} {what}", "grey70")
     ui.console.print(scene)
     return 0
@@ -299,6 +310,7 @@ def main(argv: list[str] | None = None) -> int:
     p = sub.add_parser("autostart", help="wake Toby at Windows login")
     p.add_argument("state", choices=["on", "off", "status"])
     p.set_defaults(fn=cmd_autostart)
+    sub.add_parser("hud", help="full-screen live dashboard").set_defaults(fn=cmd_hud)
     sub.add_parser("doctor", help="check everything and say how to fix problems").set_defaults(fn=cmd_doctor)
     p = sub.add_parser("logs", help="show what Toby has been doing")
     p.add_argument("-n", "--lines", type=int, default=30, help="how many lines (default 30)")

@@ -69,7 +69,7 @@ READY_SUBTITLE = "What can I do for you?"
 # Shown on the welcome screen: (label, what it runs). All work without the AI.
 SUGGESTIONS = (
     ("Open YouTube", "open youtube"),
-    ("System status", "how's my system"),
+    ("Dashboard", "/hud"),
     ("5-minute timer", "set a 5 minute timer"),
     ("Settings", "/settings"),
 )
@@ -566,6 +566,7 @@ class Overlay:
             for c, what in (("/mute  /unmute", "voice off or on"), ("/clear", "forget the conversation"),
                             ("/usage", "AI tokens used today"), ("/status", "battery, CPU, memory"),
                             ("/settings", "name, voice, model, token budget"),
+                            ("/hud", "full-screen live dashboard"),
                             ("/hide  or  esc", f"hide the bar ({self.hotkey_label} brings it back)"),
                             ("/quit", "put Toby to sleep"), ("drag the beetle", "move the bar"),
                             ("right-click the beetle", "menu")):
@@ -585,6 +586,10 @@ class Overlay:
             self.hide()
         elif cmd == "/settings":
             self._show_settings()
+            return
+        elif cmd == "/hud":
+            self._welcome()
+            self.open_hud()
             return
         else:
             self._line(f"Unknown command {cmd} · try /help", DIM, icon="!", icon_color=WARN)
@@ -1156,10 +1161,23 @@ class Overlay:
 
     # ================================================================ life cycle ======
 
+    def open_hud(self) -> None:
+        """The full-screen dashboard. The bar hides while it's open."""
+        from . import hud
+
+        if getattr(self, "hud", None) and self.hud.alive:
+            self.hud.win.lift()
+            return
+        self.hide()
+        self.hud = hud.Hud(self.root, self.cfg)
+
     def _watch_files(self) -> None:
         """`toby stop` and a repeated `toby start` talk to us through small files."""
         if self.quitting:
             return
+        if config.HUD_FILE.exists():
+            config.HUD_FILE.unlink(missing_ok=True)
+            self.open_hud()
         if config.STOP_FILE.exists():
             config.STOP_FILE.unlink(missing_ok=True)
             self.quit("stopped from the terminal")

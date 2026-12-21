@@ -427,3 +427,12 @@ def test_voice_input_can_be_turned_off(ov, talk):
     assert ov.cfg["voice_input"] is False
     ov._on_talk_start("hold")
     assert not ov.recorder.recording
+
+
+def test_hud_command_opens_dashboard(ov, monkeypatch):
+    from toby import hud
+
+    opened = []
+    monkeypatch.setattr(hud, "Hud", lambda root, cfg: opened.append(cfg) or type("H", (), {"alive": True})())
+    ov._slash("/hud")
+    assert opened
