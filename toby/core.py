@@ -200,16 +200,23 @@ class Assistant:
 
     # ---- running one tool -----------------------------------------------------------
 
-    def run_tool(self, name: str, args: dict) -> str:
-        """Run one tool: ask first if it's risky, and report progress to the display."""
-        task = tasks.current()
+    def _steered(self, name: str, task: tasks.Task | None) -> str | None:
+        """What to tell the AI instead of running the tool, if you cancelled or changed the task."""
         note = task.checkpoint() if task else None  # waits here while the task is paused
         if task and task.cancelled.is_set():
             return "error: the user cancelled this task. Stop, and just say it was cancelled."
         if note:
-            return (f"note: before this step ran, the user changed this task: \"{note}\". "
+            return (f"{tasks.CHANGED}: \"{note}\". "
                     f"{name} was not run. Follow the user's change: skip what they no longer want "
                     "and keep what you already have.")
+        return None
+
+    def run_tool(self, name: str, args: dict) -> str:
+        """Run one tool: ask first if it's risky, and report progress to the display."""
+        task = tasks.current()
+        steered = self._steered(name, task)
+        if steered:
+            return steered
         spec = tools.TOOLS.get(name)
         if not spec:
             return f"error: there is no tool called {name}"
@@ -221,8 +228,13 @@ class Assistant:
         needs_ok = spec["confirm"](args) if callable(spec["confirm"]) else spec["confirm"]
         if needs_ok and (task := tasks.current()):
             task.asking = (name, args)
-        if needs_ok and not self.events.confirm(f"Toby wants to: {desc}. Allow?"):
-            return "error: the user declined. Do not try again unless they ask."
+        if needs_ok:
+            allowed = self.events.confirm(f"Toby wants to: {desc}. Allow?")
+            steered = self._steered(name, task)  # you may have cancelled or changed it while it asked
+            if steered:
+                return steered
+            if not allowed:
+                return "error: the user declined. Do not try again unless they ask."
 
         action = self.events.action_start(desc)
         try:

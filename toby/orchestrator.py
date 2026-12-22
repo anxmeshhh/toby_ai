@@ -1,0 +1,148 @@
+"""Is this message a new request, or is it about a task that's already going?
+
+    "what are you working on?"            → status, read from the task table
+    "cancel task 2" / "stop everything"   → cancel
+    "pause 3" / "resume the mail one"     → pause, resume
+    "task 2: don't answer them"           → redirect: the note reaches the AI at its next step
+    "do task 3 first"                     → priority
+    anything else                         → a new task
+
+Plain patterns, no AI call. A task is named by its number, or by words from its request
+("the mail one"). If that doesn't point at exactly one task, Toby asks and changes nothing.
+"""
+
+from __future__ import annotations
+
+import re
+import textwrap
+
+from .core import normalize
+from .tasks import Runner, Task
+
+NUMBERS = {w: i for i, w in enumerate("one two three four five six seven eight nine ten".split(), 1)}
+NUM = rf"(?:the )?task (?:number )?#?(?:\d+|{'|'.join(NUMBERS)})|#\d+"
+NAMED = r"the one (?:about|with) [^:,]+|the (?:[^\s:,]+ ){1,4}?(?:one|task)"
+REF = rf"(?:{NUM}|{NAMED})"
+
+STATUS = re.compile(r"what(?: a|')?re you (?:working on|doing|up to)(?: right now| now| at the moment)?"
+                    r"|what'?s running(?: right now| now)?|(?:task |tasks )?status"
+                    r"|(?:show |list )(?:me )?(?:my |the |your )?(?:running |active )?tasks")
+ALL = r"everything|all|(?:all|both)(?: of)? (?:them|(?:the |my |your )?tasks)|both"
+VERB = re.compile(r"(cancel|stop|abort|pause|hold|resume|unpause|continue(?: with)?|carry on with)(?: (.+?))??"
+                  r"(?:,? (?:please|now|right now|for now))?")
+FIRST = re.compile(rf"(?:do|run|start) (?P<a>{REF}|\d+) (?:first|next)|(?P<b>{REF}) (?:is (?:more )?(?:urgent|important)|first)"
+                   rf"|prioriti[sz]e (?P<c>{REF}|\d+)")
+# "task 2: note". Speech-to-text may drop the punctuation, so "task 2 don't…" works too.
+NOTE = re.compile(rf"(?:for )?(?:(?P<a>{REF})\s*[:,;–—-]\s*|(?P<b>{NUM}) (?=(?:don't|do not|just|only|instead|skip)\b))(?P<note>.+)",
+                  re.S)
+MEDIA = re.compile(r"\b(?:music|songs?|tracks?|playlist|video|sound|audio|volume)\b")
+KINDS = {"abort": "cancel", "stop": "cancel", "hold": "pause", "unpause": "resume", "continue": "resume",
+         "continue with": "resume", "carry on with": "resume"}
+
+
+def route(text: str, runner: Runner) -> tuple[str, str | None]:
+    """(kind, reply). kind "new" (reply None) means: submit it as a task, nothing was steered."""
+    t = normalize(text).replace("’", "'")
+    live = [x for x in runner.active() if not x.cancelled.is_set()]
+    if STATUS.fullmatch(t):
+        return "status", status(live)
+
+    m = FIRST.fullmatch(t)
+    if m:
+        return _steer("priority", m["a"] or m["b"] or m["c"], live, runner)
+    m = NOTE.fullmatch(t)
+    if m:
+        verb = VERB.fullmatch(m["note"])
+        if verb and verb[2] in (None, "it", "that"):  # "task 2: stop"
+            return _steer(KINDS.get(verb[1], verb[1]), m["a"] or m["b"], live, runner)
+        if STATUS.fullmatch(m["note"]):
+            return "status", status(live)
+        note = text.strip().rstrip(".!?")[-len(m["note"]):]  # as you wrote it: normalize() lowercases
+        return _steer("redirect", m["a"] or m["b"], live, runner, note)
+    m = VERB.fullmatch(t)
+    if m:
+        return _steer(KINDS.get(m[1], m[1]), m[2] or "it", live, runner)
+    return "new", None
+
+
+def _steer(kind: str, ref: str, live: list[Task], runner: Runner, note: str = "") -> tuple[str, str | None]:
+    # "resume it" can only mean a paused task, "pause it" only one that isn't
+    fits = [t for t in live if kind not in ("pause", "resume") or _paused(t) == (kind == "resume")]
+    if re.fullmatch(ALL, ref):
+        if not live:
+            return kind, "Nothing running right now."
+        return kind, _act(kind, fits, runner, note)
+
+    number = re.fullmatch(r"(?:(?:the )?task (?:number )?)?#?(\d+|[a-z]+)", ref)
+    task_id = number and (int(number[1]) if number[1].isdecimal() else "task " in ref and NUMBERS.get(number[1]))
+    if task_id:
+        found = [t for t in live if t.id == task_id]
+        if not found:
+            return kind, f"Task {task_id} isn't running. {status(live)}" if live else f"Task {task_id} isn't running."
+        return kind, _act(kind, found, runner, note)
+
+    if ref in ("it", "that", "this"):
+        if not live:  # "stop" also silences the voice, so it never needs the AI
+            return (kind, "Nothing running right now.") if kind == "cancel" else ("new", None)
+        found = fits or live
+    else:
+        named = re.fullmatch(NAMED, ref) or ref.startswith("task ")
+        # "stop the download" may name a task; "cancel my meeting" and "pause the music" are requests
+        if not live or not (named or (ref.startswith("the ") and not MEDIA.search(ref))):
+            return "new", None
+        found = [t for t in fits if _matches(ref, t)] or [t for t in live if _matches(ref, t)]
+        if not found and not named:
+            return "new", None
+    if len(found) != 1:
+        return "ask", (f"Which task do you mean? {'; '.join(_label(t) for t in found or live)}. "
+                       "Say its number, like \"cancel task 2\".")
+    return kind, _act(kind, found, runner, note)
+
+
+def _act(kind: str, found: list[Task], runner: Runner, note: str) -> str:
+    if kind == "priority":
+        t = found[0]
+        if t.started:
+            return f"Already on it: {_label(t)}."
+        runner.prioritise(t.id, max(x.priority for x in runner.active()) + 1)
+        return f"I'll do this one next: {_label(t)}."
+    if kind == "redirect":
+        t = found[0]
+        return f"Okay, changing {_label(t)}." if runner.redirect(t.id, note) else f"Task {t.id} isn't running."
+    done = [t for t in found if not (kind == "pause" and _paused(t)) and getattr(runner, kind)(t.id)]
+    if not done:
+        return {"pause": "That's already paused.", "resume": "That isn't paused."}.get(kind, "That isn't running.")
+    word = {"cancel": "Cancelled", "pause": "Paused", "resume": "Carrying on with"}[kind]
+    return f"{word} {'; '.join(_label(t) for t in done)}."
+
+
+def status(live: list[Task]) -> str:
+    """The task table in one or two spoken sentences."""
+    groups: dict[str, list[str]] = {"Working on": [], "Needs your OK": [], "Paused": [], "Queued": []}
+    for t in live:
+        name = ("Needs your OK" if t.status == "waiting" else "Paused" if _paused(t)
+                else "Queued" if t.status == "queued" else "Working on")
+        groups[name].append(_label(t))
+    return " ".join(f"{name}{'' if name == 'Working on' else ':'} {'; '.join(items)}."
+                    for name, items in groups.items() if items) or "Nothing running right now."
+
+
+def _paused(t: Task) -> bool:
+    return not t.resume.is_set()  # a running task keeps its status until its next step
+
+
+def _label(t: Task) -> str:
+    return f"task {t.id}, {textwrap.shorten(t.text, 50, placeholder='…').rstrip('.!?')}"
+
+
+def _words(text: str) -> list[str]:
+    text = re.sub(r"\be-?mail", "mail", text.lower())
+    return [w.rstrip("s") for w in re.findall(r"\w+", text)]
+
+
+def _matches(ref: str, task: Task) -> bool:
+    """Every word of "the mail summary one" is in the task's request ("doc" also finds "document")."""
+    wanted = [w for w in _words(ref) if w not in ("the", "one", "task", "about", "with", "my", "a")]
+    have = _words(task.text)
+    return bool(wanted) and all(any(h == w or min(len(h), len(w)) >= 3 and (h.startswith(w) or w.startswith(h))
+                                    for h in have) for w in wanted)

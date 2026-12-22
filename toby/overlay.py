@@ -34,7 +34,7 @@ import tkinter as tk
 import tkinter.font as tkfont
 from ctypes import wintypes
 
-from . import bug, config, ears, knowledge, memory, semantic, tasks, tools
+from . import bug, config, ears, knowledge, memory, orchestrator, semantic, tasks, tools
 from .core import Assistant, greeting
 from .voice import Voice
 from .widgets import Chip, InputBox
@@ -573,10 +573,10 @@ class Overlay:
         return "break"
 
     def _on_enter(self, _ev=None) -> str:
-        if self.pending_confirm:
+        text = self.entry.get().strip()
+        if self.pending_confirm and not text:  # typed words ("cancel task 1") are never an Allow
             self._answer_confirm(True)
             return "break"
-        text = self.entry.get().strip()
         if not text:
             return "break"
         self.entry.delete(0, "end")
@@ -854,6 +854,10 @@ class Overlay:
             self._line(text, DIM, icon="›", icon_color=ACCENT)
         if self.voice:
             self.voice.stop()
+        _, steered = orchestrator.route(text, self.runner)
+        if steered is not None:  # about a task that's already going: answered here, no new task
+            self._on_reply(steered, True)
+            return
         self._set_bug("thinking")
         self.runner.submit(text, spoken)
         # the thread gets only the inbox, never self: Tk dies if a background thread drops the last reference to a window
@@ -903,6 +907,10 @@ class Overlay:
     def confirm(self, question: str) -> bool:
         task = tasks.current()
         tool, args = (task.asking if task and task.asking else ("", {}))
+
+        def steered() -> bool:  # cancelled or redirected: the question no longer stands
+            return bool(task and (task.cancelled.is_set() or task.inbox))
+
         entry = {"asked": time.time(), "question": question, "tool": tool, "args": args,
                  "task": task.text if task else "", "shown": False}
         self.confirm_waiting.append(entry)
@@ -912,9 +920,12 @@ class Overlay:
                     task.status = "waiting"
                 entry["shown"] = True
                 done, box = threading.Event(), {"ok": entry.get("early", False)}
-                if "early" not in entry:  # answered from the queue before its turn: no need to ask
+                if "early" not in entry and not steered():  # answered from the queue before its turn: no need to ask
                     self._post("confirm", question, done, box)
-                    done.wait()
+                    while not done.wait(0.1):
+                        if steered():
+                            self._post("withdraw", done)
+                            done.wait()
                 if task:
                     task.status = "running"
                     task.asking = None
@@ -993,6 +1004,10 @@ class Overlay:
         self.speak("I need your go-ahead for that.")
         self._resize()
         self._focus()
+
+    def _on_withdraw(self, done: threading.Event) -> None:
+        if self.pending_confirm and self.pending_confirm[0] is done:
+            self._answer_confirm(False)
 
     def answer_entry(self, entry: dict, ok: bool) -> None:
         """Approve or deny any request in the queue, not only the one on screen."""

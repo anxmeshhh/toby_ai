@@ -1,0 +1,295 @@
+"""The orchestrator: which messages steer a running task, which are new, and never guessing."""
+
+import json
+import threading
+import time
+from types import SimpleNamespace
+
+import pytest
+from test_overlay import ov, submit, texts, wait_until  # noqa: F401  (ov is a fixture)
+
+from toby import tasks, tools
+from toby.orchestrator import route
+
+
+@pytest.fixture
+def runner():
+    """1 mail and 2 notes running, 3 weather queued. Their work waits until the test ends."""
+    gate = threading.Event()
+    r = tasks.Runner(lambda text: (gate.wait(5), ("ok", True))[1], lambda t: None)
+    tasks_max, tasks.MAX_PARALLEL = tasks.MAX_PARALLEL, 2
+    for text in ("Read my mail and reply to them", "Write a document about foxes", "check the weather"):
+        r.submit(text)
+    yield r
+    tasks.MAX_PARALLEL = tasks_max
+    for t in r.tasks:
+        t.resume.set()
+    gate.set()
+
+
+@pytest.fixture
+def idle():
+    return tasks.Runner(lambda text: ("ok", True), lambda t: None)
+
+
+@pytest.mark.parametrize("text", ["what are you working on?", "Hey Toby, what are you doing right now", "status",
+                                  "what's running", "What’s running?", "show my tasks", "task 2: status"])
+def test_status_comes_from_the_task_table(runner, text):
+    runner.tasks[1].status = "waiting"
+    assert route(text, runner) == ("status", "Working on task 1, Read my mail and reply to them. "
+                                   "Needs your OK: task 2, Write a document about foxes. "
+                                   "Queued: task 3, check the weather.")
+
+
+def test_status_when_idle_paused_and_cancelled(runner, idle):
+    assert route("what are you working on", idle) == ("status", "Nothing running right now.")
+    runner.pause(1)
+    runner.cancel(2)  # still winding down, but no longer something Toby is working on
+    assert route("status", runner)[1] == ("Paused: task 1, Read my mail and reply to them. "
+                                          "Queued: task 3, check the weather.")
+
+
+@pytest.mark.parametrize("text, task_id", [
+    ("cancel task 2", 2), ("stop 2", 2), ("Stop #2.", 2), ("cancel task two please", 2), ("cancel the mail one", 1),
+    ("stop the email task", 1), ("abort the one about foxes", 2), ("cancel the doc one", 2), ("stop the weather", 3)])
+def test_cancel(runner, text, task_id):
+    kind, reply = route(text, runner)
+    assert kind == "cancel" and reply.startswith(f"Cancelled task {task_id},")
+    assert [t.id for t in runner.tasks if t.cancelled.is_set()] == [task_id]
+
+
+def test_stop_everything(runner, idle):
+    assert route("stop everything", runner)[0] == "cancel"
+    assert all(t.cancelled.is_set() for t in runner.tasks)
+    assert route("cancel all tasks", idle) == ("cancel", "Nothing running right now.")
+
+
+def test_pause_and_resume(runner):
+    assert route("pause task 3", runner)[1].startswith("Paused task 3")
+    assert runner.get(3).status == "paused"
+    assert route("hold the mail one", runner)[1].startswith("Paused task 1")
+    assert route("pause 1", runner)[1] == "That's already paused."
+    assert route("continue the mail one", runner)[1].startswith("Carrying on with task 1")
+    assert route("resume", runner)[1].startswith("Carrying on with task 3")  # the only paused one
+    assert route("resume 2", runner)[1] == "That isn't paused."
+
+
+@pytest.mark.parametrize("text, note", [
+    ("task 1: don't answer them, just summarise for Sam.", "don't answer them, just summarise for Sam"),
+    ("for the mail one, don't reply to Sam", "don't reply to Sam"),
+    ("Task one don't answer them", "don't answer them")])
+def test_redirect_keeps_the_note_as_written(runner, text, note):
+    kind, reply = route(text, runner)
+    assert kind == "redirect" and "task 1" in reply
+    assert runner.get(1).inbox == [note]
+
+
+def test_a_command_as_the_note_is_the_command(runner):
+    assert route("task 2: stop", runner)[0] == "cancel"
+    assert runner.get(2).cancelled.is_set() and not runner.get(2).inbox
+
+
+def test_priority(runner):
+    runner.submit("find my resume")
+    for text, task_id in (("task 4 is urgent", 4), ("do task 3 first", 3), ("do the resume one first", 4)):
+        assert route(text, runner)[0] == "priority"
+        assert max(runner.tasks, key=lambda t: t.priority).id == task_id
+    assert route("do task 1 first", runner)[1].startswith("Already on it")
+
+
+@pytest.mark.parametrize("text", ["cancel it", "stop", "cancel the banana one", "the holiday one: skip it",
+                                  "pause the last one"])
+def test_unclear_asks_and_changes_nothing(runner, text):
+    kind, reply = route(text, runner)
+    assert kind == "ask" and all(f"task {i}," in reply for i in (1, 2, 3))
+    assert not any(t.cancelled.is_set() or t.inbox or not t.resume.is_set() for t in runner.tasks)
+
+
+def test_two_matches_ask_between_those_two(runner):
+    runner.submit("delete old mail")
+    kind, reply = route("cancel the mail one", runner)
+    assert kind == "ask" and "task 1," in reply and "task 4," in reply and "task 2," not in reply
+
+
+def test_finished_or_unknown_numbers(runner, idle):
+    done = idle.submit("a")
+    while done.active:
+        time.sleep(0.01)
+    assert route("cancel task 1", idle) == ("cancel", "Task 1 isn't running.")
+    assert route("task 9: use blue", runner)[1].startswith("Task 9 isn't running.")
+
+
+@pytest.mark.parametrize("text", [
+    "open spotify", "hello", "what's up", "pause the music", "resume the song", "stop the timer", "hold on",
+    "cancel my mail subscription", "continue the story", "do my homework first", "stop 5 alarms",
+    "summarise today's mail into a doc", "how's my battery", "remember that task lists help me", "system status"])
+def test_everything_else_is_a_new_task(runner, idle, text):
+    assert route(text, runner) == ("new", None)
+    assert route(text, idle) == ("new", None)
+
+
+# ---- through the bar ------------------------------------------------------------------
+
+
+@pytest.fixture
+def busy(ov, monkeypatch):  # noqa: F811
+    """The bar with one task running until its gate opens; the AI must not be called again."""
+    gate, calls = threading.Event(), []
+
+    def ask(text):
+        calls.append(text)
+        gate.wait(5)
+        return "All done."
+
+    monkeypatch.setattr(ov.assistant.brain, "ask", ask)
+    submit(ov, "read my mail")
+    assert wait_until(ov, lambda: calls)
+    ov.calls = calls
+    yield ov
+    gate.set()
+
+
+def test_steering_through_the_bar_makes_no_task_and_no_ai_call(busy):
+    stopped = []
+    busy.voice = type("V", (), {"stop": lambda self: stopped.append(1)})()
+    submit(busy, "what are you working on?")
+    assert wait_until(busy, lambda: busy.typing is None)
+    assert "Working on task 1, read my mail." in texts(busy) and busy.spoken == ["Working on task 1, read my mail."]
+    busy._on_heard("Cancel task 1.")  # by voice
+    assert busy.runner.tasks[0].cancelled.is_set() and stopped == [1, 1]
+    assert len(busy.runner.tasks) == 1 and busy.calls == ["read my mail"]
+
+
+@pytest.mark.parametrize("words, told", [("cancel task 1", "cancelled"), ("task 1: skip that", "skip that")])
+def test_steering_a_task_that_is_asking_never_allows_it(ov, monkeypatch, words, told):  # noqa: F811
+    ran, heard = [], []
+    monkeypatch.setitem(tools.TOOLS["run_command"], "fn", lambda command: ran.append(command))
+
+    def ask(text):
+        heard.append(ov.assistant.run_tool("run_command", {"command": "dir"}))
+        return "ok"
+
+    monkeypatch.setattr(ov.assistant.brain, "ask", ask)
+    submit(ov, "list my files")
+    assert wait_until(ov, lambda: ov.pending_confirm)
+    submit(ov, words)  # the Enter key also means Allow, but not when you typed something
+    assert wait_until(ov, lambda: heard and not ov.pending_confirm)
+    assert not ran and told in heard[0]
+
+
+def test_stop_cuts_speech_even_when_something_new_is_said_at_once(monkeypatch):
+    import comtypes.client
+
+    from toby.voice import SVSF_PURGE, Voice
+
+    said, purged, speaking = [], [], threading.Event()
+
+    class Speech:
+        Rate = 0
+        Voice = type("T", (), {"GetDescription": lambda self: "Fake"})()
+
+        def GetVoices(self):
+            return type("Tokens", (), {"Count": 0})()
+
+        def Speak(self, text, flags):
+            if flags & SVSF_PURGE:
+                purged.append(said[-1])
+            else:
+                said.append(text)
+                speaking.set()
+
+        def WaitUntilDone(self, ms):
+            time.sleep(0.01)
+            return said[-1] != "long story"  # never finishes by itself
+
+    monkeypatch.setattr(comtypes.client, "CreateObject", lambda name: Speech())
+    v = Voice()
+    v.say("long story")
+    assert speaking.wait(3)
+    v.say("queued")
+    v.stop()
+    v.say("Cancelled.")
+    v.wait()
+    v.close()
+    assert said == ["long story", "Cancelled."] and purged == ["long story"]
+
+
+# ---- the plan's example, end to end: real brain loop, scripted AI, fake tools ---------
+
+
+def test_the_mail_example(ov, monkeypatch, pc):  # noqa: F811
+    done, sent, together = [], [], threading.Barrier(3)  # B's and C's tools meet the test here, while A runs
+    fetched, change_made = threading.Event(), threading.Event()
+    monkeypatch.setattr(tools, "TOOLS", dict(tools.TOOLS))  # the stand-ins below vanish after the test
+
+    @tools.tool("Read mail")
+    def fake_read_mail():
+        done.append("read")
+        return "Sam: lunch? Ann: invoice?"
+
+    @tools.tool("Reply to a mail", {"to": {"type": "string"}}, ["to"])
+    def fake_reply(to):
+        sent.append(to)
+        return "sent"
+
+    @tools.tool("Write a doc", {"text": {"type": "string"}}, ["text"])
+    def fake_make_doc(text):
+        together.wait(5)
+        done.append("doc")
+        return "saved"
+
+    @tools.tool("Open VS Code", {"path": {"type": "string"}}, ["path"])
+    def fake_vscode(path):
+        together.wait(5)
+        done.append(f"code {path}")
+        return "opened"
+
+    def say(content="", *calls):
+        return SimpleNamespace(content=content, tool_calls=[
+            SimpleNamespace(id=f"c{i}", function=SimpleNamespace(name=name, arguments=json.dumps(args)))
+            for i, (name, args) in enumerate(calls)])
+
+    asked, told = [], []
+
+    def complete(convo):
+        start = max(i for i, m in enumerate(convo) if m["role"] == "user")
+        request, results = convo[start]["content"], [m["content"] for m in convo[start:] if m["role"] == "tool"]
+        asked.append(request)
+        if request == A:
+            if not results:
+                return say("", ("fake_read_mail", {}))
+            if len(results) == 1:
+                fetched.set()
+                change_made.wait(5)  # the AI is still thinking when you change your mind
+                return say("", ("fake_reply", {"to": "Sam"}), ("fake_reply", {"to": "Ann"}))
+            told.extend(results)
+            return say("I kept both mails and answered nobody.")
+        if not results:
+            return say("", ("fake_make_doc", {"text": "summary"}) if request == B else ("fake_vscode", {"path": "xyz"}))
+        return say("Summary saved." if request == B else "VS Code is open.")
+
+    A, B, C = ("read my mail and reply to them", "summarise today's mail into a doc on my Desktop",
+               "open VS Code at xyz")
+    ov.assistant.brain.client = object()
+    monkeypatch.setattr(ov.assistant.brain, "_complete", complete)
+
+    submit(ov, A)
+    assert wait_until(ov, fetched.is_set)
+    submit(ov, "task 1: don't answer them, just keep what you fetched")
+    submit(ov, B)
+    submit(ov, C)
+    assert wait_until(ov, lambda: together.n_waiting == 2)  # B and C are both mid-step, and A is still going
+    before = list(asked)
+    submit(ov, "what are you working on?")
+    assert ov.spoken[-1] == f"Working on task 1, {A}; task 2, {B}; task 3, {C}."
+    assert asked == before and len(ov.runner.tasks) == 3  # no AI call, no extra task
+    together.wait(5)
+    change_made.set()
+
+    assert wait_until(ov, lambda: not ov.runner.active())
+    a, b, c = ov.runner.tasks
+    assert sent == []  # not one of the replies went out
+    assert "Sam: lunch?" in told[0] and "don't answer them, just keep what you fetched" in told[1]
+    assert a.reply == "I kept both mails and answered nobody."
+    assert (b.reply, c.reply) == ("Summary saved.", "VS Code is open.")
+    assert sorted(done) == ["code xyz", "doc", "read"] and not pc.launched
