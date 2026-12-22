@@ -15,7 +15,7 @@ from urllib.request import Request, urlopen
 
 import psutil
 
-from . import config, tasks, tools
+from . import buddy, config, tasks, tools
 from .tools import ToolError
 
 PARTIAL = (".crdownload", ".part", ".partial", ".opdownload", ".download")  # browsers' unfinished downloads
@@ -250,6 +250,5 @@ def watch(action: str, kind: str = "file", target: str = "", below: float | None
     def unless_off():
         return None if tools.permission("watch", config.load()) == "off" else check()
 
-    # buddy: route through buddy.notify(asked=True) once B1 is merged
-    tasks.watches.add(what, unless_off, every, lambda said: tools.notify(said))
+    tasks.watches.add(what, unless_off, every, lambda said: buddy.notify(said, "watch", asked=True))
     return f"watching {what}. I'll say it once when it happens (only while Toby is running)"

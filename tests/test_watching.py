@@ -10,7 +10,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from toby import config, connectors, tasks, tools, watching
+from toby import buddy, config, connectors, tasks, tools, watching, winapi
 from toby.connectors import gmail, google
 
 
@@ -31,10 +31,11 @@ def clock():
 
 
 @pytest.fixture
-def said(monkeypatch):
+def said():
     out = []
-    monkeypatch.setattr(tools, "notify", out.append)
-    return out
+    buddy.start(lambda m: out.append(m.text))
+    yield out
+    buddy.start(None)
 
 
 @pytest.fixture
@@ -303,3 +304,16 @@ def test_turned_off_in_permissions_means_it_stops_looking(folder, clock, said):
 def test_the_ai_can_start_one_without_asking(folder, assistant, events):
     assert "watching a.mp4" in assistant.run_tool("watch", {"action": "start", "kind": "file", "target": "a.mp4"})
     assert "confirm" not in events.kinds()
+
+
+def test_the_news_waits_while_you_share_your_screen(clock, said, folder, monkeypatch):
+    monkeypatch.setattr(winapi, "window_names", lambda: [("meet.google.com is sharing your screen.", "")])
+    (folder / "big.zip.crdownload").write_text("")
+    watching.watch("start", "file")
+    (folder / "big.zip.crdownload").rename(folder / "big.zip")
+    for _ in range(4):
+        clock.pass_time(60)
+    assert said == []
+    monkeypatch.setattr(winapi, "window_names", lambda: [])
+    buddy.pump()
+    assert len(said) == 1 and "big.zip" in said[0]
