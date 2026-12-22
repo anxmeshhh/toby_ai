@@ -48,11 +48,12 @@ def remember(fact: str) -> bool:
     return True
 
 
-def forget(about: str) -> list[str]:
-    """Remove every fact that mentions `about`. Returns what was removed."""
-    about = about.strip(" .").lower()
+def forget(about: str, exact: bool = False) -> list[str]:
+    """Remove every fact that mentions `about` (exact: only that very fact). Returns what was removed."""
+    about = " ".join(about.split()).strip(" .").lower()
     items = facts()
-    gone = [f["fact"] for f in items if about and about in f["fact"].lower()]
+    gone = [f["fact"] for f in items
+            if about and (about == f["fact"].lower() if exact else about in f["fact"].lower())]
     if gone:
         _save([f for f in items if f["fact"] not in gone])
         if semantic.available():

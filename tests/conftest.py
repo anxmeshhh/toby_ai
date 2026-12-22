@@ -45,7 +45,7 @@ class FakeKeyring(KeyringBackend):
 
 keyring.set_keyring(FakeKeyring())
 
-from toby import config, connectors, leaving, tasks, tools, watching, winapi  # noqa: E402  (must come after TOBY_HOME and the keyring are set)
+from toby import buddy, config, connectors, leaving, tasks, tools, watching, winapi  # noqa: E402  (must come after TOBY_HOME and the keyring are set)
 from toby.connectors import google, oauth  # noqa: E402
 
 FAKE_APPS = [
@@ -91,6 +91,10 @@ def pc(monkeypatch):
     monkeypatch.setattr(winapi, "user32", None)  # no test can reach the real windows or clipboard
     monkeypatch.setattr(winapi, "kernel32", None)
     monkeypatch.setattr(leaving, "_folder", lambda: config.HOME)  # not the real Downloads folder
+    monkeypatch.setattr(winapi, "front_window", lambda: None)  # nobody at the keyboard, nothing open
+    monkeypatch.setattr(winapi, "idle_seconds", lambda: 999.0)
+    monkeypatch.setattr(winapi, "window_names", lambda: [])
+    buddy.start(None)
     return log
 
 

@@ -58,6 +58,7 @@ def test_one_question_for_the_whole_job(did, task, assistant, events):
     q = asked(events)[0]
     assert "these 3 steps: 1) searching for 'notes'; 2) creating 'Summary' on your Desktop (text decided later); " \
            "3) send an email to sam@x.com" in q
+    assert q.count("(can't be undone)") == 1  # the mail; the document can be put back
     assert [s.status for s in task.plan.steps] == ["done"] * 3
 
 

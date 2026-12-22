@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import datetime as dt
 
-from .. import tools
+from .. import buddy, tools
 from . import Connector, google, spec
 from .links import span, when
 
@@ -87,7 +87,9 @@ def calendar_add(title: str, start: str, end: str = "", location: str = "", deta
     event = {"summary": title, "location": location, "description": details}
     for key, t in (("start", a), ("end", b)):
         event[key] = {"date": f"{t:%Y-%m-%d}"} if all_day else {"dateTime": t.astimezone().isoformat()}
-    google.api("calendar", "POST", API, body={k: v for k, v in event.items() if v})
+    made = google.api("calendar", "POST", API, body={k: v for k, v in event.items() if v})
+    if made.get("id"):
+        buddy.can_undo(lambda: google.api("calendar", "DELETE", f"{API}/{made['id']}"))
     return f"added '{title}' on {_label(start, end)}"
 
 

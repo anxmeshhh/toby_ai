@@ -13,7 +13,7 @@ import itertools
 import json
 from dataclasses import dataclass, field
 
-from . import tools
+from . import buddy, tools
 
 MOST = 10  # steps; a longer list can't really be read before saying yes
 _ids = itertools.count(1)
@@ -105,8 +105,17 @@ def asking(plan: Plan, cfg: dict) -> int:
     return sum(tools.needs_ok(s.tool, s.args, cfg) for s in plan.steps)
 
 
+FINAL = " (can't be undone)"
+
+
+def final(name: str, args: dict) -> bool:
+    """A step with no way back, so the question should say so."""
+    return tools.risk_of(name, args) == "sensitive" and name not in buddy.CAN_UNDO
+
+
 def question(plan: Plan) -> str:
-    listed = "; ".join(f"{n}) {s.what}" for n, s in enumerate(plan.steps, 1))
+    listed = "; ".join(f"{n}) {s.what}{FINAL if final(s.tool, s.args) else ''}"
+                       for n, s in enumerate(plan.steps, 1))
     return f"Toby wants to: do these {len(plan.steps)} steps: {listed}. Allow?"
 
 

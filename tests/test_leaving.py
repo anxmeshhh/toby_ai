@@ -74,14 +74,14 @@ def test_shutdown_asks_once_with_the_news(pc_state, assistant, events, pc):
     events.allow = False
     assert "declined" in assistant.run_tool("power", {"action": "shutdown"}) and pc.popen == []
     asked = [e[1] for e in events.log if e[0] == "confirm"]
-    assert asked == ["Toby wants to: shutdown. Before you go: notes.txt looks unsaved. Still shut down?"]
+    assert asked == ["Toby wants to: shutdown. I can't undo this. Before you go: notes.txt looks unsaved. Still shut down?"]
 
 
 @pytest.mark.parametrize("action, unsaved", [("shutdown", False), ("sleep", True)])
 def test_the_usual_question_when_nothing_is_lost(pc_state, assistant, events, action, unsaved):
     pc_state.windows = [window("*notes.txt - Notepad")] if unsaved else []
     assistant.run_tool("power", {"action": action})
-    assert ("confirm", f"Toby wants to: {action}. Allow?") in events.log
+    assert ("confirm", f"Toby wants to: {action}. I can't undo this. Allow?") in events.log
 
 
 @pytest.mark.parametrize("said", ["good night", "Goodnight Toby!", "hey toby, good night"])
