@@ -1074,7 +1074,24 @@ class Overlay:
                 self._set_bug("idle")
             return
         self._on_reply(task.reply, task.ok)
+        self._offer_tip(task)
         self._buddy_break()
+
+    def _offer_tip(self, task: tasks.Task) -> None:
+        """You did something the long way: mention the trick (buddy.tip keeps it to one a day)."""
+        others = self.runner.active()
+        name, _, result = self.results[-1] if self.results else ("", {}, "")
+        typed = [t for t in self.runner.tasks if not t.spoken]
+        if others:
+            buddy.tip("steer", "By the way, you can steer me while I work: ask \"what are you working on?\", "
+                               f"or say \"cancel task {others[0].id}\".")
+        elif name == "find_files" and result.startswith("no files") and self.result_times[-1] > task.started \
+                and semantic.available() and len(semantic.index("documents")):
+            buddy.tip("search", "Can't remember a file's name? Tell me what it's about, like "
+                                "\"find my notes about taxes\".")
+        elif len(typed) >= 5 and self.cfg.get("voice_input", True) and self.hotkey_label \
+                and not config.usage_today().get("audio_seconds"):
+            buddy.tip("voice", f"By the way, you can hold {self.hotkey_label} and just talk to me.")
 
     def _on_reply(self, reply: str, ok: bool) -> None:
         still = len(self.runner.active())

@@ -1,12 +1,14 @@
 """When Toby may speak up unasked. The windows and the keyboard are fakes (see conftest)."""
 
 import datetime as dt
+import json
 from types import SimpleNamespace
 
 import pytest
 from test_overlay import hud_ov, ov, stub_window_manager, texts  # noqa: F401  (ov and hud_ov are fixtures)
 
 from toby import buddy, config, winapi
+from toby.tasks import Task
 
 
 @pytest.fixture
@@ -235,3 +237,56 @@ def test_nudge_buttons_in_the_control_room(hud_ov, monkeypatch, mini):  # noqa: 
     h._strip_click("NEVER")  # already answered: nothing happens
     h._frame()
     assert not h.c.find_withtag("strip_NEVER") and hud_ov.cfg["nudge_never"] == []
+
+
+# ---- tips -------------------------------------------------------------------------------
+
+def test_one_tip_a_day_and_each_only_once(bar, desk):
+    desk.use("notepad.exe")
+    assert not buddy.tip("voice", "talk") and not buddy.tip("search", "find")  # one is already waiting
+    desk.idle = 9
+    buddy.pump()
+    assert bar.texts() == ["talk"] and buddy.nudges_today() == 1
+    buddy.answer(buddy.current(), never=False)
+
+    def next_day(n):
+        state = json.loads(buddy.STATE_FILE.read_text("utf-8"))
+        state["date"] = f"2000-01-{n:02d}"
+        state["tips"] = dict.fromkeys(state["tips"], state["date"])
+        buddy.STATE_FILE.write_text(json.dumps(state), "utf-8")
+
+    assert not buddy.tip("search", "find")  # enough for today
+    next_day(1)
+    assert not buddy.tip("voice", "talk")  # you know that one
+    assert buddy.tip("search", "find")
+    buddy.answer(buddy.current(), never=True)
+    next_day(2)
+    assert not buddy.tip("steer", "steer")  # Never means no more tips
+
+
+def test_a_tip_that_was_never_shown_can_come_back(bar, desk):
+    desk.use("game.exe", full_screen=True)
+    buddy.tip("voice", "talk")
+    buddy.goodbye()
+    desk.front = None
+    assert buddy.tip("voice", "talk")
+
+
+def test_tips_come_at_the_right_moment(ov, monkeypatch):  # noqa: F811
+    offered = []
+    monkeypatch.setattr(buddy, "tip", lambda key, text: offered.append(key))
+    first = Task(1, "find my resume", status="done", started=1.0)
+    ov.runner.tasks = [first]
+    ov._offer_tip(first)
+    assert offered == []
+    ov._on_result("find_files", {"name": "resume"}, "no files matching 'resume'")
+    ov._offer_tip(first)
+    assert offered == []  # the documents were never indexed, so it wouldn't work
+    monkeypatch.setattr("toby.semantic.index", lambda name: ["a page"])
+    ov._offer_tip(first)
+    ov._on_result("open_app", {"name": "word"}, "opened")
+    ov.runner.tasks = [Task(i, "x", status="done", started=1.0) for i in range(5)]
+    ov._offer_tip(first)
+    ov.runner.tasks[0].status = "running"
+    ov._offer_tip(first)
+    assert offered == ["search", "voice", "steer"]

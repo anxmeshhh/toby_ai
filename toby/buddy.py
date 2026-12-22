@@ -5,6 +5,7 @@
     buddy.notify(text, kind) the one way Toby speaks up unasked. Held while you're busy, and
                              shown at the next natural break: you pause, switch apps, a task
                              finishes, or you say goodbye
+    buddy.tip(key, text)     teach one trick: at most one a day, each only once ever
 
 Suggestions (asked=False) also cost from a small daily budget, and each has two answers:
 Not now (that kind stays quiet today) and Never (that kind is off for good, see /settings).
@@ -23,7 +24,7 @@ from dataclasses import dataclass
 
 from . import config, winapi
 
-STATE_FILE = config.HOME / "buddy.json"  # today's count and Not nows
+STATE_FILE = config.HOME / "buddy.json"  # today's count and Not nows; tips given
 NUDGE_SECONDS = 60  # an unanswered suggestion makes room for the next one after this long
 TYPING_SECONDS = 4  # no key or mouse for this long counts as a pause
 # Apps you write in. Anywhere else, moving the mouse or scrolling doesn't count as busy.
@@ -47,6 +48,7 @@ class Message:
     text: str
     kind: str
     asked: bool
+    tip: str = ""  # the key of a tip
     shown: float = 0.0
 
 
@@ -147,6 +149,8 @@ def _deliver(message: Message) -> None:
     if not message.asked:
         state = _state()
         state["nudges"] += 1
+        if message.tip:
+            state.setdefault("tips", {})[message.tip] = state["date"]
         _save(state)
         _nudge = message
     _show(message)
@@ -160,7 +164,20 @@ def notify(text: str, kind: str, *, asked: bool = False, urgent: bool = False) -
     kind: what it's about ("mail", "tip"); a newer unasked message replaces a held one of its kind.
     asked: you asked for this one (a watch you set), so it's free and can't be turned off here.
     urgent: don't wait (a timer going off)."""
-    message = Message(text, kind, asked)
+    return _speak(Message(text, kind, asked), urgent)
+
+
+def tip(key: str, text: str) -> bool:
+    """Teach one trick, when the caller sees it would help right now. True if it was shown now."""
+    with _lock:
+        given = _state().get("tips", {})
+        if key in given or dt.date.today().isoformat() in given.values() or any(m.tip for m in _held):
+            return False
+        return _speak(Message(text, "tips", False, tip=key))
+
+
+def _speak(message: Message, urgent: bool = False) -> bool:
+    asked, kind = message.asked, message.kind
     with _lock:
         if not asked and not _welcome(kind):
             return False
