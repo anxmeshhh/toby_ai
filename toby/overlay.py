@@ -141,6 +141,7 @@ class Overlay:
         self.history: list[str] = []
         self.history_pos = 0
         self.settings_open = False
+        self.nudge_row: tk.Frame | None = None  # the Not now / Never buttons in the feed
         self._voices: list[str] | None = None
         self.recorder = ears.Recorder()
         self.results: list[tuple[str, dict, str]] = []  # finished tool calls, read by the HUD
@@ -705,6 +706,18 @@ class Overlay:
         value(r, "Toby closes apps and edits files on its own" if auto else
               "Toby asks before closing apps or editing files", FAINT)
 
+        r = row("Suggestions")
+        budget, never = cfg.get("nudge_budget", 3), cfg.get("nudge_never", [])
+        button(r, "–", lambda: self._change_nudges(-1))
+        value(r, str(budget))
+        button(r, "+", lambda: self._change_nudges(1))
+        value(r, f"a day at most · {buddy.nudges_today()} so far today" if budget else
+              "Toby never suggests anything on its own", FAINT)
+        for kind in never:
+            r = row("Never" if kind == never[0] else "")
+            value(r, kind.replace("_", " "))
+            button(r, "Allow again", lambda k=kind: self._allow_nudge(k))
+
         r = row("Hotkey")
         button(r, "‹", lambda: self._cycle_hotkey(-1))
         value(r, self.cfg.get("hotkey", "ctrl+space"))
@@ -798,6 +811,14 @@ class Overlay:
         order = ["corner", "full", "hide"]
         now = self.cfg.get("hud_after_open", "corner")
         self.cfg["hud_after_open"] = order[(order.index(now) + 1) % 3 if now in order else 0]
+        self._save_settings()
+
+    def _change_nudges(self, step: int) -> None:
+        self.cfg["nudge_budget"] = max(0, min(10, self.cfg.get("nudge_budget", 3) + step))
+        self._save_settings()
+
+    def _allow_nudge(self, kind: str) -> None:
+        self.cfg["nudge_never"] = [k for k in self.cfg.get("nudge_never", []) if k != kind]
         self._save_settings()
 
     def _toggle_write_actions(self) -> None:
@@ -1093,6 +1114,25 @@ class Overlay:
         self._line(message.text, FG, icon="◆", icon_color=ACCENT)
         if message.asked:
             self.speak(message.text)
+        else:
+            row = tk.Frame(self.feed, bg=BG)
+            row.pack(fill="x", anchor="w", padx=(self._s(22), 0), pady=(self._s(2), self._s(4)))
+            for label, never in (("Not now", False), ("Never", True)):
+                Chip(row, label, lambda n=never: self._answer_nudge(message, n), bg=BG, fill=SURFACE,
+                     hover=SURFACE_HOVER, fg=DIM, font=(FONT, 10), height=self._s(26),
+                     padx=self._s(12)).pack(side="left", padx=(0, self._s(8)))
+            self.nudge_row = row
+            self._resize()
+        self.activity += 1
+        self._schedule_collapse()
+
+    def _answer_nudge(self, message: buddy.Message, never: bool) -> None:
+        buddy.answer(message, never)
+        if self.nudge_row and self.nudge_row.winfo_exists():
+            for child in self.nudge_row.winfo_children():
+                child.destroy()
+            tk.Label(self.nudge_row, text="Okay, never again. You can change that in /settings." if never else
+                     "Okay, not today.", fg=DIM, bg=BG, font=(FONT, 10, "italic")).pack(side="left")
         self.activity += 1
         self._schedule_collapse()
 
@@ -1401,7 +1441,7 @@ class Overlay:
         self.assistant = Assistant(self.cfg, self)
         tools.notify = self.notify
         inbox = self.inbox  # only the inbox: worker threads must never hold a window
-        buddy.start(lambda message: inbox.put(("buddy", message)))
+        buddy.start(lambda message: inbox.put(("buddy", message)), self.cfg)
         threading.Thread(target=self._start_voice, daemon=True, name="toby-voice-init").start()
         threading.Thread(target=tools.app_index, daemon=True, name="toby-apps").start()
         threading.Thread(target=lambda: (semantic.warm_up(), knowledge.refresh_in_background()), daemon=True,

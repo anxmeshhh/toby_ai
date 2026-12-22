@@ -38,7 +38,7 @@ from tkinter import font as tkfont
 
 import psutil
 
-from . import __version__, config, tasks, tools
+from . import __version__, buddy, config, tasks, tools
 
 BG, GRID, PANEL, LINE = "#05080c", "#0c1820", "#0a1219", "#1d3a48"
 SURFACE = "#0f1e28"  # the running task, the input, highlighted rows
@@ -515,7 +515,8 @@ class Hud:
 
     def _mini_height(self) -> int:
         asking = bool(self.ov and self.ov.pending_confirm)
-        return 70 + 42 * max(1, min(4, len(self._mini_tasks()))) + (64 if asking else 0) + (52 if self.entry else 0)
+        return 70 + 42 * max(1, min(4, len(self._mini_tasks()))) + (64 if asking else 0) + (52 if self.entry else 0) \
+            + (64 if self.strip() else 0)
 
     def _mini_geometry(self) -> None:
         height = self._mini_height()
@@ -976,6 +977,50 @@ class Hud:
                              width=70)
             self._text(18, y + 40, "Enter / Esc", 8, DIM, "w")
 
+        strip = self.strip()
+        if strip:
+            y += 64 if ov.pending_confirm else 0
+            self.c.create_rectangle(8, y - 2, w - 8, y + 54, fill=SURFACE, outline=LINE, tags="live")
+            self._text(18, y + 6, self.fit(strip[0], 10, w - 36), 10, TEXT)
+            self._strip_buttons(strip[1], w - 18, y + 39)
+
+    # ------------------------------------------------------------------ the strip --
+
+    def strip(self) -> tuple[str, list] | None:
+        """What Toby offers right now without being asked: (text, [(button, action)])."""
+        nudge = buddy.current() if self.ov else None
+        if nudge:
+            return nudge.text, [("NOT NOW", lambda: self.ov._answer_nudge(nudge, False)),
+                                ("NEVER", lambda: self.ov._answer_nudge(nudge, True))]
+        return None
+
+    def _strip_click(self, label: str) -> None:
+        strip = self.strip()
+        action = dict(strip[1]).get(label) if strip else None
+        if action:
+            action()
+
+    def _strip_buttons(self, buttons: list, x2: float, y: float) -> float:
+        """Small chamfered buttons, right to left. Returns the left edge."""
+        for label, _ in reversed(buttons):
+            tag, x1 = f"strip_{label}", x2 - self.measure(spaced(label), 7, self.font) - 24
+            self.c.create_polygon(x1, y - 10, x2 - 6, y - 10, x2, y - 4, x2, y + 10, x1 + 6, y + 10, x1, y + 4,
+                                  fill=PANEL, outline=ACCENT, tags=("live", tag))
+            self._text((x1 + x2) / 2, y, spaced(label), 7, TEXT, "center", font=self.font, tag=("live", tag))
+            self._bind_once(tag, lambda label=label: self._strip_click(label))
+            x2 = x1 - 8
+        return x2
+
+    def _draw_strip(self, L: dict, w: int) -> None:
+        """On every page: one line in the gap under the header."""
+        strip = self.strip()
+        if not strip:
+            return
+        x1, x2, y = w * 0.2, w * 0.8, (L["head"] + L["y0"]) / 2
+        self.c.create_rectangle(x1, y - 13, x2, y + 13, fill=SURFACE, outline=LINE, tags="live")
+        left = self._strip_buttons(strip[1], x2 - 8, y)
+        self._text(x1 + 14, y, self.fit(strip[0], 10, left - x1 - 24), 10, TEXT, "w")
+
     def _centered(self, y, parts, size, font=None) -> None:
         """Several differently colored pieces on one line, centered as a whole."""
         x = self.size[0] / 2 - sum(self.measure(text, size, font) for text, _ in parts) / 2
@@ -1000,6 +1045,7 @@ class Hud:
         asking = len(self.ov.confirm_waiting) if self.ov else 0
         if asking and "approvals" in getattr(self, "tab_x", {}):
             self._text(self.tab_x["approvals"] + 6, mid, str(asking), 8, AMBER, "w", font=self.mono)
+        self._draw_strip(L, w)
         if self.page != "overview":
             from . import hud_pages
 

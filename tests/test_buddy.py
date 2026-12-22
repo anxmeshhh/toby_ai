@@ -1,9 +1,12 @@
 """When Toby may speak up unasked. The windows and the keyboard are fakes (see conftest)."""
 
-import pytest
-from test_overlay import ov, texts  # noqa: F401  (ov is a fixture)
+import datetime as dt
+from types import SimpleNamespace
 
-from toby import buddy, winapi
+import pytest
+from test_overlay import hud_ov, ov, stub_window_manager, texts  # noqa: F401  (ov and hud_ov are fixtures)
+
+from toby import buddy, config, winapi
 
 
 @pytest.fixture
@@ -56,7 +59,7 @@ def test_sharing_screen(desk, name, sharing):
 def test_shown_at_once_when_free_and_held_until_you_pause(desk, shown):
     assert buddy.notify("free now", "a") and shown == ["free now"]
     desk.use("notepad.exe")
-    assert not buddy.notify("later", "a")
+    assert not buddy.notify("later", "a", asked=True)
     buddy.pump()
     assert shown == ["free now"]
     desk.idle = 5
@@ -98,6 +101,7 @@ def test_held_messages_you_asked_for_all_arrive_but_suggestions_come_one_at_a_ti
     desk.idle = 9
     buddy.pump()
     assert shown == ["mail 1", "mail 2", "new tip"]
+    buddy.answer(buddy.current(), never=False)
     buddy.pump()
     assert shown[-1] == "disk" and "old tip" not in shown
 
@@ -127,3 +131,107 @@ def test_goodbye_shows_what_was_waiting(ov, desk):  # noqa: F811
     buddy.notify("Ann replied", "mail", asked=True)
     ov.quit("test")
     assert "Ann replied" in texts(ov)
+
+
+# ---- the budget, Not now and Never ------------------------------------------------------
+
+@pytest.fixture
+def bar(cfg):
+    """The bar's settings, and every message shown."""
+    out = []
+    buddy.start(out.append, cfg)
+    return SimpleNamespace(cfg=cfg, shown=out, texts=lambda: [m.text for m in out])
+
+
+def test_budget_counts_only_suggestions_that_were_shown(bar, desk, monkeypatch):
+    monkeypatch.setattr(buddy, "NUDGE_SECONDS", 0)  # don't wait for answers here
+    desk.use("game.exe", full_screen=True)
+    buddy.notify("held", "a")
+    assert buddy.nudges_today() == 0
+    desk.front = None
+    buddy.pump()
+    assert [buddy.notify(str(i), f"k{i}") for i in range(4)] == [True, True, False, False]
+    assert buddy.nudges_today() == 3 and bar.texts() == ["held", "0", "1"]
+    assert buddy.notify("your mail came", "mail", asked=True)  # free, even with the budget spent
+
+    class Tomorrow(dt.date):
+        @classmethod
+        def today(cls):
+            return cls(2999, 1, 1)
+
+    monkeypatch.setattr(buddy.dt, "date", Tomorrow)
+    assert buddy.nudges_today() == 0 and buddy.notify("new day", "a")
+
+
+def test_no_budget_means_no_suggestions(bar):
+    bar.cfg["nudge_budget"] = 0
+    assert not buddy.notify("hi", "a") and not bar.shown
+
+
+def test_held_suggestions_respect_a_budget_spent_meanwhile(bar, desk):
+    bar.cfg["nudge_budget"] = 1
+    desk.use("notepad.exe")
+    buddy.notify("one", "a")
+    buddy.notify("two", "b")
+    desk.idle = 9
+    buddy.pump()
+    buddy.answer(buddy.current(), never=False)
+    buddy.pump()
+    assert bar.texts() == ["one"]
+
+
+def test_one_suggestion_on_screen_at_a_time(bar):
+    assert buddy.notify("one", "a") and not buddy.notify("two", "b")
+    buddy.pump()
+    assert bar.texts() == ["one"]
+    buddy.answer(buddy.current(), never=False)
+    buddy.pump()
+    assert bar.texts() == ["one", "two"]
+
+
+def test_not_now_is_for_today_and_never_is_for_good(bar):
+    buddy.notify("one", "a")
+    buddy.answer(buddy.current(), never=False)
+    assert not buddy.current() and not buddy.notify("again", "a")
+    buddy.notify("two", "b")
+    buddy.answer(buddy.current(), never=True)
+    assert config.load()["nudge_never"] == ["b"] and not buddy.notify("again", "b")
+    buddy.STATE_FILE.unlink()  # a new day
+    assert buddy.notify("again", "a")
+    buddy.answer(buddy.current(), never=False)
+    assert not buddy.notify("again", "b") and buddy.notify("asked", "b", asked=True)
+
+
+def test_nudge_buttons_and_settings_in_the_bar(ov):  # noqa: F811
+    buddy.start(ov._on_buddy, ov.cfg)
+    buddy.notify("By the way", "tips")
+    assert len(ov.nudge_row.winfo_children()) == 2  # Not now, Never
+    ov._answer_nudge(buddy.current(), True)
+    assert not buddy.current() and "never again" in texts(ov) and ov.cfg["nudge_never"] == ["tips"]
+    ov._show_settings()
+    assert "1 so far today" in texts(ov) and "Allow again" in texts(ov)
+    ov._allow_nudge("tips")
+    ov._change_nudges(1)
+    saved = config.load()
+    assert saved["nudge_never"] == [] and saved["nudge_budget"] == 4
+
+
+@pytest.mark.parametrize("mini", [False, True])
+def test_nudge_buttons_in_the_control_room(hud_ov, monkeypatch, mini):  # noqa: F811
+    h = hud_ov.hud
+    stub_window_manager(h, monkeypatch)
+    if mini:
+        h.toggle_mini()
+    plain = h._mini_height()
+    buddy.start(hud_ov._on_buddy, hud_ov.cfg)
+    buddy.notify("By the way", "tips")
+    assert h._mini_height() == plain + 64
+    for page in ("overview", "usage"):
+        h.set_page(page)
+        h._frame()
+        assert "By the way" in [h.c.itemcget(i, "text") for i in h.c.find_withtag("live") if h.c.type(i) == "text"]
+        assert h.c.tag_bind("strip_NOT NOW") and h.c.find_withtag("strip_NEVER")
+    h._strip_click("NOT NOW")
+    h._strip_click("NEVER")  # already answered: nothing happens
+    h._frame()
+    assert not h.c.find_withtag("strip_NEVER") and hud_ov.cfg["nudge_never"] == []

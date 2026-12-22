@@ -10,6 +10,7 @@ Everything lives in %USERPROFILE%\\.toby (outside the repo, so your API key is n
   toby.log     what the on-screen bar did (it has no console to print errors to)
   usage.json   AI tokens used today (Toby stops calling the AI past the daily budget)
   notes.md     notes you ask Toby to take
+  buddy.json   suggestions made today, and the ones you answered Not now
 """
 
 from __future__ import annotations
@@ -49,6 +50,8 @@ DEFAULTS = {
     "hud_after_open": "corner",  # after Toby opens an app/site/file: "corner" (shrink), "full" (stay), "hide"  # what the hotkey opens: "hud" (full screen) or "bar" (small floating bar)
     "write_actions": "ask",  # steps that change something (close an app, edit a file): "ask" first or "auto"
     "permissions": {},  # per skill, over the defaults: {"close_app": "auto"}; "ask", "auto" or "off"
+    "nudge_budget": 3,  # suggestions you didn't ask for, per day; 0 = none
+    "nudge_never": [],  # kinds of suggestion you answered Never
     "voice_input": True,  # hold the hotkey to talk (Groq Whisper)
     "stt_model": "whisper-large-v3-turbo",
     "daily_audio_minutes": 30,  # voice-input limit per day (Groq free tier allows far more)

@@ -6,17 +6,25 @@
                              shown at the next natural break: you pause, switch apps, a task
                              finishes, or you say goodbye
 
+Suggestions (asked=False) also cost from a small daily budget, and each has two answers:
+Not now (that kind stays quiet today) and Never (that kind is off for good, see /settings).
+
 Safe to call from any thread. The bar calls start() once and pump() every second.
 """
 
 from __future__ import annotations
 
+import datetime as dt
+import json
 import re
 import threading
+import time
 from dataclasses import dataclass
 
-from . import winapi
+from . import config, winapi
 
+STATE_FILE = config.HOME / "buddy.json"  # today's count and Not nows
+NUDGE_SECONDS = 60  # an unanswered suggestion makes room for the next one after this long
 TYPING_SECONDS = 4  # no key or mouse for this long counts as a pause
 # Apps you write in. Anywhere else, moving the mouse or scrolling doesn't count as busy.
 TEXT_APPS = {"winword.exe", "excel.exe", "powerpnt.exe", "onenote.exe", "outlook.exe", "olk.exe", "notepad.exe",
@@ -39,20 +47,44 @@ class Message:
     text: str
     kind: str
     asked: bool
+    shown: float = 0.0
 
 
 _lock = threading.RLock()
 _show = None  # the bar's function that puts a Message on screen
 _held: list[Message] = []
 _front = 0  # the front window at the last look, to notice you switching apps
+_nudge: Message | None = None  # the suggestion on screen
+_cfg: dict | None = None  # the bar's settings; None = read them from disk
 
 
-def start(show) -> None:
+def start(show, cfg: dict | None = None) -> None:
     """The bar is up: from now on show(message) puts one on screen. It must return at once."""
-    global _show
+    global _show, _cfg, _nudge
     with _lock:
-        _show = show
+        _show, _cfg, _nudge = show, cfg, None
         _held.clear()
+
+
+def _settings() -> dict:
+    return config.load() if _cfg is None else _cfg
+
+
+def _state() -> dict:
+    """What happened so far, with the daily parts reset on a new day."""
+    try:
+        state = json.loads(STATE_FILE.read_text("utf-8"))
+    except (OSError, ValueError):
+        state = {}
+    today = dt.date.today().isoformat()
+    if state.get("date") != today:
+        state.update(date=today, nudges=0, quiet=[])
+    return state
+
+
+def _save(state: dict) -> None:
+    config.ensure_home()
+    STATE_FILE.write_text(json.dumps(state), "utf-8")
 
 
 # ---- is this a good moment? -----------------------------------------------------------
@@ -74,17 +106,66 @@ def is_busy() -> bool:
     return typing or _do_not_disturb()
 
 
+# ---- the budget, Not now and Never --------------------------------------------------------
+
+def nudges_today() -> int:
+    return _state()["nudges"]
+
+
+def _welcome(kind: str) -> bool:
+    """Whether a suggestion of this kind may still be made today."""
+    cfg, state = _settings(), _state()
+    return (state["nudges"] < cfg.get("nudge_budget", 3) and kind not in cfg.get("nudge_never", [])
+            and kind not in state["quiet"])
+
+
+def current() -> Message | None:
+    """The suggestion on screen that you haven't answered yet."""
+    nudge = _nudge
+    return nudge if nudge and time.time() - nudge.shown < NUDGE_SECONDS else None
+
+
+def answer(message: Message, never: bool) -> None:
+    """You pressed Not now or Never."""
+    global _nudge
+    with _lock:
+        if never:
+            cfg = _settings()
+            cfg["nudge_never"] = sorted({*cfg.get("nudge_never", []), message.kind})
+            config.save(cfg)
+        else:
+            state = _state()
+            state["quiet"].append(message.kind)
+            _save(state)
+        if _nudge is message:
+            _nudge = None
+
+
+def _deliver(message: Message) -> None:
+    global _nudge
+    message.shown = time.time()
+    if not message.asked:
+        state = _state()
+        state["nudges"] += 1
+        _save(state)
+        _nudge = message
+    _show(message)
+
+
 # ---- speaking up ------------------------------------------------------------------------
 
 def notify(text: str, kind: str, *, asked: bool = False, urgent: bool = False) -> bool:
-    """Show a message now, or hold it until a natural break. True if it was shown now.
+    """Show a message now, or hold it until a natural break. True if it was shown now, False if
+    it's held, or dropped because you said Not now or Never or today's budget is spent.
     kind: what it's about ("mail", "tip"); a newer unasked message replaces a held one of its kind.
-    asked: you asked for this one (a watch you set), so it isn't an unasked suggestion.
+    asked: you asked for this one (a watch you set), so it's free and can't be turned off here.
     urgent: don't wait (a timer going off)."""
     message = Message(text, kind, asked)
     with _lock:
-        if _show and (urgent or not is_busy()):
-            _show(message)
+        if not asked and not _welcome(kind):
+            return False
+        if _show and (urgent or not is_busy()) and (asked or not current()):  # one suggestion at a time
+            _deliver(message)
             return True
         if not asked:
             _held[:] = [m for m in _held if m.asked or m.kind != kind]
@@ -105,10 +186,11 @@ def pump(natural_break: bool = False) -> None:
         switched, _front = bool(_front and now != _front), now
         if _do_not_disturb() if natural_break or switched else is_busy():
             return
-        suggestion = next((m for m in _held if not m.asked), None)
+        _held[:] = [m for m in _held if m.asked or _welcome(m.kind)]  # the budget may be spent by now
+        suggestion = None if current() else next((m for m in _held if not m.asked), None)
         for message in [m for m in _held if m.asked] + ([suggestion] if suggestion else []):
             _held.remove(message)
-            _show(message)
+            _deliver(message)
 
 
 def goodbye() -> list[str]:
