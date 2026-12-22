@@ -182,26 +182,32 @@ TOBY
 └── ⏳ TO DO
     │
     ├── Phase 6  TOBY THE AGENT
-    │   ├── 6a  Steerable tasks
+    │   ├── 6a  Steerable tasks                          ✅ PR #31 (alpha)
     │   │   ├── ✅ Task engine v2: pause, redirect, priority, retry   #2 #3
-    │   │   ├── ⬜ Orchestrator: "cancel task 2", "what are you doing?" #4
-    │   │   └── ⬜ Test the full mail example                          #5
-    │   ├── 6b  Desktop hands
-    │   │   ├── ⬜ Safety level for every tool (read / write / sensitive) #6
-    │   │   ├── ⬜ Make and update Desktop documents                    #7
-    │   │   ├── ⬜ VS Code: jump to file, line, function                #8
-    │   │   ├── ⬜ Windows: switch, snap, minimize, close               #9
-    │   │   └── ⬜ Clipboard: summarize, translate, fix                 #10
-    │   ├── 6c  Connect your accounts
-    │   │   ├── ⬜ Safe login (OAuth + Windows Credential Manager)      #11
+    │   │   ├── ✅ Orchestrator: "cancel task 2", "what are you doing?" #4
+    │   │   └── ✅ Test the full mail example                          #5
+    │   ├── 6b  Desktop hands                            ✅ PR #30 (beta)
+    │   │   ├── ✅ Safety level for every tool (read / write / sensitive) #6
+    │   │   ├── ✅ Make and update Desktop documents                    #7
+    │   │   ├── ✅ VS Code: jump to file, line, function                #8
+    │   │   ├── ✅ Windows: switch, snap, minimize, close               #9
+    │   │   ├── ✅ Clipboard: summarize, translate, fix                 #10
+    │   │   └── ✅ Permissions panel: Ask / Auto / Off per skill        #33
+    │   ├── 6c  Connect your accounts                    🔨 PR #32 (gamma)
+    │   │   ├── ✅ Smart links: mail, events, messages pre-filled      #29
+    │   │   ├── ✅ Safe login (OAuth + Windows Credential Manager)      #11
     │   │   ├── ⬜ Connections page in the HUD                          #12
     │   │   ├── ⬜ Setup guide per platform                             #13
     │   │   ├── ⬜ Gmail: read, search, draft, send (asks)              #14
     │   │   └── ⬜ Calendar: agenda, free time, add events              #15
-    │   └── 6d  Watch and steer
-    │       ├── ⬜ Watch mail, keep a Desktop summary updated           #16
-    │       ├── ⬜ Pause / reorder from the HUD and by voice            #17
-    │       └── ⬜ Learning doc                                         #18
+    │   ├── 6d  Watch and steer
+    │   │   ├── ⬜ Watch mail, keep a Desktop summary updated           #16
+    │   │   ├── ⬜ Pause / reorder from the HUD and by voice            #17
+    │   │   └── ⬜ Learning doc                                         #18
+    │   └── 6e  Hands on any app
+    │       ├── ⬜ Type into any app; Enter only after you OK it        #34
+    │       ├── ⬜ WhatsApp: message a contact by name                  #35
+    │       └── ⬜ Tell a running Claude Code session what to do        #36
     │
     ├── Phase 7  MORE PLATFORMS                                       #19-#25
     │   ├── Work       ⬜ GitHub  ⬜ Slack  ⬜ Notion  ⬜ Zoom
@@ -229,6 +235,8 @@ How the phases depend on each other:
 
 ```
 6a Steerable tasks ──► 6b Desktop hands ──► 6c Connect accounts ──► 6d Watch & steer
+                              │
+                              └──► 6e Hands on any app
                                                      │
                                                      ▼
                                           7 More platforms ──► 8 Proactive ──► 9 Ship
@@ -333,29 +341,37 @@ Each action has a risk level:
 - [x] Task states: queued, running, waiting for you, paused, done, failed, cancelled
 - [x] Each task has a priority, a parent, retries (2, with backoff, never for sensitive writes) and a step log
 - [x] A task inbox: cancel, pause, resume or redirect a task while it runs
-- [ ] Orchestrator: sorts each message into new task(s), steer task N, cancel, pause, status or chat
-- [ ] "What are you working on?" answered from the task table, no AI call
-- [ ] Tested on the mail example with fake tools: redirect A, start B and C in parallel
+- [x] Orchestrator: sorts each message into new task(s), steer task N, cancel, pause, status or chat
+- [x] "What are you working on?" answered from the task table, no AI call
+- [x] Tested on the mail example with fake tools: redirect A, start B and C in parallel
 
 **Phase 6b: desktop agent + tool registry v2**
-- [ ] One tool schema for desktop and cloud tools: risk level, scopes, can it be undone
-- [ ] Desktop documents: create and update docs on the Desktop
-- [ ] VS Code: open a project or jump to a file, line or symbol ("open VS Code at xyz")
-- [ ] Windows: switch to, minimize, snap, close by name
-- [ ] Clipboard: summarize, translate, fix what you copied
+- [x] One tool schema for desktop and cloud tools: risk level, scopes, can it be undone
+- [x] Desktop documents: create and update docs on the Desktop
+- [x] VS Code: open a project or jump to a file, line or symbol ("open VS Code at xyz")
+- [x] Windows: switch to, minimize, snap, close by name
+- [x] Clipboard: summarize, translate, fix what you copied
 
 **Phase 6c: connectors + Gmail and Google Calendar**
-- [ ] Desktop OAuth login with PKCE: the browser opens the platform's consent page, Toby receives the login on a local address
-- [ ] Tokens kept in Windows Credential Manager (keyring), never in files; the AI never sees them
+- [x] Desktop OAuth login with PKCE: the browser opens the platform's consent page, Toby receives the login on a local address
+- [x] Tokens kept in Windows Credential Manager (keyring), never in files; the AI never sees them
 - [ ] Connections page in the HUD (connect / disconnect / what Toby may do) and `toby connect <service>`
 - [ ] A setup guide per platform for registering your own OAuth app
 - [ ] Gmail: read, search, draft, send (send always asks)
 - [ ] Google Calendar: agenda, find free time, add events
 
+- [x] Smart links: Toby opens Gmail, Outlook, Calendar, WhatsApp, Spotify or Maps already filled in; you press Send
+- [x] Permissions panel (Approvals page): Ask / Auto / Off for every skill; sensitive skills are never Auto
+
 **Phase 6d: watch tasks + steering from the HUD**
 - [ ] Watch tasks: keep a Desktop summary doc up to date as today's mail arrives
 - [ ] Pause, resume and reprioritise by voice and from the Tasks page
 - [ ] Learning doc for Phase 6
+
+**Phase 6e: hands on any app**
+- [ ] Type into any app: find the window, type, and press Enter only after you OK it
+- [ ] WhatsApp: "go to Mom and type I'll be late", sent after you OK it
+- [ ] Tell a running Claude Code session what to do ("make 4 agents: one orchestrator, 3 workers")
 
 ### Phase 7: More platforms (one issue each)
 - [ ] GitHub: issues, PRs, reviews, notifications
