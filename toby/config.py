@@ -47,6 +47,7 @@ DEFAULTS = {
     "main_screen": "hud",
     "hud_after_open": "corner",  # after Toby opens an app/site/file: "corner" (shrink), "full" (stay), "hide"  # what the hotkey opens: "hud" (full screen) or "bar" (small floating bar)
     "write_actions": "ask",  # steps that change something (close an app, edit a file): "ask" first or "auto"
+    "permissions": {},  # per skill, over the defaults: {"close_app": "auto"}; "ask", "auto" or "off"
     "voice_input": True,  # hold the hotkey to talk (Groq Whisper)
     "stt_model": "whisper-large-v3-turbo",
     "daily_audio_minutes": 30,  # voice-input limit per day (Groq free tier allows far more)

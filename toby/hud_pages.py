@@ -3,7 +3,8 @@
     SKILLS     every tool Toby has, the selected one in detail, how Toby is wired
                (brain, backups, ears, voice, memory, search), live transcript, handoffs
     APPROVALS  questions waiting on you, the request in detail with Approve / Deny,
-               decisions today by hour, and the safety rules
+               decisions today by hour, the safety rules, and Permissions: Ask / Auto /
+               Off for every skill
     TASKS      the command box with counts, and the board: queued, running, needs you, done
     SCHEDULE   timers, today on a 24-hour timeline, the session log
     USAGE      tokens today / 7 days / month / pace, daily tokens by model, limits,
@@ -100,9 +101,10 @@ def static_skills(h, C) -> None:
         h._panel(h.pbox[key], title)
 
 
-def asks_first(spec: dict, cfg: dict) -> bool:
+def asks_first(name: str, cfg: dict) -> bool:
     """Whether this skill asks first, always or for some of its actions."""
-    return bool(spec["confirm"]) or tools.asks(spec["risk"], cfg)
+    mode = tools.permission(name, cfg)
+    return mode == "ask" or (mode == "auto" and bool(tools.TOOLS[name]["confirm"]))
 
 
 def live_skills(h, t) -> None:
@@ -118,20 +120,21 @@ def live_skills(h, t) -> None:
     sel = h.sel_skill if h.sel_skill in tools.TOOLS else names[0]
 
     x1, y1, x2, y2 = B["list"]
-    asks = [n for n in names if asks_first(tools.TOOLS[n], h.cfg)]
+    asks = [n for n in names if asks_first(n, h.cfg)]
     h._badge(B["list"], f"{len(names)} SKILLS", H.ACCENT)
     y = y1 + 50
     row = max(40, min(56, (y2 - y1 - 90) // max(1, len(names))))
     for name in names:
         if y + row > y2 - 34:
             break
-        spec, on = tools.TOOLS[name], name == sel
+        on = name == sel
         tag = f"skill_{name}"
         h.c.create_rectangle(x1 + 6, y, x2 - 6, y + row - 4, fill=H.SURFACE if on else H.PANEL, width=0,
                              tags=("live", tag))
         h._text(x1 + 18, y + 8, H.spaced(name.replace("_", " ").upper()), 9, H.TITLE if on else H.TEXT, font=h.font,
                 tag=("live", tag))
-        status, color = (("ASKS FIRST", H.AMBER) if asks_first(spec, h.cfg) else
+        status, color = (("OFF", H.RED) if tools.permission(name, h.cfg) == "off" else
+                         ("ASKS FIRST", H.AMBER) if asks_first(name, h.cfg) else
                          (f"USED {used[name]}×", H.ACCENT) if used.get(name) else ("READY", H.DIM))
         h._text(x2 - 18, y + 9, H.spaced(status), 7, color, "ne", font=h.font, tag=("live", tag))
         if row >= 48:
@@ -145,7 +148,7 @@ def live_skills(h, t) -> None:
     spec = tools.TOOLS[sel]
     h._badge(B["detail"], sel.replace("_", " ").upper(), H.ACCENT)
     big = h._text(x1 + 18, y1 + 44, h.scramble("skill", sel.replace("_", " ").upper()), 19, H.TITLE, font=h.font)
-    status = "ASKS FIRST" if asks_first(spec, h.cfg) else "IN USE" if sel in used else "READY"
+    status = "OFF" if tools.permission(sel, h.cfg) == "off" else "ASKS FIRST" if asks_first(sel, h.cfg) else "IN USE" if sel in used else "READY"
     h._text(h.c.bbox(big)[2] + 12, y1 + 66, H.spaced(status), 7, H.ACCENT, font=h.font)
     h.c.create_line(x1 + 18, y1 + 92, x2 - 18, y1 + 92, fill=H.LINE, tags="live")
     h._text(x1 + 18, y1 + 102, H.spaced("WHAT IT DOES"), 7, H.DIM, font=h.font)
@@ -153,7 +156,7 @@ def live_skills(h, t) -> None:
     params = spec["schema"]["function"]["parameters"]["properties"]
     stats = [("CALLS", str(used.get(sel, 0))),
              ("LAST USED", H.ago(time.time() - last[sel][0]) + " ago" if sel in last else "never"),
-             ("ASKS FIRST", "yes" if asks_first(spec, h.cfg) else "no"), ("INPUTS", str(len(params)))]
+             ("ASKS FIRST", "yes" if asks_first(sel, h.cfg) else "no"), ("INPUTS", str(len(params)))]
     y = bottom + 16
     cw = (x2 - x1 - 36) / 4
     for i, (label, value) in enumerate(stats):
@@ -269,22 +272,22 @@ WHY = {"desktop_doc": "Replacing a document loses its old text, so check the nam
        "power": "This can't be undone from here, so I always ask first.",
        "run_command": "PowerShell can change anything on your PC. Read the command before you approve.",
        "open_path": "This file can run a program. Only approve it if you trust where it came from."}
-RULES = [("Shut down, restart, sleep, sign out", "ASK"), ("Lock the PC", "AUTO"),
-         ("Run a PowerShell command", "ASK"), ("Open a program or script (.exe, .bat, .ps1 …)", "ASK"),
-         ("Open apps, files, folders and sites", "AUTO"),
-         ("Close apps and windows, change files", "SETTING"), ("Close system processes (explorer, csrss …)", "NEVER")]
+# These hold whatever Permissions says; everything else is set there.
+RULES = [("Shut down, restart, sleep, sign out", "ASK"), ("Run a PowerShell command", "ASK"),
+         ("Open a program or script (.exe, .bat, .ps1 …)", "ASK"), ("Replace a whole document", "ASK"),
+         ("Close system processes (explorer, csrss …)", "NEVER")]
 
 
 def static_approvals(h, C) -> None:
     x1, y1, x2, y2 = C
     g = int(h.size[0] * 0.012)
-    (a0, a1), (b0, b1) = cols(x1, x2, (0.62, 0.38), g)
+    (a0, a1), (b0, b1), (c0, c1) = cols(x1, x2, (0.41, 0.29, 0.30), g)
     mid = y1 + int((y2 - y1) * 0.62)
-    (c0, c1), (d0, d1) = cols(x1, x2, (0.5, 0.5), g)
     h.pbox = {"queue": (a0, y1, a1, mid - g // 2), "request": (b0, y1, b1, mid - g // 2),
-              "decisions": (c0, mid + g // 2, c1, y2), "rules": (d0, mid + g // 2, d1, y2)}
+              "decisions": (a0, mid + g // 2, a1, y2), "rules": (b0, mid + g // 2, b1, y2),
+              "permissions": (c0, y1, c1, y2)}
     for key, title in (("queue", "APPROVAL QUEUE"), ("request", "REQUEST"), ("decisions", "DECISIONS"),
-                       ("rules", "SAFETY RULES")):
+                       ("rules", "SAFETY RULES"), ("permissions", "PERMISSIONS")):
         h._panel(h.pbox[key], title)
 
 
@@ -292,6 +295,62 @@ def question_text(entry: dict) -> str:
     q = entry.get("question", "")
     q = q.removeprefix("Toby wants to: ").removesuffix(". Allow?").strip()
     return q[:1].upper() + q[1:] if q else "Allow this?"
+
+
+def toggle(h, x, y, label, on, action, color) -> None:
+    """One Ask / Auto / Off choice: a small box with two cut corners. action None = not allowed."""
+    w, r, cut = 50, 9, 5
+    tag = ("live", action[0]) if action else "live"
+    h.c.create_polygon(x, y - r, x + w - cut, y - r, x + w, y - r + cut, x + w, y + r, x + cut, y + r, x, y + r - cut,
+                       fill=color if on else H.SURFACE if action else H.PANEL, outline=color if on else H.LINE, tags=tag)
+    h._text(x + w / 2, y, H.spaced(label), 7, H.BG if on else H.TEXT if action else H.LINE, "center", font=h.font,
+            tag=tag)
+    if action:
+        h._bind_once(*action)
+
+
+def _permissions(h, box) -> None:
+    x1, y1, x2, y2 = box
+    cfg = h.cfg
+    off = sum(tools.permission(n, cfg) == "off" for n in tools.TOOLS)
+    h._badge(box, f"{off} OFF" if off else "YOU DECIDE", H.RED if off else H.ACCENT)
+
+    def pick(name, mode):
+        tools.set_permission(name, mode, cfg)
+        config.save(cfg)
+
+    def reset():
+        cfg.update(permissions={}, write_actions="ask")
+        config.save(cfg)
+
+    recent = [d for d in (h.ov.decisions if h.ov else config.decisions()) if "answered" in d][-3:][::-1]
+    foot = y2 - 122
+    # shortcut: rows shrink to fit, readable up to ~45 skills on a 1080p screen; add scrolling past that
+    row = min(34, (foot - y1 - 46) / (len(tools.TOOLS) + len(tools.RISKS)))
+    y = y1 + 46 + row / 2
+    for level, title in zip(tools.RISKS, ("LOOKS THINGS UP, HARMLESS", "CHANGES THINGS", "SENSITIVE, NEVER AUTO")):
+        h._text(x1 + 18, y, H.spaced(title), 7, H.ACCENT, "w", font=h.font)
+        y += row
+        for name in (n for n in tools.TOOLS if tools.skill_risk(n) == level):
+            now = tools.permission(name, cfg)
+            h._text(x1 + 18, y, h.fit(name.replace("_", " ").capitalize(), 10, x2 - x1 - 206), 10,
+                    H.DIM if now == "off" else H.TEXT, "w")
+            for i, (mode, color) in enumerate((("ask", H.AMBER), ("auto", H.ACCENT), ("off", H.RED))):
+                allowed = mode != "auto" or level != "sensitive"
+                toggle(h, x2 - 18 - (3 - i) * 54 + 4, y, mode.upper(), now == mode,
+                       (f"perm_{name}_{mode}", lambda n=name, m=mode: pick(n, m)) if allowed else None, color)
+            y += row
+
+    h.c.create_line(x1 + 12, foot, x2 - 12, foot, fill=H.LINE, tags="live")
+    h._text(x1 + 18, foot + 8, H.spaced("YOUR LAST ANSWERS"), 7, H.DIM, font=h.font)
+    if not recent:
+        h._text(x1 + 18, foot + 24, "Nothing asked yet.", 9, H.DIM)
+    for i, d in enumerate(recent):
+        ok = d.get("ok")
+        h._text(x1 + 18, foot + 24 + i * 17, "✓" if ok else "✗", 9, H.ACCENT if ok else H.RED)
+        h._text(x1 + 36, foot + 24 + i * 17, h.fit(question_text(d), 9, x2 - x1 - 100), 9, H.TEXT)
+        h._text(x2 - 18, foot + 24 + i * 17, H.ago(time.time() - d["answered"]), 8, H.DIM, "ne", font=h.mono)
+    button(h, x2 - 18, y2 - 22, "RESET TO SAFE DEFAULTS", reset, primary=False, width=210)
 
 
 def live_approvals(h, t) -> None:
@@ -385,14 +444,14 @@ def live_approvals(h, t) -> None:
     h._badge(B["rules"], "ALWAYS ON", H.ACCENT)
     y, step = y1 + 52, (y2 - y1 - 60) / len(RULES)
     for text, mode in RULES:
-        if mode == "SETTING":
-            mode = "ASK" if tools.asks("write", h.cfg) else "AUTO"
-        color = {"ASK": H.AMBER, "AUTO": H.ACCENT, "NEVER": H.RED}[mode]
+        color = {"ASK": H.AMBER, "NEVER": H.RED}[mode]
         h._text(x1 + 18, y + step / 2, text, 10, H.TEXT, "w")
         h.c.create_rectangle(x2 - 88, y + step / 2 - 11, x2 - 18, y + step / 2 + 11, outline=color, tags="live")
         h._text(x2 - 53, y + step / 2, H.spaced(mode), 7, color, "center", font=h.font)
         h.c.create_line(x1 + 12, y + step, x2 - 12, y + step, fill=H.LINE, tags="live")
         y += step
+
+    _permissions(h, B["permissions"])
 
 
 # ------------------------------------------------------------------ tasks ------------

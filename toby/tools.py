@@ -90,8 +90,47 @@ def asks(risk: str, cfg: dict) -> bool:
     return risk == "sensitive" or (risk == "write" and cfg.get("write_actions") != "auto")
 
 
-def schemas() -> list[dict]:
-    return [t["schema"] for t in TOOLS.values()]
+def skill_risk(name: str) -> str:
+    """The risk a skill is listed under. Power counts as sensitive: only locking is harmless."""
+    return "sensitive" if name == "power" else TOOLS[name]["risk"]
+
+
+def _chosen(name: str, cfg: dict) -> str | None:
+    """What the user picked for this skill in Permissions, if it's a valid choice."""
+    picked = cfg.get("permissions")
+    mode = picked.get(name) if isinstance(picked, dict) else None
+    if mode in ("ask", "off") or (mode == "auto" and skill_risk(name) != "sensitive"):
+        return mode
+    return None
+
+
+def permission(name: str, cfg: dict) -> str:
+    """"ask", "auto" or "off": the user's choice, else the default for the skill's risk."""
+    return _chosen(name, cfg) or ("ask" if asks(skill_risk(name), cfg) else "auto")
+
+
+def set_permission(name: str, mode: str, cfg: dict) -> None:
+    if mode not in ("ask", "auto", "off"):
+        raise ValueError(f"unknown permission {mode!r}")
+    if mode == "auto" and skill_risk(name) == "sensitive":
+        raise ValueError(f"{name} is sensitive, so it can't run without asking")
+    cfg["permissions"] = {**(cfg.get("permissions") or {}), name: mode}
+
+
+def needs_ok(name: str, args: dict, cfg: dict) -> bool:
+    """Whether this call must be approved. Auto covers a skill's normal use; a call riskier
+    than that (opening an .exe, closing a window) still follows the rule for its own risk."""
+    risk, mode = risk_of(name, args), _chosen(name, cfg)
+    if mode == "ask" and skill_risk(name) != "sensitive":
+        return True
+    if mode == "auto" and risk == TOOLS[name]["risk"]:
+        return False
+    return asks(risk, cfg)
+
+
+def schemas(cfg: dict) -> list[dict]:
+    """What the AI is offered: every skill that isn't turned off."""
+    return [t["schema"] for name, t in TOOLS.items() if permission(name, cfg) != "off"]
 
 
 def check_args(name: str, args: dict) -> tuple[dict, list[str]]:

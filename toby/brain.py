@@ -214,8 +214,10 @@ class Brain:
 
 
     def _call(self, model: str, messages: list[dict]):
-        kwargs = dict(model=model, messages=messages, tools=tools.schemas(), tool_choice="auto",
-                      temperature=0.3, max_tokens=1024)
+        kwargs = dict(model=model, messages=messages, temperature=0.3, max_tokens=1024)
+        offered = tools.schemas(self.cfg)  # read every time: Permissions apply right away
+        if offered:
+            kwargs.update(tools=offered, tool_choice="auto")
         if "gpt-oss" in model:
             kwargs["extra_body"] = {"reasoning_effort": "low"}  # faster, fewer tokens
         self.events.thinking(True)

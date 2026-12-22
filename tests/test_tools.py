@@ -17,7 +17,7 @@ def test_schemas_stay_small():
     """All schemas go with every AI request; Groq's free tier is ~8K tokens/minute."""
     import json
 
-    assert len(json.dumps(tools.schemas())) / 4 < 1800
+    assert len(json.dumps(tools.schemas({}))) / 4 < 1800
 
 
 def test_clean_args_drops_made_up_arguments():
@@ -389,3 +389,48 @@ def test_window_control_refusals(screen, monkeypatch):
 def test_only_closing_a_window_asks():
     assert tools.risk_of("window_control", {"action": "close", "name": "x"}) == "write"
     assert tools.risk_of("window_control", {"action": "snap_left", "name": "x"}) == "read"
+
+
+# ---- permissions -------------------------------------------------------------------
+
+def test_permission_defaults_follow_the_risk():
+    assert tools.permission("find_files", {}) == "auto"
+    assert tools.permission("close_app", {}) == "ask"
+    assert tools.permission("close_app", {"write_actions": "auto"}) == "auto"
+    for name in ("run_command", "power"):
+        assert tools.permission(name, {"write_actions": "auto"}) == "ask"
+
+
+def test_sensitive_skills_can_never_be_auto():
+    cfg = {}
+    for name in ("run_command", "power"):
+        with pytest.raises(ValueError):
+            tools.set_permission(name, "auto", cfg)
+        assert cfg == {}
+        assert tools.permission(name, {"permissions": {name: "auto"}}) == "ask"  # e.g. an edited config file
+        assert tools.needs_ok(name, {"action": "shutdown", "command": "x"}, {"permissions": {name: "auto"}})
+    with pytest.raises(ValueError):
+        tools.set_permission("find_files", "sometimes", cfg)
+
+
+@pytest.mark.parametrize("name, args, mode, write_actions, asks", [
+    ("find_files", {}, "ask", "auto", True),
+    ("close_app", {}, "auto", "ask", False),
+    ("close_app", {}, "ask", "auto", True),
+    ("open_path", {"path": "C:/x/setup.exe"}, "auto", "auto", True),  # auto never covers running programs
+    ("window_control", {"action": "close"}, "auto", "ask", True),
+    ("window_control", {"action": "focus"}, "auto", "ask", False),
+    ("desktop_doc", {"action": "replace"}, "auto", "auto", True),
+    ("power", {"action": "lock"}, "ask", "ask", False),
+])
+def test_your_choice_beats_the_default(name, args, mode, write_actions, asks):
+    cfg = {"write_actions": write_actions}
+    tools.set_permission(name, mode, cfg)
+    assert tools.needs_ok(name, args, cfg) == asks
+
+
+def test_off_hides_the_skill_from_the_ai():
+    cfg = {}
+    tools.set_permission("open_web", "off", cfg)
+    offered = [s["function"]["name"] for s in tools.schemas(cfg)]
+    assert "open_web" not in offered and len(offered) == len(tools.TOOLS) - 1

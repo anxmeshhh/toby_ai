@@ -245,3 +245,19 @@ def test_usage_history_by_model():
     today = config.usage_today()
     assert today["tokens"] == 1050 and today["models"]["openai/gpt-oss-120b"] == {"in": 800, "out": 200, "calls": 1}
     assert config.usage_history()[today["date"]]["tokens"] == 1050
+
+
+def test_skills_turned_off_are_not_sent_to_groq(make):
+    from toby import tools
+
+    b = make(answer("ok"), answer("ok"))
+    sent = []
+    real = b.client.chat.completions.create
+    b.client.chat.completions.create = lambda **kw: sent.append(kw) or real(**kw)
+    tools.set_permission("run_command", "off", b.cfg)
+    b.ask("hi")
+    assert "run_command" not in [t["function"]["name"] for t in sent[0]["tools"]]
+    for name in tools.TOOLS:
+        tools.set_permission(name, "off", b.cfg)
+    b.ask("hi")
+    assert "tools" not in sent[1] and "tool_choice" not in sent[1]
