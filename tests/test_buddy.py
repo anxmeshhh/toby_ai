@@ -1,5 +1,6 @@
 """When Toby may speak up unasked. The windows and the keyboard are fakes (see conftest)."""
 
+import csv
 import datetime as dt
 import json
 from types import SimpleNamespace
@@ -7,7 +8,7 @@ from types import SimpleNamespace
 import pytest
 from test_overlay import hud_ov, ov, stub_window_manager, submit, texts, wait_until  # noqa: F401  (ov, hud_ov: fixtures)
 
-from toby import buddy, config, memory, orchestrator, tools, winapi
+from toby import buddy, config, hud_pages, memory, orchestrator, tools, winapi
 from toby.tasks import Runner, Task
 
 
@@ -471,3 +472,75 @@ def test_undo_by_text_and_by_button(hud_ov, desktop):  # noqa: F811
     hud_ov.hud._strip_click("UNDO")
     assert wait_until(hud_ov, lambda: not desktop.file.exists())
     assert wait_until(hud_ov, lambda: hud_ov.hud.strip() is None)
+
+
+# ---- "what did you do today?" --------------------------------------------------------------
+
+def test_today_in_one_paragraph(bar):
+    assert buddy.today() == "Nothing yet today. What can I do for you?"
+    buddy.start(None, bar.cfg)
+    for what, extra in (("opening spotify", {"changed": False}), ("creating 'a'", {}), ("creating 'a'", {}),
+                        ("adding to 'b'", {"undo": lambda: None}), ("running x", {"ok": False})):
+        buddy.record(what, extra.pop("undo", None), **extra)
+    undone = buddy.actions()[3]["id"]
+    assert buddy.undo(undone)[1]
+    buddy._actions.insert(0, {**buddy.actions()[0], "when": 0, "what": "long ago"})
+    now = buddy.time.time()
+    for ok, when in ((True, now), (True, now), (False, now), (False, 0)):
+        config.add_decision({"asked": when, "answered": when, "ok": ok})
+    assert orchestrator.route("What did you do today?", Runner(None, None)) == ("today", (
+        "Today I did 4 things for you, Tester. What I changed: creating 'a' (twice). I opened or looked something "
+        "up once. You had me undo something once. 1 thing didn't work. When I asked, you said yes twice and no once."))
+
+
+def test_a_long_day_is_kept_short(bar):
+    for i in range(8):
+        buddy.record(f"thing {i}")
+    buddy.record("running " + "a long command " * 50)
+    said = buddy.today()
+    assert len(said) < 300
+    assert "and 4 more" in said and "thing 7" in said and "thing 3;" not in said
+
+
+def test_the_log_survives_a_restart_and_a_damaged_file(bar):
+    buddy.record("creating 'a'")
+    buddy.start(None)
+    assert buddy.actions()[0]["what"] == "creating 'a'" and not buddy.undoable(buddy.actions()[0]["id"])
+    buddy.ACTIONS_FILE.write_text("{oops", "utf-8")
+    buddy.start(None)
+    assert buddy.actions() == []
+
+
+def test_export_is_a_safe_spreadsheet(bar, tmp_path):
+    buddy.record("=HYPERLINK(1)", allowed="you")
+    buddy.record("adding \"Café, 3pm\"", ok=False)
+    text = buddy.export(tmp_path).read_text("utf-8-sig")
+    rows = list(csv.reader(text.splitlines()))
+    assert rows[0][0] == "When" and rows[1][1] == "'=HYPERLINK(1)" and rows[1][3:] == ["You said yes", "done"]
+    assert rows[2][1] == "adding \"Café, 3pm\"" and rows[2][4] == "didn't work"
+
+
+def test_the_log_page(hud_ov, desktop, monkeypatch):  # noqa: F811
+    hud_ov.cfg["hud_after_open"] = "full"
+    desktop.doc("create", "one")
+    hud_ov.assistant.run_tool("notes", {"action": "read"})
+    h = hud_ov.hud
+    h.set_page("log")
+
+    def shown():
+        h._frame()
+        return [h.c.itemcget(i, "text") for i in h.c.find_all() if h.c.type(i) == "text"]
+
+    texts_now = shown()
+    assert "Creating 'ideas.txt' on your Desktop" in texts_now and "You said yes" in texts_now
+    assert any(t.startswith("Today I did 2 things") for t in texts_now)
+    action = buddy.actions()[0]["id"]
+    assert h.c.tag_bind(f"undo_{action}") and not h.c.find_withtag(f"undo_{buddy.actions()[1]['id']}")
+    hud_ov._undo(action)
+    assert wait_until(hud_ov, lambda: not desktop.file.exists() and buddy.actions()[0]["undone"])
+    assert "UNDONE" in [t.replace("\u200a", "") for t in shown()]
+    hud_pages.export_log(h)
+    assert "Toby log" in h.export_note and list(desktop.file.parent.glob("Toby log *.csv"))
+    monkeypatch.setattr(tools, "known_folder", lambda name: desktop.file.parent / "gone")
+    hud_pages.export_log(h)
+    assert h.export_note.startswith("Couldn't save")

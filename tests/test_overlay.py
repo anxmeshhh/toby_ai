@@ -21,10 +21,7 @@ def pump(ov, seconds=0.0):
         while not ov.inbox.empty():
             kind, *args = ov.inbox.get_nowait()
             getattr(ov, f"_on_{kind}")(*args)
-        # not root.update(): on a busy PC the next frame is due before this one is drawn, and it never returns
-        limit = time.time() + 0.2
-        while ov.root.tk.dooneevent(overlay.tk._tkinter.DONT_WAIT) and time.time() < limit:
-            pass
+        ov.root.update()
         if time.time() >= end:
             break
         time.sleep(0.01)
@@ -620,7 +617,7 @@ def test_related_memories_become_recall_cards(hud_ov, monkeypatch):
     assert cards and cards[0].title == "You told me" and "physics exam" in cards[0].lines[0]
 
 
-@pytest.mark.parametrize("page", ["overview", "skills", "approvals", "tasks", "schedule", "usage", "connections"])
+@pytest.mark.parametrize("page", ["overview", "skills", "approvals", "tasks", "schedule", "usage", "connections", "log"])
 def test_every_hud_page_draws(hud_ov, monkeypatch, page):
     release = threading.Event()
     monkeypatch.setattr(hud_ov.assistant, "handle", lambda text: (release.wait(5), ("ok", True))[1])

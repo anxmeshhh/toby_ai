@@ -4,6 +4,7 @@
     "cancel task 2" / "stop everything"   → cancel
     "pause 3" / "resume the mail one"     → pause, resume
     "task 2: don't answer them"           → redirect: the note reaches the AI at its next step
+    "what did you do today?"              → a summary of the action log
     "do task 3 first"                     → priority
     "undo that"                           → undo Toby's last change (the bar does it: it may take a moment)
     anything else                         → a new task
@@ -17,6 +18,7 @@ from __future__ import annotations
 import re
 import textwrap
 
+from . import buddy
 from .core import normalize
 from .tasks import Runner, Task
 
@@ -28,6 +30,7 @@ REF = rf"(?:{NUM}|{NAMED})"
 STATUS = re.compile(r"what(?: a|')?re you (?:working on|doing|up to)(?: right now| now| at the moment)?"
                     r"|what'?s running(?: right now| now)?|(?:task |tasks )?status"
                     r"|(?:show |list )(?:me )?(?:my |the |your )?(?:running |active )?tasks")
+TODAY = re.compile(r"what (?:did|have) you (?:do|done|been doing|been up to)(?: for me)?(?: so far)? today")
 UNDO = re.compile(r"(?:(?:oops|no|wait),? )?(?:undo(?: (?:that|it|this|the last (?:thing|one|change|action)"
                   r"|what you (?:just )?did))?|take that back|put (?:that|it) back)(?:,? please)?")
 ALL = r"everything|all|(?:all|both)(?: of)? (?:them|(?:the |my |your )?tasks)|both"
@@ -50,6 +53,8 @@ def route(text: str, runner: Runner) -> tuple[str, str | None]:
     live = [x for x in runner.active() if not x.cancelled.is_set()]
     if STATUS.fullmatch(t):
         return "status", status(live)
+    if TODAY.fullmatch(t):
+        return "today", buddy.today()
     if UNDO.fullmatch(t):
         return "undo", None
 

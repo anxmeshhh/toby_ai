@@ -8,6 +8,7 @@
     buddy.finished(task)     how Toby tells you a task is done
     buddy.tip(key, text)     teach one trick: at most one a day, each only once ever
     buddy.record(action, undo)   log something Toby did, with how to undo it; buddy.undo() does that
+    buddy.today()                "What did you do today?", from that log
 
 Suggestions (asked=False) also cost from a small daily budget, and each has two answers:
 Not now (that kind stays quiet today) and Never (that kind is off for good, see /settings).
@@ -17,14 +18,18 @@ Safe to call from any thread. The bar calls start() once and pump() every second
 
 from __future__ import annotations
 
+import csv
 import datetime as dt
 import json
 import logging
 import re
+import textwrap
 import threading
 import time
 import uuid
+from collections import Counter
 from dataclasses import dataclass
+from pathlib import Path
 
 from . import config, tasks, winapi
 
@@ -333,6 +338,62 @@ def undo(action_id: str = "") -> tuple[str, bool]:
                 entry["undone"] = True
         _save_actions()
     return f"Undone: {what}.", True
+
+
+ALLOWED = {"you": "You said yes", "auto": "Your Auto setting", "": "No need to ask"}
+
+
+def _times(n: int) -> str:
+    return {1: "once", 2: "twice"}.get(n, f"{n} times")
+
+
+def summary(decisions: list[dict], who: str = "") -> str:
+    """Today in one paragraph. decisions: your Allow/Deny answers, as config.decisions() gives them."""
+    def is_today(when: float) -> bool:
+        return dt.date.fromtimestamp(when) == dt.date.today()
+
+    log_today = [a for a in actions() if is_today(a["when"])]
+    done = [a for a in log_today if a["ok"]]
+    if not log_today:
+        return "Nothing yet today. What can I do for you?"
+    kept = Counter(textwrap.shorten(a["what"], 80, placeholder="…") for a in done if a["changed"] and not a["undone"])
+    parts = [f"Today I did {len(done)} thing{'s' * (len(done) != 1)} for you{who}."]
+    if kept:
+        named = [what + (f" ({_times(n)})" if n > 1 else "") for what, n in list(kept.items())[-5:]]
+        more = [f"and {len(kept) - 5} more"] if len(kept) > 5 else []
+        parts.append(f"What I changed: {'; '.join(named + more)}.")
+    looked = sum(not a["changed"] for a in done)
+    if looked:
+        parts.append(f"I opened or looked something up {_times(looked)}.")
+    undone, failed = sum(a["undone"] for a in done), len(log_today) - len(done)
+    if undone:
+        parts.append(f"You had me undo something {_times(undone)}.")
+    if failed:
+        parts.append(f"{failed} thing{'s' * (failed != 1)} didn't work.")
+    answers = [bool(d.get("ok")) for d in decisions if is_today(d.get("answered", 0))]
+    if answers:
+        said = [f"{word} {_times(answers.count(ok))}" for word, ok in (("yes", True), ("no", False)) if ok in answers]
+        parts.append(f"When I asked, you said {' and '.join(said)}.")
+    return " ".join(parts)
+
+
+def today() -> str:
+    return summary(config.decisions(), name())
+
+
+def export(folder: Path) -> Path:
+    """Save the whole log as a spreadsheet file (CSV). Returns where it is."""
+    path = folder / f"Toby log {dt.datetime.now():%Y-%m-%d %H%M%S}.csv"
+    with path.open("x", encoding="utf-8-sig", newline="") as f:  # the BOM makes Excel read é correctly
+        out = csv.writer(f)
+        out.writerow(["When", "What", "For your request", "Allowed by", "Result"])
+        for a in actions():
+            row = [f"{dt.datetime.fromtimestamp(a['when']):%Y-%m-%d %H:%M:%S}", a["what"], a["task"],
+                   ALLOWED.get(a["allowed"], a["allowed"]),
+                   "undone" if a["undone"] else "done" if a["ok"] else "didn't work"]
+            # a cell starting with one of these would run as a formula in Excel
+            out.writerow(["'" + cell if cell[:1] in ("=", "+", "-", "@") else cell for cell in row])
+    return path
 
 
 # ---- Toby's tone --------------------------------------------------------------------------

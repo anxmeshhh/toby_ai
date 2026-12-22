@@ -62,7 +62,7 @@ OPENERS = ("open_app", "open_web", "open_path", "vscode_open", "compose")  # res
 MOODS = {"idle": 0.4, "thinking": 3.0, "working": 2.2, "talking": 1.4, "listening": 0.8, "happy": 1.2,
          "error": 0.4, "sleeping": 0.1}
 PAGE_TITLES = [("overview", "OVERVIEW"), ("skills", "SKILLS"), ("approvals", "APPROVALS"), ("tasks", "TASKS"),
-               ("schedule", "SCHEDULE"), ("usage", "USAGE"), ("connections", "CONNECTIONS")]
+               ("schedule", "SCHEDULE"), ("usage", "USAGE"), ("connections", "CONNECTIONS"), ("log", "LOG")]
 PAGE_KEYS = [p for p, _ in PAGE_TITLES]
 MOOD_WORD = {"idle": "READY", "happy": "DONE", "thinking": "THINKING", "working": "WORKING", "talking": "SPEAKING",
              "listening": "LISTENING", "error": "PROBLEM", "sleeping": "SLEEPING"}
@@ -369,6 +369,7 @@ class Hud:
         self.sel_skill = ""
         self.history = config.usage_history()
         self.accounts: list[tuple] = []  # Connections page: (connector, permissions you gave)
+        self.export_note = ""  # Log page: where the exported file went
         self.connecting, self.connect_note = "", ""  # the service being signed in to; what came of it
         self.entry = None
         if ov is not None:
@@ -898,6 +899,10 @@ class Hud:
             c.create_oval(x - 7, y - 3, x - 1, y + 3, outline=color, **k)
             c.create_oval(x + 1, y - 3, x + 7, y + 3, outline=color, **k)
             c.create_line(x - 3, y, x + 3, y, fill=color, **k)
+        elif page == "log":
+            for dy in (-5, 0, 5):
+                c.create_line(x - 6, y + dy, x - 4, y + dy, fill=color, **k)
+                c.create_line(x - 1, y + dy, x + 7, y + dy, fill=color, **k)
         else:  # usage
             for i, hgt in enumerate((5, 10, 7)):
                 c.create_line(x - 4 + i * 4, y + 6, x - 4 + i * 4, y + 6 - hgt, fill=color, width=2, **k)
