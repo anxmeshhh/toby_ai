@@ -11,6 +11,7 @@ AI request, and Groq's free tier only allows ~8K tokens a minute.
 
 from __future__ import annotations
 
+import contextlib
 import ctypes
 import datetime as dt
 import difflib
@@ -29,7 +30,7 @@ from pathlib import Path
 
 import psutil
 
-from . import buddy, config, winapi
+from . import buddy, config, tasks, uia, winapi
 
 NO_WINDOW = subprocess.CREATE_NO_WINDOW
 
@@ -43,21 +44,27 @@ TOOLS: dict[str, dict] = {}
 # The session swaps this for a function that prints and speaks (used by timers).
 notify = print
 
+# Set by the Assistant: rewrite_text(text, how) asks the AI, without tools.
+rewrite_text = None
+
 
 def tool(description: str, params: dict | None = None, required: list[str] | None = None,
-         confirm=False, describe=None, *, risk: str):
+         confirm=False, describe=None, *, risk: str, prepare=None):
     """Register a function as a tool.
     risk: "read" (harmless, runs on its own), "write" (follows the write_actions setting)
       or "sensitive" (always asks). The least this tool can ever be.
     confirm: raises the risk for some calls: True (always ask), or a function(args)
       returning True/False or a risk level.
-    describe: function(args) -> str, the line shown in the terminal while it runs."""
+    describe: function(args) -> str, the line shown in the terminal while it runs.
+    prepare: function(args) -> args, run before asking: works out exactly what will be
+      acted on (which window), so what you approve is what happens."""
 
     def register(fn):
         TOOLS[fn.__name__] = {
             "fn": fn,
             "risk": risk,
             "confirm": confirm,
+            "prepare": prepare,
             "describe": describe or (lambda a, n=fn.__name__: n.replace("_", " ")),
             "schema": {
                 "type": "function",
@@ -156,6 +163,12 @@ def check_args(name: str, args: dict) -> tuple[dict, list[str]]:
                 continue
             if kind == "integer" and float(value).is_integer():
                 value = int(value)
+        elif kind == "boolean" and not isinstance(value, bool):
+            word = str(value).strip().lower()
+            if word not in ("true", "false", "yes", "no"):
+                problems.append(f"{key} must be true or false")
+                continue
+            value = word in ("true", "yes")
         elif kind == "string" and not isinstance(value, str):
             if isinstance(value, (int, float)) and not isinstance(value, bool):
                 value = str(value)
@@ -366,6 +379,318 @@ def window_control(action: str, name: str) -> str:
         return f"snapped '{win.title}' to the {side}"
     winapi.show(win.hwnd, action)
     return f"{action.removesuffix('e')}ed '{win.title}'"
+
+
+# ==== typing into apps ==============================================================
+
+TERMINALS = {"windowsterminal.exe", "openconsole.exe", "conhost.exe", "cmd.exe", "powershell.exe", "pwsh.exe",
+             "wsl.exe", "bash.exe", "mintty.exe", "alacritty.exe", "wezterm-gui.exe"}
+CONSOLE_CLASSES = {"ConsoleWindowClass", "CASCADIA_HOSTING_WINDOW_CLASS"}
+_hands = threading.RLock()  # tasks run side by side, but there is one keyboard and one clipboard
+SHOWN_IN_FULL = 600  # longest text an approval can show you completely
+
+
+def is_terminal(win: winapi.Window) -> bool:
+    """Anything typed here may become a command."""
+    return (win.exe.lower() in TERMINALS or winapi.window_class(win.hwnd) in CONSOLE_CLASSES
+            or bool(re.search(r"claude|powershell|command prompt|\bcmd\b|\bterminal\b", win.title, re.I)))
+
+
+def _app_name(win: winapi.Window) -> str:
+    return re.split(r" [-–—|] ", win.title)[-1][:40]
+
+
+def _typable(text: str) -> str:
+    """Only what can be typed and what you can see when approving: no control characters
+    (Tab moves to another field) and no marks that make text display in another order."""
+    text = text.replace("\r\n", "\n").replace("\r", "\n").replace("\u2028", "\n").replace("\u2029", "\n")
+    return re.sub(r"[\x00-\x09\x0b-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069]+", " ", text).strip()
+
+
+def _letters(title: str) -> str:
+    return re.sub(r"[\W\d_]+", "", title)  # "(3) Chat" and "● notes" are still the same window
+
+
+def bring_to_front(win: winapi.Window) -> None:
+    """Make `win` the window that gets the typing, or stop."""
+    if not is_terminal(win) and _letters(winapi.title(win.hwnd)) != _letters(win.title):
+        raise ToolError(f"'{win.title}' isn't open there any more, so I typed nothing")  # e.g. another tab
+    winapi.check_can_type(win.hwnd)
+    winapi.focus(win.hwnd)
+    for _ in range(20):  # switching takes a moment, and so does letting go of the hotkey
+        if winapi.front() == win.hwnd and not winapi.modifier_held():
+            return
+        time.sleep(0.05)
+    _still_in_front(win, "typed nothing")
+    raise ToolError("a Ctrl, Shift, Alt or Windows key is being held down, so I typed nothing")
+
+
+def _still_in_front(win: winapi.Window, done: str) -> None:
+    task = tasks.current()
+    if task and task.cancelled.is_set():
+        raise ToolError(f"cancelled; I {done}")
+    if winapi.front() != win.hwnd:
+        raise ToolError(f"'{win.title}' isn't the window in front, so I {done}")
+
+
+def type_text(win: winapi.Window, text: str, send: tuple[str, ...] = ()) -> None:
+    """Type into `win` and nowhere else, then press the `send` keys. Checks the window again
+    before every few characters and before sending."""
+    with _hands:
+        bring_to_front(win)
+        for i, line in enumerate(text.split("\n")):
+            if i:
+                _still_in_front(win, "stopped typing part-way")
+                winapi.press("shift", "enter")  # a new line; Enter alone would send it in a chat
+            for start in range(0, len(line), 20):
+                _still_in_front(win, "stopped typing part-way")
+                winapi.type_chars(line[start:start + 20])
+                time.sleep(0.01)
+        if send:
+            time.sleep(0.15)  # let the app take in the text first
+            _still_in_front(win, "typed it but didn't send it")
+            winapi.press(*send)
+
+
+def _prepare_typing(a: dict) -> dict:
+    a = {**a, "text": _typable(a["text"]), "win": find_window(a["window"])}
+    if not a["text"]:
+        raise ToolError("there is nothing to type")
+    if _typing_is_risky(a) and len(a["text"]) > SHOWN_IN_FULL:
+        raise ToolError(f"that's too long to show in full for approval; keep it under {SHOWN_IN_FULL} characters")
+    return a
+
+
+def _typing_is_risky(a: dict) -> bool:
+    return bool(not a.get("win") or a.get("press_enter") or "\n" in a.get("text", "") or is_terminal(a["win"]))
+
+
+def _typing_line(a: dict) -> str:
+    text, win = a.get("text", ""), a.get("win")
+    shown = text if len(text) <= SHOWN_IN_FULL else f"{text[:SHOWN_IN_FULL]}… ({len(text)} characters)"
+    return (f"typing “{shown}” into “{win.title if win else a.get('window', '')}”"
+            + (" and pressing Enter" if a.get("press_enter") else ""))
+
+
+@tool("Type text into an open app's window, where its cursor is. press_enter also sends/submits it.",
+      {"window": _str("App or part of the window title"), "text": _str("Exact text to type"),
+       "press_enter": {"type": "boolean"}}, ["window", "text"],
+      confirm=_typing_is_risky, describe=_typing_line, risk="write", prepare=_prepare_typing)
+def type_into(window: str, text: str, press_enter: bool = False, win: winapi.Window | None = None) -> str:
+    win = win or find_window(window)
+    type_text(win, text, ("enter",) if press_enter else ())
+    return f"{'Sent in' if press_enter else 'Typed into'} {_app_name(win)}."
+
+
+# ==== where you are =================================================================
+
+SELECTION_CHARS = 3000  # what the AI can rewrite in one go
+
+
+def current_window() -> winapi.Window:
+    """The window the user was in when they asked."""
+    task = tasks.current()
+    win = winapi.window(task.window if task else winapi.last_window)
+    if not win:
+        raise ToolError("I can't tell which window you mean. Click in it, then ask me again")
+    return win
+
+
+@contextlib.contextmanager
+def _borrowed_clipboard():
+    """Use the clipboard, then put back what the user had copied."""
+    with _hands:
+        saved = winapi.save_clipboard()
+        try:
+            yield
+        finally:
+            winapi.put_clipboard(saved)
+
+
+def copy_selection(win: winapi.Window) -> str:
+    """The text selected in `win`, by pressing Ctrl+C there. "" if nothing is selected.
+    shortcut: VS Code copies the whole line when nothing is selected, and that looks the same here."""
+    if is_terminal(win):
+        raise ToolError("I can't use a selection in a terminal: Ctrl+C there can stop what's running")
+    with _borrowed_clipboard():
+        bring_to_front(win)
+        before = winapi.clipboard_count()
+        winapi.press("ctrl", "c")
+        for _ in range(20):
+            time.sleep(0.05)
+            if winapi.clipboard_count() != before and (text := winapi.get_clipboard()):
+                return text
+    return ""
+
+
+def _undo_rewrite(win: winapi.Window, original: str, new: str) -> None:
+    """Ctrl+Z in that window, but only while the rewrite is the thing it would undo."""
+    def flat(text: str) -> str:
+        return " ".join(text.split())
+
+    def still_there() -> bool:
+        return flat(new) in flat(uia.read(win.hwnd))
+
+    with _hands:
+        if still_there():
+            bring_to_front(win)
+            winapi.press("ctrl", "z")
+            time.sleep(0.3)
+            if flat(new) in flat(original) or not still_there():
+                return
+        winapi.set_clipboard(original)
+    raise ToolError("I can't be sure Ctrl+Z would undo the right thing there, so I put your original text on the "
+                    "clipboard; paste it where you want it")
+
+
+def _prepare_rewrite(a: dict) -> dict:
+    win = current_window()
+    if is_terminal(win):
+        raise ToolError("text in a terminal can't be rewritten in place")
+    return {**a, "win": win}
+
+
+@tool("Rewrite the text the user has selected in the app they're in, in place: 'make this polite', 'translate it "
+      "to Hindi', 'shorter', 'fix the grammar'.", {"how": _str("The change they asked for")}, ["how"],
+      describe=lambda a: f"rewriting the text you selected in “{a['win'].title if a.get('win') else 'this app'}” "
+      f"({a.get('how', '')})", risk="write", prepare=_prepare_rewrite)
+def rewrite_selection(how: str, win: winapi.Window | None = None) -> str:
+    win = win or current_window()
+    text = copy_selection(win)
+    if not text.strip():
+        raise ToolError(f"no text is selected in {_app_name(win)}")
+    if len(text) > SELECTION_CHARS:
+        raise ToolError(f"that's {len(text)} characters; select at most {SELECTION_CHARS} at a time")
+    new = rewrite_text(text, how).strip()
+    new = text[:len(text) - len(text.lstrip())] + new + text[len(text.rstrip()):]  # keep the spacing around it
+    with _borrowed_clipboard():
+        winapi.set_clipboard(new)
+        if winapi.modifier_held():
+            raise ToolError("a Ctrl, Shift, Alt or Windows key is being held down, so I changed nothing")
+        _still_in_front(win, "changed nothing")  # you moved on while the AI was thinking
+        winapi.press("ctrl", "v")
+        buddy.can_undo(lambda: _undo_rewrite(win, text, new))
+        time.sleep(0.5)  # apps read the clipboard a moment after the key press
+    return f"Rewrote it in {_app_name(win)}. Say \"undo that\" to get the old text back."
+
+
+WINDOW_CHARS = 4000
+
+
+@tool("Read the text in the window the user is in, for 'what's this error?', 'fix this', 'what does this say?'. "
+      "Explain it simply; suggest a fix and wait for their yes before changing anything.",
+      describe=lambda a: f"reading the text in “{a['win'].title if a.get('win') else 'the window you are in'}”",
+      risk="read", prepare=lambda a: {**a, "win": current_window()})
+def read_window(win: winapi.Window | None = None) -> str:
+    win = win or current_window()
+    text = uia.read(win.hwnd)
+    if not text and not is_terminal(win):  # the app doesn't share its text
+        text = copy_selection(win)
+    if not text.strip():
+        raise ToolError(f"I can't read the text in {_app_name(win)}. Select the part you mean and ask me again"
+                        if not is_terminal(win) else "I can't read the text in that terminal")
+    if len(text) > WINDOW_CHARS:  # the news is at the end of a terminal, and at the start of anything else
+        text = "…" + text[-WINDOW_CHARS:] if is_terminal(win) else text[:WINDOW_CHARS] + "…"
+    return f"Window: {win.title}\n{text}"
+
+
+# What sends a message in each app, and what its window title calls it. Fix it here when an app changes.
+MESSENGERS = {
+    "WhatsApp": (("whatsapp", "whatsapp web", "whatsapp business"), ("enter",)),
+    "Teams": (("microsoft teams",), ("enter",)),
+    "Gmail": (("gmail",), ("ctrl", "enter")),
+    "Outlook": (("outlook",), ("ctrl", "enter")),
+}
+# Folders and pages, not a person or a mail: "Inbox (4)", "Chat", or nothing at all.
+NOT_A_CHAT = re.compile(r"(inbox|sent|drafts?|starred|snoozed|important|spam|bin|trash|all mail|search results.*|"
+                        r"compose.*|new message|chats?|activity|calendar|calls|teams|files)?[\W\d]*", re.I)
+
+
+def _messenger(win: winapi.Window) -> str | None:
+    parts = [re.sub(r"^\(\d+\)\s*", "", p).strip().lower() for p in re.split(r"\s+[-–—|]\s+", win.title)]
+    return next((app for app, (names, _) in MESSENGERS.items() if any(n in parts for n in names)), None)
+
+
+def _message_box(win: winapi.Window) -> uia.Box:
+    boxes = uia.message_boxes(win.hwnd)
+    if len(boxes) != 1:
+        raise ToolError("more than one message box is open there; close the others first" if boxes else
+                        f"I can't find a message box in {_app_name(win)}. Open the chat, or click Reply, then ask again")
+    return boxes[0]
+
+
+def _open_chat(app: str, win: winapi.Window, box: uia.Box) -> str:
+    """Who or which mail a message typed now would go to. "" when that isn't clear."""
+    in_box = re.match(r"(?:type|write)(?: a)?(?: message| reply)? to (.+)|message (?!body)(?:to )?(.+)", box.name, re.I)
+    if app in ("WhatsApp", "Teams") and in_box:
+        name = in_box[1] or in_box[2]
+    elif app == "Teams":  # "Chat | Mom | Microsoft Teams"
+        name = re.split(r"\s+\|\s+microsoft teams", win.title, flags=re.I)[0].split(" | ")[-1]
+    elif app == "Gmail":  # "Lunch on Friday - me@example.com - Gmail"
+        subject = re.match(r"(.+) - \S+@\S+ - gmail", win.title, re.I)
+        name = subject[1] if subject else ""
+    else:
+        name = ""
+    name = re.sub(r"^\(\d+\)\s*", "", _typable(name)).strip(" .…")
+    return "" if NOT_A_CHAT.fullmatch(name) and not in_box else name[:80]
+
+
+def _prepare_reply(a: dict) -> dict:
+    win = current_window()
+    app = _messenger(win)
+    if not app:
+        raise ToolError(f"'{win.title}' isn't WhatsApp, Gmail, Outlook or Teams")
+    text, said = _typable(a["text"]), a.get("chat", "").strip()
+    if not text or len(text) > SHOWN_IN_FULL:
+        raise ToolError(f"the reply must be 1 to {SHOWN_IN_FULL} characters, so the approval can show all of it")
+    box = _message_box(win)
+    to = _open_chat(app, win, box)
+    if not to and not said:
+        raise ToolError(f"I can't see who the open chat in {app} is with. Ask the user, then call this again with chat")
+    if to and said and said.lower() not in to.lower() and to.lower() not in said.lower():
+        raise ToolError(f"the open chat is “{to}”, not “{said}”. Open the right one first")
+    return {**a, "text": text, "chat": said, "win": win, "app": app, "to": to, "draft": box.text}
+
+
+def _reply_line(a: dict) -> str:
+    who = a.get("to") or a.get("chat", "")
+    line = (f"{'drafting' if a.get('send') is False else 'sending'} “{a.get('text', '')}” to “{who}” "
+            f"in {a.get('app', 'this app')}")
+    if a.get("draft"):
+        draft = a["draft"] if len(a["draft"]) <= 200 else a["draft"][:200] + "…"
+        line += f", together with what's already in the box: “{draft}”"
+    if not a.get("to"):
+        line += f" (I can't see which chat is open; you said “{who}”, so check it first)"
+    return line
+
+
+@tool("Reply in the WhatsApp, Gmail, Outlook or Teams chat or mail the user has open ('reply saying I'll come at 6').",
+      {"text": _str("Exact reply"), "chat": _str("Who it's for, only if the user said"),
+       "send": {"type": "boolean", "description": "false: only draft it"}}, ["text"],
+      confirm=lambda a: a.get("send") is not False or "\n" in a.get("text", ""),
+      describe=_reply_line, risk="write", prepare=_prepare_reply)
+def reply_here(text: str, chat: str = "", send: bool = True, win: winapi.Window | None = None, app: str = "",
+               to: str = "", draft: str = "") -> str:
+    def same_chat(problem: str) -> uia.Box:
+        box = _message_box(win)
+        if _open_chat(app, win._replace(title=winapi.title(win.hwnd)), box) != to:
+            raise ToolError(f"another chat is open now, so I {problem}")
+        return box
+
+    with _hands:
+        bring_to_front(win)
+        box = same_chat("typed nothing")
+        if box.text != draft:
+            raise ToolError("the text in the message box changed, so I typed nothing")
+        if not uia.focus(box):  # outside the box, letters are shortcuts: in Gmail they archive and delete
+            raise ToolError("I couldn't put the cursor in the message box, so I typed nothing")
+        type_text(win, text)
+        if send:
+            time.sleep(0.15)
+            same_chat("typed it but didn't send it")
+            _still_in_front(win, "typed it but didn't send it")
+            winapi.press(*MESSENGERS[app][1])
+    return f"{'Sent to' if send else 'Drafted for'} {to or chat} in {app}{'' if send else ', not sent'}."
 
 
 # ==== web ===========================================================================

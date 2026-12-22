@@ -71,6 +71,7 @@ class Assistant:
         self.brain = Brain(cfg, self.run_tool, events)
         self.brain.preview = self.preview
         self.last_request = ""
+        tools.rewrite_text = self.brain.rewrite
 
     def handle(self, text: str) -> tuple[str, bool]:
         """Returns (reply, ok). ok is False when something went wrong."""
@@ -343,6 +344,11 @@ class Assistant:
             pass  # something is wrong with a call: each one explains itself when it runs
 
     def _perform(self, name: str, spec: dict, args: dict, task: tasks.Task | None, approved: bool) -> str:
+        if spec.get("prepare"):
+            try:
+                args = spec["prepare"](args)
+            except Exception as exc:  # e.g. no such window: nothing was asked or done yet
+                return f"error: {friendly(exc)}"
         desc = spec["describe"](args)
         changes, asks = tools.risk_of(name, args) != "read", tools.needs_ok(name, args, self.cfg)
         once = changes or asks

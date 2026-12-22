@@ -70,14 +70,17 @@ The orchestrator test-merges branches before the owner merges (`git merge-tree`)
 phases edit the same lines, the one that's finished first merges first, and the other agent
 rebases onto the new `main` and fixes the clash before its PR is merged.
 
-Phase 6 so far:
+So far, and what's next:
 
 | PR | Agent | Phase | Order |
 |---|---|---|---|
 | #31 | alpha (laylatechie) | 6a steerable tasks | 1 |
 | #30 | beta | 6b desktop hands + Permissions panel | 2 |
 | #32 | gamma | 6c smart links, sign-in, Connections, Gmail, Calendar | 3, after rebasing on #30 |
-| next | beta | 6e hands on any app (#34 #35 #36) | after #30 |
+| #64 | alpha (laylatechie) | B1 Buddy foundation | 4 |
+| next | alpha (laylatechie) | README updates + B4 next | |
+| next | beta | B2 (PR #65), then 6e (#35 #36) | after #64 |
+| next | gamma | B3 (PR #63) | after #64 |
 
 ## GitHub badges
 

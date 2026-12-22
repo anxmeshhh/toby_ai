@@ -7,7 +7,7 @@ import pytest
 from test_brain import FakeGroq, answer, tool_call
 from test_overlay import hud_ov, ov, wait_until  # noqa: F401  (fixtures)
 
-from toby import connectors, hud, hud_pages, plans, tasks, tools
+from toby import connectors, hud, hud_pages, plans, tasks, tools, winapi
 from toby.connectors import calendar, gmail, google
 
 MAIL = {"to": "sam@x.com", "subject": "Notes", "body": "Here they are"}
@@ -245,3 +245,36 @@ def test_a_step_cut_short_on_screen_is_not_covered(did, hud_ov):  # noqa: F811
              if hud_ov.hud.c.type(i) == "text"]
     assert any("(asks again)" in t for t in shown)
     assert [plan.find(s.tool, s.args)[1] for s in plan.steps] == [True, True, False]
+
+
+CHAT = winapi.Window(7, "Mom - WhatsApp", "whatsapp.exe")
+
+
+@pytest.fixture
+def chat(monkeypatch, did):
+    """An open chat, found only when the step runs."""
+    monkeypatch.setitem(tools.TOOLS["reply_here"], "prepare",
+                        lambda a: {**a, "win": CHAT, "app": "WhatsApp", "to": "Mom", "draft": ""})
+    monkeypatch.setitem(tools.TOOLS["reply_here"], "fn",
+                        lambda text, win=None, app="", to="", draft="": did.append(("reply_here", to)) or "ok")
+    return {"tool": "reply_here", "args": {"text": "on my way"}}
+
+
+def test_a_message_still_asks_once_its_chat_is_known(chat, did, task, assistant, events):
+    assistant.run_tool("plan", {"steps": [JOB[2], {"tool": "run_command", "args": {"command": "dir"}}, chat]})
+    assert "I'll ask again then" in asked(events)[0]
+    assistant.run_tool("reply_here", {"text": "on my way"})
+    assert len(asked(events)) == 2 and "Mom" in asked(events)[1] and did == [("reply_here", "Mom")]
+    assert task.plan.steps[2].status == "done"
+
+
+def test_steps_that_ask_anyway_are_not_worth_a_plan_question(chat, did, task, assistant, events):
+    assistant.run_tool("plan", {"steps": [JOB[2], chat]})
+    assert asked(events) == []
+
+
+def test_a_skipped_message_never_looks_at_the_window(chat, did, task, assistant, monkeypatch):
+    assistant.run_tool("plan", {"steps": [JOB[2], chat]})
+    task.plan.toggle_skip(task.plan.steps[1])
+    monkeypatch.setitem(tools.TOOLS["reply_here"], "prepare", lambda a: pytest.fail("looked"))
+    assert "skipped" in assistant.run_tool("reply_here", {"text": "on my way"}) and did == []

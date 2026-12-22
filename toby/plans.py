@@ -4,6 +4,8 @@ An OK covers what you saw and nothing else, because a mail or page Toby reads ha
 try to change the plan. Each step's OK works once, and:
   - a sensitive step (send, run a command) must be exactly the one shown
   - other steps may only fill in what the list said was "decided later"
+  - a step that picks its window or chat when it runs (`prepare`) always asks for itself: only then
+    can you see where it goes
 Anything else asks again, as if there were no plan.
 """
 
@@ -52,7 +54,7 @@ class Plan:
             for s in group:
                 if _fits(s, args):
                     exact = args == s.args and not s.cut or tools.risk_of(name, args) != "sensitive"
-                    return s, exact and not self.each and s.status == "next"
+                    return s, exact and not self.each and s.status == "next" and not tools.TOOLS[name].get("prepare")
         # not quite a listed step: the next one of its kind, without its OK, or one you skipped
         return next(iter(waiting or [s for s in mine if s.status == "skipped"]), None), False
 
@@ -96,13 +98,15 @@ def build(raw: list, cfg: dict) -> Plan:
         if later:
             what += f" ({', '.join(later)} decided later" + (
                 "; I'll ask again then)" if tools.risk_of(name, args) == "sensitive" else ")")
+        if spec.get("prepare") and tools.needs_ok(name, args, cfg):
+            what += " (I'll ask again then)"
         steps.append(Step(name, args, what, later))
     return Plan(steps)
 
 
 def asking(plan: Plan, cfg: dict) -> int:
-    """How many steps would each stop and ask."""
-    return sum(tools.needs_ok(s.tool, s.args, cfg) for s in plan.steps)
+    """How many questions one OK for the plan would save."""
+    return sum(tools.needs_ok(s.tool, s.args, cfg) and not tools.TOOLS[s.tool].get("prepare") for s in plan.steps)
 
 
 FINAL = " (can't be undone)"

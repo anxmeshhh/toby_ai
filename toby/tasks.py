@@ -33,6 +33,8 @@ import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
 
+from . import winapi
+
 log = logging.getLogger("toby.tasks")
 
 MAX_PARALLEL = 3
@@ -67,6 +69,7 @@ class Task:
     started: float = 0.0
     retries: int = 0  # tool calls repeated after a network error
     inbox: list[str] = field(default_factory=list)  # redirect notes, read at the next checkpoint
+    window: int = field(default_factory=lambda: winapi.last_window)  # where you were when you asked
     resume: threading.Event = field(default_factory=threading.Event)  # cleared while paused
     plan: object = None  # plans.Plan, once you were shown its steps
 
