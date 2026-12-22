@@ -5,7 +5,8 @@
     APPROVALS  questions waiting on you, the request in detail with Approve / Deny,
                decisions today by hour, the safety rules, and Permissions: Ask / Auto /
                Off for every skill
-    TASKS      the command box with counts, and the board: queued, running, needs you, done
+    TASKS      the command box with counts, and the board: queued, running, needs you,
+               watching, done
     SCHEDULE   timers, today on a 24-hour timeline, the session log
     USAGE      tokens today / 7 days / month / pace, daily tokens by model, limits,
                per-model table, the monthly budget
@@ -24,7 +25,7 @@ import json
 import threading
 import time
 
-from . import config, semantic, tools
+from . import config, semantic, tasks, tools
 from . import hud as H
 
 GROQ_FREE_DAILY = 200_000  # Groq's free tier for gpt-oss-120b, tokens per day
@@ -484,6 +485,7 @@ def live_tasks(h, t) -> None:
     groups = [("QUEUED", [x for x in all_tasks if x.status in ("queued", "paused") and not x.holds_slot]),
               ("RUNNING", [x for x in all_tasks if x.status in ("running", "paused") and x.holds_slot]),
               ("NEEDS YOU", [x for x in all_tasks if x.status == "waiting"]),
+              ("WATCHING", tasks.watches.active()),
               ("DONE", [x for x in reversed(all_tasks) if not x.active])]
     x1, y1, x2, y2 = B["command"]
     h._badge(B["command"], H.MOOD_WORD.get(h.mood, "READY"), H.ACCENT)
@@ -502,13 +504,16 @@ def live_tasks(h, t) -> None:
 
     x1, y1, x2, y2 = B["board"]
     h._badge(B["board"], f"{len(groups[1][1])} RUNNING", H.ACCENT)
-    for (label, items), (c0, c1) in zip(groups, cols(x1 + 14, x2 - 14, (0.25,) * 4, 14)):
+    for (label, items), (c0, c1) in zip(groups, cols(x1 + 14, x2 - 14, (0.2,) * 5, 14)):
         h._text(c0 + 4, y1 + 54, H.spaced(label), 7, H.DIM, font=h.font)
         h._text(c1 - 4, y1 + 54, str(len(items)), 8, H.DIM, "ne", font=h.mono)
         h.c.create_line(c0, y1 + 72, c1, y1 + 72, fill=H.LINE, tags="live")
         y = y1 + 82
         if not items:
             h._text(c0 + 4, y + 4, "Nothing here.", 9, H.DIM)
+        if label == "WATCHING":
+            _watch_cards(h, items, c0, y, c1, y2 - 30)
+            continue
         for n, task in enumerate(items):
             needs = task.status == "waiting"
             ch = 86 if needs else 66
@@ -537,6 +542,21 @@ def live_tasks(h, t) -> None:
                 h._text(c1 - 14, y + 8, "×", 11, H.DIM, "ne", tag=("live", tag))
                 h._bind_once(tag, lambda key=f"task:{task.id}": h.close_card(key))
             y += ch + 10
+
+
+def _watch_cards(h, watches, x1, y, x2, bottom) -> None:
+    """What Toby is quietly keeping an eye on; × stops it."""
+    for n, w in enumerate(watches):
+        if y + 50 > bottom:
+            h._text(x1 + 4, y + 4, f"{len(watches) - n} more", 8, H.DIM)
+            break
+        tag = f"x_watch:{w.id}"
+        h.c.create_rectangle(x1, y, x2, y + 50, fill=H.SURFACE, width=0, tags="live")
+        h._text(x1 + 12, y + 8, h.fit(w.what, 11, x2 - x1 - 40), 11, H.TEXT)
+        h._text(x1 + 12, y + 30, f"for {H.ago(time.time() - w.created)}", 8, H.DIM, font=h.mono)
+        h._text(x2 - 14, y + 8, "×", 11, H.DIM, "ne", tag=("live", tag))
+        h._bind_once(tag, lambda i=w.id: tasks.watches.cancel(i))
+        y += 60
 
 
 # ------------------------------------------------------------------ schedule ---------

@@ -41,8 +41,13 @@ def gmail_search(query: str = "", limit: int = 5) -> str:
     return "\n".join(out)
 
 
-class _Text(HTMLParser):
-    """The readable text of an HTML mail."""
+def subject(id: str) -> str:
+    return _headers(google.api("gmail", "GET", f"{API}messages/{quote(id, safe='')}",
+                               {"format": "metadata", "metadataHeaders": ["Subject"]})).get("subject", "(no subject)")
+
+
+class PageText(HTMLParser):
+    """The readable text of an HTML mail or page, in .out."""
 
     def __init__(self):
         super().__init__()
@@ -77,7 +82,7 @@ def _body(payload: dict) -> str:
                 texts.append(base64.urlsafe_b64decode(data + "=" * (-len(data) % 4)).decode("utf-8", "replace"))
         text = "\n".join(texts)
         if kind == "text/html":
-            parser = _Text()
+            parser = PageText()
             parser.feed(text)
             parser.close()
             text = "".join(parser.out)

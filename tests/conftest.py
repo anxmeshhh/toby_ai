@@ -45,7 +45,7 @@ class FakeKeyring(KeyringBackend):
 
 keyring.set_keyring(FakeKeyring())
 
-from toby import config, connectors, tools, winapi  # noqa: E402  (must come after TOBY_HOME and the keyring are set)
+from toby import config, connectors, tasks, tools, watching, winapi  # noqa: E402  (must come after TOBY_HOME and the keyring are set)
 from toby.connectors import google, oauth  # noqa: E402
 
 FAKE_APPS = [
@@ -100,11 +100,14 @@ def vault(monkeypatch):
         raise AssertionError(f"tests must not use the network: {request.full_url}")
 
     monkeypatch.setattr(oauth, "urlopen", no_network)
+    monkeypatch.setattr(watching, "urlopen", no_network)
     FakeKeyring.saved.clear()
     google._access.clear()
     yield FakeKeyring.saved
     FakeKeyring.saved.clear()
     connectors.refresh()
+    for w in tasks.watches.active():
+        tasks.watches.cancel(w.id)
 
 
 @pytest.fixture
