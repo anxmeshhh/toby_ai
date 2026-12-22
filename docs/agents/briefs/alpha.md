@@ -40,3 +40,7 @@ the test exposes in the smallest way.
 
 ## Then
 Tick both boxes, `gh pr ready`, and report: PR URL, what changed, test count.
+
+## Standing job: README.md
+When the orchestrator says a PR has merged: branch `docs/readme-<short-name>` from `origin/main`,
+update the status, tree and checklists in README.md, and open a PR as laylatechie. Never merge.

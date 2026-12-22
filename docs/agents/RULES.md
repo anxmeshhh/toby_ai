@@ -11,8 +11,8 @@ Three agents work in parallel, each in its own git worktree and branch:
 The orchestrator (the main Claude session) coordinates and the owner (anxmeshhh) merges.
 
 ## Stay in your lane
-- Only change files your phase needs. Never edit README.md: the orchestrator updates the
-  roadmap tree when things merge.
+- Only change files your phase needs. README.md belongs to **alpha** (pushes as
+  laylatechie): only alpha edits it, when the orchestrator says a PR has merged.
 - Shared files: keep edits small and local, never reformat or reorder them.
   - `toby/tools.py`: only beta restructures it (issue #6). alpha doesn't touch it. gamma
     registers connector tools with ONE line at the very end: `TOOLS.update(connectors.tools())`.

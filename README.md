@@ -27,15 +27,14 @@ toby logs        what Toby has been doing (-f to follow, -n 100 for more)
 
 ## Status right now
 
-- **Version 0.4.0**, 444 automated tests, CI green on every push.
+- **Version 0.4.0**, 514 automated tests; CI runs them on every pull request that changes code.
 - **Built:** Phases 1 to 5c (the on-screen assistant, voice input, memory, several
   tasks at once, mini mode, search by meaning, the control-room screen), plus
-  **6a** (steer tasks while they run: cancel, pause, redirect, "what are you working on?")
-  and **6b** (risk levels, the Permissions panel, Desktop docs, VS Code, window control,
-  clipboard).
-- **In review:** **6c**, PR #32: smart links, safe sign-in, Connections page, Gmail, Calendar.
+  **6a** (steer tasks while they run: cancel, pause, redirect, "what are you working on?"),
+  **6b** (risk levels, the Permissions panel, Desktop docs, VS Code, window control,
+  clipboard) and **6c** (smart links, safe sign-in, Connections page, Gmail, Calendar).
 - **Next:** 6e hands on any app (WhatsApp by contact, typing into apps, telling Claude
-  Code what to do) and 6d watch and steer.
+  Code what to do), then 6d watch and steer, then the Buddy track.
 - **Waiting on you:** a live test of the new skills, running `toby index` and `toby eval`.
 
 ## Install
@@ -168,7 +167,7 @@ next phase. Boxes are ticked as work lands.
 
 ### At a glance
 
-9 phases: 1 to 5 are done, 6 to 9 are left. This tree is updated with every pull request.
+9 phases and a Buddy track: 1 to 5 are done, 6 is under way, the rest is to do. This tree is updated with every pull request.
 ✅ done (merged) · 👀 built, waiting for review · 🔨 being built · ⬜ to do
 
 ```
@@ -196,13 +195,13 @@ TOBY
     │   │   ├── ✅ Windows: switch, snap, minimize, close               #9
     │   │   ├── ✅ Clipboard: summarize, translate, fix                 #10
     │   │   └── ✅ Permissions panel: Ask / Auto / Off per skill        #33
-    │   ├── 6c  Connect your accounts                    👀 PR #32 (gamma)
-    │   │   ├── 👀 Smart links: mail, events, messages pre-filled      #29
-    │   │   ├── 👀 Safe login (OAuth + Windows Credential Manager)      #11
-    │   │   ├── 👀 Connections page in the HUD                          #12
-    │   │   ├── 👀 Setup guide per platform                             #13
-    │   │   ├── 👀 Gmail: read, search, draft, send (asks)              #14
-    │   │   └── 👀 Calendar: agenda, free time, add events              #15
+    │   ├── 6c  Connect your accounts                    ✅ merged, PR #32 (gamma)
+    │   │   ├── ✅ Smart links: mail, events, messages pre-filled      #29
+    │   │   ├── ✅ Safe login (OAuth + Windows Credential Manager)      #11
+    │   │   ├── ✅ Connections page in the HUD                          #12
+    │   │   ├── ✅ Setup guide per platform                             #13
+    │   │   ├── ✅ Gmail: read, search, draft, send (asks)              #14
+    │   │   └── ✅ Calendar: agenda, free time, add events              #15
     │   ├── 6d  Watch and steer
     │   │   ├── ⬜ Watch mail, keep a Desktop summary updated           #16
     │   │   ├── ⬜ Pause / reorder from the HUD and by voice            #17
@@ -211,6 +210,36 @@ TOBY
     │       ├── ⬜ Type into any app; Enter only after you OK it        #34
     │       ├── ⬜ WhatsApp: message a contact by name                  #35
     │       └── ⬜ Tell a running Claude Code session what to do        #36
+    │
+    ├── Buddy track  A FRIEND, NOT A POP-UP (B1 first)
+    │   ├── B1  Buddy foundation
+    │   │   ├── ⬜ Quiet by default: never interrupts you             #39
+    │   │   ├── ⬜ Nudge budget: ~3 suggestions a day                 #40
+    │   │   ├── ⬜ One trick at a time                                #41
+    │   │   ├── ⬜ Personal touch                                     #42
+    │   │   ├── ⬜ Undo that                                          #43
+    │   │   └── ⬜ "What did you do today?"                           #44
+    │   ├── B2  Works where you are
+    │   │   ├── ⬜ Fix this, anywhere                                 #45
+    │   │   ├── ⬜ What's this error?                                 #46
+    │   │   └── ⬜ Reply in context                                   #47
+    │   ├── B3  Has your back
+    │   │   ├── ⬜ Keep an eye on it                                  #48
+    │   │   ├── ⬜ Before you go                                      #49
+    │   │   ├── ⬜ Screen-share shield                                #50
+    │   │   └── ⬜ Plan preview                                       #51
+    │   ├── B4  Remembers for you
+    │   │   ├── ⬜ Save my setup                                      #52
+    │   │   ├── ⬜ Gets better quietly                                #53
+    │   │   ├── ⬜ End-of-day wrap (opt-in)                           #54
+    │   │   └── ⬜ Rewind (opt-in)                                    #55
+    │   └── B5  Superpowers
+    │       ├── ⬜ Toby runs coding agents (pro mode)                 #56
+    │       ├── ⬜ Speak automations                                  #57
+    │       ├── ⬜ Phone to PC handoff                                #58
+    │       ├── ⬜ Focus guardian                                     #59
+    │       ├── ⬜ Promise catcher (opt-in)                           #60
+    │       └── ⬜ Meeting prep (opt-in)                              #61
     │
     ├── Phase 7  MORE PLATFORMS                                       #19-#25
     │   ├── Work       ⬜ GitHub  ⬜ Slack  ⬜ Notion  ⬜ Zoom
@@ -243,6 +272,12 @@ How the phases depend on each other:
                                                      │
                                                      ▼
                                           7 More platforms ──► 8 Proactive ──► 9 Ship
+
+Buddy track, after 6d:
+
+B1 Foundation ──► B2 Works where you are ──► B3 Has your back ──► B4 Remembers ──► B5 Superpowers
+                      ▲
+                      └── needs the typing from 6e
 ```
 Every platform in Phase 7 uses the safe login from 6c, so 6c comes first.
 
@@ -356,15 +391,14 @@ Each action has a risk level:
 - [x] Permissions panel (Approvals page): Ask / Auto / Off for every skill; sensitive skills are never Auto
 - [x] Clipboard: summarize, translate, fix what you copied
 
-**Phase 6c: connectors + Gmail and Google Calendar** (built, in review: PR #32; ticked when merged)
-- [ ] Desktop OAuth login with PKCE: the browser opens the platform's consent page, Toby receives the login on a local address
-- [ ] Tokens kept in Windows Credential Manager (keyring), never in files; the AI never sees them
-- [ ] Connections page in the HUD (connect / disconnect / what Toby may do) and `toby connect <service>`
-- [ ] A setup guide per platform for registering your own OAuth app
-- [ ] Gmail: read, search, draft, send (send always asks)
-- [ ] Google Calendar: agenda, find free time, add events
-
-- [ ] Smart links: Toby opens Gmail, Outlook, Calendar, WhatsApp, Spotify or Maps already filled in; you press Send
+**Phase 6c: connectors + Gmail and Google Calendar**
+- [x] Desktop OAuth login with PKCE: the browser opens the platform's consent page, Toby receives the login on a local address
+- [x] Tokens kept in Windows Credential Manager (keyring), never in files; the AI never sees them
+- [x] Connections page in the HUD (connect / disconnect / what Toby may do) and `toby connect <service>`
+- [x] A setup guide per platform for registering your own OAuth app
+- [x] Gmail: read, search, draft, send (send always asks)
+- [x] Google Calendar: agenda, find free time, add events
+- [x] Smart links: Toby opens Gmail, Outlook, Calendar, WhatsApp, Spotify or Maps already filled in; you press Send
 
 **Phase 6d: watch tasks + steering from the HUD**
 - [ ] Watch tasks: keep a Desktop summary doc up to date as today's mail arrives
@@ -375,6 +409,49 @@ Each action has a risk level:
 - [ ] Type into any app: find the window, type, and press Enter only after you OK it
 - [ ] WhatsApp: "go to Mom and type I'll be late", sent after you OK it
 - [ ] Tell a running Claude Code session what to do ("make 4 agents: one orchestrator, 3 workers")
+
+### Buddy track: a friend, not a pop-up
+
+**The buddy rules.** Toby will be quiet by default: about 3 unasked suggestions a day at
+most, each with "Not now" and "Never", and one new trick at a time. Anything that watches
+you stays off until you turn it on. This follows the research: help is welcome when it is
+well timed and rare. It also follows the lesson of Windows Recall: people don't trust a
+helper that records them without asking first.
+
+B1 comes first because everything after it uses these rules. B2 also needs the typing from 6e.
+
+**B1: Buddy foundation**
+- [ ] Quiet by default: never interrupts while you type, play, share your screen or use full screen (#39)
+- [ ] Nudge budget: about 3 unasked suggestions a day, each with Not now / Never (#40)
+- [ ] One trick at a time: teaches one new ability when it's useful, at most once a day (#41)
+- [ ] Personal touch: your name, your preferences, small wins, no nagging (#42)
+- [ ] "Undo that": every change Toby makes can be undone (#43)
+- [ ] "What did you do today?": a friendly summary and an action log you can export (#44)
+
+**B2: Works where you are**
+- [ ] Fix this, anywhere: select text in any app and say what to do with it (#45)
+- [ ] What's this error?: reads the error on screen, then explains or fixes it (#46)
+- [ ] Reply in context: knows which chat or mail you're in (#47)
+
+**B3: Has your back**
+- [ ] Keep an eye on it: watches what you ask and stays silent until it happens (#48)
+- [ ] Before you go: at goodnight or shutdown, mentions only what matters (#49)
+- [ ] Screen-share shield: hides private cards while you share your screen (#50)
+- [ ] Plan preview: long jobs show their steps first, you approve once (#51)
+
+**B4: Remembers for you**
+- [ ] Save my setup: brings back your windows, folders and tabs (#52)
+- [ ] Gets better quietly: jobs that worked become reusable recipes (#53)
+- [ ] End-of-day wrap (opt-in): three lines about today and tomorrow (#54)
+- [ ] Rewind (opt-in): "what was I working on?", from window titles only, kept on this PC (#55)
+
+**B5: Superpowers**
+- [ ] Toby runs coding agents (pro mode) (#56)
+- [ ] Speak automations: "whenever X, do Y" (#57)
+- [ ] Phone to PC handoff: send Toby a link or voice note from your phone (#58)
+- [ ] Focus guardian: "focus 45 minutes" (#59)
+- [ ] Promise catcher (opt-in): notices "I'll send it by Friday" and offers a reminder (#60)
+- [ ] Meeting prep (opt-in): a small card 10 minutes before a meeting (#61)
 
 ### Phase 7: More platforms (one issue each)
 - [ ] GitHub: issues, PRs, reviews, notifications
@@ -427,8 +504,6 @@ Ideas past Phase 8. Not planned yet; each one gets a scope talk before it is bui
 - **Safer secrets:** keep the AI key in Windows Credential Manager instead of `config.json`.
 - **Plug-in skills:** drop a Python file into `%USERPROFILE%\.toby\skills` and Toby picks
   it up, with the same schema checks and Allow/Deny as built-in tools.
-- **Calendar and email:** read today's agenda and draft replies (Outlook or Google), always
-  asking before anything is sent.
 - **Plans you can see:** long requests shown as steps in the Tasks page, each step
   approvable or skippable on its own.
 - **Memory editor in the HUD:** view, edit and delete saved facts without opening `memory.json`.

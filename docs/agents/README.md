@@ -8,7 +8,7 @@ phase, with the owner (anxmeshhh) in charge of what gets merged.
                decides · reviews · presses Merge
                              │
                     ORCHESTRATOR (main Claude session)
-        plans · writes briefs · checks work · fixes clashes · updates README
+           plans · writes briefs · checks work · fixes clashes
                              │
           ┌──────────────────┼──────────────────┐
           ▼                  ▼                  ▼
@@ -17,6 +17,7 @@ phase, with the owner (anxmeshhh) in charge of what gets merged.
   steerable tasks      desktop hands     connect accounts
   pushes as            pushes as          pushes as
   laylatechie          anxmeshhh          anxmeshhh
+  updates README
 ```
 
 ## Who does what
@@ -24,8 +25,9 @@ phase, with the owner (anxmeshhh) in charge of what gets merged.
 | Role | Job |
 |---|---|
 | Owner | gives the tasks, approves the agents' actions, merges PRs |
-| Orchestrator | turns tasks into briefs, keeps agents out of each other's files, checks every PR (tests, secrets, lane), decides merge order, tells agents when to update, keeps the README tree current |
+| Orchestrator | turns tasks into briefs, keeps agents out of each other's files, checks every PR (tests, secrets, lane), decides merge order, tells agents when to update |
 | Alpha / beta / gamma | each builds one phase, checkpoint by checkpoint, in its own copy of the repo |
+| Alpha, as well | keeps the main README current: after the orchestrator says a PR has merged, alpha opens a small docs PR as laylatechie |
 
 ## How the agents are set up
 
@@ -41,7 +43,7 @@ phase, with the owner (anxmeshhh) in charge of what gets merged.
 
 ## The rules (short version, full text in [`RULES.md`](RULES.md))
 
-1. Stay in your lane: only the files your phase needs. Nobody edits the README except the orchestrator.
+1. Stay in your lane: only the files your phase needs. Only alpha edits the main README.
 2. Shared agreements first (for example every skill has `"risk"`), so pieces fit.
 3. Never touch the real desktop, clipboard, mail or accounts in tests: fakes only.
 4. Never commit keys or tokens.
@@ -56,7 +58,7 @@ phase, with the owner (anxmeshhh) in charge of what gets merged.
 | branch | a copy on a separate table | `phase-6b/desktop` |
 | commit | a photo with a note | one per checkpoint, e.g. "Closes #9" |
 | pull request (PR) | "can I add this to the castle?" | one per phase (#30, #31, #32) |
-| issue | a sticky note with one job | #2 … #36 |
+| issue | a sticky note with one job | #2 … #61 |
 | milestone | a chapter in a storybook | "Phase 6b: desktop agent + tool registry v2" |
 | label | a coloured sticker | `area:desktop`, `area:connectors` |
 | GitHub Actions | a robot that runs the tests on every PR | ✅ or ❌; stops after 15 minutes |
