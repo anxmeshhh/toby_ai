@@ -251,6 +251,8 @@ def card_for_result(name: str, args: dict, result: str) -> tuple[str, str, list[
         return "recall", "I'll remember that", [str(args.get("fact", ""))[:80]], []
     if name == "system_status":
         return "info", "Your PC", [first[:80]], []
+    if name == "clipboard" and args.get("action") != "write":
+        return None  # what you copied may be private: don't put it on screen
     if name in ("set_timer", "media_keys", "power"):
         return None  # timers get their own live card; media and power speak for themselves
     return "done", name.replace("_", " ").capitalize(), [first[:80]] if first else [], []

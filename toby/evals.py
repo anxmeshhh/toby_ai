@@ -39,11 +39,13 @@ CASES: list[tuple[str, dict, str]] = [
      {"desktop_doc": {"action": "create", "name": "ideas", "text": "lamp"}}, ""),
     ("open vs code at the run_tool function in my toby project", {"vscode_open": {"target": "run_tool"}}, ""),
     ("minimize the chrome window", {"window_control": {"action": "minimize", "name": "chrome"}}, ""),
+    ("summarize what I just copied", {"clipboard": {"action": "read"}}, "friday"),
     ("what's 15% of 240?", {}, "36"),
     ("who made you and what can you do, in one sentence?", {}, ""),
 ]
 
 FAKE_RESULTS = {
+    "clipboard": "Hi all, the budget meeting moves from Tuesday to Friday at 3 pm, same room.",
     "system_status": "battery 76% (not charging), CPU 12%, memory 61% of 16 GB, disk C: 40 GB free",
     "notes": "- the wifi password is on the fridge",
     "find_files": "C:\\Users\\me\\Documents\\resume_2026.pdf",

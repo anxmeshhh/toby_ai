@@ -516,6 +516,32 @@ def desktop_doc(action: str, name: str, text: str) -> str:
     return f"added to {path}"
 
 
+# ==== clipboard =====================================================================
+
+CLIPBOARD_CHARS = 8000
+
+
+@tool("Read the text the user copied (to summarize, translate or fix it), or put text on the clipboard.",
+      {"action": _str("read or write", enum=["read", "write"]), "text": _str("Text to put there, for write")},
+      ["action"],
+      confirm=lambda a: "write" if a.get("action") == "write" else "read",
+      describe=lambda a: "reading what you copied" if a.get("action") != "write"
+      else f"replacing what you copied with '{a.get('text', '')[:60]}{'…' * (len(a.get('text', '')) > 60)}'",
+      risk="read")
+def clipboard(action: str, text: str = "") -> str:
+    if action == "write":
+        if not text:
+            raise ToolError("nothing to put on the clipboard")
+        winapi.set_clipboard(text)
+        return f"replaced the clipboard with {len(text)} characters"
+    copied = winapi.get_clipboard()
+    if not copied.strip():
+        raise ToolError("there is no text on the clipboard")
+    if len(copied) > CLIPBOARD_CHARS:
+        return copied[:CLIPBOARD_CHARS] + f"\n(only the first {CLIPBOARD_CHARS} of {len(copied)} characters)"
+    return copied
+
+
 # ==== VS Code =======================================================================
 
 CODE_FILES = {".py", ".pyw", ".js", ".jsx", ".mjs", ".cjs", ".ts", ".tsx", ".vue", ".svelte", ".go", ".rs", ".java",

@@ -65,3 +65,97 @@ def test_a_refused_close_is_an_error(monkeypatch):
     monkeypatch.setattr(winapi, "user32", SimpleNamespace(PostMessageW=lambda *a: False))
     with pytest.raises(PermissionError):
         winapi.close(7)
+
+
+class FakeClipboard:
+    """user32 and kernel32 in one: real memory, but a pretend clipboard."""
+
+    def __init__(self, busy=0, refuse=False):
+        self.busy, self.refuse = busy, refuse
+        self.blocks, self.data, self.is_open, self.log = {}, None, False, []
+
+    def GlobalAlloc(self, flags, size):
+        buf = winapi.ctypes.create_string_buffer(size + 8)  # Windows may give a bigger block than asked
+        address = winapi.ctypes.addressof(buf)
+        self.blocks[address] = buf
+        return address
+
+    def GlobalSize(self, handle):
+        return len(self.blocks[handle])
+
+    def GlobalLock(self, handle):
+        return handle
+
+    def GlobalUnlock(self, handle):
+        return True
+
+    def GlobalFree(self, handle):
+        self.log.append("free")
+
+    def CreateWindowExW(self, *a):
+        return 77
+
+    def DestroyWindow(self, hwnd):
+        self.log.append("destroy")
+
+    def OpenClipboard(self, owner):
+        self.busy -= 1
+        self.is_open = self.busy < 0
+        return self.is_open
+
+    def CloseClipboard(self):
+        self.is_open = False
+
+    def EmptyClipboard(self):
+        self.data = None
+        return True
+
+    def GetClipboardData(self, kind):
+        return self.data
+
+    def SetClipboardData(self, kind, handle):
+        if self.refuse:
+            return None
+        self.data = handle
+        return handle
+
+
+@pytest.fixture
+def clip(monkeypatch):
+    def install(**kw):
+        fake = FakeClipboard(**kw)
+        monkeypatch.setattr(winapi, "user32", fake)
+        monkeypatch.setattr(winapi, "kernel32", fake)
+        monkeypatch.setattr(winapi.time, "sleep", lambda s: None)
+        return fake
+    return install
+
+
+def test_clipboard_round_trip(clip):
+    fake = clip(busy=3)  # busy at first: it tries again
+    winapi.set_clipboard("héllo 🦊\nline two\r\nthree\n")
+    assert winapi.get_clipboard() == "héllo 🦊\r\nline two\r\nthree\r\n"
+    assert not fake.is_open and fake.log == ["destroy"]  # the memory belongs to Windows now
+
+
+def test_clipboard_without_text(clip):
+    fake = clip()
+    assert winapi.get_clipboard() == "" and not fake.is_open
+
+
+def test_busy_clipboard_keeps_what_was_copied(clip):
+    fake = clip()
+    winapi.set_clipboard("precious")
+    fake.busy = 99
+    with pytest.raises(TimeoutError):
+        winapi.set_clipboard("new")
+    assert fake.log == ["destroy", "free", "destroy"]  # nothing leaks
+    fake.busy = 0
+    assert winapi.get_clipboard() == "precious"
+
+
+def test_refused_clipboard_is_closed_and_freed(clip):
+    fake = clip(refuse=True)
+    with pytest.raises(OSError):
+        winapi.set_clipboard("x")
+    assert not fake.is_open and fake.log == ["free", "destroy"]

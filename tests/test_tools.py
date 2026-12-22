@@ -434,3 +434,28 @@ def test_off_hides_the_skill_from_the_ai():
     tools.set_permission("open_web", "off", cfg)
     offered = [s["function"]["name"] for s in tools.schemas(cfg)]
     assert "open_web" not in offered and len(offered) == len(tools.TOOLS) - 1
+
+
+# ---- clipboard ---------------------------------------------------------------------
+
+def test_clipboard_read_and_write(monkeypatch):
+    box = {"text": "héllo"}
+    monkeypatch.setattr(tools.winapi, "get_clipboard", lambda: box["text"])
+    monkeypatch.setattr(tools.winapi, "set_clipboard", lambda text: box.update(text=text))
+    assert tools.clipboard("read") == "héllo"
+    assert "replaced the clipboard" in tools.clipboard("write", "fixed")
+    assert box["text"] == "fixed"
+    box["text"] = "a" * 9000
+    out = tools.clipboard("read")
+    assert out.startswith("a" * 8000 + "\n(only the first 8000 of 9000")
+    box["text"] = " "
+    with pytest.raises(tools.ToolError, match="no text"):
+        tools.clipboard("read")
+    with pytest.raises(tools.ToolError, match="nothing to put"):
+        tools.clipboard("write")
+    assert box["text"] == " "
+
+
+def test_clipboard_risk():
+    assert tools.risk_of("clipboard", {"action": "read"}) == "read"
+    assert tools.risk_of("clipboard", {"action": "write", "text": "x"}) == "write"

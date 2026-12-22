@@ -1,4 +1,4 @@
-"""Direct Windows calls for the window tool, kept apart so tests can fake them.
+"""Direct Windows calls for the window and clipboard tools, kept apart so tests can fake them.
 
 These have their own copy of user32, so the argument types set here can't affect the
 calls other modules make.
@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import ctypes
 import os
+import time
 from ctypes import wintypes
 from typing import NamedTuple
 
@@ -41,7 +42,21 @@ for _lib, _name, _result, _args in (
     (user32, "MonitorFromWindow", wintypes.HMONITOR, [wintypes.HWND, wintypes.DWORD]),
     (user32, "GetMonitorInfoW", wintypes.BOOL, [wintypes.HMONITOR, ctypes.POINTER(MonitorInfo)]),
     (user32, "SetWindowPos", wintypes.BOOL, [wintypes.HWND, wintypes.HWND, *[ctypes.c_int] * 4, wintypes.UINT]),
+    (user32, "OpenClipboard", wintypes.BOOL, [wintypes.HWND]),
+    (user32, "CloseClipboard", wintypes.BOOL, []),
+    (user32, "EmptyClipboard", wintypes.BOOL, []),
+    (user32, "GetClipboardData", wintypes.HANDLE, [wintypes.UINT]),
+    (user32, "SetClipboardData", wintypes.HANDLE, [wintypes.UINT, wintypes.HANDLE]),
+    (user32, "CreateWindowExW", wintypes.HWND, [wintypes.DWORD, wintypes.LPCWSTR, wintypes.LPCWSTR, wintypes.DWORD,
+                                                *[ctypes.c_int] * 4, wintypes.HWND, wintypes.HMENU,
+                                                wintypes.HINSTANCE, wintypes.LPVOID]),
+    (user32, "DestroyWindow", wintypes.BOOL, [wintypes.HWND]),
     (kernel32, "GetCurrentThreadId", wintypes.DWORD, []),
+    (kernel32, "GlobalAlloc", wintypes.HGLOBAL, [wintypes.UINT, ctypes.c_size_t]),
+    (kernel32, "GlobalFree", wintypes.HGLOBAL, [wintypes.HGLOBAL]),
+    (kernel32, "GlobalSize", ctypes.c_size_t, [wintypes.HGLOBAL]),
+    (kernel32, "GlobalLock", wintypes.LPVOID, [wintypes.HGLOBAL]),
+    (kernel32, "GlobalUnlock", wintypes.BOOL, [wintypes.HGLOBAL]),
 ):
     getattr(_lib, _name).restype, getattr(_lib, _name).argtypes = _result, _args
 
@@ -121,3 +136,60 @@ def snap(hwnd: int, side: str) -> None:
 def close(hwnd: int) -> None:
     """Ask a window to close, like clicking its X (it may ask to save)."""
     _check(user32.PostMessageW(hwnd, 0x10, 0, 0))  # WM_CLOSE
+
+
+# ---- clipboard ----------------------------------------------------------------------
+
+CF_UNICODETEXT = 13
+
+
+def _open_clipboard(owner=None) -> None:
+    for _ in range(10):  # another app may be using it for a moment
+        if user32.OpenClipboard(owner):
+            return
+        time.sleep(0.05)
+    raise TimeoutError("another app is using the clipboard")
+
+
+def get_clipboard() -> str:
+    """The copied text, or "" when there is none (empty, or an image or files)."""
+    _open_clipboard()
+    try:
+        handle = user32.GetClipboardData(CF_UNICODETEXT)
+        address = kernel32.GlobalLock(handle) if handle else None
+        if not address:
+            return ""
+        try:
+            raw = ctypes.string_at(address, kernel32.GlobalSize(handle))
+        finally:
+            kernel32.GlobalUnlock(handle)
+    finally:
+        user32.CloseClipboard()
+    return raw.decode("utf-16-le", "replace").split("\0")[0]
+
+
+def set_clipboard(text: str) -> None:
+    # Prepared first: if anything here fails, what was copied before is still there.
+    raw = (text.replace("\0", "").replace("\r\n", "\n").replace("\n", "\r\n") + "\0").encode("utf-16-le", "replace")
+    handle = kernel32.GlobalAlloc(2, len(raw))  # 2 = movable, which the clipboard requires
+    _check(handle)
+    owner = None
+    try:
+        address = kernel32.GlobalLock(handle)
+        _check(address)
+        ctypes.memmove(address, raw, len(raw))
+        kernel32.GlobalUnlock(handle)
+        owner = user32.CreateWindowExW(0, "STATIC", None, 0, 0, 0, 0, 0, None, None, None, None)
+        _check(owner)  # Windows only takes data from a clipboard owner, which must be a window
+        _open_clipboard(owner)
+        try:
+            _check(user32.EmptyClipboard())
+            _check(user32.SetClipboardData(CF_UNICODETEXT, handle))
+            handle = None  # Windows owns that memory now
+        finally:
+            user32.CloseClipboard()
+    finally:
+        if handle:
+            kernel32.GlobalFree(handle)
+        if owner:
+            user32.DestroyWindow(owner)
