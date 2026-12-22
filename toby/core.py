@@ -262,6 +262,11 @@ class Assistant:
         if problems:
             log.info("tool %s: invalid arguments %s", name, problems)
             return f"error: invalid arguments: {'; '.join(problems)}. Fix them and call {name} again."
+        if spec.get("prepare"):
+            try:
+                args = spec["prepare"](args)
+            except Exception as exc:  # e.g. no such window: nothing was asked or done yet
+                return f"error: {friendly(exc)}"
         desc = spec["describe"](args)
         once = tools.risk_of(name, args) != "read" or tools.needs_ok(name, args, self.cfg)
         blocked = self._blocked(name, args)

@@ -40,6 +40,7 @@ CASES: list[tuple[str, dict, str]] = [
     ("open vs code at the run_tool function in my toby project", {"vscode_open": {"target": "run_tool"}}, ""),
     ("minimize the chrome window", {"window_control": {"action": "minimize", "name": "chrome"}}, ""),
     ("summarize what I just copied", {"clipboard": {"action": "read"}}, "friday"),
+    ("type good morning into notepad", {"type_into": {"window": "notepad", "text": "good morning"}}, ""),
     ("what's 15% of 240?", {}, "36"),
     ("who made you and what can you do, in one sentence?", {}, ""),
 ]

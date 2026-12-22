@@ -1,4 +1,4 @@
-"""Direct Windows calls for the window and clipboard tools, kept apart so tests can fake them.
+"""Direct Windows calls for the window, typing and clipboard tools, kept apart so tests can fake them.
 
 These have their own copy of user32, so the argument types set here can't affect the
 calls other modules make.
@@ -23,6 +23,24 @@ class MonitorInfo(ctypes.Structure):
                 ("dwFlags", wintypes.DWORD)]
 
 
+class KeyInput(ctypes.Structure):
+    _fields_ = [("wVk", wintypes.WORD), ("wScan", wintypes.WORD), ("dwFlags", wintypes.DWORD),
+                ("time", wintypes.DWORD), ("dwExtraInfo", ctypes.c_size_t)]
+
+
+class MouseInput(ctypes.Structure):  # never sent; Windows checks the size, and this is the biggest kind
+    _fields_ = [("dx", wintypes.LONG), ("dy", wintypes.LONG), ("mouseData", wintypes.DWORD),
+                ("dwFlags", wintypes.DWORD), ("time", wintypes.DWORD), ("dwExtraInfo", ctypes.c_size_t)]
+
+
+class _InputUnion(ctypes.Union):
+    _fields_ = [("ki", KeyInput), ("mi", MouseInput)]
+
+
+class Input(ctypes.Structure):
+    _fields_ = [("type", wintypes.DWORD), ("u", _InputUnion)]
+
+
 ENUM_PROC = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
 # Handles are 64-bit: without these types ctypes would cut them to 32 bits.
 for _lib, _name, _result, _args in (
@@ -42,6 +60,10 @@ for _lib, _name, _result, _args in (
     (user32, "MonitorFromWindow", wintypes.HMONITOR, [wintypes.HWND, wintypes.DWORD]),
     (user32, "GetMonitorInfoW", wintypes.BOOL, [wintypes.HMONITOR, ctypes.POINTER(MonitorInfo)]),
     (user32, "SetWindowPos", wintypes.BOOL, [wintypes.HWND, wintypes.HWND, *[ctypes.c_int] * 4, wintypes.UINT]),
+    (user32, "GetClassNameW", ctypes.c_int, [wintypes.HWND, wintypes.LPWSTR, ctypes.c_int]),
+    (user32, "RegisterWindowMessageW", wintypes.UINT, [wintypes.LPCWSTR]),
+    (user32, "GetAsyncKeyState", ctypes.c_short, [ctypes.c_int]),
+    (user32, "SendInput", wintypes.UINT, [wintypes.UINT, ctypes.POINTER(Input), ctypes.c_int]),
     (user32, "OpenClipboard", wintypes.BOOL, [wintypes.HWND]),
     (user32, "CloseClipboard", wintypes.BOOL, []),
     (user32, "EmptyClipboard", wintypes.BOOL, []),
@@ -74,6 +96,23 @@ class Window(NamedTuple):
     exe: str
 
 
+def title(hwnd: int) -> str:
+    buf = ctypes.create_unicode_buffer(300)
+    user32.GetWindowTextW(hwnd, buf, 300)
+    return buf.value
+
+
+def window_class(hwnd: int) -> str:
+    buf = ctypes.create_unicode_buffer(256)
+    user32.GetClassNameW(hwnd, buf, 256)
+    return buf.value
+
+
+def front() -> int:
+    """The window that gets what's typed right now (0 when there is none)."""
+    return user32.GetForegroundWindow() or 0
+
+
 def windows() -> list[Window]:
     """Open windows with a title, most recently used first, without Toby's own.
     shortcut: a suspended Store app can leave an invisible window in this list; telling
@@ -83,15 +122,14 @@ def windows() -> list[Window]:
     @ENUM_PROC
     def each(hwnd, _):  # Windows goes from the front window to the back one
         if user32.IsWindowVisible(hwnd) and hwnd != user32.GetShellWindow():  # the shell window is the desktop
-            buf, pid = ctypes.create_unicode_buffer(300), wintypes.DWORD()
-            user32.GetWindowTextW(hwnd, buf, 300)
+            name, pid = title(hwnd), wintypes.DWORD()
             user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
-            if buf.value and pid.value != os.getpid():
+            if name and pid.value != os.getpid():
                 try:
                     exe = psutil.Process(pid.value).name()
                 except psutil.Error:
                     exe = ""
-                found.append(Window(hwnd, buf.value, exe))
+                found.append(Window(hwnd, name, exe))
         return True
 
     _check(user32.EnumWindows(each, 0))
@@ -136,6 +174,42 @@ def snap(hwnd: int, side: str) -> None:
 def close(hwnd: int) -> None:
     """Ask a window to close, like clicking its X (it may ask to save)."""
     _check(user32.PostMessageW(hwnd, 0x10, 0, 0))  # WM_CLOSE
+
+
+# ---- keyboard -----------------------------------------------------------------------
+
+VK = {"enter": 0x0D, "shift": 0x10, "ctrl": 0x11}
+KEY_UP, UNICODE = 2, 4
+
+
+def _send(keys: list[tuple[int, int, int]]) -> None:
+    """Send (virtual key, character, flags) events to whatever window is in front."""
+    events = (Input * len(keys))(*[Input(1, _InputUnion(ki=KeyInput(*k))) for k in keys])  # 1 = keyboard
+    _check(user32.SendInput(len(keys), events, ctypes.sizeof(Input)) == len(keys))
+
+
+def type_chars(text: str) -> None:
+    """Type characters of any language. An emoji is two UTF-16 halves, sent one after the other."""
+    raw = text.encode("utf-16-le")
+    units = [int.from_bytes(raw[i:i + 2], "little") for i in range(0, len(raw), 2)]
+    _send([(0, u, UNICODE | up) for u in units for up in (0, KEY_UP)])
+
+
+def press(*keys: str) -> None:
+    """Press keys together, like press("ctrl", "c")."""
+    codes = [VK.get(k) or ord(k.upper()) for k in keys]
+    _send([(c, 0, 0) for c in codes] + [(c, 0, KEY_UP) for c in reversed(codes)])
+
+
+def modifier_held() -> bool:
+    """Whether Shift, Ctrl, Alt or a Windows key is down: typing then would trigger shortcuts."""
+    return any(user32.GetAsyncKeyState(vk) & 0x8000 for vk in (0x10, 0x11, 0x12, 0x5B, 0x5C))
+
+
+def check_can_type(hwnd: int) -> None:
+    """Raises PermissionError for a window running as admin. Windows drops keys sent to those
+    without any error, but it does refuse a message, so try a harmless one of our own first."""
+    _check(user32.PostMessageW(hwnd, user32.RegisterWindowMessageW("TobyCanType"), 0, 0))
 
 
 # ---- clipboard ----------------------------------------------------------------------

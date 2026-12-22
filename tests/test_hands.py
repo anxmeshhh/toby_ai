@@ -1,0 +1,177 @@
+"""Toby's hands: typing into other apps, on a pretend desktop. No real window or key is touched."""
+
+import pytest
+
+from toby import core, tasks, tools, winapi
+
+CHAT, NOTES, TERM, CLAUDE = 1, 2, 3, 4
+
+
+class Desk:
+    """Open windows, which one is in front, and what each one received."""
+
+    def __init__(self):
+        self.titles = {CHAT: "Mom - WhatsApp", NOTES: "ideas.txt - Notepad", TERM: "PS C:\\work",
+                       CLAUDE: "✳ fixing tests - claude"}
+        self.exes = {CHAT: "WhatsApp.exe", NOTES: "notepad.exe", TERM: "WindowsTerminal.exe", CLAUDE: "odd.exe"}
+        self.front = 99  # Toby itself
+        self.got = {hwnd: "" for hwnd in self.titles}
+        self.refuse_focus = self.held = self.admin = False
+        self.on_type = lambda: None
+
+    def windows(self):
+        return [winapi.Window(h, t, self.exes[h]) for h, t in self.titles.items()]
+
+    def focus(self, hwnd):
+        if not self.refuse_focus:
+            self.front = hwnd
+        return not self.refuse_focus
+
+    def type_chars(self, text):
+        self.got[self.front] += text
+        self.on_type()
+
+    def press(self, *keys):
+        self.got[self.front] += f"<{'+'.join(keys)}>"
+
+    def check_can_type(self, hwnd):
+        if self.admin:
+            raise PermissionError("denied")
+
+
+@pytest.fixture
+def desk(monkeypatch):
+    d = Desk()
+    monkeypatch.setattr(winapi, "windows", d.windows)
+    monkeypatch.setattr(winapi, "title", lambda hwnd: d.titles.get(hwnd, ""))
+    monkeypatch.setattr(winapi, "window_class", lambda hwnd: "")
+    monkeypatch.setattr(winapi, "front", lambda: d.front)
+    monkeypatch.setattr(winapi, "modifier_held", lambda: d.held)
+    for name in ("focus", "type_chars", "press", "check_can_type"):
+        monkeypatch.setattr(winapi, name, getattr(d, name))
+    monkeypatch.setattr(tools.time, "sleep", lambda s: None)
+    return d
+
+
+@pytest.fixture
+def toby(cfg, events):
+    return core.Assistant(cfg, events)
+
+
+def asked(events):
+    return [e[1] for e in events.log if e[0] == "confirm"]
+
+
+# ---- type_into (#34) ---------------------------------------------------------------
+
+def test_types_any_language_into_the_named_window(toby, desk):
+    text = "नमस्ते, I'll be late 🦊 " + "x" * 50
+    assert toby.run_tool("type_into", {"window": "whatsapp", "text": text}) == "Typed into WhatsApp."
+    assert desk.got[CHAT] == text and not desk.got[NOTES]
+
+
+def test_enter_always_asks_with_the_exact_text_and_window(toby, desk, events):
+    tools.set_permission("type_into", "auto", toby.cfg)
+    assert toby.run_tool("type_into", {"window": "mom", "text": "on my way", "press_enter": "true"}) == \
+        "Sent in WhatsApp."
+    assert asked(events) == ["Toby wants to: typing “on my way” into “Mom - WhatsApp” and pressing Enter. Allow?"]
+    assert desk.got[CHAT] == "on my way<enter>"
+
+
+def test_saying_no_types_nothing(toby, desk, events):
+    events.allow = False
+    assert "declined" in toby.run_tool("type_into", {"window": "mom", "text": "hi", "press_enter": True})
+    assert not any(desk.got.values()) and desk.front == 99
+
+
+@pytest.mark.parametrize("window, text, press_enter, risk", [
+    ("notepad", "hello", False, "write"),
+    ("notepad", "one\ntwo", False, "sensitive"),  # a new line can send or run something
+    ("notepad", "hello", True, "sensitive"),
+    ("work", "dir", False, "sensitive"),  # a terminal
+    ("claude", "hello", False, "sensitive"),
+])
+def test_typing_risk(desk, window, text, press_enter, risk):
+    args = tools.TOOLS["type_into"]["prepare"]({"window": window, "text": text, "press_enter": press_enter})
+    assert tools.risk_of("type_into", args) == risk
+
+
+def test_old_console_windows_are_terminals_too(desk, monkeypatch):
+    monkeypatch.setattr(winapi, "window_class", lambda hwnd: "ConsoleWindowClass")
+    assert tools.is_terminal(winapi.Window(9, "my script", "python.exe"))
+
+
+def test_the_approved_window_is_the_one_typed_into(toby, desk, events):
+    def say_yes(question):  # while you read the question, another WhatsApp window opens in front
+        desk.titles = {7: "Boss - WhatsApp", **desk.titles}
+        desk.exes[7], desk.got[7] = "WhatsApp.exe", ""
+        return True
+
+    events.confirm = say_yes
+    toby.run_tool("type_into", {"window": "whatsapp", "text": "love you", "press_enter": True})
+    assert desk.got[CHAT] == "love you<enter>" and desk.got[7] == ""
+
+
+def test_the_ai_cannot_pick_the_window_behind_the_approval(toby, desk):
+    toby.run_tool("type_into", {"window": "notepad", "text": "hi", "win": [CHAT, "x", "y"]})
+    assert desk.got[NOTES] == "hi" and not desk.got[CHAT]
+
+
+def test_stops_when_you_switch_windows(toby, desk):
+    desk.on_type = lambda: setattr(desk, "front", NOTES)
+    out = toby.run_tool("type_into", {"window": "whatsapp", "text": "a" * 60, "press_enter": True})
+    assert out.startswith("error:") and "stopped typing part-way" in out
+    assert desk.got[CHAT] == "a" * 20 and not desk.got[NOTES]  # nothing more, and no Enter
+
+
+def test_no_enter_when_the_window_changes_at_the_end(toby, desk):
+    desk.on_type = lambda: setattr(desk, "front", NOTES)
+    assert "didn't send it" in toby.run_tool("type_into", {"window": "mom", "text": "hi", "press_enter": True})
+    assert desk.got[CHAT] == "hi" and not desk.got[NOTES]
+
+
+def test_cancelling_the_task_stops_the_typing(toby, desk):
+    task = tasks.Task(1, "x")
+    tasks._local.task = task
+    desk.on_type = task.cancelled.set
+    try:
+        assert "cancelled" in toby.run_tool("type_into", {"window": "notepad", "text": "a" * 60})
+        assert desk.got[NOTES] == "a" * 20
+    finally:
+        tasks._local.task = None
+
+
+@pytest.mark.parametrize("problem, says", [
+    ({"refuse_focus": True}, "isn't the window in front"), ({"held": True}, "being held down"),
+    ({"admin": True}, "admin rights"),
+])
+def test_types_nothing_when_it_cannot_be_sure(toby, desk, problem, says):
+    vars(desk).update(problem)
+    out = toby.run_tool("type_into", {"window": "notepad", "text": "hi"})
+    assert out.startswith("error:") and says in out and not any(desk.got.values())
+
+
+def test_another_tab_in_the_same_window_is_not_the_same_window(toby, desk, events):
+    events.confirm = lambda q: desk.titles.update({CHAT: "Boss - WhatsApp"}) or True
+    assert "isn't open there" in toby.run_tool("type_into", {"window": "mom", "text": "hi", "press_enter": True})
+    events.confirm = lambda q: desk.titles.update({CHAT: "(2) Boss - WhatsApp"}) or True  # only a counter
+    assert toby.run_tool("type_into", {"window": "boss", "text": "hi", "press_enter": True}) == "Sent in WhatsApp."
+
+
+def test_hidden_characters_are_not_typed(toby, desk, events):
+    toby.run_tool("type_into", {"window": "notepad", "text": "a\tb\x1b[c\u202ed\r\ne"})
+    assert desk.got[NOTES] == "a b [c d<shift+enter>e"
+    assert "“a b [c d\ne”" in asked(events)[0]
+
+
+def test_text_too_long_to_show_is_not_offered_for_sending(toby, desk, events):
+    assert "too long" in toby.run_tool("type_into", {"window": "mom", "text": "a" * 700, "press_enter": True})
+    assert not asked(events)
+    assert toby.run_tool("type_into", {"window": "notepad", "text": "a" * 700}).startswith("Typed")
+    assert "(700 characters)" in asked(events)[0]
+
+
+def test_missing_window_and_bad_flag(toby, desk, events):
+    assert "no open window" in toby.run_tool("type_into", {"window": "photoshop", "text": "hi"})
+    assert "true or false" in toby.run_tool("type_into", {"window": "mom", "text": "hi", "press_enter": "maybe"})
+    assert events.log == []

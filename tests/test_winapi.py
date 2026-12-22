@@ -159,3 +159,38 @@ def test_refused_clipboard_is_closed_and_freed(clip):
     with pytest.raises(OSError):
         winapi.set_clipboard("x")
     assert not fake.is_open and fake.log == ["free", "destroy"]
+
+
+# ---- keyboard ----------------------------------------------------------------------
+
+@pytest.fixture
+def keyboard(monkeypatch):
+    sent = []
+
+    def send(count, events, size):
+        assert size == winapi.ctypes.sizeof(winapi.Input) == 40  # what 64-bit Windows expects
+        sent.extend((e.u.ki.wVk, e.u.ki.wScan, e.u.ki.dwFlags) for e in events)
+        return count
+
+    monkeypatch.setattr(winapi, "user32", SimpleNamespace(SendInput=send))
+    return sent
+
+
+def test_typing_sends_unicode_and_splits_emoji(keyboard):
+    winapi.type_chars("é🦊")
+    assert keyboard == [(0, u, f) for u in (0xE9, 0xD83E, 0xDD8A) for f in (4, 6)]
+
+
+def test_pressing_keys_together(keyboard):
+    winapi.press("ctrl", "c")
+    assert keyboard == [(0x11, 0, 0), (0x43, 0, 0), (0x43, 0, 2), (0x11, 0, 2)]
+
+
+def test_blocked_typing_is_an_error(monkeypatch):
+    monkeypatch.setattr(winapi.ctypes, "get_last_error", lambda: 5)
+    monkeypatch.setattr(winapi, "user32", SimpleNamespace(
+        SendInput=lambda *a: 0, PostMessageW=lambda *a: False, RegisterWindowMessageW=lambda name: 0xC123))
+    with pytest.raises(PermissionError):
+        winapi.press("enter")
+    with pytest.raises(PermissionError):
+        winapi.check_can_type(7)

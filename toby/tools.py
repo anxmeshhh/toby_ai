@@ -29,7 +29,7 @@ from pathlib import Path
 
 import psutil
 
-from . import config, winapi
+from . import config, tasks, winapi
 
 NO_WINDOW = subprocess.CREATE_NO_WINDOW
 
@@ -45,19 +45,22 @@ notify = print
 
 
 def tool(description: str, params: dict | None = None, required: list[str] | None = None,
-         confirm=False, describe=None, *, risk: str):
+         confirm=False, describe=None, *, risk: str, prepare=None):
     """Register a function as a tool.
     risk: "read" (harmless, runs on its own), "write" (follows the write_actions setting)
       or "sensitive" (always asks). The least this tool can ever be.
     confirm: raises the risk for some calls: True (always ask), or a function(args)
       returning True/False or a risk level.
-    describe: function(args) -> str, the line shown in the terminal while it runs."""
+    describe: function(args) -> str, the line shown in the terminal while it runs.
+    prepare: function(args) -> args, run before asking: works out exactly what will be
+      acted on (which window), so what you approve is what happens."""
 
     def register(fn):
         TOOLS[fn.__name__] = {
             "fn": fn,
             "risk": risk,
             "confirm": confirm,
+            "prepare": prepare,
             "describe": describe or (lambda a, n=fn.__name__: n.replace("_", " ")),
             "schema": {
                 "type": "function",
@@ -156,6 +159,12 @@ def check_args(name: str, args: dict) -> tuple[dict, list[str]]:
                 continue
             if kind == "integer" and float(value).is_integer():
                 value = int(value)
+        elif kind == "boolean" and not isinstance(value, bool):
+            word = str(value).strip().lower()
+            if word not in ("true", "false", "yes", "no"):
+                problems.append(f"{key} must be true or false")
+                continue
+            value = word in ("true", "yes")
         elif kind == "string" and not isinstance(value, str):
             if isinstance(value, (int, float)) and not isinstance(value, bool):
                 value = str(value)
@@ -364,6 +373,105 @@ def window_control(action: str, name: str) -> str:
         return f"snapped '{win.title}' to the {side}"
     winapi.show(win.hwnd, action)
     return f"{action.removesuffix('e')}ed '{win.title}'"
+
+
+# ==== typing into apps ==============================================================
+
+TERMINALS = {"windowsterminal.exe", "openconsole.exe", "conhost.exe", "cmd.exe", "powershell.exe", "pwsh.exe",
+             "wsl.exe", "bash.exe", "mintty.exe", "alacritty.exe", "wezterm-gui.exe"}
+CONSOLE_CLASSES = {"ConsoleWindowClass", "CASCADIA_HOSTING_WINDOW_CLASS"}
+SHOWN_IN_FULL = 600  # longest text an approval can show you completely
+
+
+def is_terminal(win: winapi.Window) -> bool:
+    """Anything typed here may become a command."""
+    return (win.exe.lower() in TERMINALS or winapi.window_class(win.hwnd) in CONSOLE_CLASSES
+            or bool(re.search(r"claude|powershell|command prompt|\bcmd\b|\bterminal\b", win.title, re.I)))
+
+
+def _app_name(win: winapi.Window) -> str:
+    return re.split(r" [-–—|] ", win.title)[-1][:40]
+
+
+def _typable(text: str) -> str:
+    """Only what can be typed and what you can see when approving: no control characters
+    (Tab moves to another field) and no marks that make text display in another order."""
+    text = text.replace("\r\n", "\n").replace("\r", "\n").replace("\u2028", "\n").replace("\u2029", "\n")
+    return re.sub(r"[\x00-\x09\x0b-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069]+", " ", text).strip()
+
+
+def _letters(title: str) -> str:
+    return re.sub(r"[\W\d_]+", "", title)  # "(3) Chat" and "● notes" are still the same window
+
+
+def bring_to_front(win: winapi.Window) -> None:
+    """Make `win` the window that gets the typing, or stop."""
+    if not is_terminal(win) and _letters(winapi.title(win.hwnd)) != _letters(win.title):
+        raise ToolError(f"'{win.title}' isn't open there any more, so I typed nothing")  # e.g. another tab
+    winapi.check_can_type(win.hwnd)
+    winapi.focus(win.hwnd)
+    for _ in range(20):  # switching takes a moment, and so does letting go of the hotkey
+        if winapi.front() == win.hwnd and not winapi.modifier_held():
+            return
+        time.sleep(0.05)
+    _still_in_front(win, "typed nothing")
+    raise ToolError("a Ctrl, Shift, Alt or Windows key is being held down, so I typed nothing")
+
+
+def _still_in_front(win: winapi.Window, done: str) -> None:
+    task = tasks.current()
+    if task and task.cancelled.is_set():
+        raise ToolError(f"cancelled; I {done}")
+    if winapi.front() != win.hwnd:
+        raise ToolError(f"'{win.title}' isn't the window in front, so I {done}")
+
+
+def type_text(win: winapi.Window, text: str, send: tuple[str, ...] = ()) -> None:
+    """Type into `win` and nowhere else, then press the `send` keys. Checks the window again
+    before every few characters and before sending."""
+    bring_to_front(win)
+    for i, line in enumerate(text.split("\n")):
+        if i:
+            _still_in_front(win, "stopped typing part-way")
+            winapi.press("shift", "enter")  # a new line; Enter alone would send it in a chat
+        for start in range(0, len(line), 20):
+            _still_in_front(win, "stopped typing part-way")
+            winapi.type_chars(line[start:start + 20])
+            time.sleep(0.01)
+    if send:
+        time.sleep(0.15)  # let the app take in the text first
+        _still_in_front(win, "typed it but didn't send it")
+        winapi.press(*send)
+
+
+def _prepare_typing(a: dict) -> dict:
+    a = {**a, "text": _typable(a["text"]), "win": find_window(a["window"])}
+    if not a["text"]:
+        raise ToolError("there is nothing to type")
+    if _typing_is_risky(a) and len(a["text"]) > SHOWN_IN_FULL:
+        raise ToolError(f"that's too long to show in full for approval; keep it under {SHOWN_IN_FULL} characters")
+    return a
+
+
+def _typing_is_risky(a: dict) -> bool:
+    return bool(not a.get("win") or a.get("press_enter") or "\n" in a.get("text", "") or is_terminal(a["win"]))
+
+
+def _typing_line(a: dict) -> str:
+    text, win = a.get("text", ""), a.get("win")
+    shown = text if len(text) <= SHOWN_IN_FULL else f"{text[:SHOWN_IN_FULL]}… ({len(text)} characters)"
+    return (f"typing “{shown}” into “{win.title if win else a.get('window', '')}”"
+            + (" and pressing Enter" if a.get("press_enter") else ""))
+
+
+@tool("Type text into an open app's window, where its cursor is. press_enter also sends/submits it.",
+      {"window": _str("App or part of the window title"), "text": _str("Exact text to type"),
+       "press_enter": {"type": "boolean"}}, ["window", "text"],
+      confirm=_typing_is_risky, describe=_typing_line, risk="write", prepare=_prepare_typing)
+def type_into(window: str, text: str, press_enter: bool = False, win: winapi.Window | None = None) -> str:
+    win = win or find_window(window)
+    type_text(win, text, ("enter",) if press_enter else ())
+    return f"{'Sent in' if press_enter else 'Typed into'} {_app_name(win)}."
 
 
 # ==== web ===========================================================================
