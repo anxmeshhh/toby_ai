@@ -15,6 +15,7 @@ dependencies = [
     "comtypes>=1.2",
     "sounddevice>=0.4",
     "fastembed>=0.4",
+    "keyring>=24",  # sign-ins in Windows Credential Manager
     "pypdf>=4",  # read PDFs for the documents index  # local embeddings for search by meaning (onnxruntime, no torch)
 ]
 

@@ -33,6 +33,7 @@ USAGE_FILE = HOME / "usage.json"
 HISTORY_FILE = HOME / "usage_history.json"  # one entry per day, for the HUD's Usage page
 DECISIONS_FILE = HOME / "decisions.json"  # Allow/Deny answers, for the HUD's Approvals page
 NOTES_FILE = HOME / "notes.md"
+CLIENTS_FILE = HOME / "oauth_clients.json"  # IDs of your own sign-in apps (secrets go to Credential Manager)
 
 DEFAULTS = {
     "groq_api_key": "",
