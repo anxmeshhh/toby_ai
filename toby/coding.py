@@ -1,21 +1,28 @@
-"""Working with Claude Code: talk to a session that's running, or start a new one.
+"""Working with Claude Code: talk to a session that's running, start a new one, or start a team.
 
     "tell Claude to run the tests"                    → typed into the terminal running it
     "start Claude in toby ai and ask for a review"    → a new terminal window
 
-Both always ask first: Claude Code can change files and run commands.
+    "build a dark mode with 3 agents" (pro mode)      → a copy of the project, a branch and a
+                                                        terminal for each; the Tasks page follows them
+
+All of it always asks first: Claude Code can change files and run commands.
 """
 
 from __future__ import annotations
 
+import contextlib
+import itertools
+import json
 import os
 import re
 import shutil
 import subprocess
+import threading
 import time
 from pathlib import Path
 
-from . import tools, uia, winapi
+from . import config, tools, uia, winapi
 from .tools import ToolError
 
 # Claude Code puts its name or the topic in the terminal's title, after ✳ or a spinner.
@@ -125,3 +132,154 @@ def tell_claude(message: str, session: str = "", new_session: bool = False, fold
         tools._still_in_front(win, "typed it but didn't send it")
         winapi.press("enter")
     return "Sent to Claude Code."
+
+
+# ---- a team of coding agents (pro mode) ----------------------------------------------
+
+AGENTS_FILE = config.HOME / "agents.json"  # the agents Toby started, for the Tasks page
+MOST_AGENTS, BRIEF_CHARS = 4, 400
+BUSY_SECONDS = 5 * 60  # changed something in the last few minutes = working
+CHECK_EVERY = 10  # seconds between two looks at git
+_lock = threading.Lock()
+_states: list[dict] = []
+_checked, _checking = 0.0, False
+
+
+def _git(folder: str | Path, *args: str) -> str:
+    done = subprocess.run(["git", "-C", str(folder), *args], capture_output=True, timeout=60,
+                          creationflags=tools.NO_WINDOW,
+                          env={**os.environ, "GIT_OPTIONAL_LOCKS": "0"})  # looking must not block an agent's commit
+    if done.returncode:
+        raise ToolError(f"git said: {done.stderr.decode('utf-8', 'replace').strip()[-300:]}")
+    return done.stdout.decode("utf-8", "replace").rstrip()
+
+
+def agents() -> list[dict]:
+    """{branch, path, base, brief, started} for each agent, oldest first."""
+    try:
+        found = json.loads(AGENTS_FILE.read_text("utf-8"))
+    except (OSError, ValueError):
+        return []
+    return found if isinstance(found, list) else []
+
+
+def _save(found: list[dict]) -> None:
+    config.ensure_home()
+    AGENTS_FILE.write_text(json.dumps(found), "utf-8")
+
+
+def forget_agent(path: str) -> None:
+    """Take an agent off the list. Its folder, branch and window stay."""
+    with _lock:
+        _save([a for a in agents() if a["path"] != path])
+        _states[:] = [s for s in _states if s["path"] != path]
+
+
+def _look(agent: dict) -> dict:
+    """An agent with its state, from git alone: {..., commit, commits, active}."""
+    try:
+        out = _git(agent["path"], "log", "--format=%ct %s", f"{agent['base']}..HEAD").splitlines()
+        when, _, commit = out[0].partition(" ") if out else ("0", "", "")
+        last = float(when)
+        for line in _git(agent["path"], "status", "--porcelain").splitlines():
+            with contextlib.suppress(OSError):
+                last = max(last, Path(agent["path"], line[3:].split(" -> ")[-1].strip('"')).stat().st_mtime)
+        return {**agent, "commit": commit, "commits": len(out), "active": last, "gone": False}
+    except (ToolError, OSError, subprocess.TimeoutExpired):
+        return {**agent, "commit": "", "commits": 0, "active": 0.0, "gone": True}
+
+
+def _check() -> None:
+    global _checked, _checking
+    try:
+        found = [_look(a) for a in agents()]
+        with _lock:
+            here = {a["path"] for a in agents()}  # you may have taken one off meanwhile
+            _states[:] = [s for s in found if s["path"] in here]
+    finally:
+        _checked, _checking = time.time(), False
+
+
+def states() -> list[dict]:
+    """What each agent is up to, a few seconds old at most. Never waits: git runs on its own thread."""
+    global _checking
+    if not _checking and time.time() - _checked > CHECK_EVERY:
+        _checking = True
+        threading.Thread(target=_check, daemon=True, name="toby-agents").start()
+    with _lock:
+        return list(_states)
+
+
+def state_word(state: dict) -> str:
+    if state["gone"]:
+        return "folder gone"
+    if not state["active"]:
+        return "no changes yet"
+    return "busy" if time.time() - state["active"] < BUSY_SECONDS else "idle"
+
+
+def _prepare_team(a: dict) -> dict:
+    need_claude()
+    feature = as_argument(_message(a["feature"]))
+    briefs = [as_argument(_message(b)) for b in a["briefs"]]
+    if not 1 <= len(briefs) <= MOST_AGENTS:
+        raise ToolError(f"I can start 1 to {MOST_AGENTS} agents at a time")
+    if len(feature) > 100 or max(map(len, briefs)) > BRIEF_CHARS:
+        raise ToolError(f"keep the feature under 100 characters and each brief under {BRIEF_CHARS}, "
+                        "so the approval can show all of it")
+    folder = tools._find_project(a["project"])
+    if not folder:
+        raise ToolError(f"couldn't find a project folder called '{a['project']}'")
+    try:
+        root = Path(_git(folder, "rev-parse", "--show-toplevel"))
+        base = _git(root, "rev-parse", "--verify", "HEAD")
+    except ToolError:
+        raise ToolError(f"{folder} isn't a git project with at least one commit") from None
+    slug = "-".join(re.findall(r"[a-z0-9]+", feature.lower())[:5]) or "feature"
+    home = root.parent / f"{root.name}-agents"
+    taken = set(_git(root, "branch", "--format=%(refname:short)").splitlines())
+    run = next(s for s in itertools.chain([slug], (f"{slug}-v{n}" for n in itertools.count(2)))
+               if not any(f"toby/{s}-{n}" in taken or (home / f"{s}-{n}").exists() for n in range(1, len(briefs) + 1)))
+    team = [{"branch": f"toby/{run}-{n}", "path": str(home / f"{run}-{n}"), "base": base, "brief": brief}
+            for n, brief in enumerate(briefs, 1)]
+    return {**a, "feature": feature, "briefs": briefs, "root": str(root), "team": team,
+            "unsaved": bool(_git(root, "status", "--porcelain"))}
+
+
+def _team_line(a: dict) -> str:
+    team = a.get("team") or []
+    line = (f"starting {len(a.get('briefs') or [])} Claude Code agents on “{a.get('feature', '')}” in "
+            f"{a.get('root', a.get('project', ''))}, each in its own copy and branch, told to commit but never push or "
+            "merge: " + " ".join(f"({n}) {t['branch']}: “{t['brief']}”" for n, t in enumerate(team, 1)))
+    return line + (" Your uncommitted changes there won't be in their copies" if a.get("unsaved") else "")
+
+
+@tools.tool("Build a feature with several Claude Code agents side by side ('build X with 3 agents'), each in its own "
+            "copy of the project.",
+            {"project": tools._str("Project folder"), "feature": tools._str("What to build, in a few words"),
+             "briefs": {"type": "array", "items": {"type": "string"},
+                        "description": "One short brief per agent: its part and which files are its own, no overlap"}},
+            ["project", "feature", "briefs"],
+            describe=_team_line, risk="sensitive", prepare=_prepare_team, pro=True)
+def coding_agents(project: str, feature: str, briefs: list[str], root: str = "", team: list | None = None,
+                  unsaved: bool = False) -> str:
+    made = []
+    try:
+        for t in team:
+            _git(root, "worktree", "add", "-b", t["branch"], t["path"], t["base"])
+            made.append(t)
+    except (ToolError, OSError, subprocess.TimeoutExpired) as exc:
+        for t in made:  # made a moment ago and nobody has worked there, so nothing is lost
+            with contextlib.suppress(ToolError, OSError, subprocess.TimeoutExpired):
+                _git(root, "worktree", "remove", t["path"])
+                _git(root, "branch", "-D", t["branch"])
+        raise ToolError(f"I couldn't make a copy for each agent, so I started none. {exc}") from None
+    for n, t in enumerate(team, 1):
+        start_session(Path(t["path"]), (
+            f"You are agent {n} of {len(team)} building: {feature}. Your part: {t['brief']} "
+            f"Work only in this folder, on branch {t['branch']}. The other agents have their own folders and parts, so "
+            "stay within yours. Commit when your part works and is tested. Never push or merge; the user does that."))
+        with _lock:
+            _save([*agents(), {**t, "started": time.time()}])
+    return (f"Started {len(team)} agents, each in its own window. Their folders are in {Path(team[0]['path']).parent}. "
+            "Progress is on the Tasks page. New folders may ask you to trust them first.")

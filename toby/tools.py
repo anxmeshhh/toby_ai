@@ -49,7 +49,7 @@ rewrite_text = None
 
 
 def tool(description: str, params: dict | None = None, required: list[str] | None = None,
-         confirm=False, describe=None, *, risk: str, prepare=None):
+         confirm=False, describe=None, *, risk: str, prepare=None, pro: bool = False):
     """Register a function as a tool.
     risk: "read" (harmless, runs on its own), "write" (follows the write_actions setting)
       or "sensitive" (always asks). The least this tool can ever be.
@@ -57,7 +57,8 @@ def tool(description: str, params: dict | None = None, required: list[str] | Non
       returning True/False or a risk level.
     describe: function(args) -> str, the line shown in the terminal while it runs.
     prepare: function(args) -> args, run before asking: works out exactly what will be
-      acted on (which window), so what you approve is what happens."""
+      acted on (which window), so what you approve is what happens.
+    pro: only there in pro mode."""
 
     def register(fn):
         TOOLS[fn.__name__] = {
@@ -65,6 +66,7 @@ def tool(description: str, params: dict | None = None, required: list[str] | Non
             "risk": risk,
             "confirm": confirm,
             "prepare": prepare,
+            "pro": pro,
             "describe": describe or (lambda a, n=fn.__name__: n.replace("_", " ")),
             "schema": {
                 "type": "function",
@@ -113,8 +115,15 @@ def _chosen(name: str, cfg: dict) -> str | None:
     return None
 
 
+def names(cfg: dict) -> list[str]:
+    """Every skill there is, without the pro ones unless pro mode is on."""
+    return [n for n, t in list(TOOLS.items()) if cfg.get("pro_mode") or not t.get("pro")]
+
+
 def permission(name: str, cfg: dict) -> str:
     """"ask", "auto" or "off": the user's choice, else the default for the skill's risk."""
+    if TOOLS.get(name, {}).get("pro") and not cfg.get("pro_mode"):
+        return "off"
     return _chosen(name, cfg) or ("ask" if asks(skill_risk(name), cfg) else "auto")
 
 
@@ -175,6 +184,11 @@ def check_args(name: str, args: dict) -> tuple[dict, list[str]]:
             else:
                 problems.append(f"{key} must be text")
                 continue
+        elif kind == "array":
+            of = {"string": str, "object": dict}[spec["items"]["type"]]
+            if not isinstance(value, list) or not all(isinstance(v, of) and v for v in value):
+                problems.append(f"{key} must be a list of {'texts' if of is str else 'objects'}")
+                continue
         if "enum" in spec and value not in spec["enum"]:
             wanted = str(value).strip().lower().replace(" ", "_").replace("-", "_")
             match = next((e for e in spec["enum"] if e == wanted), None)
@@ -184,7 +198,7 @@ def check_args(name: str, args: dict) -> tuple[dict, list[str]]:
             value = match
         fixed[key] = value
     for key in params.get("required", []):
-        if fixed.get(key) in (None, "") and not any(p.startswith(key + " ") for p in problems):
+        if fixed.get(key) in (None, "", []) and not any(p.startswith(key + " ") for p in problems):
             problems.append(f"{key} is required")
     return fixed, problems
 

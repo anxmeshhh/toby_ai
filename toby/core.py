@@ -215,6 +215,8 @@ class Assistant:
     # ---- running one tool -----------------------------------------------------------
 
     def _off(self, name: str) -> str | None:
+        if name not in tools.names(self.cfg):
+            return f"error: {name.replace('_', ' ')} needs pro mode. You can turn that on in /settings."
         if tools.permission(name, self.cfg) == "off":
             return f"error: You turned off {name.replace('_', ' ')} in Permissions."
         return None

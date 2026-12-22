@@ -11,6 +11,7 @@ Everything lives in %USERPROFILE%\\.toby (outside the repo, so your API key is n
   usage.json   AI tokens used today (Toby stops calling the AI past the daily budget)
   notes.md     notes you ask Toby to take
   actions.json everything Toby did, when, and who allowed it
+  agents.json  the coding agents Toby started (pro mode)
   buddy.json   suggestions made today, and the ones you answered Not now
 """
 
@@ -51,6 +52,7 @@ DEFAULTS = {
     "hud_after_open": "corner",  # after Toby opens an app/site/file: "corner" (shrink), "full" (stay), "hide"  # what the hotkey opens: "hud" (full screen) or "bar" (small floating bar)
     "write_actions": "ask",  # steps that change something (close an app, edit a file): "ask" first or "auto"
     "permissions": {},  # per skill, over the defaults: {"close_app": "auto"}; "ask", "auto" or "off"
+    "pro_mode": False,  # skills for developers, like starting a team of coding agents
     "nudge_budget": 3,  # suggestions you didn't ask for, per day; 0 = none
     "nudge_never": [],  # kinds of suggestion you answered Never
     "voice_input": True,  # hold the hotkey to talk (Groq Whisper)

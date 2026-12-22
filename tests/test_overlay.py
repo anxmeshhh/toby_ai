@@ -641,6 +641,25 @@ def test_every_hud_page_draws(hud_ov, monkeypatch, page):
     assert wait_until(hud_ov, lambda: not hud_ov.busy)
 
 
+def test_tasks_page_shows_coding_agents_in_pro_mode(hud_ov, monkeypatch):
+    from toby import coding
+
+    state = {"branch": "toby/dark-mode-1", "path": "p", "brief": "colors", "commit": "Add colors", "commits": 2,
+             "active": time.time(), "gone": False}
+    monkeypatch.setattr(coding, "states", lambda: [state])
+    h = hud_ov.hud
+
+    def shown():
+        h._frame()
+        return [h.c.itemcget(i, "text") for i in h.c.find_all() if h.c.type(i) == "text"]
+
+    h.set_page("tasks")
+    assert "toby/dark-mode-1" not in shown()
+    hud_ov._toggle_pro()
+    texts = shown()
+    assert "toby/dark-mode-1" in texts and hud.spaced("BUSY") in texts and "2 commits, last: Add colors" in texts
+
+
 def test_connections_page_connects_and_disconnects(hud_ov, monkeypatch, vault):
     import json
 
@@ -845,7 +864,7 @@ def test_permissions_panel_changes_the_settings(hud_ov, monkeypatch):
     h._frame()
     shown = [h.c.itemcget(i, "text") for i in h.c.find_all() if h.c.type(i) == "text"]
     assert hud.spaced("PERMISSIONS") in shown and "Closing chrome" in shown
-    for name in tools.TOOLS:
+    for name in tools.names(hud_ov.cfg):
         assert name.replace("_", " ").capitalize() in shown
         assert (f"perm_{name}_auto" in clicks) == (tools.skill_risk(name) != "sensitive")
         assert h.c.tag_bind(f"perm_{name}_off")  # really clickable

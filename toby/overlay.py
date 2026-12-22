@@ -706,6 +706,11 @@ class Overlay:
         value(r, "Toby closes apps and edits files on its own" if auto else
               "Toby asks before closing apps or editing files", FAINT)
 
+        r = row("Pro mode")
+        pro = cfg.get("pro_mode")
+        button(r, "on" if pro else "off", self._toggle_pro, OK if pro else DIM)
+        value(r, "for developers: Toby can start teams of coding agents", FAINT)
+
         r = row("Suggestions")
         budget, never = cfg.get("nudge_budget", 3), cfg.get("nudge_never", [])
         button(r, "–", lambda: self._change_nudges(-1))
@@ -823,6 +828,12 @@ class Overlay:
 
     def _toggle_write_actions(self) -> None:
         self.cfg["write_actions"] = "ask" if self.cfg.get("write_actions") == "auto" else "auto"
+        self._save_settings()
+
+    def _toggle_pro(self) -> None:
+        self.cfg["pro_mode"] = not self.cfg.get("pro_mode")
+        if self.hud_open():
+            self.hud.size = (0, 0)  # redraw: the Tasks page has an extra panel
         self._save_settings()
 
     def _toggle_voice_input(self) -> None:

@@ -435,7 +435,7 @@ def test_off_hides_the_skill_from_the_ai():
     cfg = {}
     tools.set_permission("open_web", "off", cfg)
     offered = [s["function"]["name"] for s in tools.schemas(cfg)]
-    assert "open_web" not in offered and len(offered) == len(tools.TOOLS) - 1
+    assert "open_web" not in offered and len(offered) == len(tools.names({})) - 1
 
 
 # ---- clipboard ---------------------------------------------------------------------

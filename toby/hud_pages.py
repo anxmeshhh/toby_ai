@@ -26,7 +26,7 @@ import json
 import threading
 import time
 
-from . import buddy, config, semantic, tools
+from . import buddy, coding, config, semantic, tools
 from . import hud as H
 
 GROQ_FREE_DAILY = 200_000  # Groq's free tier for gpt-oss-120b, tokens per day
@@ -120,7 +120,7 @@ def live_skills(h, t) -> None:
     for (name, _args, result), when in zip(results, times):
         used[name] = used.get(name, 0) + 1
         last[name] = (when, str(result))
-    table = dict(tools.TOOLS)  # a copy: connecting an account changes it on another thread
+    table = {n: tools.TOOLS[n] for n in tools.names(h.cfg)}
     names = list(table)
     sel = h.sel_skill if h.sel_skill in table else names[0]
 
@@ -273,7 +273,8 @@ def _wiring(h, box) -> None:
 
 # ------------------------------------------------------------------ approvals --------
 
-WHY = {"tell_claude": "Claude Code can change files and run commands. Read the whole message.",
+WHY = {"coding_agents": "Each agent can change files in its own copy and run commands. Read every brief.",
+       "tell_claude": "Claude Code can change files and run commands. Read the whole message.",
        "reply_here": "A sent message can't be taken back. Check who it goes to and every word.",
        "type_into": "I type exactly this, only into that window. Enter usually sends it, and that can't be undone.",
        "desktop_doc": "This replaces all of its text. You can undo it while I'm awake, but check the name first.",
@@ -320,7 +321,7 @@ def toggle(h, x, y, label, on, action, color) -> None:
 def _permissions(h, box) -> None:
     x1, y1, x2, y2 = box
     cfg = h.cfg
-    names = list(tools.TOOLS)  # a copy: connecting an account changes it on another thread
+    names = tools.names(cfg)
     off = sum(tools.permission(n, cfg) == "off" for n in names)
     h._badge(box, f"{off} OFF" if off else "YOU DECIDE", H.RED if off else H.ACCENT)
 
@@ -472,7 +473,11 @@ def static_tasks(h, C) -> None:
     x1, y1, x2, y2 = C
     g = int(h.size[0] * 0.012)
     top = y1 + int((y2 - y1) * 0.17)
-    h.pbox = {"command": (x1, y1, x2, top), "board": (x1, top + g, x2, y2)}
+    foot = y1 + int((y2 - y1) * (0.68 if h.cfg.get("pro_mode") else 1))
+    h.pbox = {"command": (x1, y1, x2, top), "board": (x1, top + g, x2, foot)}
+    if h.cfg.get("pro_mode"):
+        h.pbox["agents"] = (x1, foot + g, x2, y2)
+        h._panel(h.pbox["agents"], "CODING AGENTS")
     h._panel(h.pbox["command"], "COMMAND")
     h._panel(h.pbox["board"], "TASK BOARD")
     if h.entry:
@@ -483,7 +488,34 @@ def static_tasks(h, C) -> None:
         h.c.create_window(x1 + 110, ey + 21, window=h.entry, anchor="w", width=ex2 - x1 - 110 - 10, tags="static")
 
 
+def _agents(h, box) -> None:
+    x1, y1, x2, y2 = box
+    team = coding.states()
+    busy = sum(coding.state_word(s) == "busy" for s in team)
+    h._badge(box, f"{busy} BUSY" if team else "NONE", H.ACCENT if busy else H.DIM)
+    y, w = y1 + 50, x2 - x1
+    if not team:
+        h._text(x1 + 18, y, "No agents yet. Try \u201cbuild a dark mode in my project with 3 agents\u201d.", 10, H.DIM)
+    for n, s in enumerate(reversed(team)):
+        if y + 24 > y2 - 8:
+            h._text(x1 + 18, y, f"{len(team) - n} more", 8, H.DIM)
+            break
+        word = coding.state_word(s)
+        color = {"busy": H.ACCENT, "folder gone": H.RED}.get(word, H.DIM)
+        h._text(x1 + 18, y, h.fit(s["branch"], 10, w * 0.24), 10, H.TEXT, font=h.mono)
+        when = f" {H.ago(time.time() - s['active'])}" if word == "idle" else ""
+        h._text(x1 + w * 0.27, y + 1, H.spaced((word + when).upper()), 7, color, font=h.font)
+        commit = f"{s['commits']} commit{'s' * (s['commits'] != 1)}, last: {s['commit']}" if s["commits"] else s["brief"]
+        h._text(x1 + w * 0.42, y, h.fit(commit, 9, w * 0.54), 9, H.TEXT if s["commits"] else H.DIM)
+        tag = f"x_agent:{s['path']}"
+        h._text(x2 - 18, y - 2, "×", 11, H.DIM, "ne", tag=("live", tag))
+        h._bind_once(tag, lambda path=s["path"]: coding.forget_agent(path))
+        y += 26
+
+
 def live_tasks(h, t) -> None:
+    if "agents" in h.pbox:
+        _agents(h, h.pbox["agents"])
     ov, B, now = h.ov, h.pbox, time.time()
     all_tasks = list(ov.runner.tasks) if ov else []
     groups = [("QUEUED", [x for x in all_tasks if x.status in ("queued", "paused") and not x.holds_slot]),
