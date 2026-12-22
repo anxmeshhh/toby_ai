@@ -22,7 +22,7 @@ dependencies = [
 toby = "toby.cli:main"
 
 [tool.setuptools]
-packages = ["toby"]
+packages = ["toby", "toby.connectors"]
 
 [tool.setuptools.package-data]
 toby = ["assets/fonts/*"]

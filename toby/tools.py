@@ -849,3 +849,8 @@ def notes(action: str, text: str = "") -> str:
     if not config.NOTES_FILE.exists():
         return "no notes yet"
     return "\n".join(config.NOTES_FILE.read_text("utf-8").splitlines()[-10:])
+
+
+from . import connectors  # noqa: E402  (last: connectors use the names above)
+
+TOOLS.update(connectors.tools())
