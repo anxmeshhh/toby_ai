@@ -27,13 +27,16 @@ toby logs        what Toby has been doing (-f to follow, -n 100 for more)
 
 ## Status right now
 
-- **Version 0.4.0**, 295 automated tests, CI green on every push.
-- **Built:** Phases 1 to 5c below: the on-screen assistant, voice input, memory,
-  several tasks at once, mini mode, search by meaning, and the control-room screen
-  with personal colors.
-- **Waiting on you:** a live test (Phases 2 and 4), running `toby index` and `toby eval`.
-- **Next:** Phase 6, Toby the agent: a steerable task engine, then its own connectors
-  (Gmail and Calendar first), each used only after you allow it.
+- **Version 0.4.0**, 444 automated tests, CI green on every push.
+- **Built:** Phases 1 to 5c (the on-screen assistant, voice input, memory, several
+  tasks at once, mini mode, search by meaning, the control-room screen), plus
+  **6a** (steer tasks while they run: cancel, pause, redirect, "what are you working on?")
+  and **6b** (risk levels, the Permissions panel, Desktop docs, VS Code, window control,
+  clipboard).
+- **In review:** **6c**, PR #32: smart links, safe sign-in, Connections page, Gmail, Calendar.
+- **Next:** 6e hands on any app (WhatsApp by contact, typing into apps, telling Claude
+  Code what to do) and 6d watch and steer.
+- **Waiting on you:** a live test of the new skills, running `toby index` and `toby eval`.
 
 ## Install
 
@@ -166,7 +169,7 @@ next phase. Boxes are ticked as work lands.
 ### At a glance
 
 9 phases: 1 to 5 are done, 6 to 9 are left. This tree is updated with every pull request.
-✅ done · 🔨 being built · ⬜ to do
+✅ done (merged) · 👀 built, waiting for review · 🔨 being built · ⬜ to do
 
 ```
 TOBY
@@ -182,24 +185,24 @@ TOBY
 └── ⏳ TO DO
     │
     ├── Phase 6  TOBY THE AGENT
-    │   ├── 6a  Steerable tasks                          ✅ PR #31 (alpha)
+    │   ├── 6a  Steerable tasks                          ✅ merged, PR #31 (alpha)
     │   │   ├── ✅ Task engine v2: pause, redirect, priority, retry   #2 #3
     │   │   ├── ✅ Orchestrator: "cancel task 2", "what are you doing?" #4
     │   │   └── ✅ Test the full mail example                          #5
-    │   ├── 6b  Desktop hands                            ✅ PR #30 (beta)
+    │   ├── 6b  Desktop hands                            ✅ merged, PR #30 (beta)
     │   │   ├── ✅ Safety level for every tool (read / write / sensitive) #6
     │   │   ├── ✅ Make and update Desktop documents                    #7
     │   │   ├── ✅ VS Code: jump to file, line, function                #8
     │   │   ├── ✅ Windows: switch, snap, minimize, close               #9
     │   │   ├── ✅ Clipboard: summarize, translate, fix                 #10
     │   │   └── ✅ Permissions panel: Ask / Auto / Off per skill        #33
-    │   ├── 6c  Connect your accounts                    🔨 PR #32 (gamma)
-    │   │   ├── ✅ Smart links: mail, events, messages pre-filled      #29
-    │   │   ├── ✅ Safe login (OAuth + Windows Credential Manager)      #11
-    │   │   ├── ⬜ Connections page in the HUD                          #12
-    │   │   ├── ⬜ Setup guide per platform                             #13
-    │   │   ├── ⬜ Gmail: read, search, draft, send (asks)              #14
-    │   │   └── ⬜ Calendar: agenda, free time, add events              #15
+    │   ├── 6c  Connect your accounts                    👀 PR #32 (gamma)
+    │   │   ├── 👀 Smart links: mail, events, messages pre-filled      #29
+    │   │   ├── 👀 Safe login (OAuth + Windows Credential Manager)      #11
+    │   │   ├── 👀 Connections page in the HUD                          #12
+    │   │   ├── 👀 Setup guide per platform                             #13
+    │   │   ├── 👀 Gmail: read, search, draft, send (asks)              #14
+    │   │   └── 👀 Calendar: agenda, free time, add events              #15
     │   ├── 6d  Watch and steer
     │   │   ├── ⬜ Watch mail, keep a Desktop summary updated           #16
     │   │   ├── ⬜ Pause / reorder from the HUD and by voice            #17
@@ -350,18 +353,18 @@ Each action has a risk level:
 - [x] Desktop documents: create and update docs on the Desktop
 - [x] VS Code: open a project or jump to a file, line or symbol ("open VS Code at xyz")
 - [x] Windows: switch to, minimize, snap, close by name
+- [x] Permissions panel (Approvals page): Ask / Auto / Off for every skill; sensitive skills are never Auto
 - [x] Clipboard: summarize, translate, fix what you copied
 
-**Phase 6c: connectors + Gmail and Google Calendar**
-- [x] Desktop OAuth login with PKCE: the browser opens the platform's consent page, Toby receives the login on a local address
-- [x] Tokens kept in Windows Credential Manager (keyring), never in files; the AI never sees them
+**Phase 6c: connectors + Gmail and Google Calendar** (built, in review: PR #32; ticked when merged)
+- [ ] Desktop OAuth login with PKCE: the browser opens the platform's consent page, Toby receives the login on a local address
+- [ ] Tokens kept in Windows Credential Manager (keyring), never in files; the AI never sees them
 - [ ] Connections page in the HUD (connect / disconnect / what Toby may do) and `toby connect <service>`
 - [ ] A setup guide per platform for registering your own OAuth app
 - [ ] Gmail: read, search, draft, send (send always asks)
 - [ ] Google Calendar: agenda, find free time, add events
 
-- [x] Smart links: Toby opens Gmail, Outlook, Calendar, WhatsApp, Spotify or Maps already filled in; you press Send
-- [x] Permissions panel (Approvals page): Ask / Auto / Off for every skill; sensitive skills are never Auto
+- [ ] Smart links: Toby opens Gmail, Outlook, Calendar, WhatsApp, Spotify or Maps already filled in; you press Send
 
 **Phase 6d: watch tasks + steering from the HUD**
 - [ ] Watch tasks: keep a Desktop summary doc up to date as today's mail arrives
