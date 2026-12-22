@@ -399,6 +399,10 @@ Each action has a risk level:
 
 ## Working on Toby together
 
+Toby is built by an orchestrator and three AI agents working in parallel, each on its own
+phase: see [docs/agents](docs/agents/README.md). What Phase 6 teaches is in
+[docs/learn/08-toby-the-agent.md](docs/learn/08-toby-the-agent.md).
+
 - The plan lives on the GitHub Project board **Toby roadmap** (To do, In progress,
   Review, Done). Each phase is a milestone and each checkbox above is an issue.
 - Pick an issue, assign yourself, and move it to In progress.
