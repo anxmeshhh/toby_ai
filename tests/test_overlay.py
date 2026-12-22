@@ -21,7 +21,10 @@ def pump(ov, seconds=0.0):
         while not ov.inbox.empty():
             kind, *args = ov.inbox.get_nowait()
             getattr(ov, f"_on_{kind}")(*args)
-        ov.root.update()
+        # not root.update(): on a slow PC the HUD's next frame is always due, so it would never return
+        limit = time.time() + 0.25
+        while ov.root.tk.dooneevent(2) and time.time() < limit:  # 2 = don't wait for new events
+            pass
         if time.time() >= end:
             break
         time.sleep(0.01)
