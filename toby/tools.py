@@ -30,7 +30,7 @@ from pathlib import Path
 
 import psutil
 
-from . import config, tasks, winapi
+from . import config, tasks, uia, winapi
 
 NO_WINDOW = subprocess.CREATE_NO_WINDOW
 
@@ -551,6 +551,26 @@ def rewrite_selection(how: str, win: winapi.Window | None = None) -> str:
         winapi.press("ctrl", "v")
         time.sleep(0.5)  # apps read the clipboard a moment after the key press
     return f"Rewrote it in {_app_name(win)}. Ctrl+Z there brings the old text back."
+
+
+WINDOW_CHARS = 4000
+
+
+@tool("Read the text in the window the user is in, for 'what's this error?', 'fix this', 'what does this say?'. "
+      "Explain it simply; suggest a fix and wait for their yes before changing anything.",
+      describe=lambda a: f"reading the text in “{a['win'].title if a.get('win') else 'the window you are in'}”",
+      risk="read", prepare=lambda a: {**a, "win": current_window()})
+def read_window(win: winapi.Window | None = None) -> str:
+    win = win or current_window()
+    text = uia.read(win.hwnd)
+    if not text and not is_terminal(win):  # the app doesn't share its text
+        text = copy_selection(win)
+    if not text.strip():
+        raise ToolError(f"I can't read the text in {_app_name(win)}. Select the part you mean and ask me again"
+                        if not is_terminal(win) else "I can't read the text in that terminal")
+    if len(text) > WINDOW_CHARS:  # the news is at the end of a terminal, and at the start of anything else
+        text = "…" + text[-WINDOW_CHARS:] if is_terminal(win) else text[:WINDOW_CHARS] + "…"
+    return f"Window: {win.title}\n{text}"
 
 
 # ==== web ===========================================================================

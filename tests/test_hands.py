@@ -266,3 +266,37 @@ def test_ai_trouble_leaves_the_text_alone(toby, desk, monkeypatch):
 def test_unknown_window(toby, desk, ai):
     winapi.last_window = 0
     assert "which window" in toby.run_tool("rewrite_selection", {"how": "polite"})
+
+
+# ---- read the window (#46) ---------------------------------------------------------
+
+def test_reads_the_window_you_are_in_without_touching_it(toby, desk, events, monkeypatch):
+    monkeypatch.setattr(tools.uia, "read", {NOTES: "KeyError: 'name'"}.get)
+    assert toby.run_tool("read_window", {}) == "Window: ideas.txt - Notepad\nKeyError: 'name'"
+    assert not asked(events) and desk.front == 99  # reading needs no focus and no keys
+    tools.set_permission("read_window", "off", toby.cfg)
+    assert "turned off" in toby.run_tool("read_window", {})
+
+
+def test_long_text_keeps_the_useful_end(toby, desk, monkeypatch):
+    monkeypatch.setattr(tools.uia, "read", lambda hwnd: "START" + "." * 9000 + "END")
+    page = toby.run_tool("read_window", {})
+    winapi.last_window = TERM
+    terminal = toby.run_tool("read_window", {})
+    assert "START" in page and "END" not in page
+    assert "END" in terminal and "START" not in terminal
+
+
+def test_uses_the_selection_when_the_app_shares_nothing(toby, desk, monkeypatch):
+    monkeypatch.setattr(tools.uia, "read", lambda hwnd: "")
+    assert "Select the part" in toby.run_tool("read_window", {})
+    desk.selected[NOTES] = "error 0x80070005"
+    assert "0x80070005" in toby.run_tool("read_window", {})
+    assert desk.clip == [(8, b"a picture")]
+
+
+def test_no_ctrl_c_when_a_terminal_shares_nothing(toby, desk, monkeypatch):
+    monkeypatch.setattr(tools.uia, "read", lambda hwnd: "")
+    winapi.last_window, desk.selected[TERM] = TERM, "npm run dev"
+    assert "can't read the text in that terminal" in toby.run_tool("read_window", {})
+    assert desk.front == 99

@@ -42,11 +42,13 @@ CASES: list[tuple[str, dict, str]] = [
     ("summarize what I just copied", {"clipboard": {"action": "read"}}, "friday"),
     ("type good morning into notepad", {"type_into": {"window": "notepad", "text": "good morning"}}, ""),
     ("make the text I selected more polite", {"rewrite_selection": {"how": "polite"}}, ""),
+    ("what's this error on my screen?", {"read_window": {}}, "requests"),
     ("what's 15% of 240?", {}, "36"),
     ("who made you and what can you do, in one sentence?", {}, ""),
 ]
 
 FAKE_RESULTS = {
+    "read_window": "Window: PS C:\\work\nModuleNotFoundError: No module named 'requests'",
     "clipboard": "Hi all, the budget meeting moves from Tuesday to Friday at 3 pm, same room.",
     "system_status": "battery 76% (not charging), CPU 12%, memory 61% of 16 GB, disk C: 40 GB free",
     "notes": "- the wifi password is on the fridge",

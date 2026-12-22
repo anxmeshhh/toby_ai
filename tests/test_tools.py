@@ -17,7 +17,7 @@ def test_schemas_stay_small():
     """All schemas go with every AI request; Groq's free tier is ~8K tokens/minute."""
     import json
 
-    assert len(json.dumps(tools.schemas({}))) / 4 < 2100  # raised for `type_into` (#34) and `rewrite_selection` (#45)
+    assert len(json.dumps(tools.schemas({}))) / 4 < 2200  # raised for the B2 skills (#34, #45, #46)
 
 
 def test_clean_args_drops_made_up_arguments():
