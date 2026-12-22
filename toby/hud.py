@@ -48,8 +48,8 @@ AMBER, RED, VIOLET, MINT = "#f5a742", "#ff5a5a", "#a99bff", "#5fe0a0"
 PALETTES = {"cyan": ("#3fd8f0", "#a8f2ff"), "blue": ("#4f8dff", "#b5ceff"), "amber": ("#f5a742", "#ffd9a8"),
             "mono": ("#d8e2e6", "#ffffff")}
 ACCENT, TITLE = PALETTES["cyan"]
-STATUS_COLOR = {"running": ACCENT, "queued": DIM, "waiting": AMBER, "done": MINT, "failed": RED, "cancelled": DIM}
-ROSTER_WORD = {"running": "WORKING", "queued": "QUEUED", "waiting": "NEEDS YOU", "done": "DONE", "failed": "FAILED",
+STATUS_COLOR = {"running": ACCENT, "queued": DIM, "waiting": AMBER, "paused": AMBER, "done": MINT, "failed": RED, "cancelled": DIM}
+ROSTER_WORD = {"running": "WORKING", "queued": "QUEUED", "waiting": "NEEDS YOU", "paused": "PAUSED", "done": "DONE", "failed": "FAILED",
                "cancelled": "CANCELLED"}
 TAG_COLOR = {"YOU": DIM, "FAILED": RED, "ALERT": AMBER, "MEMORY": VIOLET, "DONE": MINT}
 FPS_MS = 33
@@ -977,7 +977,7 @@ class Hud:
         all_tasks = list(self.ov.runner.tasks) if self.ov else []
         running = [x for x in all_tasks if x.status == "running"]
         waiting = [x for x in all_tasks if x.status == "waiting"]
-        queued = [x for x in all_tasks if x.status == "queued"]
+        queued = [x for x in all_tasks if x.status in ("queued", "paused") and not x.holds_slot]
         done = [x for x in all_tasks if x.status == "done"]
         busy = len(running) + len(waiting)
         self._text(fx1 + 28, mid + 13, f"{busy} running · {len(queued)} queued", 8, DIM, "w", font=self.mono)
@@ -1173,8 +1173,8 @@ class Hud:
 
     def _roster(self, box, all_tasks) -> None:
         x1, y1, x2, y2 = box
-        active = [x for x in all_tasks if x.status in ("running", "waiting")]
-        order = active + [x for x in all_tasks if x.status == "queued"] + \
+        active = [x for x in all_tasks if x.holds_slot]
+        order = active + [x for x in all_tasks if x.status in ("queued", "paused") and not x.holds_slot] + \
             [x for x in reversed(all_tasks) if not x.active]
         self._badge(box, f"{len(active)} / {tasks.MAX_PARALLEL} WORKING", ACCENT)
         if not all_tasks:
@@ -1314,8 +1314,8 @@ class Hud:
         x1, y1, x2, y2 = box
         ov = self.ov
         all_tasks = list(ov.runner.tasks)
-        lanes = [("EXECUTING", [x for x in all_tasks if x.status in ("running", "waiting")], ACCENT),
-                 ("IN QUEUE", [x for x in all_tasks if x.status == "queued"], DIM),
+        lanes = [("EXECUTING", [x for x in all_tasks if x.holds_slot], ACCENT),
+                 ("IN QUEUE", [x for x in all_tasks if x.status in ("queued", "paused") and not x.holds_slot], DIM),
                  ("READY", [x for x in reversed(all_tasks) if not x.active], MINT)]
         busy = len(lanes[0][1])
         self._badge(box, f"{busy} / {tasks.MAX_PARALLEL} SLOTS BUSY" if busy else MOOD_WORD.get(self.mood, "READY"),

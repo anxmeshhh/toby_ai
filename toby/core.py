@@ -21,11 +21,13 @@ import datetime as dt
 import logging
 import re
 import subprocess
+import time
 
 from . import config, memory, tasks, tools
 from .brain import Brain, BrainError
 
 log = logging.getLogger("toby")
+RETRIES = 2  # extra tries for a tool that hit a network error
 
 
 def friendly(exc: BaseException) -> str:
@@ -201,8 +203,13 @@ class Assistant:
     def run_tool(self, name: str, args: dict) -> str:
         """Run one tool: ask first if it's risky, and report progress to the display."""
         task = tasks.current()
+        note = task.checkpoint() if task else None  # waits here while the task is paused
         if task and task.cancelled.is_set():
             return "error: the user cancelled this task. Stop, and just say it was cancelled."
+        if note:
+            return (f"note: before this step ran, the user changed this task: \"{note}\". "
+                    f"{name} was not run. Follow the user's change: skip what they no longer want "
+                    "and keep what you already have.")
         spec = tools.TOOLS.get(name)
         if not spec:
             return f"error: there is no tool called {name}"
@@ -219,7 +226,16 @@ class Assistant:
 
         action = self.events.action_start(desc)
         try:
-            result = str(spec["fn"](**args))
+            for attempt in range(RETRIES + 1):
+                try:
+                    result = str(spec["fn"](**args))
+                    break
+                except (ConnectionError, TimeoutError):  # never repeat a step that needed your OK
+                    if needs_ok or attempt == RETRIES:
+                        raise
+                    if task:
+                        task.retries += 1
+                    time.sleep(0.5 * 2 ** attempt)
         except tools.ToolError as exc:
             self.events.action_end(action, False, str(exc))
             return f"error: {exc}"

@@ -3,7 +3,7 @@
 import threading
 import time
 
-from toby import tasks
+from toby import tasks, tools
 
 
 def wait(cond, timeout=3):
@@ -71,5 +71,116 @@ def test_cancelled_task_cannot_run_tools(assistant, events):
     tasks._local.task = task
     try:
         assert "cancelled" in assistant.run_tool("open_app", {"name": "notepad"})
+    finally:
+        tasks._local.task = None
+
+
+# ---- v2: steering a task while it runs --------------------------------------------
+
+def test_higher_priority_leaves_the_queue_first(monkeypatch):
+    monkeypatch.setattr(tasks, "MAX_PARALLEL", 1)
+    gate, order = threading.Event(), []
+    r = tasks.Runner(lambda text: (order.append(text), gate.wait(3), ("ok", True))[2], lambda t: None)
+    r.submit("first")
+    r.submit("low")
+    r.submit("urgent", priority=5)
+    assert wait(lambda: order == ["first"])
+    gate.set()
+    assert wait(lambda: len(order) == 3)
+    assert order == ["first", "urgent", "low"]
+
+
+def test_pause_and_resume_a_queued_task(monkeypatch):
+    monkeypatch.setattr(tasks, "MAX_PARALLEL", 1)
+    gate, done = threading.Event(), []
+    r = tasks.Runner(lambda text: (gate.wait(3), ("ok", True))[1], done.append)
+    r.submit("a")
+    b = r.submit("b")
+    assert r.pause(b.id) and b.status == "paused" and not b.holds_slot
+    gate.set()
+    assert wait(lambda: len(done) == 1)
+    time.sleep(0.05)
+    assert b.status == "paused"  # a free slot doesn't start a paused task
+    assert r.resume(b.id)
+    assert wait(lambda: len(done) == 2) and b.status == "done"
+
+
+def test_pause_running_task_waits_at_its_next_step():
+    steps, done = [], []
+
+    def work(text):
+        task = tasks.current()
+        for i in range(3):
+            task.checkpoint()
+            steps.append(i)
+            time.sleep(0.05)
+        return "ok", True
+
+    r = tasks.Runner(work, done.append)
+    t = r.submit("x")
+    assert wait(lambda: steps)
+    r.pause(t.id)
+    assert wait(lambda: t.status == "paused") and t.holds_slot
+    held = len(steps)
+    time.sleep(0.2)
+    assert len(steps) == held  # stuck at the checkpoint
+    r.resume(t.id)
+    assert wait(lambda: done) and t.status == "done" and steps == [0, 1, 2]
+
+
+def test_cancel_ends_a_pause():
+    gate, done = threading.Event(), []
+    r = tasks.Runner(lambda text: (gate.wait(3), tasks.current().checkpoint(), ("ok", True))[2], done.append)
+    t = r.submit("x")
+    r.pause(t.id)  # paused before its first step
+    gate.set()
+    assert wait(lambda: t.status == "paused")
+    r.cancel(t.id)
+    assert wait(lambda: done) and t.status == "cancelled"
+
+
+def test_steering_unknown_or_finished_tasks_is_refused():
+    r = tasks.Runner(lambda text: ("ok", True), lambda t: None)
+    t = r.submit("x")
+    assert wait(lambda: t.status == "done")
+    assert not any([r.cancel(t.id), r.pause(t.id), r.resume(t.id), r.redirect(t.id, "n"),
+                    r.prioritise(t.id, 1), r.cancel(99)])
+
+
+def test_redirect_skips_the_next_tool_and_tells_the_ai(assistant, pc):
+    task = tasks.Task(1, "read my mail and reply")
+    task.inbox.append("don't answer them")
+    tasks._local.task = task
+    try:
+        out = assistant.run_tool("open_app", {"name": "notepad"})
+        assert "don't answer them" in out and "not run" in out and not pc.launched
+        assistant.run_tool("open_app", {"name": "notepad"})  # the note is read once
+        assert pc.launched
+    finally:
+        tasks._local.task = None
+
+
+def test_network_errors_are_retried_but_never_for_steps_that_ask(assistant, monkeypatch):
+    from toby import core
+    monkeypatch.setattr(core.time, "sleep", lambda s: None)
+    calls = []
+
+    def flaky(**kw):
+        calls.append(1)
+        if len(calls) < 3:
+            raise ConnectionError("reset")
+        return "status ok"
+
+    monkeypatch.setitem(tools.TOOLS["system_status"], "fn", flaky)
+    task = tasks.Task(1, "x")
+    tasks._local.task = task
+    try:
+        assert assistant.run_tool("system_status", {}) == "status ok"
+        assert len(calls) == 3 and task.retries == 2
+        calls.clear()
+        monkeypatch.setitem(tools.TOOLS["run_command"], "fn", lambda command: flaky())
+        out = assistant.run_tool("run_command", {"command": "dir"})
+        assert out.startswith("error"), out
+        assert len(calls) == 1  # asked first, so tried once
     finally:
         tasks._local.task = None
