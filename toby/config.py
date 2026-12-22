@@ -11,12 +11,14 @@ Everything lives in %USERPROFILE%\\.toby (outside the repo, so your API key is n
   usage.json   AI tokens used today (Toby stops calling the AI past the daily budget)
   notes.md     notes you ask Toby to take
   actions.json everything Toby did, when, and who allowed it
+  recipes.json jobs that worked, so they need no AI next time
   setups.json  the window setups you saved ("study mode")
   buddy.json   suggestions made today, and the ones you answered Not now
 """
 
 from __future__ import annotations
 
+import copy
 import datetime as dt
 import json
 import os
@@ -142,6 +144,23 @@ def _read_json(path: Path, default):
         return json.loads(path.read_text("utf-8"))
     except (OSError, ValueError):
         return default
+
+
+_cache: dict[Path, tuple] = {}
+
+
+def cached_json(path: Path) -> dict:
+    """A JSON object from disk, read again only when the file changed: the HUD asks for every frame.
+    {} when there is none, or it's damaged."""
+    try:
+        stat = path.stat()
+        version = stat.st_mtime_ns, stat.st_size
+        if _cache.get(path, (None,))[0] != version:
+            data = json.loads(path.read_text("utf-8"))
+            _cache[path] = version, data if isinstance(data, dict) else {}
+    except (OSError, ValueError):
+        return {}
+    return copy.deepcopy(_cache[path][1])
 
 
 def usage_history() -> dict:

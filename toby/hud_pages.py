@@ -2,7 +2,7 @@
 
     SKILLS     every tool Toby has, the selected one in detail, how Toby is wired
                (brain, backups, ears, voice, memory, search), live transcript, handoffs,
-               your saved window setups
+               your saved window setups, and the recipes Toby learned
     APPROVALS  questions waiting on you, the request in detail with Approve / Deny,
                decisions today by hour, the safety rules, and Permissions: Ask / Auto /
                Off for every skill
@@ -27,7 +27,7 @@ import json
 import threading
 import time
 
-from . import buddy, config, semantic, setups, tools
+from . import buddy, config, recipes, semantic, setups, tools
 from . import hud as H
 
 GROQ_FREE_DAILY = 200_000  # Groq's free tier for gpt-oss-120b, tokens per day
@@ -101,9 +101,11 @@ def static_skills(h, C) -> None:
     mid, low = y1 + int((y2 - y1) * 0.5), y1 + int((y2 - y1) * 0.78)
     h.pbox = {"list": (a0, y1, a1, y2), "detail": (b0, y1, b1, mid - g // 2),
               "transcript": (b0, mid + g // 2, b1, low - g // 2), "setups": (b0, low + g // 2, b1, y2),
-              "chart": (c0, y1, c1, y1 + int((y2 - y1) * 0.56)), "handoffs": (c0, y1 + int((y2 - y1) * 0.56) + g, c1, y2)}
+              "chart": (c0, y1, c1, y1 + int((y2 - y1) * 0.56)), "handoffs": (c0, y1 + int((y2 - y1) * 0.56) + g, c1, low - g // 2),
+              "recipes": (c0, low + g // 2, c1, y2)}
     for key, title in (("list", "SKILLS"), ("detail", "SKILL DETAIL"), ("transcript", "LIVE TRANSCRIPT"),
-                       ("setups", "YOUR SETUPS"), ("chart", "HOW TOBY IS WIRED"), ("handoffs", "HANDOFFS")):
+                       ("setups", "YOUR SETUPS"), ("chart", "HOW TOBY IS WIRED"), ("handoffs", "HANDOFFS"),
+                       ("recipes", "WHAT TOBY LEARNED")):
         h._panel(h.pbox[key], title)
 
 
@@ -196,6 +198,7 @@ def live_skills(h, t) -> None:
     h._text(x1 + 104, y, ">  " + ("_" if int(t * 2) % 2 else " "), 9, H.ACCENT, font=h.mono)
 
     _setups(h, B["setups"])
+    _recipes(h, B["recipes"])
     _wiring(h, B["chart"])
 
     x1, y1, x2, y2 = B["handoffs"]
@@ -260,6 +263,26 @@ def _setups(h, box) -> None:
         item = h._text(x1 + 18, y, h.fit(name, 10, (left - x1) * 0.45), 10, H.TEXT)
         after = h.c.bbox(item)[2] + 12
         h._text(after, y + 1, h.fit(setups.describe(setup), 9, left - after - 8), 9, H.DIM)
+
+
+def _recipes(h, box) -> None:
+    """Jobs Toby can now do without the AI: how often each worked, and Delete."""
+    x1, y1, x2, y2 = box
+    have = recipes.saved()
+    h._badge(box, f"{len(have)} RECIPES", H.ACCENT)
+    if not have:
+        lines(h, x1 + 18, y1 + 48, "When a job with a few steps works, I remember the steps. Next time it's faster, "
+              "and needs no AI.", 9, H.DIM, x2 - x1 - 36)
+    # shortcut: shows as many as fit, last used first; the rest can be deleted in recipes.json
+    for i, (key, r) in enumerate(sorted(have.items(), key=lambda kv: -kv[1]["last"])):
+        y = y1 + 48 + i * 24
+        if y + 18 > y2 - 6:
+            break
+        left = _links(h, x2 - 18, y + 2, [(f"recdel_{key.encode().hex()}", "DELETE", lambda k=key: recipes.delete(k))])
+        off = recipes.retired(r)
+        note = h._text(left, y + 1, "retired" if off else f"worked {r['worked']} of {r['worked'] + r['failed']}", 8,
+                       H.DIM, "ne", font=h.mono)
+        h._text(x1 + 18, y, h.fit(r["text"], 10, h.c.bbox(note)[0] - x1 - 30), 10, H.DIM if off else H.TEXT)
 
 
 def _wiring(h, box) -> None:

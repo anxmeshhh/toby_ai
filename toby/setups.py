@@ -36,21 +36,10 @@ RESTORE = re.compile(rf"(?:open|start|load|restore|bring back|switch to|go to|us
 
 # ---- the saved setups --------------------------------------------------------------------
 
-_read: tuple = (None, {})  # (the file's time and size, what was in it): the Skills page asks for every frame
-
-
 def saved() -> dict[str, dict]:
     """{key: {"name", "windows": [{exe, path, title, folder, state, rect}]}}"""
-    global _read
-    try:
-        stat = SETUPS_FILE.stat()
-        version = stat.st_mtime_ns, stat.st_size
-        if version != _read[0]:
-            data = json.loads(SETUPS_FILE.read_text("utf-8"))
-            _read = version, {k: v for k, v in data.items() if isinstance(v.get("windows"), list)}
-    except (OSError, ValueError, AttributeError):  # none yet, or a damaged file
-        return {}
-    return dict(_read[1])
+    return {k: v for k, v in config.cached_json(SETUPS_FILE).items()
+            if isinstance(v, dict) and isinstance(v.get("windows"), list)}
 
 
 def _key(name: str) -> str:
