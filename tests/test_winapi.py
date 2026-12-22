@@ -6,7 +6,9 @@ from types import SimpleNamespace
 import pytest
 
 from toby import winapi
-from toby.winapi import note_front  # before conftest swaps it out
+
+# the real ones: conftest swaps them for fakes
+from toby.winapi import front_window, idle_seconds, note_front, window_names
 
 
 def test_windows_skips_hidden_untitled_desktop_and_toby(monkeypatch):
@@ -224,3 +226,68 @@ def test_remembers_the_last_window_that_is_not_toby(monkeypatch):
         monkeypatch.setattr(winapi, "front", lambda h=hwnd: h)
         note_front()
         assert winapi.last_window == remembered
+
+
+# ---- what you are doing right now --------------------------------------------------
+
+@pytest.mark.parametrize("rect, style, cls, pid, expected", [
+    ((0, 0, 1920, 1080), 0, "Game", 50, True),
+    ((-8, -8, 1928, 1088), winapi.WS_CAPTION, "Notepad", 50, False),  # maximized, with the taskbar hidden
+    ((0, 0, 1920, 1040), 0, "Chrome", 50, False),
+    ((0, 0, 1920, 1080), 0, "WorkerW", 50, None),  # the desktop
+    ((0, 0, 1920, 1080), 0, "Tk", os.getpid(), None)])  # Toby's own control room
+def test_front_window_knows_full_screen(monkeypatch, rect, style, cls, pid, expected):
+    def info(monitor, ref):
+        ref._obj.rcMonitor = winapi.wintypes.RECT(0, 0, 1920, 1080)
+        return True
+
+    def window_rect(hwnd, ref):
+        ref._obj.left, ref._obj.top, ref._obj.right, ref._obj.bottom = rect
+        return True
+
+    monkeypatch.setattr(winapi.psutil, "Process", lambda p: SimpleNamespace(name=lambda: "app.exe"))
+    monkeypatch.setattr(winapi, "user32", SimpleNamespace(
+        GetForegroundWindow=lambda: 7, GetWindowTextW=lambda h, buf, n: 0,
+        GetClassNameW=lambda h, buf, n: setattr(buf, "value", cls),
+        GetWindowThreadProcessId=lambda h, ref: setattr(ref._obj, "value", pid),
+        GetWindowRect=window_rect, MonitorFromWindow=lambda h, how: 1, GetMonitorInfoW=info,
+        GetWindowLongW=lambda h, what: style))
+    front = front_window()
+    assert front == (None if expected is None else (7, "app.exe", expected))
+
+
+def test_idle_seconds_survives_the_counter_wrapping(monkeypatch):
+    def last(ref):
+        ref._obj.dwTime = 0xFFFFFFFF - 999
+        return True
+
+    monkeypatch.setattr(winapi, "user32", SimpleNamespace(GetLastInputInfo=last))
+    monkeypatch.setattr(winapi, "kernel32", SimpleNamespace(GetTickCount=lambda: 2000))
+    assert idle_seconds() == 3.0
+
+
+def test_window_names_includes_untitled_windows(monkeypatch):
+    monkeypatch.setattr(winapi, "user32", SimpleNamespace(
+        EnumWindows=lambda each, _: all(each(h, 0) for h in (1, 2)), IsWindowVisible=lambda h: h == 1,
+        GetWindowTextW=lambda h, buf, n: 0, GetClassNameW=lambda h, buf, n: setattr(buf, "value", "Bar")))
+    assert window_names() == [("", "Bar")]
+
+
+def test_a_window_goes_back_where_it_was(monkeypatch):
+    put = []
+
+    def get(hwnd, ref):
+        ref._obj.showCmd, ref._obj.rcNormalPosition.left = 3, 40
+        return True
+
+    fake = SimpleNamespace(GetWindowPlacement=get, IsHungAppWindow=lambda h: False,
+                           SetWindowPlacement=lambda h, ref: put.append((h, ref._obj.showCmd,
+                                                                         ref._obj.rcNormalPosition.left)) or True)
+    monkeypatch.setattr(winapi, "user32", fake)
+    where = winapi.placement(7)
+    assert where.length == 44  # what Windows expects
+    winapi.put_back(7, where)
+    assert put == [(7, 3, 40)]
+    fake.IsHungAppWindow = lambda h: True
+    with pytest.raises(TimeoutError):
+        winapi.put_back(7, where)

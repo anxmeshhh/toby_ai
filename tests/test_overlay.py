@@ -50,7 +50,7 @@ def texts(ov):
 
 @pytest.fixture
 def ov(cfg, monkeypatch):
-    monkeypatch.setattr(overlay.Overlay, "show", lambda self: None)
+    monkeypatch.setattr(overlay.Overlay, "show", lambda self, focus=True: None)
     monkeypatch.setattr(overlay.Overlay, "hide", lambda self: setattr(self, "visible", False))
     monkeypatch.setattr(overlay.Overlay, "_focus", lambda self, ev=None: None)
     # Creating many Tk windows in one process sometimes fails while Tcl loads its
@@ -620,7 +620,7 @@ def test_related_memories_become_recall_cards(hud_ov, monkeypatch):
     assert cards and cards[0].title == "You told me" and "physics exam" in cards[0].lines[0]
 
 
-@pytest.mark.parametrize("page", ["overview", "skills", "approvals", "tasks", "schedule", "usage", "connections"])
+@pytest.mark.parametrize("page", ["overview", "skills", "approvals", "tasks", "schedule", "usage", "connections", "log"])
 def test_every_hud_page_draws(hud_ov, monkeypatch, page):
     release = threading.Event()
     monkeypatch.setattr(hud_ov.assistant, "handle", lambda text: (release.wait(5), ("ok", True))[1])

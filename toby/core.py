@@ -23,7 +23,7 @@ import re
 import subprocess
 import time
 
-from . import config, memory, tasks, tools
+from . import buddy, config, memory, tasks, tools
 from .brain import Brain, BrainError
 
 log = logging.getLogger("toby")
@@ -164,8 +164,12 @@ class Assistant:
             blocked = self._blocked("memory", {"action": "remember"})
             if blocked:
                 return self._said(blocked)
-            fact = re.sub(r"^my ", "your ", m.group(1).strip(" ."), flags=re.I)
-            return "Got it, I'll remember that." if memory.remember(m.group(1)) else f"I already know {fact}."
+            told = m.group(1)
+            fact = re.sub(r"^my ", "your ", told.strip(" ."), flags=re.I)
+            if not memory.remember(told):
+                return f"I already know {fact}."
+            buddy.record(f"remembering {fact}", lambda: memory.forget(told, exact=True), tool="memory")
+            return "Got it, I'll remember that."
         m = re.fullmatch(r"(?:please )?forget (?:about |that )?(.+)", t, re.I)
         if m and m.group(1).lower() not in ("it", "that", "everything"):
             blocked = self._blocked("memory", {"action": "forget"})
@@ -173,6 +177,8 @@ class Assistant:
                 return self._said(blocked)
             about = re.sub(r"^(my|the) ", "", m.group(1).strip(" ."), flags=re.I)
             gone = memory.forget(about)
+            if gone:
+                buddy.record(f"forgetting {'; '.join(gone)}", lambda: [memory.remember(g) for g in gone], tool="memory")
             return f"Forgotten: {'; '.join(gone)}." if gone else f"I don't have anything about {about}."
         if re.fullmatch(r"what do you (know|remember) about me|what do you remember|show (your |my )?memory", t.lower()):
             blocked = self._blocked("memory", {"action": "list"})
@@ -221,7 +227,9 @@ class Assistant:
             task = tasks.current()
             if task:
                 task.asking = (name, args)
-            allowed = self.events.confirm(f"Toby wants to: {tools.TOOLS[name]['describe'](args)}. Allow?")
+            final = tools.risk_of(name, args) == "sensitive" and name not in buddy.CAN_UNDO
+            warning = " I can't undo this." if final else ""
+            allowed = self.events.confirm(f"Toby wants to: {tools.TOOLS[name]['describe'](args)}.{warning} Allow?")
             steered = self._steered(name, task)  # you may have cancelled or changed it while it asked
             if steered:
                 return steered
@@ -269,16 +277,20 @@ class Assistant:
             except Exception as exc:  # e.g. no such window: nothing was asked or done yet
                 return f"error: {friendly(exc)}"
         desc = spec["describe"](args)
-        once = tools.risk_of(name, args) != "read" or tools.needs_ok(name, args, self.cfg)
+        changes, asks = tools.risk_of(name, args) != "read", tools.needs_ok(name, args, self.cfg)
+        once = changes or asks
         blocked = self._blocked(name, args)
         if blocked:
             return blocked
 
         action = self.events.action_start(desc)
+        ok = False
+        buddy.take_undo()  # nothing left over from an earlier step
         try:
             for attempt in range(RETRIES + 1):
                 try:
                     result = str(spec["fn"](**args))
+                    ok = True
                     break
                 except (ConnectionError, TimeoutError):  # never repeat a step that asked or changes something
                     if once or attempt == RETRIES:
@@ -297,6 +309,11 @@ class Assistant:
             log.warning("tool %s failed: %s", name, reason, exc_info=True)
             self.events.action_end(action, False, reason)
             return f"error: {reason}"
+        finally:
+            undo = buddy.take_undo() if ok else None
+            if ok or changes:  # a change that failed may have half happened, so it's logged too
+                buddy.record(desc, undo, tool=name, changed=changes or bool(undo),
+                             allowed="you" if asks else "auto" if changes else "", ok=ok)
         self.events.action_end(action, True, "")
         report = getattr(self.events, "result", None)  # the HUD turns results into cards
         if report:

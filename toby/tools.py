@@ -30,7 +30,7 @@ from pathlib import Path
 
 import psutil
 
-from . import config, tasks, uia, winapi
+from . import buddy, config, tasks, uia, winapi
 
 NO_WINDOW = subprocess.CREATE_NO_WINDOW
 
@@ -371,6 +371,8 @@ def window_control(action: str, name: str) -> str:
             raise ToolError(f"I don't close {win.exe} windows")
         winapi.close(win.hwnd)
         return f"asked '{win.title}' to close"
+    before = winapi.placement(win.hwnd)
+    buddy.can_undo(lambda: winapi.put_back(win.hwnd, before))
     if action.startswith("snap_"):
         side = action.removeprefix("snap_")
         winapi.snap(win.hwnd, side)
@@ -776,6 +778,18 @@ def find_files(name: str, folder: str = "") -> str:
     return "\n".join(hits[:15])
 
 
+def _undo_file(path: Path, before: bytes | None) -> None:
+    """Undo puts the file back to `before` (None: it didn't exist), unless it changed again since."""
+    after = path.read_bytes()
+
+    def back():
+        if not path.exists() or path.read_bytes() != after:
+            raise ToolError(f"{path.name} has changed since, so I left it alone")
+        path.unlink() if before is None else path.write_bytes(before)
+
+    buddy.can_undo(back)
+
+
 def _doc_path(name: str) -> Path:
     """Where a Desktop document called `name` lives. Always a .md/.txt file directly on the Desktop."""
     clean = re.sub(r'[<>:"/\\|?*\x00-\x1f]+', " ", name).strip(" .")
@@ -809,18 +823,22 @@ def desktop_doc(action: str, name: str, text: str) -> str:
                 f.write(text)
         except FileExistsError:
             raise ToolError(f"{path.name} already exists; use append, or replace to overwrite it") from None
+        _undo_file(path, None)
         return f"created {path}"
     if not path.exists():
         raise ToolError(f"there is no {path.name} on the Desktop; use create")
+    before = path.read_bytes()
     if action == "replace":
         path.write_text(text, "utf-8")
+        _undo_file(path, before)
         return f"replaced the text in {path}"
     try:
-        old = path.read_text("utf-8")
+        old = before.decode("utf-8")
     except UnicodeDecodeError:  # adding UTF-8 to another encoding would garble the file
         raise ToolError(f"{path.name} isn't UTF-8 text, so I can't safely add to it") from None
     with path.open("a", encoding="utf-8") as f:
         f.write(("\n" if old and not old.endswith("\n") else "") + text)
+    _undo_file(path, before)
     return f"added to {path}"
 
 
@@ -840,7 +858,16 @@ def clipboard(action: str, text: str = "") -> str:
     if action == "write":
         if not text:
             raise ToolError("nothing to put on the clipboard")
+        before = winapi.get_clipboard()
         winapi.set_clipboard(text)
+
+        def back():
+            if winapi.get_clipboard().replace("\r\n", "\n") != text.replace("\r\n", "\n"):
+                raise ToolError("you copied something else since, so I left it alone")
+            winapi.set_clipboard(before)
+
+        if before:  # an image or files can't be put back
+            buddy.can_undo(back)
         return f"replaced the clipboard with {len(text)} characters"
     copied = winapi.get_clipboard()
     if not copied.strip():
@@ -1099,6 +1126,7 @@ def set_timer(minutes: float, label: str = "timer") -> str:
     t.label, t.total, t.ends = label, minutes * 60, time.time() + minutes * 60  # for the live timer card
     t.start()
     _timers.append(t)
+    buddy.can_undo(t.cancel)
     ends = (dt.datetime.now() + dt.timedelta(minutes=minutes)).strftime("%I:%M %p").lstrip("0")
     return f"timer '{label}' set, ends at {ends} (only while Toby is running)"
 
@@ -1115,9 +1143,14 @@ def memory(action: str, fact: str = "") -> str:
     if action == "remember":
         if not fact.strip():
             raise ToolError("nothing to remember")
-        return "saved" if mem.remember(fact) else "already known"
+        if not mem.remember(fact):
+            return "already known"
+        buddy.can_undo(lambda: mem.forget(fact, exact=True))
+        return "saved"
     if action == "forget":
         gone = mem.forget(fact)
+        if gone:
+            buddy.can_undo(lambda: [mem.remember(g) for g in gone])
         return f"forgot: {'; '.join(gone)}" if gone else "nothing matched"
     return mem.for_prompt() or "nothing remembered yet"
 
@@ -1151,8 +1184,10 @@ def notes(action: str, text: str = "") -> str:
     if action == "add":
         if not text.strip():
             raise ToolError("note is empty")
+        before = config.NOTES_FILE.read_bytes() if config.NOTES_FILE.exists() else None
         with config.NOTES_FILE.open("a", encoding="utf-8") as f:
             f.write(f"- {dt.datetime.now():%Y-%m-%d %H:%M} {text.strip()}\n")
+        _undo_file(config.NOTES_FILE, before)
         return "saved"
     if not config.NOTES_FILE.exists():
         return "no notes yet"

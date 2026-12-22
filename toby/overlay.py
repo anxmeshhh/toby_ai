@@ -34,7 +34,7 @@ import tkinter as tk
 import tkinter.font as tkfont
 from ctypes import wintypes
 
-from . import bug, config, ears, knowledge, memory, orchestrator, semantic, tasks, tools, winapi
+from . import buddy, bug, config, ears, knowledge, memory, orchestrator, semantic, tasks, tools, winapi
 from .core import Assistant, greeting
 from .voice import Voice
 from .widgets import Chip, InputBox
@@ -141,6 +141,7 @@ class Overlay:
         self.history: list[str] = []
         self.history_pos = 0
         self.settings_open = False
+        self.nudge_row: tk.Frame | None = None  # the Not now / Never buttons in the feed
         self._voices: list[str] | None = None
         self.recorder = ears.Recorder()
         self.results: list[tuple[str, dict, str]] = []  # finished tool calls, read by the HUD
@@ -337,7 +338,7 @@ class Overlay:
         h = getattr(self, "hud", None)
         return bool(h and h.alive and not h.closing)
 
-    def show(self) -> None:
+    def show(self, focus: bool = True) -> None:
         if self.hud_open():  # the HUD is the main screen: bring it forward instead of the bar
             self.hud.win.lift()
             self.hud.focus()
@@ -347,7 +348,8 @@ class Overlay:
         self.root.lift()
         self.root.attributes("-topmost", True)
         self._fade(0.97)
-        self._focus()
+        if focus:
+            self._focus()
 
     def _focus(self, _ev=None) -> None:
         """Make the bar the active window so typing goes into it.
@@ -704,6 +706,18 @@ class Overlay:
         value(r, "Toby closes apps and edits files on its own" if auto else
               "Toby asks before closing apps or editing files", FAINT)
 
+        r = row("Suggestions")
+        budget, never = cfg.get("nudge_budget", 3), cfg.get("nudge_never", [])
+        button(r, "–", lambda: self._change_nudges(-1))
+        value(r, str(budget))
+        button(r, "+", lambda: self._change_nudges(1))
+        value(r, f"a day at most · {buddy.nudges_today()} so far today" if budget else
+              "Toby never suggests anything on its own", FAINT)
+        for kind in never:
+            r = row("Never" if kind == never[0] else "")
+            value(r, kind.replace("_", " "))
+            button(r, "Allow again", lambda k=kind: self._allow_nudge(k))
+
         r = row("Hotkey")
         button(r, "‹", lambda: self._cycle_hotkey(-1))
         value(r, self.cfg.get("hotkey", "ctrl+space"))
@@ -799,6 +813,14 @@ class Overlay:
         self.cfg["hud_after_open"] = order[(order.index(now) + 1) % 3 if now in order else 0]
         self._save_settings()
 
+    def _change_nudges(self, step: int) -> None:
+        self.cfg["nudge_budget"] = max(0, min(10, self.cfg.get("nudge_budget", 3) + step))
+        self._save_settings()
+
+    def _allow_nudge(self, kind: str) -> None:
+        self.cfg["nudge_never"] = [k for k in self.cfg.get("nudge_never", []) if k != kind]
+        self._save_settings()
+
     def _toggle_write_actions(self) -> None:
         self.cfg["write_actions"] = "ask" if self.cfg.get("write_actions") == "auto" else "auto"
         self._save_settings()
@@ -864,7 +886,10 @@ class Overlay:
             self._line(text, DIM, icon="›", icon_color=ACCENT)
         if self.voice:
             self.voice.stop()
-        _, steered = orchestrator.route(text, self.runner)
+        kind, steered = orchestrator.route(text, self.runner)
+        if kind == "undo":
+            self._undo()
+            return
         if steered is not None:  # about a task that's already going: answered here, no new task
             self._on_reply(steered, True)
             return
@@ -1051,7 +1076,27 @@ class Overlay:
                 self._status(READY_SUBTITLE)
                 self._set_bug("idle")
             return
-        self._on_reply(task.reply, task.ok)
+        self._on_reply(buddy.finished(task), task.ok)
+        self._offer_tip(task)
+        self._buddy_break()
+
+    def _offer_tip(self, task: tasks.Task) -> None:
+        """You did something the long way: mention the trick (buddy.tip keeps it to one a day)."""
+        others = self.runner.active()
+        name, _, result = self.results[-1] if self.results else ("", {}, "")
+        typed = [t for t in self.runner.tasks if not t.spoken]
+        if others:
+            buddy.tip("steer", "By the way, you can steer me while I work: ask \"what are you working on?\", "
+                               f"or say \"cancel task {others[0].id}\".")
+        elif name == "find_files" and result.startswith("no files") and self.result_times[-1] > task.started \
+                and semantic.available() and len(semantic.index("documents")):
+            buddy.tip("search", "Can't remember a file's name? Tell me what it's about, like "
+                                "\"find my notes about taxes\".")
+        elif buddy.just_changed():
+            buddy.tip("undo", "By the way, if I ever get something wrong, just say \"undo that\".")
+        elif len(typed) >= 5 and self.cfg.get("voice_input", True) and self.hotkey_label \
+                and not config.usage_today().get("audio_seconds"):
+            buddy.tip("voice", f"By the way, you can hold {self.hotkey_label} and just talk to me.")
 
     def _on_reply(self, reply: str, ok: bool) -> None:
         still = len(self.runner.active())
@@ -1082,6 +1127,53 @@ class Overlay:
         self._set_bug("happy", 2.0)
         self.activity += 1
         self._schedule_collapse()
+
+    def _on_buddy(self, message: buddy.Message) -> None:
+        """Something Toby says unasked: added below what's there, never taking the keyboard."""
+        if not self.visible and not self.hud_open():
+            self.show(focus=False)
+        self._feed_open()
+        self._line(message.text, FG, icon="◆", icon_color=ACCENT)
+        if message.asked:
+            self.speak(message.text)
+        else:
+            row = tk.Frame(self.feed, bg=BG)
+            row.pack(fill="x", anchor="w", padx=(self._s(22), 0), pady=(self._s(2), self._s(4)))
+            for label, never in (("Not now", False), ("Never", True)):
+                Chip(row, label, lambda n=never: self._answer_nudge(message, n), bg=BG, fill=SURFACE,
+                     hover=SURFACE_HOVER, fg=DIM, font=(FONT, 10), height=self._s(26),
+                     padx=self._s(12)).pack(side="left", padx=(0, self._s(8)))
+            self.nudge_row = row
+            self._resize()
+        self.activity += 1
+        self._schedule_collapse()
+
+    def _undo(self, action_id: str = "") -> None:
+        """Undo that change, or the last one, on a worker thread: it may need the network."""
+        inbox = self.inbox
+        threading.Thread(target=lambda: inbox.put(("reply", *buddy.undo(action_id))), daemon=True,
+                         name="toby-undo").start()
+
+    def _answer_nudge(self, message: buddy.Message, never: bool) -> None:
+        buddy.answer(message, never)
+        if self.nudge_row and self.nudge_row.winfo_exists():
+            for child in self.nudge_row.winfo_children():
+                child.destroy()
+            tk.Label(self.nudge_row, text="Okay, never again. You can change that in /settings." if never else
+                     "Okay, not today.", fg=DIM, bg=BG, font=(FONT, 10, "italic")).pack(side="left")
+        self.activity += 1
+        self._schedule_collapse()
+
+    def _pump_buddy(self) -> None:
+        if not self.quitting:
+            self._buddy_break(False)
+            self.root.after(1000, self._pump_buddy)
+
+    def _buddy_break(self, natural_break: bool = True) -> None:
+        try:
+            buddy.pump(natural_break)
+        except Exception:  # a Windows call failed: the message stays held for the next try
+            log.exception("couldn't deliver held messages")
 
     def _on_toggle(self) -> None:
         self.toggle()
@@ -1363,6 +1455,9 @@ class Overlay:
         self._feed_clear()
         self.chips.pack_forget()
         self._status("Going to sleep…")
+        waiting = buddy.goodbye()
+        for text in waiting:
+            self._line(text, FG, icon="◆", icon_color=ACCENT)
         self._set_bug("sleeping")
         self.entry.configure(state="disabled")
         self.input.show_placeholder(False)
@@ -1370,11 +1465,13 @@ class Overlay:
         if self.voice:
             self.voice.stop()
             self.speak("Going to sleep. See you soon.")
-        self.root.after(2200, lambda: self._fade(0.0, self.root.destroy))
+        self.root.after(6000 if waiting else 2200, lambda: self._fade(0.0, self.root.destroy))
 
     def run(self) -> None:
         self.assistant = Assistant(self.cfg, self)
         tools.notify = self.notify
+        inbox = self.inbox  # only the inbox: worker threads must never hold a window
+        buddy.start(lambda message: inbox.put(("buddy", message)), self.cfg)
         threading.Thread(target=self._start_voice, daemon=True, name="toby-voice-init").start()
         threading.Thread(target=tools.app_index, daemon=True, name="toby-apps").start()
         threading.Thread(target=lambda: (semantic.warm_up(), knowledge.refresh_in_background()), daemon=True,
@@ -1391,6 +1488,7 @@ class Overlay:
         config.READY_FILE.write_text("ready")  # tells `toby start` the bar is up
         self.root.after(30, self._drain)
         self.root.after(40, self._tick)
+        self.root.after(1000, self._pump_buddy)
         self.root.after(350, self._watch_files)
         self.root.after(50, self._wake)
         self.root.mainloop()

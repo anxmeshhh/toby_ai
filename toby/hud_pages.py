@@ -10,6 +10,8 @@
     USAGE      tokens today / 7 days / month / pace, daily tokens by model, limits,
                per-model table, the monthly budget
     CONNECTIONS  your accounts: connected or not, what Toby may do there, Connect / Disconnect
+    LOG        today in one paragraph, and everything Toby did: when, for what, who allowed it,
+               UNDO while that's possible; Export
 
 Each page has `static_<page>(h, box)` (panels, drawn once) and `live_<page>(h, t)`
 (everything that changes, drawn every frame). `h` is the Hud; colors are read from
@@ -24,7 +26,7 @@ import json
 import threading
 import time
 
-from . import config, semantic, tools
+from . import buddy, config, semantic, tools
 from . import hud as H
 
 GROQ_FREE_DAILY = 200_000  # Groq's free tier for gpt-oss-120b, tokens per day
@@ -273,7 +275,7 @@ def _wiring(h, box) -> None:
 
 WHY = {"reply_here": "A sent message can't be taken back. Check who it goes to and every word.",
        "type_into": "I type exactly this, only into that window. Enter usually sends it, and that can't be undone.",
-       "desktop_doc": "Replacing a document loses its old text, so check the name first.",
+       "desktop_doc": "This replaces all of its text. You can undo it while I'm awake, but check the name first.",
        "power": "This can't be undone from here, so I always ask first.",
        "run_command": "PowerShell can change anything on your PC. Read the command before you approve.",
        "open_path": "This file can run a program. Only approve it if you trust where it came from."}
@@ -850,7 +852,65 @@ def live_connections(h, t) -> None:
         lines(h, x1 + 18, y + 6, "> " + h.connect_note, 11, H.AMBER if h.connecting else H.ACCENT, x2 - x1 - 36)
 
 
+# ------------------------------------------------------------------ log --------------
+
+def static_log(h, C) -> None:
+    x1, y1, x2, y2 = C
+    g = int(h.size[0] * 0.012)
+    top = y1 + int((y2 - y1) * 0.22)
+    h.pbox = {"today": (x1, y1, x2, top), "log": (x1, top + g, x2, y2)}
+    h._panel(h.pbox["today"], "WHAT TOBY DID TODAY")
+    h._panel(h.pbox["log"], "ACTION LOG")
+
+
+def export_log(h) -> None:
+    try:
+        h.export_note = f"Saved on your Desktop: {buddy.export(tools.known_folder('desktop')).name}"
+    except OSError as exc:
+        h.export_note = f"Couldn't save the file: {exc.strerror or exc}"
+
+
+def live_log(h, t) -> None:
+    ov, B = h.ov, h.pbox
+    x1, y1, x2, y2 = B["today"]
+    lines(h, x1 + 18, y1 + 50, buddy.summary(ov.decisions if ov else config.decisions()), 11, H.TEXT, x2 - x1 - 36)
+    button(h, x2 - 18, y2 - 24, "EXPORT", lambda: export_log(h), primary=False)
+    if h.export_note:
+        h._text(x2 - 140, y2 - 24, h.fit(h.export_note, 9, x2 - x1 - 180), 9, H.DIM, "e")
+
+    x1, y1, x2, y2 = B["log"]
+    done = buddy.actions()
+    h._badge(B["log"], f"{len(done)} ACTIONS", H.ACCENT)
+    w = x2 - x1
+    cx = [x1 + 18, x1 + 18 + w * 0.11, x1 + 18 + w * 0.5, x1 + 18 + w * 0.72, x2 - 18]
+    header_row(h, x1, y1 + 54, [("WHEN", cx[0], "nw"), ("WHAT", cx[1], "nw"), ("FOR", cx[2], "nw"),
+                                ("ALLOWED BY", cx[3], "nw"), ("RESULT", cx[4], "ne")])
+    if not done:
+        h._text(x1 + 18, y1 + 80, "Everything I do for you is listed here.", 10, H.DIM)
+    # shortcut: shows as many as fit, newest first; Export has them all. Add scrolling if that isn't enough
+    for i, a in enumerate(reversed(done)):
+        y = y1 + 88 + i * 26
+        if y + 13 > y2 - 8:
+            break
+        when = dt.datetime.fromtimestamp(a["when"])
+        h._text(cx[0], y, f"{when:%H:%M}" if when.date() == dt.date.today() else f"{when:%d %b %H:%M}", 9, H.DIM, "w",
+                font=h.mono)
+        h._text(cx[1], y, h.fit(a["what"][:1].upper() + a["what"][1:], 10, cx[2] - cx[1] - 16), 10,
+                H.DIM if a["undone"] else H.TEXT, "w")
+        h._text(cx[2], y, h.fit(a["task"] or "–", 9, cx[3] - cx[2] - 16), 9, H.DIM, "w")
+        h._text(cx[3], y, buddy.ALLOWED.get(a["allowed"], a["allowed"]), 9, H.DIM, "w")
+        if ov and buddy.undoable(a["id"]):
+            tag = f"undo_{a['id']}"
+            h.c.create_polygon(x2 - 82, y - 9, x2 - 24, y - 9, x2 - 18, y - 3, x2 - 18, y + 9, x2 - 76, y + 9, x2 - 82,
+                               y + 3, fill=H.PANEL, outline=H.ACCENT, tags=("live", tag))
+            h._text(x2 - 50, y, H.spaced("UNDO"), 7, H.TEXT, "center", font=h.font, tag=("live", tag))
+            h._bind_once(tag, lambda action_id=a["id"]: ov._undo(action_id))
+        else:
+            word, color = ("UNDONE", H.DIM) if a["undone"] else ("DONE", H.MINT) if a["ok"] else ("DIDN'T WORK", H.RED)
+            h._text(cx[4], y, H.spaced(word), 7, color, "e", font=h.font)
+
+
 STATIC = {"skills": static_skills, "approvals": static_approvals, "tasks": static_tasks, "schedule": static_schedule,
-          "usage": static_usage, "connections": static_connections}
+          "usage": static_usage, "connections": static_connections, "log": static_log}
 LIVE = {"skills": live_skills, "approvals": live_approvals, "tasks": live_tasks, "schedule": live_schedule,
-        "usage": live_usage, "connections": live_connections}
+        "usage": live_usage, "connections": live_connections, "log": live_log}

@@ -41,6 +41,16 @@ class Input(ctypes.Structure):
     _fields_ = [("type", wintypes.DWORD), ("u", _InputUnion)]
 
 
+class Placement(ctypes.Structure):
+    _fields_ = [("length", wintypes.UINT), ("flags", wintypes.UINT), ("showCmd", wintypes.UINT),
+                ("ptMinPosition", wintypes.POINT), ("ptMaxPosition", wintypes.POINT),
+                ("rcNormalPosition", wintypes.RECT)]
+
+
+class LastInput(ctypes.Structure):
+    _fields_ = [("cbSize", wintypes.UINT), ("dwTime", wintypes.DWORD)]
+
+
 ENUM_PROC = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
 # Handles are 64-bit: without these types ctypes would cut them to 32 bits.
 for _lib, _name, _result, _args in (
@@ -66,6 +76,11 @@ for _lib, _name, _result, _args in (
     (user32, "RegisterWindowMessageW", wintypes.UINT, [wintypes.LPCWSTR]),
     (user32, "GetAsyncKeyState", ctypes.c_short, [ctypes.c_int]),
     (user32, "SendInput", wintypes.UINT, [wintypes.UINT, ctypes.POINTER(Input), ctypes.c_int]),
+    (user32, "GetWindowPlacement", wintypes.BOOL, [wintypes.HWND, ctypes.POINTER(Placement)]),
+    (user32, "SetWindowPlacement", wintypes.BOOL, [wintypes.HWND, ctypes.POINTER(Placement)]),
+    (user32, "GetWindowRect", wintypes.BOOL, [wintypes.HWND, ctypes.POINTER(wintypes.RECT)]),
+    (user32, "GetWindowLongW", wintypes.LONG, [wintypes.HWND, ctypes.c_int]),
+    (user32, "GetLastInputInfo", wintypes.BOOL, [ctypes.POINTER(LastInput)]),
     (user32, "OpenClipboard", wintypes.BOOL, [wintypes.HWND]),
     (user32, "CloseClipboard", wintypes.BOOL, []),
     (user32, "EmptyClipboard", wintypes.BOOL, []),
@@ -76,6 +91,7 @@ for _lib, _name, _result, _args in (
                                                 wintypes.HINSTANCE, wintypes.LPVOID]),
     (user32, "DestroyWindow", wintypes.BOOL, [wintypes.HWND]),
     (kernel32, "GetCurrentThreadId", wintypes.DWORD, []),
+    (kernel32, "GetTickCount", wintypes.DWORD, []),
     (kernel32, "GlobalAlloc", wintypes.HGLOBAL, [wintypes.UINT, ctypes.c_size_t]),
     (kernel32, "GlobalFree", wintypes.HGLOBAL, [wintypes.HGLOBAL]),
     (kernel32, "GlobalSize", ctypes.c_size_t, [wintypes.HGLOBAL]),
@@ -190,6 +206,19 @@ def snap(hwnd: int, side: str) -> None:
     _check(user32.SetWindowPos(hwnd, None, left, area.top, half, area.bottom - area.top, 0x10))  # don't activate
 
 
+def placement(hwnd: int) -> Placement:
+    """Where a window is, and whether it's minimized or maximized, for put_back()."""
+    where = Placement(length=ctypes.sizeof(Placement))
+    _check(user32.GetWindowPlacement(hwnd, ctypes.byref(where)))
+    return where
+
+
+def put_back(hwnd: int, where: Placement) -> None:
+    if user32.IsHungAppWindow(hwnd):
+        raise TimeoutError("that window isn't responding")
+    _check(user32.SetWindowPlacement(hwnd, ctypes.byref(where)))
+
+
 def close(hwnd: int) -> None:
     """Ask a window to close, like clicking its X (it may ask to save)."""
     _check(user32.PostMessageW(hwnd, 0x10, 0, 0))  # WM_CLOSE
@@ -229,6 +258,66 @@ def check_can_type(hwnd: int) -> None:
     """Raises PermissionError for a window running as admin. Windows drops keys sent to those
     without any error, but it does refuse a message, so try a harmless one of our own first."""
     _check(user32.PostMessageW(hwnd, user32.RegisterWindowMessageW("TobyCanType"), 0, 0))
+
+
+# ---- what you're doing right now (buddy.py) -------------------------------------------
+
+class Front(NamedTuple):
+    hwnd: int
+    exe: str
+    full_screen: bool
+
+
+WS_CAPTION = 0x00C00000
+
+
+def _names(hwnd: int) -> tuple[str, str]:
+    """(title, class)."""
+    return title(hwnd), window_class(hwnd)
+
+
+def front_window() -> Front | None:
+    """The window you're in, or None for the desktop, nothing, or Toby itself."""
+    hwnd, pid = user32.GetForegroundWindow(), wintypes.DWORD()
+    if not hwnd or _names(hwnd)[1] in ("Progman", "WorkerW"):  # the desktop also fills the screen
+        return None
+    user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
+    if pid.value == os.getpid():
+        return None
+    try:
+        exe = psutil.Process(pid.value).name()
+    except psutil.Error:
+        exe = ""
+    rect, info = wintypes.RECT(), MonitorInfo(cbSize=ctypes.sizeof(MonitorInfo))
+    known = user32.GetWindowRect(hwnd, ctypes.byref(rect)) and user32.GetMonitorInfoW(
+        user32.MonitorFromWindow(hwnd, 2), ctypes.byref(info))
+    screen = info.rcMonitor
+    fills = known and (rect.left <= screen.left and rect.top <= screen.top
+                       and rect.right >= screen.right and rect.bottom >= screen.bottom)
+    # a maximized window fills the screen too when the taskbar hides itself, but it still has a title bar
+    title_bar = user32.GetWindowLongW(hwnd, -16) & WS_CAPTION == WS_CAPTION  # -16 = style
+    return Front(hwnd, exe, bool(fills and not title_bar))
+
+
+def idle_seconds() -> float:
+    """Seconds since the last key press or mouse move, in any app."""
+    last = LastInput(cbSize=ctypes.sizeof(LastInput))
+    _check(user32.GetLastInputInfo(ctypes.byref(last)))
+    return ((kernel32.GetTickCount() - last.dwTime) & 0xFFFFFFFF) / 1000  # the counter wraps every 49 days
+
+
+def window_names() -> list[tuple[str, str]]:
+    """(title, class) of every visible window."""
+    found = []
+
+    @ENUM_PROC
+    def each(hwnd, _):
+        if user32.IsWindowVisible(hwnd):
+            found.append(_names(hwnd))
+        return True
+
+    _check(user32.EnumWindows(each, 0))
+    return found
 
 
 # ---- clipboard ----------------------------------------------------------------------
