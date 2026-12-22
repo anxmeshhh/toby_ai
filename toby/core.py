@@ -107,11 +107,13 @@ class Assistant:
         if t in ("date", "what's the date", "whats the date", "what day is it", "today's date"):
             return f"Today is {dt.datetime.now():%A, %d %B %Y}."
         if t in ("lock", "lock screen", "lock the pc", "lock my pc", "lock the laptop", "lock my laptop"):
-            self.run_tool("power", {"action": "lock"})
-            return "Locked."
+            return self._said(self.run_tool("power", {"action": "lock"}), "Locked.")
 
         if re.fullmatch(r"(how'?s|how is|what'?s|check|show)?\s*(my |the )?(battery|system|pc|laptop|computer)"
                         r"( status| doing| like)?|(system )?status", t):
+            blocked = self._blocked("system_status", {})
+            if blocked:
+                return self._said(blocked)
             summary = tools.system_summary().replace(" · ", ", ")
             return summary[:1].upper() + summary[1:] + "."
 
@@ -132,15 +134,12 @@ class Assistant:
             return self.meaning_intent(t)
         target = m.group(1).strip()
         if target in tools.SITES or re.fullmatch(r"[\w-]+(\.[\w-]+)+(/\S*)?", target):
-            result = self.run_tool("open_web", {"url": target})
-            return None if result.startswith("error") else f"Opening {target}."
+            return self._said(self.run_tool("open_web", {"url": target}), f"Opening {target}.")
         if tools.known_folder(target):
-            result = self.run_tool("open_path", {"path": target})
-            return None if result.startswith("error") else f"Opening {target}."
+            return self._said(self.run_tool("open_path", {"path": target}), f"Opening {target}.")
         found = tools.find_app(target, min_score=85)  # strict: only confident matches
         if found:
-            self.run_tool("open_app", {"name": target})
-            return f"Opening {found[0]}."
+            return self._said(self.run_tool("open_app", {"name": target}), f"Opening {found[0]}.")
         return self.meaning_intent(t)
 
     def meaning_intent(self, t: str) -> str | None:
@@ -152,8 +151,7 @@ class Assistant:
         if not hit:
             return None
         tool, args, reply, _ = hit
-        result = self.run_tool(tool, args)
-        return None if result.startswith("error") else reply
+        return self._said(self.run_tool(tool, args), reply)
 
     def memory_intent(self, text: str) -> str | None:
         """"remember that…", "forget…", "what do you know about me": handled locally."""
@@ -162,14 +160,23 @@ class Assistant:
         t = re.sub(r"^(hey |ok )?toby[, ]*", "", text.strip(), flags=re.I).rstrip("!?")
         m = re.fullmatch(r"(?:please )?remember (?:that )?(?!to )(.+)", t, re.I)
         if m:
+            blocked = self._blocked("memory", {"action": "remember"})
+            if blocked:
+                return self._said(blocked)
             fact = re.sub(r"^my ", "your ", m.group(1).strip(" ."), flags=re.I)
             return "Got it, I'll remember that." if memory.remember(m.group(1)) else f"I already know {fact}."
         m = re.fullmatch(r"(?:please )?forget (?:about |that )?(.+)", t, re.I)
         if m and m.group(1).lower() not in ("it", "that", "everything"):
+            blocked = self._blocked("memory", {"action": "forget"})
+            if blocked:
+                return self._said(blocked)
             about = re.sub(r"^(my|the) ", "", m.group(1).strip(" ."), flags=re.I)
             gone = memory.forget(about)
             return f"Forgotten: {'; '.join(gone)}." if gone else f"I don't have anything about {about}."
         if re.fullmatch(r"what do you (know|remember) about me|what do you remember|show (your |my )?memory", t.lower()):
+            blocked = self._blocked("memory", {"action": "list"})
+            if blocked:
+                return self._said(blocked)
             known = memory.facts()
             if not known:
                 return "Nothing yet. Tell me \"remember that …\" and I will."
@@ -200,6 +207,35 @@ class Assistant:
 
     # ---- running one tool -----------------------------------------------------------
 
+    def _off(self, name: str) -> str | None:
+        if tools.permission(name, self.cfg) == "off":
+            return f"error: You turned off {name.replace('_', ' ')} in Permissions."
+        return None
+
+    def _blocked(self, name: str, args: dict) -> str | None:
+        """Why this step may not run (turned off, steered away, or you said no), or None. Asks if it has to."""
+        if self._off(name):
+            return self._off(name)
+        if tools.needs_ok(name, args, self.cfg):
+            task = tasks.current()
+            if task:
+                task.asking = (name, args)
+            allowed = self.events.confirm(f"Toby wants to: {tools.TOOLS[name]['describe'](args)}. Allow?")
+            steered = self._steered(name, task)  # you may have cancelled or changed it while it asked
+            if steered:
+                return steered
+            if not allowed:
+                return "error: the user declined. Do not try again unless they ask."
+        return self._off(name)  # it may have been turned off while the question was open
+
+    def _said(self, result: str, reply: str = "") -> str | None:
+        """The answer to a command handled without the AI. None (let the AI try) if it failed."""
+        if result.startswith("error: You turned off"):
+            return result.removeprefix("error: ")
+        if result.startswith("error: the user declined"):
+            return "Okay, I won't."
+        return None if result.startswith("error") else reply
+
     def _steered(self, name: str, task: tasks.Task | None) -> str | None:
         """What to tell the AI instead of running the tool, if you cancelled or changed the task."""
         note = task.checkpoint() if task else None  # waits here while the task is paused
@@ -220,21 +256,17 @@ class Assistant:
         spec = tools.TOOLS.get(name)
         if not spec:
             return f"error: there is no tool called {name}"
+        if self._off(name):
+            return self._off(name)
         args, problems = tools.check_args(name, tools.clean_args(name, args))
         if problems:
             log.info("tool %s: invalid arguments %s", name, problems)
             return f"error: invalid arguments: {'; '.join(problems)}. Fix them and call {name} again."
         desc = spec["describe"](args)
-        needs_ok = spec["confirm"](args) if callable(spec["confirm"]) else spec["confirm"]
-        if needs_ok and (task := tasks.current()):
-            task.asking = (name, args)
-        if needs_ok:
-            allowed = self.events.confirm(f"Toby wants to: {desc}. Allow?")
-            steered = self._steered(name, task)  # you may have cancelled or changed it while it asked
-            if steered:
-                return steered
-            if not allowed:
-                return "error: the user declined. Do not try again unless they ask."
+        once = tools.risk_of(name, args) != "read" or tools.needs_ok(name, args, self.cfg)
+        blocked = self._blocked(name, args)
+        if blocked:
+            return blocked
 
         action = self.events.action_start(desc)
         try:
@@ -242,8 +274,8 @@ class Assistant:
                 try:
                     result = str(spec["fn"](**args))
                     break
-                except (ConnectionError, TimeoutError):  # never repeat a step that needed your OK
-                    if needs_ok or attempt == RETRIES:
+                except (ConnectionError, TimeoutError):  # never repeat a step that asked or changes something
+                    if once or attempt == RETRIES:
                         raise
                     if task:
                         task.retries += 1

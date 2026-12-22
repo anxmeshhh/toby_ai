@@ -222,23 +222,23 @@ def test_the_mail_example(ov, monkeypatch, pc):  # noqa: F811
     fetched, change_made = threading.Event(), threading.Event()
     monkeypatch.setattr(tools, "TOOLS", dict(tools.TOOLS))  # the stand-ins below vanish after the test
 
-    @tools.tool("Read mail")
+    @tools.tool("Read mail", risk="read")
     def fake_read_mail():
         done.append("read")
         return "Sam: lunch? Ann: invoice?"
 
-    @tools.tool("Reply to a mail", {"to": {"type": "string"}}, ["to"])
+    @tools.tool("Reply to a mail", {"to": {"type": "string"}}, ["to"], risk="read")
     def fake_reply(to):
         sent.append(to)
         return "sent"
 
-    @tools.tool("Write a doc", {"text": {"type": "string"}}, ["text"])
+    @tools.tool("Write a doc", {"text": {"type": "string"}}, ["text"], risk="read")
     def fake_make_doc(text):
         together.wait(5)
         done.append("doc")
         return "saved"
 
-    @tools.tool("Open VS Code", {"path": {"type": "string"}}, ["path"])
+    @tools.tool("Open VS Code", {"path": {"type": "string"}}, ["path"], risk="read")
     def fake_vscode(path):
         together.wait(5)
         done.append(f"code {path}")

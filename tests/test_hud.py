@@ -128,3 +128,8 @@ def test_recall_cards(kind, text, path, title):
     got_title, lines, links = hud.recall_card(kind, text, path)
     assert got_title == title and lines
     assert links == ([path] if path else [])
+
+
+def test_copied_text_is_not_shown_on_a_card():
+    assert hud.card_for_result("clipboard", {"action": "read"}, "my password") is None
+    assert hud.card_for_result("clipboard", {"action": "write"}, "replaced the clipboard")[0] == "done"

@@ -21,7 +21,7 @@ _HOME = tempfile.mkdtemp(prefix="toby-test-")
 os.environ["TOBY_HOME"] = _HOME
 os.environ.pop("GROQ_API_KEY", None)
 
-from toby import config, tools  # noqa: E402  (must come after TOBY_HOME is set)
+from toby import config, tools, winapi  # noqa: E402  (must come after TOBY_HOME is set)
 
 FAKE_APPS = [
     ("Spotify", "SpotifyAB.SpotifyMusic!Spotify"),
@@ -63,6 +63,8 @@ def pc(monkeypatch):
 
     monkeypatch.setattr(tools, "ctypes", SimpleNamespace(windll=SimpleNamespace(
         user32=SimpleNamespace(LockWorkStation=lock))))
+    monkeypatch.setattr(winapi, "user32", None)  # no test can reach the real windows or clipboard
+    monkeypatch.setattr(winapi, "kernel32", None)
     return log
 
 

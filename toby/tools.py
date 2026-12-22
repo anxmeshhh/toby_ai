@@ -5,7 +5,7 @@ The schemas are sent to the AI; when the AI decides it needs one, it answers wit
 "tool call" (name + arguments) instead of text, Toby runs the function, and sends the
 result back so the AI can say what happened.
 
-Kept to 11 tools with short descriptions on purpose: every schema is sent with every
+Kept to few tools with short descriptions on purpose: every schema is sent with every
 AI request, and Groq's free tier only allows ~8K tokens a minute.
 """
 
@@ -29,7 +29,7 @@ from pathlib import Path
 
 import psutil
 
-from . import config
+from . import config, winapi
 
 NO_WINDOW = subprocess.CREATE_NO_WINDOW
 
@@ -45,14 +45,18 @@ notify = print
 
 
 def tool(description: str, params: dict | None = None, required: list[str] | None = None,
-         confirm=False, describe=None):
+         confirm=False, describe=None, *, risk: str):
     """Register a function as a tool.
-    confirm: True, or a function(args) -> bool, when the user must approve first.
+    risk: "read" (harmless, runs on its own), "write" (follows the write_actions setting)
+      or "sensitive" (always asks). The least this tool can ever be.
+    confirm: raises the risk for some calls: True (always ask), or a function(args)
+      returning True/False or a risk level.
     describe: function(args) -> str, the line shown in the terminal while it runs."""
 
     def register(fn):
         TOOLS[fn.__name__] = {
             "fn": fn,
+            "risk": risk,
             "confirm": confirm,
             "describe": describe or (lambda a, n=fn.__name__: n.replace("_", " ")),
             "schema": {
@@ -69,8 +73,64 @@ def tool(description: str, params: dict | None = None, required: list[str] | Non
     return register
 
 
-def schemas() -> list[dict]:
-    return [t["schema"] for t in TOOLS.values()]
+RISKS = ("read", "write", "sensitive")  # lowest to highest
+
+
+def risk_of(name: str, args: dict) -> str:
+    """How risky this call is: the tool's own level, or higher if its `confirm` says so."""
+    spec = TOOLS[name]
+    raised = spec["confirm"](args) if callable(spec["confirm"]) else spec["confirm"]
+    if raised not in RISKS:
+        raised = "sensitive" if raised else "read"
+    return max(spec["risk"], raised, key=RISKS.index)
+
+
+def asks(risk: str, cfg: dict) -> bool:
+    """Whether a step this risky needs the user's OK first."""
+    return risk == "sensitive" or (risk == "write" and cfg.get("write_actions") != "auto")
+
+
+def skill_risk(name: str) -> str:
+    """The risk a skill is listed under. Power counts as sensitive: only locking is harmless."""
+    return "sensitive" if name == "power" else TOOLS[name]["risk"]
+
+
+def _chosen(name: str, cfg: dict) -> str | None:
+    """What the user picked for this skill in Permissions, if it's a valid choice."""
+    picked = cfg.get("permissions")
+    mode = picked.get(name) if isinstance(picked, dict) else None
+    if mode in ("ask", "off") or (mode == "auto" and skill_risk(name) != "sensitive"):
+        return mode
+    return None
+
+
+def permission(name: str, cfg: dict) -> str:
+    """"ask", "auto" or "off": the user's choice, else the default for the skill's risk."""
+    return _chosen(name, cfg) or ("ask" if asks(skill_risk(name), cfg) else "auto")
+
+
+def set_permission(name: str, mode: str, cfg: dict) -> None:
+    if mode not in ("ask", "auto", "off"):
+        raise ValueError(f"unknown permission {mode!r}")
+    if mode == "auto" and skill_risk(name) == "sensitive":
+        raise ValueError(f"{name} is sensitive, so it can't run without asking")
+    cfg["permissions"] = {**(cfg.get("permissions") or {}), name: mode}
+
+
+def needs_ok(name: str, args: dict, cfg: dict) -> bool:
+    """Whether this call must be approved. Auto covers a skill's normal use; a call riskier
+    than that (opening an .exe, closing a window) still follows the rule for its own risk."""
+    risk, mode = risk_of(name, args), _chosen(name, cfg)
+    if mode == "ask" and skill_risk(name) != "sensitive":
+        return True
+    if mode == "auto" and risk == TOOLS[name]["risk"]:
+        return False
+    return asks(risk, cfg)
+
+
+def schemas(cfg: dict) -> list[dict]:
+    """What the AI is offered: every skill that isn't turned off."""
+    return [t["schema"] for name, t in TOOLS.items() if permission(name, cfg) != "off"]
 
 
 def check_args(name: str, args: dict) -> tuple[dict, list[str]]:
@@ -234,7 +294,7 @@ def launch(kind: str, target: str) -> None:
 
 @tool("Open an installed app or Windows settings page by name.",
       {"name": _str("App name, e.g. 'chrome', 'spotify', 'vs code', 'bluetooth settings'")}, ["name"],
-      describe=lambda a: f"opening {a.get('name', 'app')}")
+      describe=lambda a: f"opening {a.get('name', 'app')}", risk="read")
 def open_app(name: str) -> str:
     found = find_app(name)
     if not found:
@@ -248,7 +308,7 @@ def open_app(name: str) -> str:
 
 @tool("Close a running app gracefully (it may ask to save).",
       {"name": _str("App name, e.g. 'chrome', 'notepad'")}, ["name"],
-      describe=lambda a: f"closing {a.get('name', 'app')}")
+      describe=lambda a: f"closing {a.get('name', 'app')}", risk="write")
 def close_app(name: str) -> str:
     q = _normal(name)
     wanted = PROCESS_NAMES.get(q, "").lower()
@@ -262,6 +322,46 @@ def close_app(name: str) -> str:
     for exe in matches:
         subprocess.run(["taskkill", "/IM", exe], capture_output=True, creationflags=NO_WINDOW)  # no /F: graceful
     return f"asked {', '.join(matches)} to close"
+
+
+# ==== windows =======================================================================
+
+def find_window(name: str) -> winapi.Window:
+    """The most recently used window of the app `name`, else one with `name` in its title or app."""
+    q = re.sub(r"\s+window$", "", _normal(name))
+    exe = PROCESS_NAMES.get(q, q.replace(" ", "") + ".exe").lower()
+    found = winapi.windows()
+    hits = [w for w in found if w.exe.lower() == exe] or [w for w in found if q in f"{w.title}\n{w.exe}".lower()]
+    if not q or not hits:
+        raise ToolError(f"there is no open window matching '{name}'")
+    return hits[0]
+
+
+@tool("Switch to, minimize, maximize, restore, snap or close one open window. To quit a whole app use close_app.",
+      {"action": _str("What to do", enum=["focus", "minimize", "maximize", "restore", "snap_left", "snap_right",
+                                          "close"]),
+       "name": _str("App or part of the window title")}, ["action", "name"],
+      confirm=lambda a: "write" if a.get("action") == "close" else "read",  # like close_app
+      describe=lambda a: {"focus": "switching to", "minimize": "minimizing", "maximize": "maximizing",
+                          "restore": "restoring", "close": "closing"}.get(a.get("action"), "snapping")
+      + f" the {a.get('name', '')} window", risk="read")
+def window_control(action: str, name: str) -> str:
+    win = find_window(name)
+    if action == "focus":
+        if not winapi.focus(win.hwnd):
+            raise ToolError(f"Windows wouldn't let me bring '{win.title}' to the front")
+        return f"switched to '{win.title}'"
+    if action == "close":
+        if win.exe.lower() in NEVER_CLOSE:
+            raise ToolError(f"I don't close {win.exe} windows")
+        winapi.close(win.hwnd)
+        return f"asked '{win.title}' to close"
+    if action.startswith("snap_"):
+        side = action.removeprefix("snap_")
+        winapi.snap(win.hwnd, side)
+        return f"snapped '{win.title}' to the {side}"
+    winapi.show(win.hwnd, action)
+    return f"{action.removesuffix('e')}ed '{win.title}'"
 
 
 # ==== web ===========================================================================
@@ -291,7 +391,7 @@ def _web_desc(a: dict) -> str:
       {"url": _str("Site name or URL to open, e.g. 'youtube', 'github.com'"),
        "query": _str("Search text, if searching"),
        "site": _str("Where to search", enum=list(SEARCH))},
-      describe=_web_desc)
+      describe=_web_desc, risk="read")
 def open_web(url: str = "", query: str = "", site: str = "google") -> str:
     if query:
         link = SEARCH.get(site, SEARCH["google"]).format(urllib.parse.quote_plus(query))
@@ -326,6 +426,13 @@ def known_folder(name: str) -> Path | None:
         return Path.home() / key.capitalize()
 
 
+SKIP_DIRS = {"node_modules", ".git", "__pycache__", ".venv", "venv", "appdata", "$recycle.bin"}
+
+
+def _keep_dirs(dirs: list[str]) -> list[str]:
+    return [d for d in dirs if d.lower() not in SKIP_DIRS and not d.startswith(".")]
+
+
 def _resolve(path: str) -> Path:
     return known_folder(path) or Path(os.path.expandvars(os.path.expanduser(path.strip().strip('"'))))
 
@@ -333,7 +440,7 @@ def _resolve(path: str) -> Path:
 @tool("Open a file or folder. Accepts 'downloads', 'desktop', 'documents' etc., or a full path.",
       {"path": _str("Folder name or full path")}, ["path"],
       confirm=lambda a: _resolve(a.get("path", "")).suffix.lower() in RUNNABLE,
-      describe=lambda a: f"opening {a.get('path', '')}")
+      describe=lambda a: f"opening {a.get('path', '')}", risk="read")
 def open_path(path: str) -> str:
     target = _resolve(path)
     if not target.exists():
@@ -345,21 +452,206 @@ def open_path(path: str) -> str:
 @tool("Find files by name in the user's folders (Desktop, Documents, Downloads, ...).",
       {"name": _str("Part of the file name, e.g. 'resume'"),
        "folder": _str("Where to look; default: all user folders")}, ["name"],
-      describe=lambda a: f"searching for '{a.get('name', '')}'")
+      describe=lambda a: f"searching for '{a.get('name', '')}'", risk="read")
 def find_files(name: str, folder: str = "") -> str:
     roots = [_resolve(folder)] if folder else [p for p in (known_folder(f) for f in
              ("desktop", "documents", "downloads", "pictures", "videos", "music")) if p]
     needle, hits, deadline = name.lower(), [], time.time() + 6
-    skip = {"node_modules", ".git", "__pycache__", ".venv", "venv", "appdata", "$recycle.bin"}
     for root in dict.fromkeys(roots):
         for dirpath, dirs, files in os.walk(root):
-            dirs[:] = [d for d in dirs if d.lower() not in skip and not d.startswith(".")]
+            dirs[:] = _keep_dirs(dirs)
             hits += [os.path.join(dirpath, f) for f in files + dirs if needle in f.lower()]
             if len(hits) >= 15 or time.time() > deadline:
                 break
     if not hits:
         return f"no files matching '{name}'"
     return "\n".join(hits[:15])
+
+
+def _doc_path(name: str) -> Path:
+    """Where a Desktop document called `name` lives. Always a .md/.txt file directly on the Desktop."""
+    clean = re.sub(r'[<>:"/\\|?*\x00-\x1f]+', " ", name).strip(" .")
+    if not clean:
+        raise ToolError("the document needs a name")
+    if not clean.lower().endswith((".md", ".txt")):
+        clean += ".md"
+    if re.match(r"(con|prn|aux|nul|com\d|lpt\d)\s*\.", clean, re.I):
+        raise ToolError(f"Windows doesn't allow a file called '{clean}'")
+    desktop = known_folder("desktop").resolve()
+    path = desktop / clean
+    if path.resolve().parent != desktop:  # a link that points somewhere else
+        raise ToolError(f"'{clean}' isn't a normal file on the Desktop")
+    return path
+
+
+@tool("Write a text/markdown document on the user's Desktop.",
+      {"action": _str("create a new one, append to the end, or replace all its text",
+                      enum=["create", "append", "replace"]),
+       "name": _str("File name, e.g. 'ideas'; .md unless it ends in .txt"),
+       "text": _str("The text to write")}, ["action", "name", "text"],
+      confirm=lambda a: a.get("action") == "replace",  # overwriting loses the old text
+      describe=lambda a: {"append": "adding to", "replace": "replacing everything in"}.get(
+          a.get("action"), "creating") + f" '{a.get('name', '')}' on your Desktop", risk="write")
+def desktop_doc(action: str, name: str, text: str) -> str:
+    path = _doc_path(name)
+    text = text.rstrip("\n") + "\n"
+    if action == "create":
+        try:
+            with path.open("x", encoding="utf-8") as f:
+                f.write(text)
+        except FileExistsError:
+            raise ToolError(f"{path.name} already exists; use append, or replace to overwrite it") from None
+        return f"created {path}"
+    if not path.exists():
+        raise ToolError(f"there is no {path.name} on the Desktop; use create")
+    if action == "replace":
+        path.write_text(text, "utf-8")
+        return f"replaced the text in {path}"
+    try:
+        old = path.read_text("utf-8")
+    except UnicodeDecodeError:  # adding UTF-8 to another encoding would garble the file
+        raise ToolError(f"{path.name} isn't UTF-8 text, so I can't safely add to it") from None
+    with path.open("a", encoding="utf-8") as f:
+        f.write(("\n" if old and not old.endswith("\n") else "") + text)
+    return f"added to {path}"
+
+
+# ==== clipboard =====================================================================
+
+CLIPBOARD_CHARS = 8000
+
+
+@tool("Read the text the user copied (to summarize, translate or fix it), or put text on the clipboard.",
+      {"action": _str("read or write", enum=["read", "write"]), "text": _str("Text to put there, for write")},
+      ["action"],
+      confirm=lambda a: "write" if a.get("action") == "write" else "read",
+      describe=lambda a: "reading what you copied" if a.get("action") != "write"
+      else f"replacing what you copied with '{a.get('text', '')[:60]}{'…' * (len(a.get('text', '')) > 60)}'",
+      risk="read")
+def clipboard(action: str, text: str = "") -> str:
+    if action == "write":
+        if not text:
+            raise ToolError("nothing to put on the clipboard")
+        winapi.set_clipboard(text)
+        return f"replaced the clipboard with {len(text)} characters"
+    copied = winapi.get_clipboard()
+    if not copied.strip():
+        raise ToolError("there is no text on the clipboard")
+    if len(copied) > CLIPBOARD_CHARS:
+        return copied[:CLIPBOARD_CHARS] + f"\n(only the first {CLIPBOARD_CHARS} of {len(copied)} characters)"
+    return copied
+
+
+# ==== VS Code =======================================================================
+
+CODE_FILES = {".py", ".pyw", ".js", ".jsx", ".mjs", ".cjs", ".ts", ".tsx", ".vue", ".svelte", ".go", ".rs", ".java",
+              ".kt", ".cs", ".c", ".h", ".cpp", ".hpp", ".php", ".rb", ".swift", ".dart", ".lua", ".ps1"}
+# shortcut: finds definitions that start with a keyword; Java/C# methods ("void run(") need a real parser
+DEFINITION = (r"^[ \t]*(?:(?:export|default|async|public|private|protected|static|final|abstract|pub)\s+)*"
+              r"(?:def|class|function\*?|func(?:\s+\([^)\n]*\))?|fn|interface|type|enum|struct|trait|const|let|var)"
+              r"\s+(%s)\b")
+_project: Path | None = None  # the last project opened, so "now go to parse_args" works
+
+
+def _vscode() -> Path | None:
+    """Code.exe itself, not code.cmd: a batch file would let an & in a path run a command."""
+    on_path = shutil.which("code")
+    folders = [Path(on_path).resolve().parent.parent] if on_path else []
+    folders += [Path(os.environ[var]) / sub for var, sub in (
+        ("LOCALAPPDATA", "Programs/Microsoft VS Code"), ("PROGRAMFILES", "Microsoft VS Code"),
+        ("PROGRAMFILES(X86)", "Microsoft VS Code")) if var in os.environ]
+    return next((f / "Code.exe" for f in folders if (f / "Code.exe").is_file()), None)
+
+
+def _find_project(name: str) -> Path | None:
+    """A folder given by full path, or by name up to 3 levels into Desktop, Documents or home."""
+    path = _resolve(name)
+    if path.is_absolute() and path.is_dir():
+        return path
+
+    def squash(text: str) -> str:
+        return re.sub(r"[\s_-]+", "", text.lower())
+
+    wanted, deadline = squash(re.sub(r" (project|folder|repo)$", "", _normal(name))), time.time() + 4
+    for root in (known_folder("desktop"), known_folder("documents"), Path.home()):
+        for dirpath, dirs, _ in os.walk(root):
+            dirs[:] = _keep_dirs(dirs)
+            hit = next((d for d in dirs if squash(d) == wanted), None)
+            if hit:
+                return Path(dirpath, hit)
+            if len(Path(dirpath).relative_to(root).parts) >= 2:
+                dirs[:] = []
+            if time.time() > deadline:
+                return None
+    return None
+
+
+def _find_in_project(root: Path, target: str) -> tuple[Path, int] | None:
+    """(file, line) of a file called `target`, or of where a function/class `target` is defined."""
+    symbol = re.sub(r"^(the )?(function|class|method|def) |( function| class| method)$|\(.*\)$", "", target.strip())
+    symbol = symbol.split(".")[-1]
+    # spoken names: "run tool" also finds run_tool and runTool
+    find = re.compile(DEFINITION % "_?".join(map(re.escape, symbol.split())), re.M | re.I) if symbol else None
+    loose, deadline = None, time.time() + 6
+    for dirpath, dirs, files in os.walk(root):
+        dirs[:] = _keep_dirs(dirs)
+        for name in files:
+            path = Path(dirpath, name)
+            if name.lower() == target.lower():
+                return path, 0
+            if not find or path.suffix.lower() not in CODE_FILES:
+                continue
+            try:
+                text = path.read_text("utf-8", "ignore") if path.stat().st_size < 1_000_000 else ""
+            except OSError:
+                continue
+            for m in find.finditer(text):
+                hit = path, text.count("\n", 0, m.start(1)) + 1
+                if m.group(1) == symbol:
+                    return hit
+                loose = loose or hit
+        if time.time() > deadline:
+            break
+    return loose
+
+
+@tool("Open VS Code at a project folder, file, file:line, or a function/class by name.",
+      {"target": _str("e.g. 'toby ai', 'core.py:40', 'run_tool'"),
+       "project": _str("Project folder to look in; default: the last one opened")}, ["target"],
+      describe=lambda a: f"opening {a.get('target', '')} in VS Code", risk="read")
+def vscode_open(target: str, project: str = "") -> str:
+    global _project
+    code = _vscode()
+    if not code:
+        raise ToolError("VS Code doesn't seem to be installed")
+    root = _find_project(project) if project else _project
+    if project and not root:
+        raise ToolError(f"couldn't find a project folder called '{project}'")
+    m = re.fullmatch(r"(.+?):(\d+)(?::\d+)?", target.strip().strip('"'))
+    name, line = (m.group(1), int(m.group(2))) if m else (target.strip().strip('"'), 0)
+    path = _resolve(name)
+    if not (path.is_absolute() and path.exists()):
+        path = root / name if root and (root / name).exists() else None
+    if not path and root:
+        found = _find_in_project(root, name)
+        if found:
+            path, line = found[0], line or found[1]
+    if not path and not project:
+        path = _find_project(name)
+    if not path:
+        raise ToolError(f"couldn't find '{name}' in {root}" if root else
+                        f"couldn't find '{name}'; which project folder is it in?")
+    if path.is_dir():
+        _project = path
+        subprocess.Popen([str(code), str(path)])
+        return f"opened {path} in VS Code"
+    if root and path.is_relative_to(root):
+        _project = root
+        where = [str(root)]  # its project's window, not whichever was used last
+    else:
+        where = []
+    subprocess.Popen([str(code), *where, "-g", f"{path}:{line}" if line else str(path)])
+    return f"opened {path}" + (f" at line {line}" if line else "") + " in VS Code"
 
 
 # ==== system ========================================================================
@@ -389,7 +681,7 @@ def system_summary() -> str:
 
 
 @tool("Battery, CPU, memory, disk, uptime, and the apps using the most memory.",
-      describe=lambda a: "reading system status")
+      describe=lambda a: "reading system status", risk="read")
 def system_status() -> str:
     procs = sorted((p for p in psutil.process_iter(["name", "memory_info"]) if p.info["memory_info"]),
                    key=lambda p: p.info["memory_info"].rss, reverse=True)
@@ -415,7 +707,7 @@ def _press(vk: int, times: int = 1) -> None:
       {"action": _str("What to do", enum=["set_volume", *_VK]),
        "level": {"type": "integer", "description": "0-100, for set_volume"}}, ["action"],
       describe=lambda a: (f"setting volume to {a.get('level')}%" if a.get("action") == "set_volume"
-                          else str(a.get("action", "media")).replace("_", " ")))
+                          else str(a.get("action", "media")).replace("_", " ")), risk="read")
 def media_keys(action: str, level: int = 50) -> str:
     if action == "set_volume":
         level = max(0, min(100, int(level)))
@@ -430,8 +722,8 @@ def media_keys(action: str, level: int = 50) -> str:
 
 @tool("Lock, sleep, restart, shut down or sign out of the PC.",
       {"action": _str("Power action", enum=["lock", "sleep", "restart", "shutdown", "sign_out"])}, ["action"],
-      confirm=lambda a: a.get("action") != "lock",
-      describe=lambda a: {"lock": "locking the PC", "sign_out": "signing out"}.get(a.get("action"), f"{a.get('action')}"))
+      confirm=lambda a: a.get("action") != "lock",  # locking is harmless, the rest always asks
+      describe=lambda a: {"lock": "locking the PC", "sign_out": "signing out"}.get(a.get("action"), f"{a.get('action')}"), risk="read")
 def power(action: str) -> str:
     if action == "lock":
         ctypes.windll.user32.LockWorkStation()
@@ -450,7 +742,7 @@ def power(action: str) -> str:
 
 @tool("Run a PowerShell command and return its output. Only when nothing else fits; the user must approve.",
       {"command": _str("PowerShell command")}, ["command"], confirm=True,
-      describe=lambda a: f"running: {a.get('command', '')}")
+      describe=lambda a: f"running: {a.get('command', '')}", risk="sensitive")
 def run_command(command: str) -> str:
     try:
         out = subprocess.run(
@@ -489,7 +781,7 @@ def _nice_minutes(minutes) -> str:
 @tool("Set a timer or reminder; Toby announces it when time is up.",
       {"minutes": {"type": "number", "description": "Minutes from now"},
        "label": _str("What it's for")}, ["minutes"],
-      describe=lambda a: f"setting a {_nice_minutes(a.get('minutes', 0))} timer")
+      describe=lambda a: f"setting a {_nice_minutes(a.get('minutes', 0))} timer", risk="read")
 def set_timer(minutes: float, label: str = "timer") -> str:
     minutes = float(minutes)
     if not 0 < minutes <= 24 * 60:
@@ -508,7 +800,7 @@ def set_timer(minutes: float, label: str = "timer") -> str:
       {"action": _str("What to do", enum=["remember", "forget", "list"]),
        "fact": _str("The fact, e.g. 'project folder is D:\\work'; for forget, a word it contains")}, ["action"],
       describe=lambda a: {"remember": "remembering that", "forget": "forgetting that"}.get(a.get("action"),
-                                                                                         "checking my memory"))
+                                                                                         "checking my memory"), risk="read")
 def memory(action: str, fact: str = "") -> str:
     from . import memory as mem
 
@@ -527,7 +819,7 @@ def memory(action: str, fact: str = "") -> str:
       {"query": _str("What to look for, in plain words"),
        "where": _str("documents or project (Toby itself)", enum=["documents", "project"])}, ["query"],
       describe=lambda a: "searching your documents" if a.get("where", "documents") == "documents"
-      else "reading my own code")
+      else "reading my own code", risk="read")
 def search_knowledge(query: str, where: str = "documents") -> str:
     from . import knowledge, semantic
 
@@ -545,7 +837,7 @@ def search_knowledge(query: str, where: str = "documents") -> str:
 
 @tool("Save a note, or read back recent notes.",
       {"action": _str("add or read", enum=["add", "read"]), "text": _str("Note text, for add")}, ["action"],
-      describe=lambda a: "saving a note" if a.get("action") == "add" else "reading notes")
+      describe=lambda a: "saving a note" if a.get("action") == "add" else "reading notes", risk="read")
 def notes(action: str, text: str = "") -> str:
     config.ensure_home()
     if action == "add":

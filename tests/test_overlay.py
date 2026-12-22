@@ -694,6 +694,16 @@ def test_after_open_setting(hud_ov, monkeypatch):
     assert hud_ov.cfg["hud_after_open"] == "corner"
 
 
+def test_write_actions_setting(hud_ov):
+    from toby import config
+
+    assert hud_ov.cfg["write_actions"] == "ask"
+    hud_ov._toggle_write_actions()
+    assert config.load()["write_actions"] == "auto"
+    hud_ov._toggle_write_actions()
+    assert config.load()["write_actions"] == "ask"
+
+
 def test_hotkey_brings_toby_back_as_it_was(hud_ov, monkeypatch):
     stub_window_manager(hud_ov.hud, monkeypatch)
     hud_ov.hud.toggle_mini()
@@ -734,3 +744,32 @@ def test_ask_panel_queue_lanes(hud_ov, monkeypatch):
     assert any(t.startswith("quick: Done quick") for t in shown)
     release.set()
     assert wait_until(hud_ov, lambda: not hud_ov.busy)
+
+
+def test_permissions_panel_changes_the_settings(hud_ov, monkeypatch):
+    from toby import config, tools
+
+    h, clicks = hud_ov.hud, {}
+    bind = h._bind_once
+    monkeypatch.setattr(h, "_bind_once", lambda tag, action: clicks.setdefault(tag, action) and bind(tag, action))
+    config.add_decision({"asked": time.time(), "answered": time.time(), "ok": True,
+                         "question": "Toby wants to: closing chrome. Allow?"})
+    hud_ov.decisions[:] = config.decisions()
+    h.set_page("approvals")
+    h._frame()
+    shown = [h.c.itemcget(i, "text") for i in h.c.find_all() if h.c.type(i) == "text"]
+    assert hud.spaced("PERMISSIONS") in shown and "Closing chrome" in shown
+    for name in tools.TOOLS:
+        assert name.replace("_", " ").capitalize() in shown
+        assert (f"perm_{name}_auto" in clicks) == (tools.skill_risk(name) != "sensitive")
+        assert h.c.tag_bind(f"perm_{name}_off")  # really clickable
+
+    clicks["perm_open_app_off"]()
+    clicks["perm_close_app_auto"]()
+    assert config.load()["permissions"] == {"open_app": "off", "close_app": "auto"}
+    assert hud_ov.assistant.run_tool("open_app", {"name": "spotify"}).startswith("error: You turned off")
+    h._frame()
+    assert hud.spaced("1 OFF") in [h.c.itemcget(i, "text") for i in h.c.find_all() if h.c.type(i) == "text"]
+    hud_ov.cfg["write_actions"] = "auto"
+    next(a for t, a in clicks.items() if t.startswith("btn_RESET"))()
+    assert config.load()["permissions"] == {} and config.load()["write_actions"] == "ask"

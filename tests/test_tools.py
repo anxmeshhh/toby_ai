@@ -17,7 +17,7 @@ def test_schemas_stay_small():
     """All schemas go with every AI request; Groq's free tier is ~8K tokens/minute."""
     import json
 
-    assert len(json.dumps(tools.schemas())) / 4 < 1300
+    assert len(json.dumps(tools.schemas({}))) / 4 < 1800
 
 
 def test_clean_args_drops_made_up_arguments():
@@ -186,3 +186,276 @@ def test_check_args_fixes_obvious_things(name, args, fixed):
 def test_check_args_problems(name, args, problem):
     _, problems = tools.check_args(name, args)
     assert any(problem in p for p in problems), problems
+
+
+# ---- risk levels -------------------------------------------------------------------
+
+def test_every_tool_has_a_risk_level():
+    for name, spec in tools.TOOLS.items():
+        assert spec["risk"] in tools.RISKS, name
+
+
+@pytest.mark.parametrize("name, args, risk", [
+    ("find_files", {"name": "cv"}, "read"),
+    ("close_app", {"name": "chrome"}, "write"),
+    ("run_command", {"command": "dir"}, "sensitive"),
+    ("power", {"action": "lock"}, "read"),
+    ("power", {"action": "shutdown"}, "sensitive"),
+    ("open_path", {"path": "C:/x/setup.exe"}, "sensitive"),
+    ("open_path", {"path": "C:/x/notes.txt"}, "read"),
+])
+def test_risk_of_a_call(name, args, risk):
+    assert tools.risk_of(name, args) == risk
+
+
+@pytest.mark.parametrize("floor, confirm, risk", [
+    ("write", False, "write"), ("write", lambda a: "read", "write"),  # confirm can't lower it
+    ("read", lambda a: "write", "write"), ("write", lambda a: True, "sensitive"), ("sensitive", False, "sensitive"),
+])
+def test_confirm_only_raises_the_risk(monkeypatch, floor, confirm, risk):
+    monkeypatch.setitem(tools.TOOLS, "x", {"risk": floor, "confirm": confirm})
+    assert tools.risk_of("x", {}) == risk
+
+
+# ---- desktop documents -------------------------------------------------------------
+
+@pytest.fixture
+def desktop(tmp_path, monkeypatch):
+    folder = tmp_path / "Desktop"
+    folder.mkdir()
+    monkeypatch.setattr(tools, "known_folder", lambda name: folder if name in ("desktop", "documents") else None)
+    return folder
+
+
+def test_desktop_doc_create_append_replace(desktop):
+    assert "created" in tools.desktop_doc("create", "ideas", "one")
+    file = desktop / "ideas.md"
+    tools.desktop_doc("append", "ideas", "two")
+    assert file.read_text("utf-8") == "one\ntwo\n"
+    file.write_text("no newline", "utf-8")
+    tools.desktop_doc("append", "ideas.md", "next")
+    assert file.read_text("utf-8") == "no newline\nnext\n"
+    tools.desktop_doc("replace", "ideas", "new")
+    assert file.read_text("utf-8") == "new\n"
+
+
+def test_desktop_doc_create_never_overwrites(desktop):
+    (desktop / "ideas.md").write_text("precious", "utf-8")
+    with pytest.raises(tools.ToolError, match="already exists"):
+        tools.desktop_doc("create", "ideas", "x")
+    assert (desktop / "ideas.md").read_text("utf-8") == "precious"
+
+
+@pytest.mark.parametrize("name, file", [
+    ("notes.txt", "notes.txt"), ("run.bat", "run.bat.md"), ("a: b?", "a  b.md"),
+    ("..\\..\\evil", "evil.md"), ("C:/Windows/x.txt", "C Windows x.txt"), ("ideas.md:hidden", "ideas.md hidden.md"),
+])
+def test_desktop_doc_names_stay_on_the_desktop(desktop, name, file):
+    tools.desktop_doc("create", name, "x")
+    assert [p.name for p in desktop.iterdir()] == [file]
+    assert [p.name for p in desktop.parent.iterdir()] == ["Desktop"]
+
+
+@pytest.mark.parametrize("name", ["", " .. ", "???", "con", "NUL.txt", "com1.x"])
+def test_desktop_doc_bad_names(desktop, name):
+    with pytest.raises(tools.ToolError):
+        tools.desktop_doc("create", name, "x")
+
+
+def test_desktop_doc_wont_garble_or_invent_files(desktop):
+    (desktop / "old.txt").write_text("hé", "utf-16")
+    with pytest.raises(tools.ToolError, match="UTF-8"):
+        tools.desktop_doc("append", "old.txt", "x")
+    for action in ("append", "replace"):
+        with pytest.raises(tools.ToolError, match="there is no"):
+            tools.desktop_doc(action, "missing", "x")
+
+
+def test_desktop_doc_risk():
+    assert tools.risk_of("desktop_doc", {"action": "create"}) == "write"
+    assert tools.risk_of("desktop_doc", {"action": "append"}) == "write"
+    assert tools.risk_of("desktop_doc", {"action": "replace"}) == "sensitive"
+
+
+# ---- VS Code -----------------------------------------------------------------------
+
+@pytest.fixture
+def project(desktop, monkeypatch):
+    monkeypatch.setattr(tools, "_vscode", lambda: "Code.exe")
+    monkeypatch.setattr(tools, "_project", None)
+    root = desktop / "Toby_AI"
+    (root / "src").mkdir(parents=True)
+    (root / "node_modules").mkdir()
+    (root / "node_modules" / "a.js").write_text("function run_tool() {}")
+    (root / "src" / "core.py").write_text("import x\n\nclass Brain:\n    def run_tool(self):\n        run_tool()\n")
+    (root / "src" / "app.ts").write_text("// parseArgs\nexport async function parseArgs() {}\n")
+    return root
+
+
+@pytest.mark.parametrize("target, file, line", [
+    ("run_tool", "core.py", 4), ("run tool", "core.py", 4), ("Brain.run_tool()", "core.py", 4),
+    ("the class Brain", "core.py", 3), ("parse args", "app.ts", 2), ("core.py:5", "core.py", 5),
+    ("src/core.py:2", "core.py", 2),
+])
+def test_vscode_jumps_to_a_line(pc, project, target, file, line):
+    tools.vscode_open(target, "toby ai")
+    assert pc.popen == [["Code.exe", str(project), "-g", f"{project / 'src' / file}:{line}"]]
+
+
+def test_vscode_opens_a_project_and_remembers_it(pc, project):
+    tools.vscode_open("my toby-ai project")
+    assert pc.popen == [["Code.exe", str(project)]]
+    assert "line 4" in tools.vscode_open("run_tool")
+    tools.vscode_open(str(project / "src" / "app.ts"))
+    assert pc.popen[-1][-2:] == ["-g", str(project / "src" / "app.ts")]
+
+
+def test_vscode_says_what_is_missing(pc, project, monkeypatch):
+    monkeypatch.setattr(tools.Path, "home", lambda: project)
+    with pytest.raises(tools.ToolError, match="which project"):
+        tools.vscode_open("nope")
+    with pytest.raises(tools.ToolError, match="project folder called"):
+        tools.vscode_open("run_tool", "nope")
+    with pytest.raises(tools.ToolError, match="couldn't find 'nope' in"):
+        tools.vscode_open("nope", "toby ai")
+    monkeypatch.setattr(tools, "_vscode", lambda: None)
+    with pytest.raises(tools.ToolError, match="installed"):
+        tools.vscode_open("toby ai")
+    assert pc.popen == []
+
+
+def test_vscode_is_started_without_the_batch_file(tmp_path, monkeypatch):
+    (tmp_path / "bin").mkdir()
+    (tmp_path / "Code.exe").write_text("")
+    monkeypatch.setattr(tools.shutil, "which", lambda name: str(tmp_path / "bin" / "code.cmd"))
+    assert tools._vscode() == tmp_path / "Code.exe"
+
+
+@pytest.mark.parametrize("text", ["open vs code at run_tool", "open toby ai in vs code"])
+def test_vscode_targets_are_not_taken_for_just_opening_the_app(text):
+    from toby import intents
+
+    assert intents.NOT_APPS.search(text) and not intents.NOT_APPS.search("open the thing I write code in")
+
+
+# ---- windows -----------------------------------------------------------------------
+
+@pytest.fixture
+def screen(monkeypatch):
+    """Fake open windows, most recently used first; returns the list of what was done."""
+    from toby import winapi
+
+    done = []
+    monkeypatch.setattr(winapi, "windows", lambda: [
+        winapi.Window(1, "Why Chrome is slow - Edge", "msedge.exe"),
+        winapi.Window(2, "Mail - Google Chrome", "chrome.exe"),
+        winapi.Window(3, "Docs - Google Chrome", "chrome.exe"),
+        winapi.Window(4, "core.py - Visual Studio Code", "Code.exe"),
+        winapi.Window(5, "Downloads", "explorer.exe"),
+    ])
+    monkeypatch.setattr(winapi, "focus", lambda hwnd: done.append(("focus", hwnd)) or True)
+    monkeypatch.setattr(winapi, "show", lambda hwnd, how: done.append((how, hwnd)))
+    monkeypatch.setattr(winapi, "snap", lambda hwnd, side: done.append((side, hwnd)))
+    monkeypatch.setattr(winapi, "close", lambda hwnd: done.append(("close", hwnd)))
+    return done
+
+
+@pytest.mark.parametrize("action, name, did, said", [
+    ("focus", "chrome", ("focus", 2), "switched to 'Mail - Google Chrome'"),  # the app, not a page about it
+    ("minimize", "the VS Code window", ("minimize", 4), "minimized 'core.py"),
+    ("maximize", "docs", ("maximize", 3), "maximized 'Docs"),
+    ("restore", "CORE.PY", ("restore", 4), "restored"),
+    ("snap_left", "edge", ("left", 1), "to the left"),
+    ("snap_right", "downloads", ("right", 5), "to the right"),
+    ("close", "mail", ("close", 2), "asked 'Mail"),
+])
+def test_window_control(screen, action, name, did, said):
+    assert said in tools.window_control(action, name)
+    assert screen == [did]
+
+
+def test_window_control_refusals(screen, monkeypatch):
+    for name in ("photoshop", "", "window"):
+        with pytest.raises(tools.ToolError, match="no open window"):
+            tools.window_control("focus", name)
+    with pytest.raises(tools.ToolError, match="don't close explorer"):
+        tools.window_control("close", "downloads")
+    monkeypatch.setattr(tools.winapi, "focus", lambda hwnd: False)
+    with pytest.raises(tools.ToolError, match="wouldn't let me"):
+        tools.window_control("focus", "chrome")
+    assert screen == []
+
+
+def test_only_closing_a_window_asks():
+    assert tools.risk_of("window_control", {"action": "close", "name": "x"}) == "write"
+    assert tools.risk_of("window_control", {"action": "snap_left", "name": "x"}) == "read"
+
+
+# ---- permissions -------------------------------------------------------------------
+
+def test_permission_defaults_follow_the_risk():
+    assert tools.permission("find_files", {}) == "auto"
+    assert tools.permission("close_app", {}) == "ask"
+    assert tools.permission("close_app", {"write_actions": "auto"}) == "auto"
+    for name in ("run_command", "power"):
+        assert tools.permission(name, {"write_actions": "auto"}) == "ask"
+
+
+def test_sensitive_skills_can_never_be_auto():
+    cfg = {}
+    for name in ("run_command", "power"):
+        with pytest.raises(ValueError):
+            tools.set_permission(name, "auto", cfg)
+        assert cfg == {}
+        assert tools.permission(name, {"permissions": {name: "auto"}}) == "ask"  # e.g. an edited config file
+        assert tools.needs_ok(name, {"action": "shutdown", "command": "x"}, {"permissions": {name: "auto"}})
+    with pytest.raises(ValueError):
+        tools.set_permission("find_files", "sometimes", cfg)
+
+
+@pytest.mark.parametrize("name, args, mode, write_actions, asks", [
+    ("find_files", {}, "ask", "auto", True),
+    ("close_app", {}, "auto", "ask", False),
+    ("close_app", {}, "ask", "auto", True),
+    ("open_path", {"path": "C:/x/setup.exe"}, "auto", "auto", True),  # auto never covers running programs
+    ("window_control", {"action": "close"}, "auto", "ask", True),
+    ("window_control", {"action": "focus"}, "auto", "ask", False),
+    ("desktop_doc", {"action": "replace"}, "auto", "auto", True),
+    ("power", {"action": "lock"}, "ask", "ask", False),
+])
+def test_your_choice_beats_the_default(name, args, mode, write_actions, asks):
+    cfg = {"write_actions": write_actions}
+    tools.set_permission(name, mode, cfg)
+    assert tools.needs_ok(name, args, cfg) == asks
+
+
+def test_off_hides_the_skill_from_the_ai():
+    cfg = {}
+    tools.set_permission("open_web", "off", cfg)
+    offered = [s["function"]["name"] for s in tools.schemas(cfg)]
+    assert "open_web" not in offered and len(offered) == len(tools.TOOLS) - 1
+
+
+# ---- clipboard ---------------------------------------------------------------------
+
+def test_clipboard_read_and_write(monkeypatch):
+    box = {"text": "héllo"}
+    monkeypatch.setattr(tools.winapi, "get_clipboard", lambda: box["text"])
+    monkeypatch.setattr(tools.winapi, "set_clipboard", lambda text: box.update(text=text))
+    assert tools.clipboard("read") == "héllo"
+    assert "replaced the clipboard" in tools.clipboard("write", "fixed")
+    assert box["text"] == "fixed"
+    box["text"] = "a" * 9000
+    out = tools.clipboard("read")
+    assert out.startswith("a" * 8000 + "\n(only the first 8000 of 9000")
+    box["text"] = " "
+    with pytest.raises(tools.ToolError, match="no text"):
+        tools.clipboard("read")
+    with pytest.raises(tools.ToolError, match="nothing to put"):
+        tools.clipboard("write")
+    assert box["text"] == " "
+
+
+def test_clipboard_risk():
+    assert tools.risk_of("clipboard", {"action": "read"}) == "read"
+    assert tools.risk_of("clipboard", {"action": "write", "text": "x"}) == "write"

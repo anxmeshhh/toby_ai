@@ -177,3 +177,68 @@ def test_do_that_again(cfg, events):
     a.handle("do that again")
     a.handle("Toby, one more time!")
     assert asked == ["open my project folder in vs code"] * 3
+
+
+@pytest.mark.parametrize("risk, setting, asks", [
+    ("read", "ask", False), ("read", "auto", False),
+    ("write", "ask", True), ("write", "auto", False), ("write", "typo", True),
+    ("sensitive", "ask", True), ("sensitive", "auto", True),
+])
+def test_risk_level_decides_asking(cfg, events, monkeypatch, risk, setting, asks):
+    monkeypatch.setitem(tools.TOOLS["system_status"], "risk", risk)
+    monkeypatch.setitem(tools.TOOLS["system_status"], "fn", lambda: "ok")
+    cfg["write_actions"] = setting
+    assert not core.Assistant(cfg, events).run_tool("system_status", {}).startswith("error")
+    assert ("confirm" in events.kinds()) == asks
+
+
+def test_changes_are_never_retried_even_on_auto(cfg, events, monkeypatch):
+    calls = []
+
+    def flaky():
+        calls.append(1)
+        raise ConnectionError("reset")
+
+    monkeypatch.setitem(tools.TOOLS["system_status"], "risk", "write")
+    monkeypatch.setitem(tools.TOOLS["system_status"], "fn", flaky)
+    cfg["write_actions"] = "auto"
+    assert core.Assistant(cfg, events).run_tool("system_status", {}).startswith("error")
+    assert len(calls) == 1
+
+
+def test_off_skill_is_refused_right_away(cfg, events, pc):
+    a = core.Assistant(cfg, events)
+    assert "opened" in a.run_tool("open_app", {"name": "spotify"})
+    tools.set_permission("open_app", "off", cfg)  # the same assistant, mid-session
+    assert a.run_tool("open_app", {"name": "spotify"}) == "error: You turned off open app in Permissions."
+    assert len(pc.launched) == 1
+
+
+def test_turning_a_skill_off_while_it_asks_stops_it(cfg, events, pc):
+    a = core.Assistant(cfg, events)
+    events.confirm = lambda q: tools.set_permission("power", "off", cfg) or True
+    assert "turned off" in a.run_tool("power", {"action": "shutdown"})
+    assert pc.popen == []
+
+
+@pytest.mark.parametrize("skill, text", [
+    ("power", "lock my pc"), ("open_app", "open spotify"), ("open_web", "open youtube"),
+    ("open_path", "open downloads"), ("system_status", "system status"), ("memory", "remember that I like tea"),
+    ("memory", "forget tea"), ("memory", "what do you know about me"), ("set_timer", "set a 5 minute timer"),
+])
+def test_off_also_covers_commands_that_skip_the_ai(assistant, pc, skill, text):
+    from toby import memory
+
+    tools.set_permission(skill, "off", assistant.cfg)
+    reply, ok = assistant.handle(text)
+    assert ok and f"You turned off {skill.replace('_', ' ')} in Permissions" in reply
+    assert not (pc.locked or pc.launched or pc.browser or pc.opened or memory.facts())
+
+
+def test_ask_covers_commands_that_skip_the_ai(assistant, events):
+    from toby import memory
+
+    tools.set_permission("memory", "ask", assistant.cfg)
+    events.allow = False
+    assert assistant.handle("remember that I like tea")[0] == "Okay, I won't."
+    assert "confirm" in events.kinds() and not memory.facts()

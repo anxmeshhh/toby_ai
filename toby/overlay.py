@@ -698,6 +698,12 @@ class Overlay:
         value(r, {"corner": "Toby shrinks to a corner box", "full": "Toby stays full screen",
                   "hide": "Toby hides"}.get(after, ""), FAINT)
 
+        r = row("Changes")
+        auto = self.cfg.get("write_actions") == "auto"
+        button(r, "Auto" if auto else "Ask", self._toggle_write_actions)
+        value(r, "Toby closes apps and edits files on its own" if auto else
+              "Toby asks before closing apps or editing files", FAINT)
+
         r = row("Hotkey")
         button(r, "‹", lambda: self._cycle_hotkey(-1))
         value(r, self.cfg.get("hotkey", "ctrl+space"))
@@ -791,6 +797,10 @@ class Overlay:
         order = ["corner", "full", "hide"]
         now = self.cfg.get("hud_after_open", "corner")
         self.cfg["hud_after_open"] = order[(order.index(now) + 1) % 3 if now in order else 0]
+        self._save_settings()
+
+    def _toggle_write_actions(self) -> None:
+        self.cfg["write_actions"] = "ask" if self.cfg.get("write_actions") == "auto" else "auto"
         self._save_settings()
 
     def _toggle_voice_input(self) -> None:
