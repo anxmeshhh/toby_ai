@@ -34,7 +34,7 @@ import tkinter as tk
 import tkinter.font as tkfont
 from ctypes import wintypes
 
-from . import bug, config, ears, knowledge, memory, orchestrator, semantic, tasks, tools
+from . import buddy, bug, config, ears, knowledge, memory, orchestrator, semantic, tasks, tools
 from .core import Assistant, greeting
 from .voice import Voice
 from .widgets import Chip, InputBox
@@ -337,7 +337,7 @@ class Overlay:
         h = getattr(self, "hud", None)
         return bool(h and h.alive and not h.closing)
 
-    def show(self) -> None:
+    def show(self, focus: bool = True) -> None:
         if self.hud_open():  # the HUD is the main screen: bring it forward instead of the bar
             self.hud.win.lift()
             self.hud.focus()
@@ -347,7 +347,8 @@ class Overlay:
         self.root.lift()
         self.root.attributes("-topmost", True)
         self._fade(0.97)
-        self._focus()
+        if focus:
+            self._focus()
 
     def _focus(self, _ev=None) -> None:
         """Make the bar the active window so typing goes into it.
@@ -1052,6 +1053,7 @@ class Overlay:
                 self._set_bug("idle")
             return
         self._on_reply(task.reply, task.ok)
+        self._buddy_break()
 
     def _on_reply(self, reply: str, ok: bool) -> None:
         still = len(self.runner.active())
@@ -1082,6 +1084,28 @@ class Overlay:
         self._set_bug("happy", 2.0)
         self.activity += 1
         self._schedule_collapse()
+
+    def _on_buddy(self, message: buddy.Message) -> None:
+        """Something Toby says unasked: added below what's there, never taking the keyboard."""
+        if not self.visible and not self.hud_open():
+            self.show(focus=False)
+        self._feed_open()
+        self._line(message.text, FG, icon="◆", icon_color=ACCENT)
+        if message.asked:
+            self.speak(message.text)
+        self.activity += 1
+        self._schedule_collapse()
+
+    def _pump_buddy(self) -> None:
+        if not self.quitting:
+            self._buddy_break(False)
+            self.root.after(1000, self._pump_buddy)
+
+    def _buddy_break(self, natural_break: bool = True) -> None:
+        try:
+            buddy.pump(natural_break)
+        except Exception:  # a Windows call failed: the message stays held for the next try
+            log.exception("couldn't deliver held messages")
 
     def _on_toggle(self) -> None:
         self.toggle()
@@ -1361,6 +1385,9 @@ class Overlay:
         self._feed_clear()
         self.chips.pack_forget()
         self._status("Going to sleep…")
+        waiting = buddy.goodbye()
+        for text in waiting:
+            self._line(text, FG, icon="◆", icon_color=ACCENT)
         self._set_bug("sleeping")
         self.entry.configure(state="disabled")
         self.input.show_placeholder(False)
@@ -1368,11 +1395,13 @@ class Overlay:
         if self.voice:
             self.voice.stop()
             self.speak("Going to sleep. See you soon.")
-        self.root.after(2200, lambda: self._fade(0.0, self.root.destroy))
+        self.root.after(6000 if waiting else 2200, lambda: self._fade(0.0, self.root.destroy))
 
     def run(self) -> None:
         self.assistant = Assistant(self.cfg, self)
         tools.notify = self.notify
+        inbox = self.inbox  # only the inbox: worker threads must never hold a window
+        buddy.start(lambda message: inbox.put(("buddy", message)))
         threading.Thread(target=self._start_voice, daemon=True, name="toby-voice-init").start()
         threading.Thread(target=tools.app_index, daemon=True, name="toby-apps").start()
         threading.Thread(target=lambda: (semantic.warm_up(), knowledge.refresh_in_background()), daemon=True,
@@ -1389,6 +1418,7 @@ class Overlay:
         config.READY_FILE.write_text("ready")  # tells `toby start` the bar is up
         self.root.after(30, self._drain)
         self.root.after(40, self._tick)
+        self.root.after(1000, self._pump_buddy)
         self.root.after(350, self._watch_files)
         self.root.after(50, self._wake)
         self.root.mainloop()

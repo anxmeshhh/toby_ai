@@ -47,7 +47,7 @@ def texts(ov):
 
 @pytest.fixture
 def ov(cfg, monkeypatch):
-    monkeypatch.setattr(overlay.Overlay, "show", lambda self: None)
+    monkeypatch.setattr(overlay.Overlay, "show", lambda self, focus=True: None)
     monkeypatch.setattr(overlay.Overlay, "hide", lambda self: setattr(self, "visible", False))
     monkeypatch.setattr(overlay.Overlay, "_focus", lambda self, ev=None: None)
     # Creating many Tk windows in one process sometimes fails while Tcl loads its
