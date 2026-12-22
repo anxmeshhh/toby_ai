@@ -55,6 +55,7 @@ DEFAULTS = {
     "write_actions": "ask",  # steps that change something (close an app, edit a file): "ask" first or "auto"
     "permissions": {},  # per skill, over the defaults: {"close_app": "auto"}; "ask", "auto" or "off"
     "nudge_budget": 3,  # suggestions you didn't ask for, per day; 0 = none
+    "day_wrap": "",  # when to give the end-of-day wrap, like "18:00"; "" = off
     "nudge_never": [],  # kinds of suggestion you answered Never
     "voice_input": True,  # hold the hotkey to talk (Groq Whisper)
     "stt_model": "whisper-large-v3-turbo",

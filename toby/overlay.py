@@ -34,7 +34,7 @@ import tkinter as tk
 import tkinter.font as tkfont
 from ctypes import wintypes
 
-from . import buddy, bug, config, ears, knowledge, memory, orchestrator, semantic, tasks, tools, winapi
+from . import buddy, bug, config, ears, knowledge, memory, orchestrator, semantic, tasks, tools, winapi, wrap
 from .core import Assistant, greeting
 from .voice import Voice
 from .widgets import Chip, InputBox
@@ -718,6 +718,16 @@ class Overlay:
             value(r, kind.replace("_", " "))
             button(r, "Allow again", lambda k=kind: self._allow_nudge(k))
 
+        r = row("Day wrap")
+        at = cfg.get("day_wrap", "")
+        button(r, "on" if at else "off", lambda: self._set_wrap("" if at else wrap.DEFAULT), OK if at else DIM)
+        if at:
+            button(r, "–", lambda: self._move_wrap(-30))
+            value(r, at)
+            button(r, "+", lambda: self._move_wrap(30))
+        else:
+            value(r, "three lines at the end of the day: done, still open, tomorrow", FAINT)
+
         r = row("Hotkey")
         button(r, "‹", lambda: self._cycle_hotkey(-1))
         value(r, self.cfg.get("hotkey", "ctrl+space"))
@@ -820,6 +830,15 @@ class Overlay:
     def _allow_nudge(self, kind: str) -> None:
         self.cfg["nudge_never"] = [k for k in self.cfg.get("nudge_never", []) if k != kind]
         self._save_settings()
+
+    def _set_wrap(self, at: str) -> None:
+        wrap.set_time(self.cfg, at)
+        self._save_settings()
+
+    def _move_wrap(self, minutes: int) -> None:
+        hour, minute = map(int, self.cfg["day_wrap"].split(":"))
+        now = max(30, min(23 * 60 + 30, hour * 60 + minute + minutes))
+        self._set_wrap(f"{now // 60:02}:{now % 60:02}")
 
     def _toggle_write_actions(self) -> None:
         self.cfg["write_actions"] = "ask" if self.cfg.get("write_actions") == "auto" else "auto"
@@ -1092,6 +1111,9 @@ class Overlay:
                 and semantic.available() and len(semantic.index("documents")):
             buddy.tip("search", "Can't remember a file's name? Tell me what it's about, like "
                                 "\"find my notes about taxes\".")
+        elif not self.cfg.get("day_wrap") and time.localtime().tm_hour >= 16 and len(buddy.done_today()) >= 3:
+            buddy.tip("wrap", "Want three lines at the end of each day: what got done, what's still open, and "
+                              "tomorrow's first thing? Say \"wrap up my day at 6 pm\".")
         elif buddy.just_changed():
             buddy.tip("undo", "By the way, if I ever get something wrong, just say \"undo that\".")
         elif len(typed) >= 5 and self.cfg.get("voice_input", True) and self.hotkey_label \
@@ -1167,6 +1189,9 @@ class Overlay:
     def _pump_buddy(self) -> None:
         if not self.quitting:
             self._buddy_break(False)
+            if wrap.due(self.cfg):
+                threading.Thread(target=wrap.deliver, args=(self.cfg, wrap.still_open(self.runner)), daemon=True,
+                                 name="toby-wrap").start()
             self.root.after(1000, self._pump_buddy)
 
     def _buddy_break(self, natural_break: bool = True) -> None:

@@ -24,7 +24,7 @@ import subprocess
 import threading
 import time
 
-from . import buddy, config, memory, recipes, setups, tasks, tools
+from . import buddy, config, memory, recipes, setups, tasks, tools, wrap
 from .brain import Brain, BrainError
 
 log = logging.getLogger("toby")
@@ -143,6 +143,9 @@ class Assistant:
         recall = self.memory_intent(text)
         if recall:
             return recall
+        wanted = wrap.understand(t)
+        if wanted:
+            return self._wrap(*wanted)
         setup = setups.understand(t)
         if setup:
             result = self.run_tool("window_setup", setup)
@@ -187,6 +190,15 @@ class Assistant:
         if found:
             return self._said(self.run_tool("open_app", {"name": target}), f"Opening {found[0]}.")
         return self.meaning_intent(t)
+
+    def _wrap(self, what: str, at: str) -> str:
+        if what == "ask":
+            return "What time? Say it like \"wrap up my day at 6 pm\"."
+        if what == "now":
+            return wrap.lines(self.cfg, wrap.still_open(getattr(self.events, "runner", None)))
+        said = wrap.set_time(self.cfg, at)
+        config.save(self.cfg)
+        return said
 
     def meaning_intent(self, t: str) -> str | None:
         """Common commands matched by meaning ("make it quieter", "open the thing I write

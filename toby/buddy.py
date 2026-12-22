@@ -107,6 +107,17 @@ def _save(state: dict) -> None:
     STATE_FILE.write_text(json.dumps(state), "utf-8")
 
 
+def once_today(key: str) -> bool:
+    """True the first time today that this is asked for `key`."""
+    with _lock:
+        state = _state()
+        if state.setdefault("once", {}).get(key) == state["date"]:
+            return False
+        state["once"][key] = state["date"]
+        _save(state)
+        return True
+
+
 # ---- is this a good moment? -----------------------------------------------------------
 
 def sharing_screen() -> bool:
@@ -344,16 +355,22 @@ def undo(action_id: str = "") -> tuple[str, bool]:
 ALLOWED = {"you": "You said yes", "auto": "Your Auto setting", "": "No need to ask"}
 
 
+def _is_today(when: float) -> bool:
+    return dt.date.fromtimestamp(when) == dt.date.today()
+
+
+def done_today() -> list[dict]:
+    """The actions of today that worked and weren't undone."""
+    return [a for a in actions() if _is_today(a["when"]) and a["ok"] and not a["undone"]]
+
+
 def _times(n: int) -> str:
     return {1: "once", 2: "twice"}.get(n, f"{n} times")
 
 
 def summary(decisions: list[dict], who: str = "") -> str:
     """Today in one paragraph. decisions: your Allow/Deny answers, as config.decisions() gives them."""
-    def is_today(when: float) -> bool:
-        return dt.date.fromtimestamp(when) == dt.date.today()
-
-    log_today = [a for a in actions() if is_today(a["when"])]
+    log_today = [a for a in actions() if _is_today(a["when"])]
     done = [a for a in log_today if a["ok"]]
     if not log_today:
         return "Nothing yet today. What can I do for you?"
@@ -371,7 +388,7 @@ def summary(decisions: list[dict], who: str = "") -> str:
         parts.append(f"You had me undo something {_times(undone)}.")
     if failed:
         parts.append(f"{failed} thing{'s' * (failed != 1)} didn't work.")
-    answers = [bool(d.get("ok")) for d in decisions if is_today(d.get("answered", 0))]
+    answers = [bool(d.get("ok")) for d in decisions if _is_today(d.get("answered", 0))]
     if answers:
         said = [f"{word} {_times(answers.count(ok))}" for word, ok in (("yes", True), ("no", False)) if ok in answers]
         parts.append(f"When I asked, you said {' and '.join(said)}.")
