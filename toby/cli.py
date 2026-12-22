@@ -7,6 +7,7 @@ everything else happens in the floating bar on your screen.
   toby setup        API key, your name, voice
   toby autostart on|off|status   wake Toby when you log in to Windows
   toby logs         what Toby has been doing (and why it failed, if it did)
+  toby connect gmail|calendar    sign in, so Toby can work with that account
 """
 
 from __future__ import annotations
@@ -274,6 +275,58 @@ def cmd_index(args) -> int:
     return 0
 
 
+def cmd_connect(args) -> int:
+    """Sign in to a service in the browser (and set up your own Google app the first time)."""
+    from . import connectors, tools
+    from .connectors import google
+
+    try:
+        c = connectors.get(args.service)
+        if args.new_app or not google.client_id():
+            from rich.prompt import Prompt
+
+            ui.info("Toby signs in through your own Google app. Making one takes about 10 minutes, once:")
+            ui.info("https://github.com/anxmeshhh/toby_ai/blob/main/docs/connect/google.md")
+            google.save_client(Prompt.ask("  Client ID", console=ui.console),
+                               Prompt.ask("  Client secret (hidden while you paste)", console=ui.console, password=True))
+        ui.info(f"Opening the consent page for {c.label} in your browser. I'm waiting for your answer there…")
+        ui.info("Google shows an error page instead? Press Ctrl+C, then run this again with --new-app.")
+        done = connectors.connect(c.name)
+    except (tools.ToolError, ConnectionError) as exc:
+        ui.warn(f"Not connected: {exc}.")
+        return 1
+    ui.console.print(f"  [bold #5fd787]✓[/] {done}")
+    _tell_running_toby()
+    return 0
+
+
+def cmd_disconnect(args) -> int:
+    from . import connectors, tools
+
+    try:
+        ui.info(connectors.disconnect(args.service))
+    except tools.ToolError as exc:
+        ui.warn(str(exc))
+        return 1
+    _tell_running_toby()
+    return 0
+
+
+def _tell_running_toby() -> None:
+    if config.running_pid():
+        ui.info("Toby is awake: open its Connections page (Ctrl+7) and it will notice.")
+
+
+def cmd_connections(_args) -> int:
+    from . import connectors
+
+    for c in connectors.every():
+        allowed = connectors.granted(c.name)
+        ui.info(f"{c.label:<16} " + (f"connected · Toby can {', '.join(c.scopes[s] for s in allowed)}" if allowed
+                                     else f"not connected · toby connect {c.name}"))
+    return 0
+
+
 def cmd_doctor(_args) -> int:
     from . import doctor
 
@@ -319,6 +372,7 @@ def cmd_help(parser) -> int:
                       ("toby doctor", "check everything, with fixes"),
                       ("toby eval", "score the AI on real requests"),
                       ("toby index", "make documents searchable by meaning"),
+                      ("toby connections", "your accounts: connected or not"),
                       ("toby hud", "full-screen live dashboard")):
         scene.line(f"{cmd:<18} {what}", "grey70")
     ui.console.print(scene)
@@ -344,6 +398,14 @@ def main(argv: list[str] | None = None) -> int:
     p = sub.add_parser("index", help="index documents / Toby's code for search by meaning")
     p.add_argument("what", nargs="?", default="all", choices=["all", "documents", "project"])
     p.set_defaults(fn=cmd_index)
+    p = sub.add_parser("connect", help="connect an account: gmail or calendar")
+    p.add_argument("service")
+    p.add_argument("--new-app", action="store_true", help="paste a different Google client ID and secret")
+    p.set_defaults(fn=cmd_connect)
+    p = sub.add_parser("disconnect", help="disconnect an account")
+    p.add_argument("service")
+    p.set_defaults(fn=cmd_disconnect)
+    sub.add_parser("connections", help="which accounts are connected").set_defaults(fn=cmd_connections)
     sub.add_parser("doctor", help="check everything and say how to fix problems").set_defaults(fn=cmd_doctor)
     p = sub.add_parser("logs", help="show what Toby has been doing")
     p.add_argument("-n", "--lines", type=int, default=30, help="how many lines (default 30)")

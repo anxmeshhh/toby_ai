@@ -1,0 +1,138 @@
+"""Signing in through the browser (OAuth 2.0 for desktop apps), standard library only.
+
+  1. Toby starts a tiny web server on this PC only (127.0.0.1, a random free port).
+  2. Your browser opens the service's own consent page. Toby never sees your password.
+  3. You allow it, and the service sends the browser back to that server with a one-time code.
+  4. Toby swaps the code for tokens.
+
+Two locks on the way: `state` proves the answer belongs to our question, and PKCE proves
+that whoever swaps the code is the one who asked for it, so a stolen code is useless.
+"""
+
+from __future__ import annotations
+
+import base64
+import hashlib
+import json
+import secrets
+import time
+import webbrowser
+from http.client import HTTPException
+from http.server import BaseHTTPRequestHandler
+from socketserver import TCPServer
+from urllib.error import HTTPError
+from urllib.parse import parse_qs, quote, urlencode, urlsplit
+from urllib.request import Request, urlopen
+
+from .. import tools
+
+WAIT = 300  # seconds you have to answer the consent page
+PAGE = ("<!doctype html><meta charset=utf-8><title>Toby</title><body style='font:18px Segoe UI;background:#05080c;"
+        "color:#cdebf2;padding:15vh 10vw'><h1>{}</h1><p>You can close this tab and go back to Toby.")
+
+
+class ApiError(tools.ToolError):
+    """The service answered with an error. `code` is its own short name for it."""
+
+    def __init__(self, status: int, code: str, message: str):
+        super().__init__(message)
+        self.status, self.code = status, code
+
+
+def fetch(method: str, url: str, headers: dict | None = None, data: bytes | None = None, safe: bool = True) -> dict:
+    """The one place connectors use the network. Returns the JSON answer.
+    safe: doing it twice is harmless, so a lost connection may be retried."""
+    try:
+        with urlopen(Request(url, data, headers or {}, method=method), timeout=30) as answer:
+            raw = answer.read()
+    except HTTPError as exc:
+        raise _api_error(exc) from None
+    except (OSError, HTTPException):
+        host = urlsplit(url).hostname
+        if safe:
+            raise ConnectionError(f"can't reach {host}; check the internet connection") from None
+        raise tools.ToolError(f"lost the connection to {host}, so it may or may not have gone through. "
+                              "Check before trying again") from None
+    try:
+        return json.loads(raw) if raw else {}
+    except ValueError:
+        raise tools.ToolError(f"{urlsplit(url).hostname} sent an answer I can't read") from None
+
+
+def _api_error(exc: HTTPError) -> ApiError:
+    try:
+        body = json.loads(exc.read())
+        err = body.get("error", "")
+        if isinstance(err, dict):  # APIs: {"error": {"status", "message"}}
+            code, message = str(err.get("status", "")), str(err.get("message", ""))
+        else:  # sign-in: {"error", "error_description"}
+            code, message = str(err), str(body.get("error_description", ""))
+    except (OSError, ValueError, AttributeError, HTTPException):
+        code = message = ""
+    return ApiError(exc.code, code, f"{urlsplit(exc.url or '').hostname or 'the service'} said no "
+                                    f"({exc.code}): {(message or code or 'no reason given')[:300]}")
+
+
+def pkce() -> tuple[str, str]:
+    """(verifier, challenge): we send the challenge first and reveal the verifier later."""
+    verifier = secrets.token_urlsafe(64)
+    digest = hashlib.sha256(verifier.encode()).digest()
+    return verifier, base64.urlsafe_b64encode(digest).rstrip(b"=").decode()
+
+
+def token(token_url: str, **form: str) -> dict:
+    """Ask the token endpoint: swap a code, or a refresh token, for an access token."""
+    data = urlencode({k: v for k, v in form.items() if v}).encode()
+    return fetch("POST", token_url, {"Content-Type": "application/x-www-form-urlencoded"}, data)
+
+
+def sign_in(auth_url: str, token_url: str, client_id: str, client_secret: str, scopes: list[str],
+            **extra: str) -> dict:
+    """The whole browser round trip. Returns the token endpoint's answer."""
+    verifier, challenge = pkce()
+    state = secrets.token_urlsafe(24)
+    got: dict[str, str] = {}
+
+    class Handler(BaseHTTPRequestHandler):
+        timeout = 3  # browsers open spare connections and say nothing; don't wait on those
+
+        def do_GET(self):
+            url = urlsplit(self.path)
+            q = {k: v[0] for k, v in parse_qs(url.query).items()}
+            if url.path != "/" or not ("code" in q or "error" in q):
+                self.send_error(404)  # e.g. the browser asking for an icon
+                return
+            if not secrets.compare_digest(q.get("state", "").encode(), state.encode()):
+                got["problem"] = "the answer didn't match my request, so I ignored it. Try connecting again"
+            elif "error" in q:
+                got["problem"] = ("you said no on the consent page" if q["error"] == "access_denied"
+                                  else f"the sign-in page reported: {q['error'][:100]}")
+            else:
+                got["code"] = q["code"]
+            page = PAGE.format("Got it." if "code" in got else "That didn't work.").encode()
+            self.send_response(200 if "code" in got else 400)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Content-Length", str(len(page)))
+            self.end_headers()
+            self.wfile.write(page)
+
+        def log_message(self, *_):  # the default would print the code
+            pass
+
+    with TCPServer(("127.0.0.1", 0), Handler) as server:
+        server.timeout = 1
+        redirect = f"http://127.0.0.1:{server.server_address[1]}/"
+        page = auth_url + "?" + urlencode({
+            "client_id": client_id, "redirect_uri": redirect, "response_type": "code", "scope": " ".join(scopes),
+            "state": state, "code_challenge": challenge, "code_challenge_method": "S256", **extra}, quote_via=quote)
+        if webbrowser.open(page) is False:
+            raise tools.ToolError("couldn't open the browser")
+        deadline = time.monotonic() + WAIT
+        while not got:
+            if time.monotonic() > deadline:
+                raise tools.ToolError(f"nobody answered the consent page in {WAIT // 60} minutes")
+            server.handle_request()
+    if "problem" in got:
+        raise tools.ToolError(got["problem"])
+    return token(token_url, grant_type="authorization_code", code=got["code"], redirect_uri=redirect,
+                 client_id=client_id, client_secret=client_secret, code_verifier=verifier)

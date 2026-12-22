@@ -1,0 +1,98 @@
+"""Toby's links to other services.
+
+  links.py     web pages opened already filled in: no login needed, you press Send
+  oauth.py     signing in through your browser, and every network call
+  vault.py     sign-ins, kept in Windows Credential Manager (never in files)
+  google.py    Google's addresses, your Google app, and calling its APIs
+  gmail.py, calendar.py   what Toby can do with each service
+
+A service's tools only exist while it is connected, and only the ones you allowed on
+its consent page. The AI sees tool results, never a token.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+
+
+@dataclass(frozen=True)
+class Connector:
+    name: str  # what you type: toby connect <name>
+    label: str
+    scopes: dict[str, str]  # each permission Toby asks for → what it means in plain words
+    tools: dict[str, dict] = field(default_factory=dict)
+
+
+def spec(fn, description: str, params: dict, required: list[str], risk: str, describe, scope: str = "") -> dict:
+    """One tool, in the same shape as tools.TOOLS entries.
+    risk: "read" runs on its own, "write" follows your Permissions, "sensitive" always asks.
+    scope: the permission it needs."""
+    return {"fn": fn, "risk": risk, "scope": scope, "confirm": False, "describe": describe,
+            "schema": {"type": "function", "function": {
+                "name": fn.__name__, "description": description,
+                "parameters": {"type": "object", "properties": params, "required": required}}}}
+
+
+def every() -> list[Connector]:
+    from . import calendar, gmail
+
+    return [gmail.CONNECTOR, calendar.CONNECTOR]
+
+
+def get(name: str) -> Connector:
+    found = {c.name: c for c in every()}
+    if name.lower() not in found:
+        raise _host.ToolError(f"I can't connect to '{name}'. I know: {', '.join(found)}")
+    return found[name.lower()]
+
+
+def granted(name: str) -> list[str]:
+    """The permissions you gave Toby for this service; empty when it isn't connected."""
+    from . import vault
+
+    return (vault.sign_in(name) or {}).get("scopes", [])
+
+
+def tools() -> dict[str, dict]:
+    """The connector tools Toby has right now, by name."""
+    from . import links
+
+    out = dict(links.TOOLS)
+    for c in every():
+        allowed = granted(c.name) if c.tools else []
+        out.update({n: s for n, s in c.tools.items() if s["scope"] in allowed})
+    return out
+
+
+def refresh() -> None:
+    """Match Toby's tools to what is connected now. Changes the table in place, on whichever
+    thread connected, so anything that loops over TOOLS must loop over a copy."""
+    now = tools()
+    for name in {n for c in every() for n in c.tools} - now.keys():
+        _host.TOOLS.pop(name, None)
+    _host.TOOLS.update(now)
+
+
+def connect(name: str) -> str:
+    """Sign in through the browser. Blocks until you answer, so never call it on the UI thread."""
+    from . import google
+
+    c = get(name)
+    allowed = google.sign_in(c)
+    refresh()
+    return f"{c.label} is connected. Toby can now: {', '.join(c.scopes[s] for s in allowed)}."
+
+
+def disconnect(name: str) -> str:
+    from . import google
+
+    c = get(name)
+    if not granted(c.name):
+        return f"{c.label} wasn't connected."
+    note = google.sign_out(c, others=[o.label for o in every() if o.name != c.name and granted(o.name)])
+    refresh()
+    return f"{c.label} is disconnected.{note}"
+
+
+# tools.py calls tools() on its last line, so it has to be loaded before the modules above are.
+from .. import tools as _host  # noqa: E402

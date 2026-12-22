@@ -18,7 +18,7 @@ from pathlib import Path
 
 from . import config
 
-PACKAGES = ("rich", "groq", "psutil", "comtypes", "sounddevice")
+PACKAGES = ("rich", "groq", "psutil", "comtypes", "sounddevice", "keyring")
 
 
 @dataclass

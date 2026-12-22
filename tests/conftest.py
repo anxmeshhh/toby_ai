@@ -21,7 +21,32 @@ _HOME = tempfile.mkdtemp(prefix="toby-test-")
 os.environ["TOBY_HOME"] = _HOME
 os.environ.pop("GROQ_API_KEY", None)
 
-from toby import config, tools, winapi  # noqa: E402  (must come after TOBY_HOME is set)
+import keyring  # noqa: E402
+from keyring.backend import KeyringBackend  # noqa: E402
+from keyring.errors import PasswordDeleteError  # noqa: E402
+
+
+class FakeKeyring(KeyringBackend):
+    """Credential Manager in a dict. Set before toby is imported: tests never open the real one."""
+
+    priority = 1
+    saved: dict[tuple[str, str], str] = {}
+
+    def get_password(self, service, username):
+        return self.saved.get((service, username))
+
+    def set_password(self, service, username, password):
+        self.saved[service, username] = password
+
+    def delete_password(self, service, username):
+        if self.saved.pop((service, username), None) is None:
+            raise PasswordDeleteError("not found")
+
+
+keyring.set_keyring(FakeKeyring())
+
+from toby import config, connectors, tools, winapi  # noqa: E402  (must come after TOBY_HOME and the keyring are set)
+from toby.connectors import google, oauth  # noqa: E402
 
 FAKE_APPS = [
     ("Spotify", "SpotifyAB.SpotifyMusic!Spotify"),
@@ -66,6 +91,20 @@ def pc(monkeypatch):
     monkeypatch.setattr(winapi, "user32", None)  # no test can reach the real windows or clipboard
     monkeypatch.setattr(winapi, "kernel32", None)
     return log
+
+
+@pytest.fixture(autouse=True)
+def vault(monkeypatch):
+    """Nothing connected, and no network for connectors. Returns what's in the fake Credential Manager."""
+    def no_network(request, timeout=None):
+        raise AssertionError(f"tests must not use the network: {request.full_url}")
+
+    monkeypatch.setattr(oauth, "urlopen", no_network)
+    FakeKeyring.saved.clear()
+    google._access.clear()
+    yield FakeKeyring.saved
+    FakeKeyring.saved.clear()
+    connectors.refresh()
 
 
 @pytest.fixture

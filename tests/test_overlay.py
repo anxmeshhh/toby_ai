@@ -617,7 +617,7 @@ def test_related_memories_become_recall_cards(hud_ov, monkeypatch):
     assert cards and cards[0].title == "You told me" and "physics exam" in cards[0].lines[0]
 
 
-@pytest.mark.parametrize("page", ["overview", "skills", "approvals", "tasks", "schedule", "usage"])
+@pytest.mark.parametrize("page", ["overview", "skills", "approvals", "tasks", "schedule", "usage", "connections"])
 def test_every_hud_page_draws(hud_ov, monkeypatch, page):
     release = threading.Event()
     monkeypatch.setattr(hud_ov.assistant, "handle", lambda text: (release.wait(5), ("ok", True))[1])
@@ -636,6 +636,68 @@ def test_every_hud_page_draws(hud_ov, monkeypatch, page):
         assert hud.spaced("OPEN APP") in shown and hud.spaced("HOW TOBY IS WIRED") in shown
     release.set()
     assert wait_until(hud_ov, lambda: not hud_ov.busy)
+
+
+def test_connections_page_connects_and_disconnects(hud_ov, monkeypatch, vault):
+    import json
+
+    from toby import connectors
+    from toby.connectors import gmail, google
+
+    main, answered, said = threading.current_thread(), threading.Event(), []
+    hud_ov.cfg["hud_after_open"] = "full"
+    monkeypatch.setattr(hud_ov, "notify", said.append)
+
+    def sign_in(c):
+        assert threading.current_thread() is not main  # waiting for the browser must not freeze the screen
+        answered.wait(5)
+        vault["toby", c.name] = json.dumps({"refresh_token": "r", "scopes": [gmail.READ]})
+        return [gmail.READ]
+
+    monkeypatch.setattr(google, "sign_in", sign_in)
+    monkeypatch.setattr(google, "sign_out", lambda c, others: vault.pop(("toby", c.name)) and "")
+    h = hud_ov.hud
+    h.set_page("connections")
+
+    def shown():
+        h._frame()
+        return [h.c.itemcget(i, "text") for i in h.c.find_all() if h.c.type(i) == "text"]
+
+    assert shown().count(hud.spaced("CONNECT")) == 2 and hud.spaced("CONNECTED") not in shown()
+    from toby import hud_pages
+
+    hud_pages.change_connection(h, "gmail", True)
+    hud_pages.change_connection(h, "calendar", True)  # one at a time: ignored
+    assert hud.spaced("WAITING FOR YOU") in shown() and hud.spaced("CONNECT") not in shown()
+    answered.set()
+    assert wait_until(hud_ov, lambda: not h.connecting)
+    texts = shown()
+    assert hud.spaced("CONNECTED") in texts and hud.spaced("DISCONNECT") in texts
+    assert connectors.granted("gmail") == [gmail.READ] and not connectors.granted("calendar")
+    assert said and "Gmail is connected" in said[0]
+    hud_pages.change_connection(h, "gmail", False)
+    assert wait_until(hud_ov, lambda: not h.connecting)
+    assert hud.spaced("CONNECTED") not in shown()
+
+
+def test_connecting_without_a_google_app_says_what_to_do(hud_ov):
+    from toby import hud_pages
+
+    h = hud_ov.hud
+    h.set_page("connections")
+    h._frame()
+    hud_pages.change_connection(h, "gmail", True)
+    assert wait_until(hud_ov, lambda: not h.connecting)
+    assert "toby connect gmail" in h.connect_note and not h.mini
+
+
+@pytest.mark.parametrize("width, height", [(1920, 1080), (1536, 864)])
+def test_hud_tabs_fit_in_the_header(hud_ov, width, height):
+    h = hud_ov.hud
+    h.c.delete("all")
+    h._static(width, height)
+    boxes = [h.c.bbox(f"tab_{page}") for page in hud.PAGE_KEYS]
+    assert all(a[2] <= b[0] + 1 for a, b in zip(boxes, boxes[1:])), boxes
 
 
 def test_approvals_page_queues_and_records_decisions(hud_ov, monkeypatch):
@@ -744,6 +806,27 @@ def test_ask_panel_queue_lanes(hud_ov, monkeypatch):
     assert any(t.startswith("quick: Done quick") for t in shown)
     release.set()
     assert wait_until(hud_ov, lambda: not hud_ov.busy)
+
+
+def test_permissions_panel_lists_accounts_and_links_to_connections(hud_ov, vault):
+    import json
+
+    from toby import connectors
+    from toby.connectors import calendar, gmail
+
+    for c in (gmail.CONNECTOR, calendar.CONNECTOR):
+        vault["toby", c.name] = json.dumps({"refresh_token": "r", "scopes": list(c.scopes)})
+    connectors.refresh()
+    h = hud_ov.hud
+    h.set_page("approvals")
+    h._frame()
+    assert "Gmail send" in [h.c.itemcget(i, "text") for i in h.c.find_all() if h.c.type(i) == "text"]
+    assert not h.c.find_withtag("perm_gmail_send_auto") and h.c.find_withtag("perm_calendar_add_auto")
+    link, reset = h.c.bbox("to_connections"), h.c.bbox(next(t for t in h.bound if t.startswith("btn_RESET")))
+    assert link[2] < reset[0]  # they don't overlap
+    assert h.c.tag_bind("to_connections")
+    h.set_page("skills")
+    h._frame()
 
 
 def test_permissions_panel_changes_the_settings(hud_ov, monkeypatch):
