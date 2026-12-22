@@ -5,7 +5,7 @@ The schemas are sent to the AI; when the AI decides it needs one, it answers wit
 "tool call" (name + arguments) instead of text, Toby runs the function, and sends the
 result back so the AI can say what happened.
 
-Kept to 11 tools with short descriptions on purpose: every schema is sent with every
+Kept to few tools with short descriptions on purpose: every schema is sent with every
 AI request, and Groq's free tier only allows ~8K tokens a minute.
 """
 
@@ -381,6 +381,54 @@ def find_files(name: str, folder: str = "") -> str:
     if not hits:
         return f"no files matching '{name}'"
     return "\n".join(hits[:15])
+
+
+def _doc_path(name: str) -> Path:
+    """Where a Desktop document called `name` lives. Always a .md/.txt file directly on the Desktop."""
+    clean = re.sub(r'[<>:"/\\|?*\x00-\x1f]+', " ", name).strip(" .")
+    if not clean:
+        raise ToolError("the document needs a name")
+    if not clean.lower().endswith((".md", ".txt")):
+        clean += ".md"
+    if re.match(r"(con|prn|aux|nul|com\d|lpt\d)\s*\.", clean, re.I):
+        raise ToolError(f"Windows doesn't allow a file called '{clean}'")
+    desktop = known_folder("desktop").resolve()
+    path = desktop / clean
+    if path.resolve().parent != desktop:  # a link that points somewhere else
+        raise ToolError(f"'{clean}' isn't a normal file on the Desktop")
+    return path
+
+
+@tool("Write a text/markdown document on the user's Desktop.",
+      {"action": _str("create a new one, append to the end, or replace all its text",
+                      enum=["create", "append", "replace"]),
+       "name": _str("File name, e.g. 'ideas'; .md unless it ends in .txt"),
+       "text": _str("The text to write")}, ["action", "name", "text"],
+      confirm=lambda a: a.get("action") == "replace",  # overwriting loses the old text
+      describe=lambda a: {"append": "adding to", "replace": "replacing everything in"}.get(
+          a.get("action"), "creating") + f" '{a.get('name', '')}' on your Desktop", risk="write")
+def desktop_doc(action: str, name: str, text: str) -> str:
+    path = _doc_path(name)
+    text = text.rstrip("\n") + "\n"
+    if action == "create":
+        try:
+            with path.open("x", encoding="utf-8") as f:
+                f.write(text)
+        except FileExistsError:
+            raise ToolError(f"{path.name} already exists; use append, or replace to overwrite it") from None
+        return f"created {path}"
+    if not path.exists():
+        raise ToolError(f"there is no {path.name} on the Desktop; use create")
+    if action == "replace":
+        path.write_text(text, "utf-8")
+        return f"replaced the text in {path}"
+    try:
+        old = path.read_text("utf-8")
+    except UnicodeDecodeError:  # adding UTF-8 to another encoding would garble the file
+        raise ToolError(f"{path.name} isn't UTF-8 text, so I can't safely add to it") from None
+    with path.open("a", encoding="utf-8") as f:
+        f.write(("\n" if old and not old.endswith("\n") else "") + text)
+    return f"added to {path}"
 
 
 # ==== system ========================================================================

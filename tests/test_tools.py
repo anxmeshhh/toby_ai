@@ -17,7 +17,7 @@ def test_schemas_stay_small():
     """All schemas go with every AI request; Groq's free tier is ~8K tokens/minute."""
     import json
 
-    assert len(json.dumps(tools.schemas())) / 4 < 1300
+    assert len(json.dumps(tools.schemas())) / 4 < 1800
 
 
 def test_clean_args_drops_made_up_arguments():
@@ -215,3 +215,63 @@ def test_risk_of_a_call(name, args, risk):
 def test_confirm_only_raises_the_risk(monkeypatch, floor, confirm, risk):
     monkeypatch.setitem(tools.TOOLS, "x", {"risk": floor, "confirm": confirm})
     assert tools.risk_of("x", {}) == risk
+
+
+# ---- desktop documents -------------------------------------------------------------
+
+@pytest.fixture
+def desktop(tmp_path, monkeypatch):
+    folder = tmp_path / "Desktop"
+    folder.mkdir()
+    monkeypatch.setattr(tools, "known_folder", lambda name: folder)
+    return folder
+
+
+def test_desktop_doc_create_append_replace(desktop):
+    assert "created" in tools.desktop_doc("create", "ideas", "one")
+    file = desktop / "ideas.md"
+    tools.desktop_doc("append", "ideas", "two")
+    assert file.read_text("utf-8") == "one\ntwo\n"
+    file.write_text("no newline", "utf-8")
+    tools.desktop_doc("append", "ideas.md", "next")
+    assert file.read_text("utf-8") == "no newline\nnext\n"
+    tools.desktop_doc("replace", "ideas", "new")
+    assert file.read_text("utf-8") == "new\n"
+
+
+def test_desktop_doc_create_never_overwrites(desktop):
+    (desktop / "ideas.md").write_text("precious", "utf-8")
+    with pytest.raises(tools.ToolError, match="already exists"):
+        tools.desktop_doc("create", "ideas", "x")
+    assert (desktop / "ideas.md").read_text("utf-8") == "precious"
+
+
+@pytest.mark.parametrize("name, file", [
+    ("notes.txt", "notes.txt"), ("run.bat", "run.bat.md"), ("a: b?", "a  b.md"),
+    ("..\\..\\evil", "evil.md"), ("C:/Windows/x.txt", "C Windows x.txt"), ("ideas.md:hidden", "ideas.md hidden.md"),
+])
+def test_desktop_doc_names_stay_on_the_desktop(desktop, name, file):
+    tools.desktop_doc("create", name, "x")
+    assert [p.name for p in desktop.iterdir()] == [file]
+    assert [p.name for p in desktop.parent.iterdir()] == ["Desktop"]
+
+
+@pytest.mark.parametrize("name", ["", " .. ", "???", "con", "NUL.txt", "com1.x"])
+def test_desktop_doc_bad_names(desktop, name):
+    with pytest.raises(tools.ToolError):
+        tools.desktop_doc("create", name, "x")
+
+
+def test_desktop_doc_wont_garble_or_invent_files(desktop):
+    (desktop / "old.txt").write_text("hé", "utf-16")
+    with pytest.raises(tools.ToolError, match="UTF-8"):
+        tools.desktop_doc("append", "old.txt", "x")
+    for action in ("append", "replace"):
+        with pytest.raises(tools.ToolError, match="there is no"):
+            tools.desktop_doc(action, "missing", "x")
+
+
+def test_desktop_doc_risk():
+    assert tools.risk_of("desktop_doc", {"action": "create"}) == "write"
+    assert tools.risk_of("desktop_doc", {"action": "append"}) == "write"
+    assert tools.risk_of("desktop_doc", {"action": "replace"}) == "sensitive"

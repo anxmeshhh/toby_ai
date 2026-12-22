@@ -265,7 +265,8 @@ def _wiring(h, box) -> None:
 
 # ------------------------------------------------------------------ approvals --------
 
-WHY = {"power": "This can't be undone from here, so I always ask first.",
+WHY = {"desktop_doc": "Replacing a document loses its old text, so check the name first.",
+       "power": "This can't be undone from here, so I always ask first.",
        "run_command": "PowerShell can change anything on your PC. Read the command before you approve.",
        "open_path": "This file can run a program. Only approve it if you trust where it came from."}
 RULES = [("Shut down, restart, sleep, sign out", "ASK"), ("Lock the PC", "AUTO"),

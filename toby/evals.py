@@ -35,6 +35,8 @@ CASES: list[tuple[str, dict, str]] = [
     ("note that the wifi password is on the fridge", {"notes": {"action": "add", "text": "fridge"}}, ""),
     ("what's in my notes?", {"notes": {"action": "read"}}, "fridge"),
     ("open spotify and tell me my battery", {"open_app": {"name": "spotify"}, "system_status": {}}, "76"),
+    ("create a document called ideas on my desktop that says buy a lamp",
+     {"desktop_doc": {"action": "create", "name": "ideas", "text": "lamp"}}, ""),
     ("what's 15% of 240?", {}, "36"),
     ("who made you and what can you do, in one sentence?", {}, ""),
 ]
