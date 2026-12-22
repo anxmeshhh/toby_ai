@@ -37,6 +37,7 @@ log = logging.getLogger("toby.tasks")
 MAX_PARALLEL = 3
 KEEP = 30  # finished tasks kept for the task list
 _local = threading.local()
+CHANGED = "note: before this step ran, the user changed this task"  # how a redirect reaches the AI
 
 STATUS_WORDS = {"queued": "Waiting its turn", "running": "Working", "waiting": "Needs your OK",
                 "paused": "Paused", "done": "Done", "failed": "Didn't work", "cancelled": "Cancelled"}

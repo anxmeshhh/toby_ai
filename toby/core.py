@@ -213,13 +213,18 @@ class Assistant:
         return None
 
     def _blocked(self, name: str, args: dict) -> str | None:
-        """Why this step may not run (turned off, or you said no), or None. Asks if it has to."""
+        """Why this step may not run (turned off, steered away, or you said no), or None. Asks if it has to."""
         if self._off(name):
             return self._off(name)
         if tools.needs_ok(name, args, self.cfg):
-            if task := tasks.current():
+            task = tasks.current()
+            if task:
                 task.asking = (name, args)
-            if not self.events.confirm(f"Toby wants to: {tools.TOOLS[name]['describe'](args)}. Allow?"):
+            allowed = self.events.confirm(f"Toby wants to: {tools.TOOLS[name]['describe'](args)}. Allow?")
+            steered = self._steered(name, task)  # you may have cancelled or changed it while it asked
+            if steered:
+                return steered
+            if not allowed:
                 return "error: the user declined. Do not try again unless they ask."
         return self._off(name)  # it may have been turned off while the question was open
 
@@ -231,16 +236,23 @@ class Assistant:
             return "Okay, I won't."
         return None if result.startswith("error") else reply
 
-    def run_tool(self, name: str, args: dict) -> str:
-        """Run one tool: ask first if it's risky, and report progress to the display."""
-        task = tasks.current()
+    def _steered(self, name: str, task: tasks.Task | None) -> str | None:
+        """What to tell the AI instead of running the tool, if you cancelled or changed the task."""
         note = task.checkpoint() if task else None  # waits here while the task is paused
         if task and task.cancelled.is_set():
             return "error: the user cancelled this task. Stop, and just say it was cancelled."
         if note:
-            return (f"note: before this step ran, the user changed this task: \"{note}\". "
+            return (f"{tasks.CHANGED}: \"{note}\". "
                     f"{name} was not run. Follow the user's change: skip what they no longer want "
                     "and keep what you already have.")
+        return None
+
+    def run_tool(self, name: str, args: dict) -> str:
+        """Run one tool: ask first if it's risky, and report progress to the display."""
+        task = tasks.current()
+        steered = self._steered(name, task)
+        if steered:
+            return steered
         spec = tools.TOOLS.get(name)
         if not spec:
             return f"error: there is no tool called {name}"

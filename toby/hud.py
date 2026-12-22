@@ -581,10 +581,10 @@ class Hud:
     def _on_enter(self, _ev=None) -> str:
         """Hand what was typed to the bar, exactly as if typed there."""
         ov = self.ov
-        if ov.pending_confirm:
+        text = self.entry.get().strip()
+        if ov.pending_confirm and not text:
             ov._answer_confirm(True)
             return "break"
-        text = self.entry.get().strip()
         if text:
             self.entry.delete(0, "end")
             ov.entry.delete(0, "end")

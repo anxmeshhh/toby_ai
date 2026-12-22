@@ -31,7 +31,7 @@ import time
 
 import groq
 
-from . import config, tools
+from . import config, tasks, tools
 
 log = logging.getLogger("toby.brain")
 
@@ -110,15 +110,19 @@ class Brain:
                                 "function": {"name": c.function.name, "arguments": c.function.arguments}}
                                for c in msg.tool_calls],
             })
+            changed = False  # you redirected the task: the rest of this batch was planned before that
             for call in msg.tool_calls:
                 try:
                     args = json.loads(call.function.arguments or "{}")
                 except ValueError:
                     args = None
-                if isinstance(args, dict):
+                if changed:
+                    result = "note: not run, the user just changed this task. Call it again only if it still fits."
+                elif isinstance(args, dict):
                     result = self.run_tool(call.function.name, args)
                 else:
                     result = "error: the arguments were not a valid JSON object. Call the tool again."
+                changed = changed or result.startswith(tasks.CHANGED)
                 convo.append({"role": "tool", "tool_call_id": call.id,
                               "content": tool_message(result, LONG_OUTPUT.get(call.function.name, MAX_TOOL_OUTPUT))})
         raise BrainError("That took more steps than I expected, so I stopped there.")

@@ -32,8 +32,8 @@ class Voice:
         self.error = ""
         self._name = voice_name
         self._rate = rate
-        self._queue: queue.Queue[str | None] = queue.Queue()
-        self._cancel = threading.Event()
+        self._queue: queue.Queue[tuple[int, str] | None] = queue.Queue()
+        self._turn = 0  # stop() moves this on; anything from an earlier turn is dropped
         self._busy = threading.Event()
         self._ready = threading.Event()
         threading.Thread(target=self._worker, daemon=True, name="toby-voice").start()
@@ -43,8 +43,7 @@ class Voice:
 
     def say(self, text: str) -> None:
         if self.enabled and self.ok and text:
-            self._cancel.clear()
-            self._queue.put(speakable(text))
+            self._queue.put((self._turn, speakable(text)))
 
     def stop(self) -> None:
         """Cut off whatever is being said now, and drop anything queued."""
@@ -53,7 +52,7 @@ class Voice:
                 self._queue.get_nowait()
             except queue.Empty:
                 break
-        self._cancel.set()
+        self._turn += 1
 
     def wait(self, timeout: float = 6.0) -> None:
         """Block until Toby finishes speaking (used before shutting down)."""
@@ -95,14 +94,17 @@ class Voice:
         self._ready.set()
 
         while True:
-            text = self._queue.get()
-            if text is None:
+            item = self._queue.get()
+            if item is None:
                 break
+            turn, text = item
+            if turn != self._turn:
+                continue
             self._busy.set()
             try:
                 sp.Speak(text, SVSF_ASYNC | SVSF_IS_NOT_XML)
                 while not sp.WaitUntilDone(80):
-                    if self._cancel.is_set():
+                    if turn != self._turn:
                         sp.Speak("", SVSF_ASYNC | SVSF_PURGE)
                         break
             except Exception:
