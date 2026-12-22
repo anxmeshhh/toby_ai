@@ -206,7 +206,7 @@ class Assistant:
         if task and task.cancelled.is_set():
             return "error: the user cancelled this task. Stop, and just say it was cancelled."
         if note:
-            return (f"note: before this step ran, the user changed this task: \"{note}\". "
+            return (f"{tasks.CHANGED}: \"{note}\". "
                     f"{name} was not run. Follow the user's change: skip what they no longer want "
                     "and keep what you already have.")
         return None

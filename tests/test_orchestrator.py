@@ -1,7 +1,9 @@
 """The orchestrator: which messages steer a running task, which are new, and never guessing."""
 
+import json
 import threading
 import time
+from types import SimpleNamespace
 
 import pytest
 from test_overlay import ov, submit, texts, wait_until  # noqa: F401  (ov is a fixture)
@@ -210,3 +212,84 @@ def test_stop_cuts_speech_even_when_something_new_is_said_at_once(monkeypatch):
     v.wait()
     v.close()
     assert said == ["long story", "Cancelled."] and purged == ["long story"]
+
+
+# ---- the plan's example, end to end: real brain loop, scripted AI, fake tools ---------
+
+
+def test_the_mail_example(ov, monkeypatch, pc):  # noqa: F811
+    done, sent, together = [], [], threading.Barrier(3)  # B's and C's tools meet the test here, while A runs
+    fetched, change_made = threading.Event(), threading.Event()
+    monkeypatch.setattr(tools, "TOOLS", dict(tools.TOOLS))  # the stand-ins below vanish after the test
+
+    @tools.tool("Read mail")
+    def fake_read_mail():
+        done.append("read")
+        return "Sam: lunch? Ann: invoice?"
+
+    @tools.tool("Reply to a mail", {"to": {"type": "string"}}, ["to"])
+    def fake_reply(to):
+        sent.append(to)
+        return "sent"
+
+    @tools.tool("Write a doc", {"text": {"type": "string"}}, ["text"])
+    def fake_make_doc(text):
+        together.wait(5)
+        done.append("doc")
+        return "saved"
+
+    @tools.tool("Open VS Code", {"path": {"type": "string"}}, ["path"])
+    def fake_vscode(path):
+        together.wait(5)
+        done.append(f"code {path}")
+        return "opened"
+
+    def say(content="", *calls):
+        return SimpleNamespace(content=content, tool_calls=[
+            SimpleNamespace(id=f"c{i}", function=SimpleNamespace(name=name, arguments=json.dumps(args)))
+            for i, (name, args) in enumerate(calls)])
+
+    asked, told = [], []
+
+    def complete(convo):
+        start = max(i for i, m in enumerate(convo) if m["role"] == "user")
+        request, results = convo[start]["content"], [m["content"] for m in convo[start:] if m["role"] == "tool"]
+        asked.append(request)
+        if request == A:
+            if not results:
+                return say("", ("fake_read_mail", {}))
+            if len(results) == 1:
+                fetched.set()
+                change_made.wait(5)  # the AI is still thinking when you change your mind
+                return say("", ("fake_reply", {"to": "Sam"}), ("fake_reply", {"to": "Ann"}))
+            told.extend(results)
+            return say("I kept both mails and answered nobody.")
+        if not results:
+            return say("", ("fake_make_doc", {"text": "summary"}) if request == B else ("fake_vscode", {"path": "xyz"}))
+        return say("Summary saved." if request == B else "VS Code is open.")
+
+    A, B, C = ("read my mail and reply to them", "summarise today's mail into a doc on my Desktop",
+               "open VS Code at xyz")
+    ov.assistant.brain.client = object()
+    monkeypatch.setattr(ov.assistant.brain, "_complete", complete)
+
+    submit(ov, A)
+    assert wait_until(ov, fetched.is_set)
+    submit(ov, "task 1: don't answer them, just keep what you fetched")
+    submit(ov, B)
+    submit(ov, C)
+    assert wait_until(ov, lambda: together.n_waiting == 2)  # B and C are both mid-step, and A is still going
+    before = list(asked)
+    submit(ov, "what are you working on?")
+    assert ov.spoken[-1] == f"Working on task 1, {A}; task 2, {B}; task 3, {C}."
+    assert asked == before and len(ov.runner.tasks) == 3  # no AI call, no extra task
+    together.wait(5)
+    change_made.set()
+
+    assert wait_until(ov, lambda: not ov.runner.active())
+    a, b, c = ov.runner.tasks
+    assert sent == []  # not one of the replies went out
+    assert "Sam: lunch?" in told[0] and "don't answer them, just keep what you fetched" in told[1]
+    assert a.reply == "I kept both mails and answered nobody."
+    assert (b.reply, c.reply) == ("Summary saved.", "VS Code is open.")
+    assert sorted(done) == ["code xyz", "doc", "read"] and not pc.launched
