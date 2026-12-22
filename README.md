@@ -27,7 +27,7 @@ toby logs        what Toby has been doing (-f to follow, -n 100 for more)
 
 ## Status right now
 
-- **Version 0.4.0**, 288 automated tests, CI green on every push.
+- **Version 0.4.0**, 295 automated tests, CI green on every push.
 - **Built:** Phases 1 to 5c below: the on-screen assistant, voice input, memory,
   several tasks at once, mini mode, search by meaning, and the control-room screen
   with personal colors.
@@ -163,6 +163,78 @@ Each phase goes like this: agree on the scope → build → test (automated test
 you trying it) → write `docs/learn/NN-*.md` → commit and push → you check it →
 next phase. Boxes are ticked as work lands.
 
+### At a glance
+
+9 phases: 1 to 5 are done, 6 to 9 are left. This tree is updated with every pull request.
+✅ done · 🔨 being built · ⬜ to do
+
+```
+TOBY
+│
+├── ✅ DONE
+│   ├── Phase 1  Foundation        brain, PC tools, voice
+│   ├── Phase 2  On screen         floating window, hotkey
+│   ├── Phase 3  Solid base        tests, settings, crash safety
+│   ├── Phase 4  Ears              hold to talk
+│   ├── Phase 5  Memory            remembers you, many tasks at once, search by meaning
+│   └── Screen   Control room HUD  6 pages, fonts, motion
+│
+└── ⏳ TO DO
+    │
+    ├── Phase 6  TOBY THE AGENT
+    │   ├── 6a  Steerable tasks
+    │   │   ├── ✅ Task engine v2: pause, redirect, priority, retry   #2 #3
+    │   │   ├── ⬜ Orchestrator: "cancel task 2", "what are you doing?" #4
+    │   │   └── ⬜ Test the full mail example                          #5
+    │   ├── 6b  Desktop hands
+    │   │   ├── ⬜ Safety level for every tool (read / write / sensitive) #6
+    │   │   ├── ⬜ Make and update Desktop documents                    #7
+    │   │   ├── ⬜ VS Code: jump to file, line, function                #8
+    │   │   ├── ⬜ Windows: switch, snap, minimize, close               #9
+    │   │   └── ⬜ Clipboard: summarize, translate, fix                 #10
+    │   ├── 6c  Connect your accounts
+    │   │   ├── ⬜ Safe login (OAuth + Windows Credential Manager)      #11
+    │   │   ├── ⬜ Connections page in the HUD                          #12
+    │   │   ├── ⬜ Setup guide per platform                             #13
+    │   │   ├── ⬜ Gmail: read, search, draft, send (asks)              #14
+    │   │   └── ⬜ Calendar: agenda, free time, add events              #15
+    │   └── 6d  Watch and steer
+    │       ├── ⬜ Watch mail, keep a Desktop summary updated           #16
+    │       ├── ⬜ Pause / reorder from the HUD and by voice            #17
+    │       └── ⬜ Learning doc                                         #18
+    │
+    ├── Phase 7  MORE PLATFORMS                                       #19-#25
+    │   ├── Work       ⬜ GitHub  ⬜ Slack  ⬜ Notion  ⬜ Zoom
+    │   ├── Microsoft  ⬜ Outlook, Teams, OneDrive
+    │   ├── Google     ⬜ Drive, Docs, Sheets
+    │   ├── Fun        ⬜ Spotify
+    │   └── Later      ⬜ Instagram/Facebook, Shopify, Stripe, smart lights, health, finance
+    │
+    ├── Phase 8  PROACTIVE TOBY
+    │   ├── ✅ Alerts: battery, memory, disk, offline
+    │   ├── ⬜ Offer fixes: "Chrome uses 4 GB, close it?"
+    │   ├── ⬜ Routines: "good morning" briefing
+    │   ├── ⬜ Reminders that survive restarts
+    │   └── ⬜ Talk to Toby on WhatsApp
+    │
+    └── Phase 9  POLISH AND SHIP
+        ├── ✅ Fonts bundled
+        ├── ⬜ Installer (no Python needed)
+        ├── ⬜ Sounds, reduced motion
+        ├── ⬜ Speed + accessibility
+        └── ⬜ Final user guide
+```
+
+How the phases depend on each other:
+
+```
+6a Steerable tasks ──► 6b Desktop hands ──► 6c Connect accounts ──► 6d Watch & steer
+                                                     │
+                                                     ▼
+                                          7 More platforms ──► 8 Proactive ──► 9 Ship
+```
+Every platform in Phase 7 uses the safe login from 6c, so 6c comes first.
+
 ### Phase 1: Foundation ✅
 - [x] `toby start / stop / status / setup / autostart`, only one copy running at a time
 - [x] Groq brain (gpt-oss-120b) with tool calling, history rollback, rate-limit retry
@@ -258,9 +330,9 @@ Each action has a risk level:
 | Sensitive | send mail, post, pay, delete, share | always asks on the Approvals page |
 
 **Phase 6a: task engine v2 + orchestrator**
-- [ ] Task states: queued, running, waiting for you, paused, done, failed, cancelled
-- [ ] Each task has a priority, a parent, retries (2, with backoff, never for sensitive writes) and a step log
-- [ ] A task inbox: cancel, pause, resume or redirect a task while it runs
+- [x] Task states: queued, running, waiting for you, paused, done, failed, cancelled
+- [x] Each task has a priority, a parent, retries (2, with backoff, never for sensitive writes) and a step log
+- [x] A task inbox: cancel, pause, resume or redirect a task while it runs
 - [ ] Orchestrator: sorts each message into new task(s), steer task N, cancel, pause, status or chat
 - [ ] "What are you working on?" answered from the task table, no AI call
 - [ ] Tested on the mail example with fake tools: redirect A, start B and C in parallel
