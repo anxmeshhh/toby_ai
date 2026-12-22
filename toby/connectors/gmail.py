@@ -13,7 +13,7 @@ from email.utils import getaddresses
 from html.parser import HTMLParser
 from urllib.parse import quote
 
-from .. import tools
+from .. import config, tools
 from . import Connector, google, spec
 
 READ = "https://www.googleapis.com/auth/gmail.readonly"
@@ -39,6 +39,15 @@ def gmail_search(query: str = "", limit: int = 5) -> str:
         out.append(f"{unread}id={m['id']} | {h.get('date', '')[:22]} | {h.get('from', '')[:60]} | "
                    f"{h.get('subject', '(no subject)')[:80]}")
     return "\n".join(out)
+
+
+def look(query: str, limit: int = 1) -> list[dict]:
+    """Search on Toby's own account, for watches and checks. Only when you let Gmail search run on Auto."""
+    if "gmail_search" not in tools.TOOLS:
+        raise tools.ToolError("Gmail isn't connected. The user can run: toby connect gmail")
+    if tools.permission("gmail_search", config.load()) != "auto":
+        raise tools.ToolError("Gmail search must be on Auto in Permissions for me to look by myself")
+    return google.api("gmail", "GET", API + "messages", {"q": query, "maxResults": limit}).get("messages", [])
 
 
 def subject(id: str) -> str:

@@ -186,7 +186,7 @@ def _watch_page(target: str):
 # ---- mail ------------------------------------------------------------------------------
 
 def _watch_mail(target: str):
-    from .connectors import gmail, google
+    from .connectors import gmail
 
     sender = re.sub(r"[^\w@.+ -]", " ", target).strip()
     if not sender:
@@ -194,12 +194,7 @@ def _watch_mail(target: str):
     since = int(time.time())
 
     def look() -> list[dict]:
-        if "gmail_search" not in tools.TOOLS:
-            raise ToolError("Gmail isn't connected. The user can run: toby connect gmail")
-        if tools.permission("gmail_search", config.load()) != "auto":  # watching can't ask each time it looks
-            raise ToolError("Gmail search must be on Auto in Permissions for me to watch your mail")
-        return google.api("gmail", "GET", gmail.API + "messages",
-                          {"q": f"from:({sender}) after:{since}", "maxResults": 1}).get("messages", [])
+        return gmail.look(f"from:({sender}) after:{since}")
 
     look()  # so a problem shows up now, not in two minutes
 

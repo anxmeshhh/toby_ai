@@ -23,7 +23,7 @@ import re
 import subprocess
 import time
 
-from . import config, memory, tasks, tools
+from . import config, leaving, memory, tasks, tools
 from .brain import Brain, BrainError
 
 log = logging.getLogger("toby")
@@ -191,7 +191,10 @@ class Assistant:
             return "Yes? What can I do for you?"
         if re.fullmatch(r"(h+i+|he+y+|hello+|yo+|hiya|sup|wassup|what'?s up)( there| again)?( toby)?", t):
             return hi
-        if re.fullmatch(r"good (morning|afternoon|evening|night)( toby)?", t):
+        if re.fullmatch(r"good ?night( toby)?", t):
+            news = leaving.before_you_go(getattr(self.events, "runner", None))
+            return f"Good night{', ' + name if name else ''}.{' ' + news if news else ''}"
+        if re.fullmatch(r"good (morning|afternoon|evening)( toby)?", t):
             return greeting(self.cfg).replace("Toby is online.", "What can I do for you?")
         if re.fullmatch(r"(thanks|thank you|thx|ty|cheers)( so much| a lot)?( toby)?", t):
             return "Anytime."
@@ -220,13 +223,20 @@ class Assistant:
             task = tasks.current()
             if task:
                 task.asking = (name, args)
-            allowed = self.events.confirm(f"Toby wants to: {tools.TOOLS[name]['describe'](args)}. Allow?")
+            allowed = self.events.confirm(f"Toby wants to: {tools.TOOLS[name]['describe'](args)}. "
+                                          f"{self._before_you_go(name, args) or 'Allow?'}")
             steered = self._steered(name, task)  # you may have cancelled or changed it while it asked
             if steered:
                 return steered
             if not allowed:
                 return "error: the user declined. Do not try again unless they ask."
         return self._off(name)  # it may have been turned off while the question was open
+
+    def _before_you_go(self, name: str, args: dict) -> str:
+        """For a shutdown: what would be lost, and "Still shut down?". '' when all is fine."""
+        still = leaving.ENDS_WORK.get(args.get("action")) if name == "power" else None
+        news = leaving.before_you_go(getattr(self.events, "runner", None)) if still else ""
+        return f"{news} {still}" if news else ""
 
     def _said(self, result: str, reply: str = "") -> str | None:
         """The answer to a command handled without the AI. None (let the AI try) if it failed."""
