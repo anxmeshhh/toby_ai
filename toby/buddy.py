@@ -7,6 +7,7 @@
                              finishes, or you say goodbye
     buddy.finished(task)     how Toby tells you a task is done
     buddy.tip(key, text)     teach one trick: at most one a day, each only once ever
+    buddy.record(action, undo)   log something Toby did, with how to undo it; buddy.undo() does that
 
 Suggestions (asked=False) also cost from a small daily budget, and each has two answers:
 Not now (that kind stays quiet today) and Never (that kind is off for good, see /settings).
@@ -18,13 +19,19 @@ from __future__ import annotations
 
 import datetime as dt
 import json
+import logging
 import re
 import threading
 import time
+import uuid
 from dataclasses import dataclass
 
-from . import config, winapi
+from . import config, tasks, winapi
 
+log = logging.getLogger("toby.buddy")
+ACTIONS_FILE = config.HOME / "actions.json"  # everything Toby did, newest last
+KEEP_ACTIONS, KEEP_UNDOS = 1000, 50
+OFFER_UNDO = 30  # seconds the UNDO button stays up after a change
 STATE_FILE = config.HOME / "buddy.json"  # today's count and Not nows; tips given
 LONG_TASK = 60  # seconds; after this you've probably moved on, so say what the answer is about
 NAME_EVERY = 3600  # seconds between two uses of your name
@@ -67,9 +74,11 @@ _cfg: dict | None = None  # the bar's settings; None = read them from disk
 def start(show, cfg: dict | None = None) -> None:
     """The bar is up: from now on show(message) puts one on screen. It must return at once."""
     global _show, _cfg, _nudge, _named
+    global _actions
     with _lock:
-        _show, _cfg, _nudge, _named = show, cfg, None, float("-inf")
+        _show, _cfg, _nudge, _named, _actions = show, cfg, None, float("-inf"), None
         _held.clear()
+        _undos.clear()
 
 
 def _settings() -> dict:
@@ -222,6 +231,108 @@ def goodbye() -> list[str]:
         texts = [] if sharing_screen() else [m.text for m in _held if m.asked]
         _held.clear()
         return texts
+
+
+# ---- what Toby did, and undoing it --------------------------------------------------------
+
+# Tools that leave a way back through can_undo(). Sensitive steps that aren't here say so when Toby asks.
+CAN_UNDO = {"desktop_doc", "window_control", "clipboard", "calendar_add", "set_timer", "notes", "memory"}
+_actions: list[dict] | None = None  # the log, read from disk once
+# shortcut: the ways back live in memory (they can hold a document's old text), so they are gone when Toby stops
+_undos: dict[str, tuple] = {}  # this session's changes, oldest first: id → (how to undo it or None, when, what)
+_step = threading.local()
+
+
+def can_undo(back) -> None:
+    """For a tool, once its change is made: back() undoes it, or raises ToolError to say why not."""
+    _step.back = back
+
+
+def take_undo():
+    """What the tool that just ran on this thread left with can_undo(), if anything."""
+    back, _step.back = getattr(_step, "back", None), None
+    return back
+
+
+def actions() -> list[dict]:
+    """Everything Toby did: {id, when, what, tool, changed, allowed, task, ok, undone}, newest last."""
+    global _actions
+    with _lock:
+        if _actions is None:
+            try:
+                found = json.loads(ACTIONS_FILE.read_text("utf-8"))
+            except (OSError, ValueError):
+                found = []
+            _actions = found if isinstance(found, list) else []
+        return list(_actions)
+
+
+def _save_actions() -> None:
+    try:
+        config.ensure_home()
+        ACTIONS_FILE.write_text(json.dumps(_actions), "utf-8")
+    except OSError:  # the action itself went fine, so don't report it as failed
+        log.warning("couldn't save the action log", exc_info=True)
+
+
+def record(action: str, undo=None, *, tool: str = "", changed: bool = True, allowed: str = "",
+           ok: bool = True) -> None:
+    """Log something Toby did. undo: a function that puts it back, or None if nothing can.
+    allowed: "you" (you said yes), "auto" (your Auto setting) or "" (harmless, or you asked for it directly).
+    changed: False for things that only look something up or open it."""
+    task = tasks.current()
+    entry = {"id": uuid.uuid4().hex, "when": time.time(), "what": action, "tool": tool, "changed": changed,
+             "allowed": allowed, "task": task.text if task else "", "ok": ok, "undone": False}
+    with _lock:
+        actions()
+        _actions.append(entry)
+        del _actions[:-KEEP_ACTIONS]
+        _save_actions()
+        if changed and ok:
+            _undos[entry["id"]] = (undo, entry["when"], action)
+            while len(_undos) > KEEP_UNDOS:
+                del _undos[next(iter(_undos))]
+
+
+def undoable(action_id: str) -> bool:
+    return bool(_undos.get(action_id, (None,))[0])
+
+
+def just_changed() -> tuple[str, str] | None:
+    """(id, what) of the latest change, if it's fresh and can be undone."""
+    with _lock:
+        if not _undos:
+            return None
+        action_id, (back, when, what) = next(reversed(_undos.items()))
+        return (action_id, what) if back and time.time() - when < OFFER_UNDO else None
+
+
+def undo(action_id: str = "") -> tuple[str, bool]:
+    """Undo that change, or the latest one. Returns (what to say, whether it worked).
+    May use the network, so never call it on the UI thread."""
+    from .core import friendly
+
+    with _lock:
+        if not _undos:
+            return "There's nothing to undo since I woke up.", True
+        action_id = action_id or next(reversed(_undos))
+        if action_id not in _undos:
+            return "That's already undone.", True
+        back, when, what = _undos[action_id]
+        if not back:  # never quietly undo something older instead
+            return f"I can't undo the last change: {what}.", False
+        del _undos[action_id]  # taken: pressing UNDO twice can't undo two things
+    try:
+        back()
+    except Exception as exc:
+        log.info("couldn't undo %s", what, exc_info=True)
+        return f"I couldn't undo that ({what}): {friendly(exc)}.", False
+    with _lock:
+        for entry in actions():
+            if entry["id"] == action_id:
+                entry["undone"] = True
+        _save_actions()
+    return f"Undone: {what}.", True
 
 
 # ---- Toby's tone --------------------------------------------------------------------------

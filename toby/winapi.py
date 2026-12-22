@@ -23,6 +23,12 @@ class MonitorInfo(ctypes.Structure):
                 ("dwFlags", wintypes.DWORD)]
 
 
+class Placement(ctypes.Structure):
+    _fields_ = [("length", wintypes.UINT), ("flags", wintypes.UINT), ("showCmd", wintypes.UINT),
+                ("ptMinPosition", wintypes.POINT), ("ptMaxPosition", wintypes.POINT),
+                ("rcNormalPosition", wintypes.RECT)]
+
+
 class LastInput(ctypes.Structure):
     _fields_ = [("cbSize", wintypes.UINT), ("dwTime", wintypes.DWORD)]
 
@@ -46,6 +52,8 @@ for _lib, _name, _result, _args in (
     (user32, "MonitorFromWindow", wintypes.HMONITOR, [wintypes.HWND, wintypes.DWORD]),
     (user32, "GetMonitorInfoW", wintypes.BOOL, [wintypes.HMONITOR, ctypes.POINTER(MonitorInfo)]),
     (user32, "SetWindowPos", wintypes.BOOL, [wintypes.HWND, wintypes.HWND, *[ctypes.c_int] * 4, wintypes.UINT]),
+    (user32, "GetWindowPlacement", wintypes.BOOL, [wintypes.HWND, ctypes.POINTER(Placement)]),
+    (user32, "SetWindowPlacement", wintypes.BOOL, [wintypes.HWND, ctypes.POINTER(Placement)]),
     (user32, "GetClassNameW", ctypes.c_int, [wintypes.HWND, wintypes.LPWSTR, ctypes.c_int]),
     (user32, "GetWindowRect", wintypes.BOOL, [wintypes.HWND, ctypes.POINTER(wintypes.RECT)]),
     (user32, "GetWindowLongW", wintypes.LONG, [wintypes.HWND, ctypes.c_int]),
@@ -140,6 +148,19 @@ def snap(hwnd: int, side: str) -> None:
     user32.ShowWindow(hwnd, SHOW["restore"])  # a maximized window can't be moved
     left = area.left if side == "left" else area.left + half
     _check(user32.SetWindowPos(hwnd, None, left, area.top, half, area.bottom - area.top, 0x10))  # don't activate
+
+
+def placement(hwnd: int) -> Placement:
+    """Where a window is, and whether it's minimized or maximized, for put_back()."""
+    where = Placement(length=ctypes.sizeof(Placement))
+    _check(user32.GetWindowPlacement(hwnd, ctypes.byref(where)))
+    return where
+
+
+def put_back(hwnd: int, where: Placement) -> None:
+    if user32.IsHungAppWindow(hwnd):
+        raise TimeoutError("that window isn't responding")
+    _check(user32.SetWindowPlacement(hwnd, ctypes.byref(where)))
 
 
 def close(hwnd: int) -> None:

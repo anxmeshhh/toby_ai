@@ -21,7 +21,10 @@ def pump(ov, seconds=0.0):
         while not ov.inbox.empty():
             kind, *args = ov.inbox.get_nowait()
             getattr(ov, f"_on_{kind}")(*args)
-        ov.root.update()
+        # not root.update(): on a busy PC the next frame is due before this one is drawn, and it never returns
+        limit = time.time() + 0.2
+        while ov.root.tk.dooneevent(overlay.tk._tkinter.DONT_WAIT) and time.time() < limit:
+            pass
         if time.time() >= end:
             break
         time.sleep(0.01)

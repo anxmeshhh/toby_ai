@@ -203,3 +203,23 @@ def test_window_names_includes_untitled_windows(monkeypatch):
         EnumWindows=lambda each, _: all(each(h, 0) for h in (1, 2)), IsWindowVisible=lambda h: h == 1,
         GetWindowTextW=lambda h, buf, n: 0, GetClassNameW=lambda h, buf, n: setattr(buf, "value", "Bar")))
     assert window_names() == [("", "Bar")]
+
+
+def test_a_window_goes_back_where_it_was(monkeypatch):
+    put = []
+
+    def get(hwnd, ref):
+        ref._obj.showCmd, ref._obj.rcNormalPosition.left = 3, 40
+        return True
+
+    fake = SimpleNamespace(GetWindowPlacement=get, IsHungAppWindow=lambda h: False,
+                           SetWindowPlacement=lambda h, ref: put.append((h, ref._obj.showCmd,
+                                                                         ref._obj.rcNormalPosition.left)) or True)
+    monkeypatch.setattr(winapi, "user32", fake)
+    where = winapi.placement(7)
+    assert where.length == 44  # what Windows expects
+    winapi.put_back(7, where)
+    assert put == [(7, 3, 40)]
+    fake.IsHungAppWindow = lambda h: True
+    with pytest.raises(TimeoutError):
+        winapi.put_back(7, where)

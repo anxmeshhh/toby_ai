@@ -5,6 +5,7 @@
     "pause 3" / "resume the mail one"     → pause, resume
     "task 2: don't answer them"           → redirect: the note reaches the AI at its next step
     "do task 3 first"                     → priority
+    "undo that"                           → undo Toby's last change (the bar does it: it may take a moment)
     anything else                         → a new task
 
 Plain patterns, no AI call. A task is named by its number, or by words from its request
@@ -27,6 +28,8 @@ REF = rf"(?:{NUM}|{NAMED})"
 STATUS = re.compile(r"what(?: a|')?re you (?:working on|doing|up to)(?: right now| now| at the moment)?"
                     r"|what'?s running(?: right now| now)?|(?:task |tasks )?status"
                     r"|(?:show |list )(?:me )?(?:my |the |your )?(?:running |active )?tasks")
+UNDO = re.compile(r"(?:(?:oops|no|wait),? )?(?:undo(?: (?:that|it|this|the last (?:thing|one|change|action)"
+                  r"|what you (?:just )?did))?|take that back|put (?:that|it) back)(?:,? please)?")
 ALL = r"everything|all|(?:all|both)(?: of)? (?:them|(?:the |my |your )?tasks)|both"
 VERB = re.compile(r"(cancel|stop|abort|pause|hold|resume|unpause|continue(?: with)?|carry on with)(?: (.+?))??"
                   r"(?:,? (?:please|now|right now|for now))?")
@@ -41,11 +44,14 @@ KINDS = {"abort": "cancel", "stop": "cancel", "hold": "pause", "unpause": "resum
 
 
 def route(text: str, runner: Runner) -> tuple[str, str | None]:
-    """(kind, reply). kind "new" (reply None) means: submit it as a task, nothing was steered."""
+    """(kind, reply). kind "new" means: submit it as a task, nothing was steered; "undo": call buddy.undo().
+    Those two have no reply yet (None)."""
     t = normalize(text).replace("’", "'")
     live = [x for x in runner.active() if not x.cancelled.is_set()]
     if STATUS.fullmatch(t):
         return "status", status(live)
+    if UNDO.fullmatch(t):
+        return "undo", None
 
     m = FIRST.fullmatch(t)
     if m:

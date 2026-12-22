@@ -992,6 +992,10 @@ class Hud:
         if nudge:
             return nudge.text, [("NOT NOW", lambda: self.ov._answer_nudge(nudge, False)),
                                 ("NEVER", lambda: self.ov._answer_nudge(nudge, True))]
+        change = buddy.just_changed() if self.ov else None
+        if change:
+            action_id, what = change
+            return what[:1].upper() + what[1:], [("UNDO", lambda: self.ov._undo(action_id))]
         return None
 
     def _strip_click(self, label: str) -> None:

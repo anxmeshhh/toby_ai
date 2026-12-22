@@ -116,3 +116,14 @@ def test_everything_connected_still_fits_the_ai_request(http, vault):
     connectors.refresh()
     total = len(json.dumps([s["schema"] for s in tools.TOOLS.values()])) / 4
     assert total - alone < 700  # Gmail and Calendar together; every AI request carries this
+
+
+def test_undo_deletes_the_event_it_added(http, assistant, monkeypatch):
+    from toby import buddy
+
+    http.pages = [{"id": "ev1"}]
+    urls, fetch = [], oauth.fetch
+    monkeypatch.setattr(oauth, "fetch", lambda method, url, *a, **k: urls.append((method, url)) or fetch(
+        method, url, *a, **k))
+    assistant.run_tool("calendar_add", {"title": "Dentist", "start": f"{DAY}T15:00"})
+    assert buddy.undo()[1] and urls[-1] == ("DELETE", f"{cal.API}/ev1")

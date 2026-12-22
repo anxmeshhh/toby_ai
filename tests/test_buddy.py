@@ -5,10 +5,10 @@ import json
 from types import SimpleNamespace
 
 import pytest
-from test_overlay import hud_ov, ov, stub_window_manager, texts  # noqa: F401  (ov and hud_ov are fixtures)
+from test_overlay import hud_ov, ov, stub_window_manager, submit, texts, wait_until  # noqa: F401  (ov, hud_ov: fixtures)
 
-from toby import buddy, config, winapi
-from toby.tasks import Task
+from toby import buddy, config, memory, orchestrator, tools, winapi
+from toby.tasks import Runner, Task
 
 
 @pytest.fixture
@@ -315,3 +315,159 @@ def test_the_same_suggestion_is_never_made_twice(bar):
     buddy.STATE_FILE.write_text(json.dumps({**state, "date": "2000-01-01"}), "utf-8")  # shown days ago
     assert not buddy.notify("Chrome uses 4 GB", "memory") and buddy.notify("Chrome uses 6 GB", "memory")
     assert buddy.notify("Ann replied", "mail", asked=True) and buddy.notify("Ann replied", "mail", asked=True)
+
+
+# ---- undo -------------------------------------------------------------------------------
+
+@pytest.fixture
+def desktop(tmp_path, monkeypatch, assistant):
+    monkeypatch.setattr(tools, "known_folder", lambda name: tmp_path)
+
+    def doc(action, text, name="ideas.txt"):
+        out = assistant.run_tool("desktop_doc", {"action": action, "name": name, "text": text})
+        assert not out.startswith("error"), out
+
+    return SimpleNamespace(doc=doc, file=tmp_path / "ideas.txt")
+
+
+def test_undo_walks_back_through_a_document(desktop):
+    desktop.doc("create", "one")
+    first = desktop.file.read_bytes()
+    desktop.doc("append", "two")
+    second = desktop.file.read_bytes()
+    desktop.doc("replace", "three")
+    assert buddy.undo() == ("Undone: replacing everything in 'ideas.txt' on your Desktop.", True)
+    assert desktop.file.read_bytes() == second
+    buddy.undo()
+    assert desktop.file.read_bytes() == first
+    buddy.undo()
+    assert not desktop.file.exists()
+    assert buddy.undo() == ("There's nothing to undo since I woke up.", True)
+    assert [a["undone"] for a in buddy.actions()] == [True] * 3
+
+
+def test_undo_never_touches_your_own_edits(desktop):
+    desktop.doc("create", "one")
+    desktop.file.write_text("my own words", "utf-8")
+    said, ok = buddy.undo()
+    assert not ok and "has changed since" in said and desktop.file.read_text("utf-8") == "my own words"
+    assert not buddy.actions()[-1]["undone"]
+
+
+def test_undo_twice_on_one_button_undoes_one_thing(desktop):
+    desktop.doc("create", "one")
+    desktop.doc("append", "two")
+    action_id, _ = buddy.just_changed()
+    assert buddy.undo(action_id)[1]
+    assert buddy.undo(action_id) == ("That's already undone.", True)
+    assert desktop.file.read_text("utf-8") == "one\n"
+
+
+def test_undo_says_so_when_the_last_change_cannot_be_undone(desktop, assistant):
+    desktop.doc("create", "one")
+    assistant.run_tool("run_command", {"command": "dir"})
+    assert buddy.just_changed() is None
+    said, ok = buddy.undo()
+    assert not ok and said.startswith("I can't undo the last change") and desktop.file.exists()
+
+
+def test_looking_things_up_is_logged_but_is_not_a_change(desktop, assistant):
+    desktop.doc("create", "one")
+    assistant.run_tool("notes", {"action": "read"})
+    assert [a["changed"] for a in buddy.actions()] == [True, False]
+    assert buddy.undo()[1] and not desktop.file.exists()
+
+
+def test_undo_the_clipboard(assistant, monkeypatch):
+    box = {"text": "mine"}
+    monkeypatch.setattr(winapi, "get_clipboard", lambda: box["text"])
+    monkeypatch.setattr(winapi, "set_clipboard", lambda text: box.update(text=text.replace("\n", "\r\n")))
+    assistant.run_tool("clipboard", {"action": "write", "text": "a\nb"})
+    assert buddy.undo()[1] and box["text"] == "mine"
+    assistant.run_tool("clipboard", {"action": "write", "text": "a\nb"})
+    box["text"] = "copied later"
+    assert not buddy.undo()[1] and box["text"] == "copied later"
+    box["text"] = ""  # an image: it can't be put back
+    assistant.run_tool("clipboard", {"action": "write", "text": "x"})
+    assert not buddy.undo()[1] and box["text"] == "x"
+
+
+def test_undo_a_window_move_a_timer_and_a_note(assistant, monkeypatch):
+    done = []
+    monkeypatch.setattr(winapi, "windows", lambda: [winapi.Window(4, "Mail", "mail.exe")])
+    monkeypatch.setattr(winapi, "placement", lambda hwnd: "before")
+    monkeypatch.setattr(winapi, "put_back", lambda hwnd, where: done.append((hwnd, where)))
+    monkeypatch.setattr(winapi, "snap", lambda hwnd, side: None)
+    assistant.run_tool("window_control", {"action": "snap_left", "name": "mail"})
+    assert buddy.undo()[1] and done == [(4, "before")]
+    assistant.run_tool("set_timer", {"minutes": 5, "label": "tea"})
+    assert tools.active_timers()
+    buddy.undo()
+    for t in tools.active_timers():
+        t.join(2)
+    assert not tools.active_timers()
+    assistant.run_tool("notes", {"action": "add", "text": "buy milk"})
+    buddy.undo()
+    assert not config.NOTES_FILE.exists()
+
+
+def test_undo_what_toby_remembers(assistant):
+    assistant.handle("remember that tea is in the kitchen")
+    assistant.handle("remember that green tea is in the kitchen cupboard")
+    memory.remember("tea is in the kitchen drawer")
+    buddy.undo()
+    buddy.undo()
+    assert [f["fact"] for f in memory.facts()] == ["tea is in the kitchen drawer"]  # only its own fact went
+    assistant.handle("forget tea")
+    buddy.undo()
+    assert [f["fact"] for f in memory.facts()] == ["tea is in the kitchen drawer"]
+
+
+def test_failed_changes_are_logged_but_not_undoable(assistant, monkeypatch):
+    def broken(command):
+        raise OSError("disk full")
+
+    monkeypatch.setitem(tools.TOOLS["run_command"], "fn", broken)
+    assistant.run_tool("run_command", {"command": "x"})
+    last = buddy.actions()[-1]
+    assert not last["ok"] and last["allowed"] == "you" and "nothing to undo" in buddy.undo()[0]
+
+
+def test_who_allowed_it(assistant, events):
+    assistant.run_tool("notes", {"action": "read"})
+    assistant.cfg["write_actions"] = "auto"
+    assistant.run_tool("clipboard", {"action": "write", "text": ""})  # fails: nothing to write
+    events.allow = False
+    assistant.run_tool("run_command", {"command": "x"})  # you said no: nothing was done
+    assert [(a["tool"], a["allowed"], a["ok"]) for a in buddy.actions()] == [
+        ("notes", "", True), ("clipboard", "auto", False)]
+
+
+def test_toby_says_what_it_cannot_undo_before_doing_it(assistant, events, tmp_path, monkeypatch):
+    monkeypatch.setattr(tools, "known_folder", lambda name: tmp_path)
+    (tmp_path / "a.md").write_text("x")
+    assistant.run_tool("run_command", {"command": "dir"})
+    assistant.run_tool("desktop_doc", {"action": "replace", "name": "a", "text": "y"})
+    first, second = [e[1] for e in events.log if e[0] == "confirm"]
+    assert first.endswith("I can't undo this. Allow?") and "can't undo" not in second
+
+
+@pytest.mark.parametrize("text, kind", [
+    ("undo that", "undo"), ("Toby, undo that!", "undo"), ("Oops, undo that", "undo"), ("undo", "undo"),
+    ("undo the last change please", "undo"), ("take that back", "undo"), ("undo the git commit", "new"),
+    ("how do I undo in Word", "new")])
+def test_saying_undo(text, kind):
+    assert orchestrator.route(text, Runner(None, None)) == (kind, None)
+
+
+def test_undo_by_text_and_by_button(hud_ov, desktop):  # noqa: F811
+    desktop.doc("create", "one")
+    submit(hud_ov, "undo that")
+    assert wait_until(hud_ov, lambda: "Undone: creating" in texts(hud_ov))
+    assert not desktop.file.exists() and not hud_ov.runner.tasks  # no task, so no AI
+    desktop.doc("create", "one")
+    hud_ov.hud._frame()
+    assert hud_ov.hud.c.find_withtag("strip_UNDO")
+    hud_ov.hud._strip_click("UNDO")
+    assert wait_until(hud_ov, lambda: not desktop.file.exists())
+    assert wait_until(hud_ov, lambda: hud_ov.hud.strip() is None)

@@ -886,7 +886,10 @@ class Overlay:
             self._line(text, DIM, icon="›", icon_color=ACCENT)
         if self.voice:
             self.voice.stop()
-        _, steered = orchestrator.route(text, self.runner)
+        kind, steered = orchestrator.route(text, self.runner)
+        if kind == "undo":
+            self._undo()
+            return
         if steered is not None:  # about a task that's already going: answered here, no new task
             self._on_reply(steered, True)
             return
@@ -1089,6 +1092,8 @@ class Overlay:
                 and semantic.available() and len(semantic.index("documents")):
             buddy.tip("search", "Can't remember a file's name? Tell me what it's about, like "
                                 "\"find my notes about taxes\".")
+        elif buddy.just_changed():
+            buddy.tip("undo", "By the way, if I ever get something wrong, just say \"undo that\".")
         elif len(typed) >= 5 and self.cfg.get("voice_input", True) and self.hotkey_label \
                 and not config.usage_today().get("audio_seconds"):
             buddy.tip("voice", f"By the way, you can hold {self.hotkey_label} and just talk to me.")
@@ -1142,6 +1147,12 @@ class Overlay:
             self._resize()
         self.activity += 1
         self._schedule_collapse()
+
+    def _undo(self, action_id: str = "") -> None:
+        """Undo that change, or the last one, on a worker thread: it may need the network."""
+        inbox = self.inbox
+        threading.Thread(target=lambda: inbox.put(("reply", *buddy.undo(action_id))), daemon=True,
+                         name="toby-undo").start()
 
     def _answer_nudge(self, message: buddy.Message, never: bool) -> None:
         buddy.answer(message, never)
