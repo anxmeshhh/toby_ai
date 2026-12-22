@@ -300,3 +300,98 @@ def test_no_ctrl_c_when_a_terminal_shares_nothing(toby, desk, monkeypatch):
     winapi.last_window, desk.selected[TERM] = TERM, "npm run dev"
     assert "can't read the text in that terminal" in toby.run_tool("read_window", {})
     assert desk.front == 99
+
+
+# ---- reply in context (#47) --------------------------------------------------------
+
+@pytest.fixture
+def chat(desk, monkeypatch):
+    """A chat window with one message box. chat.boxes / chat.can_focus change what Toby finds."""
+    from types import SimpleNamespace
+
+    c = SimpleNamespace(boxes=[tools.uia.Box("Type a message to Mom", "", None)], can_focus=True)
+    desk.titles[CHAT] = "(2) WhatsApp - Google Chrome"
+    monkeypatch.setattr(winapi, "last_window", CHAT)
+    monkeypatch.setattr(tools.uia, "message_boxes", lambda hwnd: c.boxes)
+    monkeypatch.setattr(tools.uia, "focus", lambda box: c.can_focus)
+    return c
+
+
+def test_reply_asks_with_the_chat_and_the_exact_text(toby, desk, events, chat):
+    tools.set_permission("reply_here", "auto", toby.cfg)  # sending asks anyway
+    assert toby.run_tool("reply_here", {"text": "I'll come at 6"}) == "Sent to Mom in WhatsApp."
+    assert asked(events) == ["Toby wants to: sending “I'll come at 6” to “Mom” in WhatsApp. Allow?"]
+    assert desk.got[CHAT] == "I'll come at 6<enter>"
+
+
+@pytest.mark.parametrize("title, box, app, to", [
+    ("WhatsApp", "Type a message", "WhatsApp", ""),
+    ("WhatsApp", "Type to Family group", "WhatsApp", "Family group"),
+    ("Chat | Priya S | Microsoft Teams", "Type a message", "Teams", "Priya S"),
+    ("(1) Priya S | Microsoft Teams - Microsoft Edge", "Type a message", "Teams", "Priya S"),
+    ("Chat | Microsoft Teams", "Type a message", "Teams", ""),
+    ("Lunch - Friday - me@x.com - Gmail - Google Chrome", "Message Body", "Gmail", "Lunch - Friday"),
+    ("Sent invoice for May - me@x.com - Gmail", "Message Body", "Gmail", "Sent invoice for May"),
+    ("Inbox (4) - me@x.com - Gmail - Google Chrome", "Message Body", "Gmail", ""),
+    ("Mail - Sam Lee - Outlook - Microsoft Edge", "Message body, press Alt+F10 to exit", "Outlook", ""),
+    ("How to use WhatsApp safely - Blog - Google Chrome", "Reply", None, ""),
+])
+def test_knows_the_app_and_the_open_chat(title, box, app, to):
+    win = winapi.Window(1, title, "chrome.exe")
+    assert tools._messenger(win) == app
+    if app:
+        assert tools._open_chat(app, win, tools.uia.Box(box, "", None)) == to
+
+
+def test_mail_is_sent_with_ctrl_enter(toby, desk, chat):
+    desk.titles[CHAT] = "Lunch - me@x.com - Gmail - Google Chrome"
+    chat.boxes = [tools.uia.Box("Message Body", "", None)]
+    assert toby.run_tool("reply_here", {"text": "Yes"}) == "Sent to Lunch in Gmail."
+    assert desk.got[CHAT] == "Yes<ctrl+enter>"
+
+
+def test_draft_only_is_never_sent(toby, desk, events, chat):
+    toby.cfg["write_actions"] = "auto"
+    assert "not sent" in toby.run_tool("reply_here", {"text": "see you", "send": False})
+    assert desk.got[CHAT] == "see you" and not asked(events)
+
+
+def test_asks_who_it_is_for_when_it_cannot_tell(toby, desk, events, chat):
+    chat.boxes = [tools.uia.Box("Type a message", "", None)]
+    assert "Ask the user" in toby.run_tool("reply_here", {"text": "hi"})
+    assert not asked(events)
+    assert toby.run_tool("reply_here", {"text": "hi", "chat": "Mom"}) == "Sent to Mom in WhatsApp."
+    assert "I can't see which chat is open; you said “Mom”" in asked(events)[0]
+
+
+def test_an_unsent_draft_is_part_of_the_question(toby, desk, events, chat):
+    chat.boxes = [tools.uia.Box("Type a message to Mom", "I hate this", None)]
+    toby.run_tool("reply_here", {"text": "hi"})
+    assert "already in the box: “I hate this”" in asked(events)[0]
+
+
+@pytest.mark.parametrize("change, says", [
+    (lambda c, d: setattr(c, "boxes", []), "can't find a message box"),
+    (lambda c, d: setattr(c, "boxes", c.boxes * 2), "more than one"),
+    (lambda c, d: setattr(c, "boxes", [tools.uia.Box("Type a message to Boss", "", None)]), "another chat"),
+    (lambda c, d: setattr(c, "boxes", [tools.uia.Box("Type a message to Mom", "half a thought", None)]), "changed"),
+    (lambda c, d: setattr(c, "can_focus", False), "couldn't put the cursor"),
+    (lambda c, d: d.titles.update({CHAT: "YouTube - Google Chrome"}), "isn't open there"),
+])
+def test_types_nothing_if_anything_changed_while_asking(toby, desk, events, chat, change, says):
+    events.confirm = lambda q: change(chat, desk) or True
+    out = toby.run_tool("reply_here", {"text": "love you"})
+    assert out.startswith("error:") and says in out and not any(desk.got.values())
+
+
+def test_not_sent_if_the_chat_changes_while_typing(toby, desk, chat):
+    desk.on_type = lambda: setattr(chat, "boxes", [tools.uia.Box("Type a message to Boss", "", None)])
+    assert "didn't send it" in toby.run_tool("reply_here", {"text": "love you"})
+    assert "<enter>" not in desk.got[CHAT]
+
+
+def test_reply_needs_a_messaging_app_and_the_right_chat(toby, desk, events, chat):
+    assert "not “Boss”" in toby.run_tool("reply_here", {"text": "hi", "chat": "Boss"})
+    winapi.last_window = NOTES
+    assert "isn't WhatsApp" in toby.run_tool("reply_here", {"text": "hi"})
+    assert not asked(events) and not any(desk.got.values())

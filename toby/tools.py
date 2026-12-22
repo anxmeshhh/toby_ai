@@ -573,6 +573,105 @@ def read_window(win: winapi.Window | None = None) -> str:
     return f"Window: {win.title}\n{text}"
 
 
+# What sends a message in each app, and what its window title calls it. Fix it here when an app changes.
+MESSENGERS = {
+    "WhatsApp": (("whatsapp", "whatsapp web", "whatsapp business"), ("enter",)),
+    "Teams": (("microsoft teams",), ("enter",)),
+    "Gmail": (("gmail",), ("ctrl", "enter")),
+    "Outlook": (("outlook",), ("ctrl", "enter")),
+}
+# Folders and pages, not a person or a mail: "Inbox (4)", "Chat", or nothing at all.
+NOT_A_CHAT = re.compile(r"(inbox|sent|drafts?|starred|snoozed|important|spam|bin|trash|all mail|search results.*|"
+                        r"compose.*|new message|chats?|activity|calendar|calls|teams|files)?[\W\d]*", re.I)
+
+
+def _messenger(win: winapi.Window) -> str | None:
+    parts = [re.sub(r"^\(\d+\)\s*", "", p).strip().lower() for p in re.split(r"\s+[-–—|]\s+", win.title)]
+    return next((app for app, (names, _) in MESSENGERS.items() if any(n in parts for n in names)), None)
+
+
+def _message_box(win: winapi.Window) -> uia.Box:
+    boxes = uia.message_boxes(win.hwnd)
+    if len(boxes) != 1:
+        raise ToolError("more than one message box is open there; close the others first" if boxes else
+                        f"I can't find a message box in {_app_name(win)}. Open the chat, or click Reply, then ask again")
+    return boxes[0]
+
+
+def _open_chat(app: str, win: winapi.Window, box: uia.Box) -> str:
+    """Who or which mail a message typed now would go to. "" when that isn't clear."""
+    in_box = re.match(r"(?:type|write)(?: a)?(?: message| reply)? to (.+)|message (?!body)(?:to )?(.+)", box.name, re.I)
+    if app in ("WhatsApp", "Teams") and in_box:
+        name = in_box[1] or in_box[2]
+    elif app == "Teams":  # "Chat | Mom | Microsoft Teams"
+        name = re.split(r"\s+\|\s+microsoft teams", win.title, flags=re.I)[0].split(" | ")[-1]
+    elif app == "Gmail":  # "Lunch on Friday - me@example.com - Gmail"
+        subject = re.match(r"(.+) - \S+@\S+ - gmail", win.title, re.I)
+        name = subject[1] if subject else ""
+    else:
+        name = ""
+    name = re.sub(r"^\(\d+\)\s*", "", _typable(name)).strip(" .…")
+    return "" if NOT_A_CHAT.fullmatch(name) and not in_box else name[:80]
+
+
+def _prepare_reply(a: dict) -> dict:
+    win = current_window()
+    app = _messenger(win)
+    if not app:
+        raise ToolError(f"'{win.title}' isn't WhatsApp, Gmail, Outlook or Teams")
+    text, said = _typable(a["text"]), a.get("chat", "").strip()
+    if not text or len(text) > SHOWN_IN_FULL:
+        raise ToolError(f"the reply must be 1 to {SHOWN_IN_FULL} characters, so the approval can show all of it")
+    box = _message_box(win)
+    to = _open_chat(app, win, box)
+    if not to and not said:
+        raise ToolError(f"I can't see who the open chat in {app} is with. Ask the user, then call this again with chat")
+    if to and said and said.lower() not in to.lower() and to.lower() not in said.lower():
+        raise ToolError(f"the open chat is “{to}”, not “{said}”. Open the right one first")
+    return {**a, "text": text, "chat": said, "win": win, "app": app, "to": to, "draft": box.text}
+
+
+def _reply_line(a: dict) -> str:
+    who = a.get("to") or a.get("chat", "")
+    line = (f"{'drafting' if a.get('send') is False else 'sending'} “{a.get('text', '')}” to “{who}” "
+            f"in {a.get('app', 'this app')}")
+    if a.get("draft"):
+        draft = a["draft"] if len(a["draft"]) <= 200 else a["draft"][:200] + "…"
+        line += f", together with what's already in the box: “{draft}”"
+    if not a.get("to"):
+        line += f" (I can't see which chat is open; you said “{who}”, so check it first)"
+    return line
+
+
+@tool("Reply in the WhatsApp, Gmail, Outlook or Teams chat or mail the user has open ('reply saying I'll come at 6').",
+      {"text": _str("Exact reply"), "chat": _str("Who it's for, only if the user said"),
+       "send": {"type": "boolean", "description": "false: only draft it"}}, ["text"],
+      confirm=lambda a: a.get("send") is not False or "\n" in a.get("text", ""),
+      describe=_reply_line, risk="write", prepare=_prepare_reply)
+def reply_here(text: str, chat: str = "", send: bool = True, win: winapi.Window | None = None, app: str = "",
+               to: str = "", draft: str = "") -> str:
+    def same_chat(problem: str) -> uia.Box:
+        box = _message_box(win)
+        if _open_chat(app, win._replace(title=winapi.title(win.hwnd)), box) != to:
+            raise ToolError(f"another chat is open now, so I {problem}")
+        return box
+
+    with _hands:
+        bring_to_front(win)
+        box = same_chat("typed nothing")
+        if box.text != draft:
+            raise ToolError("the text in the message box changed, so I typed nothing")
+        if not uia.focus(box):  # outside the box, letters are shortcuts: in Gmail they archive and delete
+            raise ToolError("I couldn't put the cursor in the message box, so I typed nothing")
+        type_text(win, text)
+        if send:
+            time.sleep(0.15)
+            same_chat("typed it but didn't send it")
+            _still_in_front(win, "typed it but didn't send it")
+            winapi.press(*MESSENGERS[app][1])
+    return f"{'Sent to' if send else 'Drafted for'} {to or chat} in {app}{'' if send else ', not sent'}."
+
+
 # ==== web ===========================================================================
 
 SITES = {

@@ -1,4 +1,4 @@
-"""Read what a window shows, through Windows UI Automation (what screen readers use).
+"""Read what a window shows and find its message box, through Windows UI Automation (what screen readers use).
 
 Text only: no screenshot. It runs when you ask about a window, never in the background,
 and password boxes are skipped.
@@ -7,7 +7,9 @@ and password boxes are skipped.
 from __future__ import annotations
 
 import logging
+import re
 import time
+from typing import Any, NamedTuple
 
 log = logging.getLogger("toby.uia")
 
@@ -78,3 +80,46 @@ def read(hwnd: int) -> str:
     except Exception:  # COMError isn't an OSError, and any failure means the same: nothing to read
         log.warning("couldn't read window %s", hwnd, exc_info=True)
         return ""
+
+
+# ---- message boxes ------------------------------------------------------------------
+
+# What WhatsApp, Teams, Gmail and Outlook call the box you write in ("Type a message to Mom").
+MESSAGE_BOX = re.compile(r"(type|write)\b.*\b(message|reply|to)\b|type a message|message( body)?\b|reply\b", re.I)
+
+
+class Box(NamedTuple):
+    name: str
+    text: str  # what's already in it
+    element: Any  # only usable on the thread that found it
+
+
+def message_boxes(hwnd: int) -> list[Box]:
+    """The boxes for writing a message that are visible in a window."""
+    try:
+        names, auto = _automation()
+        found = []
+        for element in _find(names, auto, hwnd, names.UIA_ControlTypePropertyId, names.UIA_EditControlTypeId):
+            name = (element.CurrentName or "").strip()
+            if MESSAGE_BOX.match(name) and not element.CurrentIsPassword:
+                value = element.GetCurrentPattern(names.UIA_ValuePatternId)
+                text = value.QueryInterface(names.IUIAutomationValuePattern).CurrentValue if value else ""
+                text = (text or "").strip()
+                found.append(Box(name, "" if text == name else text, element))  # an empty box may show its name
+        return found
+    except Exception:
+        log.warning("couldn't look for a message box in window %s", hwnd, exc_info=True)
+        return []
+
+
+def focus(box: Box) -> bool:
+    """Put the cursor in a box. True only when it's really there."""
+    try:
+        box.element.SetFocus()
+        for _ in range(10):
+            if box.element.CurrentHasKeyboardFocus:
+                return True
+            time.sleep(0.05)
+    except Exception:
+        log.warning("couldn't put the cursor in %r", box.name, exc_info=True)
+    return False

@@ -8,6 +8,7 @@ from toby import uia
 
 NAMES = NS(UIA_IsOffscreenPropertyId="offscreen", UIA_IsTextPatternAvailablePropertyId="has_text",
            UIA_ControlTypePropertyId="type", UIA_TextControlTypeId="label", UIA_TextPatternId="text",
+           UIA_EditControlTypeId="edit", UIA_ValuePatternId="value", IUIAutomationValuePattern="value",
            IUIAutomationTextPattern="text", TreeScope_Subtree=7)
 
 
@@ -88,3 +89,28 @@ def test_an_app_that_shares_nothing_reads_as_empty(monkeypatch, show):
 
     monkeypatch.setattr(uia, "_automation", broken)
     assert uia.read(1) == ""
+
+
+def edit(name, value="", focusable=True):
+    e = Element(name=name)
+    e.props["type"], e.CurrentValue, e.CurrentHasKeyboardFocus = "edit", value, False
+    e.SetFocus = lambda: setattr(e, "CurrentHasKeyboardFocus", focusable)
+    return e
+
+
+def test_finds_the_message_box_but_not_the_search_box(show):
+    show(edit("Search or start a new chat"), edit("To recipients"), edit("Type a message to Mom", "Type a message to Mom"))
+    assert [(b.name, b.text) for b in uia.message_boxes(1)] == [("Type a message to Mom", "")]
+    for name in ("Type a message", "Message Body", "Message body, press Alt+F10 to exit", "Type to Mom"):
+        show(edit(name, " a draft "))
+        assert [(b.name, b.text) for b in uia.message_boxes(1)] == [(name, "a draft")]
+
+
+def test_focus_is_only_true_when_the_cursor_is_there(show):
+    show(edit("Type a message"))
+    assert uia.focus(uia.message_boxes(1)[0])
+    show(edit("Type a message", focusable=False))
+    box = uia.message_boxes(1)[0]
+    uia.time.sleep = lambda s: None
+    assert not uia.focus(box)
+    assert not uia.focus(uia.Box("x", "", None))
