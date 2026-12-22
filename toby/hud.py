@@ -56,7 +56,7 @@ FPS_MS = 33
 EVENT_SECONDS = 45  # how long a result counts as fresh
 TASK_SECONDS = 25  # mini mode: a finished task stays listed this long
 MINI_W = 400
-OPENERS = ("open_app", "open_web", "open_path")  # results that put something on screen
+OPENERS = ("open_app", "open_web", "open_path", "vscode_open")  # results that put something on screen
 
 # how fast the core turns in each of Toby's moods, and what it says
 MOODS = {"idle": 0.4, "thinking": 3.0, "working": 2.2, "talking": 1.4, "listening": 0.8, "happy": 1.2,
@@ -237,6 +237,8 @@ def card_for_result(name: str, args: dict, result: str) -> tuple[str, str, list[
         return "done", f"Opened {args.get('query') or args.get('url') or 'the web'}", [], []
     if name == "open_path":
         return "done", f"Opened {args.get('path', 'the folder')}", [], []
+    if name == "vscode_open":
+        return "done", f"Opened {args.get('target', 'a file')} in VS Code", [], []
     if name == "find_files":
         paths = [ln for ln in result.splitlines() if re.match(r"^[A-Za-z]:\\", ln)]
         if not paths:

@@ -347,6 +347,13 @@ def known_folder(name: str) -> Path | None:
         return Path.home() / key.capitalize()
 
 
+SKIP_DIRS = {"node_modules", ".git", "__pycache__", ".venv", "venv", "appdata", "$recycle.bin"}
+
+
+def _keep_dirs(dirs: list[str]) -> list[str]:
+    return [d for d in dirs if d.lower() not in SKIP_DIRS and not d.startswith(".")]
+
+
 def _resolve(path: str) -> Path:
     return known_folder(path) or Path(os.path.expandvars(os.path.expanduser(path.strip().strip('"'))))
 
@@ -371,10 +378,9 @@ def find_files(name: str, folder: str = "") -> str:
     roots = [_resolve(folder)] if folder else [p for p in (known_folder(f) for f in
              ("desktop", "documents", "downloads", "pictures", "videos", "music")) if p]
     needle, hits, deadline = name.lower(), [], time.time() + 6
-    skip = {"node_modules", ".git", "__pycache__", ".venv", "venv", "appdata", "$recycle.bin"}
     for root in dict.fromkeys(roots):
         for dirpath, dirs, files in os.walk(root):
-            dirs[:] = [d for d in dirs if d.lower() not in skip and not d.startswith(".")]
+            dirs[:] = _keep_dirs(dirs)
             hits += [os.path.join(dirpath, f) for f in files + dirs if needle in f.lower()]
             if len(hits) >= 15 or time.time() > deadline:
                 break
@@ -429,6 +435,118 @@ def desktop_doc(action: str, name: str, text: str) -> str:
     with path.open("a", encoding="utf-8") as f:
         f.write(("\n" if old and not old.endswith("\n") else "") + text)
     return f"added to {path}"
+
+
+# ==== VS Code =======================================================================
+
+CODE_FILES = {".py", ".pyw", ".js", ".jsx", ".mjs", ".cjs", ".ts", ".tsx", ".vue", ".svelte", ".go", ".rs", ".java",
+              ".kt", ".cs", ".c", ".h", ".cpp", ".hpp", ".php", ".rb", ".swift", ".dart", ".lua", ".ps1"}
+# shortcut: finds definitions that start with a keyword; Java/C# methods ("void run(") need a real parser
+DEFINITION = (r"^[ \t]*(?:(?:export|default|async|public|private|protected|static|final|abstract|pub)\s+)*"
+              r"(?:def|class|function\*?|func(?:\s+\([^)\n]*\))?|fn|interface|type|enum|struct|trait|const|let|var)"
+              r"\s+(%s)\b")
+_project: Path | None = None  # the last project opened, so "now go to parse_args" works
+
+
+def _vscode() -> Path | None:
+    """Code.exe itself, not code.cmd: a batch file would let an & in a path run a command."""
+    on_path = shutil.which("code")
+    folders = [Path(on_path).resolve().parent.parent] if on_path else []
+    folders += [Path(os.environ[var]) / sub for var, sub in (
+        ("LOCALAPPDATA", "Programs/Microsoft VS Code"), ("PROGRAMFILES", "Microsoft VS Code"),
+        ("PROGRAMFILES(X86)", "Microsoft VS Code")) if var in os.environ]
+    return next((f / "Code.exe" for f in folders if (f / "Code.exe").is_file()), None)
+
+
+def _find_project(name: str) -> Path | None:
+    """A folder given by full path, or by name up to 3 levels into Desktop, Documents or home."""
+    path = _resolve(name)
+    if path.is_absolute() and path.is_dir():
+        return path
+
+    def squash(text: str) -> str:
+        return re.sub(r"[\s_-]+", "", text.lower())
+
+    wanted, deadline = squash(re.sub(r" (project|folder|repo)$", "", _normal(name))), time.time() + 4
+    for root in (known_folder("desktop"), known_folder("documents"), Path.home()):
+        for dirpath, dirs, _ in os.walk(root):
+            dirs[:] = _keep_dirs(dirs)
+            hit = next((d for d in dirs if squash(d) == wanted), None)
+            if hit:
+                return Path(dirpath, hit)
+            if len(Path(dirpath).relative_to(root).parts) >= 2:
+                dirs[:] = []
+            if time.time() > deadline:
+                return None
+    return None
+
+
+def _find_in_project(root: Path, target: str) -> tuple[Path, int] | None:
+    """(file, line) of a file called `target`, or of where a function/class `target` is defined."""
+    symbol = re.sub(r"^(the )?(function|class|method|def) |( function| class| method)$|\(.*\)$", "", target.strip())
+    symbol = symbol.split(".")[-1]
+    # spoken names: "run tool" also finds run_tool and runTool
+    find = re.compile(DEFINITION % "_?".join(map(re.escape, symbol.split())), re.M | re.I) if symbol else None
+    loose, deadline = None, time.time() + 6
+    for dirpath, dirs, files in os.walk(root):
+        dirs[:] = _keep_dirs(dirs)
+        for name in files:
+            path = Path(dirpath, name)
+            if name.lower() == target.lower():
+                return path, 0
+            if not find or path.suffix.lower() not in CODE_FILES:
+                continue
+            try:
+                text = path.read_text("utf-8", "ignore") if path.stat().st_size < 1_000_000 else ""
+            except OSError:
+                continue
+            for m in find.finditer(text):
+                hit = path, text.count("\n", 0, m.start(1)) + 1
+                if m.group(1) == symbol:
+                    return hit
+                loose = loose or hit
+        if time.time() > deadline:
+            break
+    return loose
+
+
+@tool("Open VS Code at a project folder, file, file:line, or a function/class by name.",
+      {"target": _str("e.g. 'toby ai', 'core.py:40', 'run_tool'"),
+       "project": _str("Project folder to look in; default: the last one opened")}, ["target"],
+      describe=lambda a: f"opening {a.get('target', '')} in VS Code", risk="read")
+def vscode_open(target: str, project: str = "") -> str:
+    global _project
+    code = _vscode()
+    if not code:
+        raise ToolError("VS Code doesn't seem to be installed")
+    root = _find_project(project) if project else _project
+    if project and not root:
+        raise ToolError(f"couldn't find a project folder called '{project}'")
+    m = re.fullmatch(r"(.+?):(\d+)(?::\d+)?", target.strip().strip('"'))
+    name, line = (m.group(1), int(m.group(2))) if m else (target.strip().strip('"'), 0)
+    path = _resolve(name)
+    if not (path.is_absolute() and path.exists()):
+        path = root / name if root and (root / name).exists() else None
+    if not path and root:
+        found = _find_in_project(root, name)
+        if found:
+            path, line = found[0], line or found[1]
+    if not path and not project:
+        path = _find_project(name)
+    if not path:
+        raise ToolError(f"couldn't find '{name}' in {root}" if root else
+                        f"couldn't find '{name}'; which project folder is it in?")
+    if path.is_dir():
+        _project = path
+        subprocess.Popen([str(code), str(path)])
+        return f"opened {path} in VS Code"
+    if root and path.is_relative_to(root):
+        _project = root
+        where = [str(root)]  # its project's window, not whichever was used last
+    else:
+        where = []
+    subprocess.Popen([str(code), *where, "-g", f"{path}:{line}" if line else str(path)])
+    return f"opened {path}" + (f" at line {line}" if line else "") + " in VS Code"
 
 
 # ==== system ========================================================================

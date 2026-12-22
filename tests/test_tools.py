@@ -223,7 +223,7 @@ def test_confirm_only_raises_the_risk(monkeypatch, floor, confirm, risk):
 def desktop(tmp_path, monkeypatch):
     folder = tmp_path / "Desktop"
     folder.mkdir()
-    monkeypatch.setattr(tools, "known_folder", lambda name: folder)
+    monkeypatch.setattr(tools, "known_folder", lambda name: folder if name in ("desktop", "documents") else None)
     return folder
 
 
@@ -275,3 +275,64 @@ def test_desktop_doc_risk():
     assert tools.risk_of("desktop_doc", {"action": "create"}) == "write"
     assert tools.risk_of("desktop_doc", {"action": "append"}) == "write"
     assert tools.risk_of("desktop_doc", {"action": "replace"}) == "sensitive"
+
+
+# ---- VS Code -----------------------------------------------------------------------
+
+@pytest.fixture
+def project(desktop, monkeypatch):
+    monkeypatch.setattr(tools, "_vscode", lambda: "Code.exe")
+    monkeypatch.setattr(tools, "_project", None)
+    root = desktop / "Toby_AI"
+    (root / "src").mkdir(parents=True)
+    (root / "node_modules").mkdir()
+    (root / "node_modules" / "a.js").write_text("function run_tool() {}")
+    (root / "src" / "core.py").write_text("import x\n\nclass Brain:\n    def run_tool(self):\n        run_tool()\n")
+    (root / "src" / "app.ts").write_text("// parseArgs\nexport async function parseArgs() {}\n")
+    return root
+
+
+@pytest.mark.parametrize("target, file, line", [
+    ("run_tool", "core.py", 4), ("run tool", "core.py", 4), ("Brain.run_tool()", "core.py", 4),
+    ("the class Brain", "core.py", 3), ("parse args", "app.ts", 2), ("core.py:5", "core.py", 5),
+    ("src/core.py:2", "core.py", 2),
+])
+def test_vscode_jumps_to_a_line(pc, project, target, file, line):
+    tools.vscode_open(target, "toby ai")
+    assert pc.popen == [["Code.exe", str(project), "-g", f"{project / 'src' / file}:{line}"]]
+
+
+def test_vscode_opens_a_project_and_remembers_it(pc, project):
+    tools.vscode_open("my toby-ai project")
+    assert pc.popen == [["Code.exe", str(project)]]
+    assert "line 4" in tools.vscode_open("run_tool")
+    tools.vscode_open(str(project / "src" / "app.ts"))
+    assert pc.popen[-1][-2:] == ["-g", str(project / "src" / "app.ts")]
+
+
+def test_vscode_says_what_is_missing(pc, project, monkeypatch):
+    monkeypatch.setattr(tools.Path, "home", lambda: project)
+    with pytest.raises(tools.ToolError, match="which project"):
+        tools.vscode_open("nope")
+    with pytest.raises(tools.ToolError, match="project folder called"):
+        tools.vscode_open("run_tool", "nope")
+    with pytest.raises(tools.ToolError, match="couldn't find 'nope' in"):
+        tools.vscode_open("nope", "toby ai")
+    monkeypatch.setattr(tools, "_vscode", lambda: None)
+    with pytest.raises(tools.ToolError, match="installed"):
+        tools.vscode_open("toby ai")
+    assert pc.popen == []
+
+
+def test_vscode_is_started_without_the_batch_file(tmp_path, monkeypatch):
+    (tmp_path / "bin").mkdir()
+    (tmp_path / "Code.exe").write_text("")
+    monkeypatch.setattr(tools.shutil, "which", lambda name: str(tmp_path / "bin" / "code.cmd"))
+    assert tools._vscode() == tmp_path / "Code.exe"
+
+
+@pytest.mark.parametrize("text", ["open vs code at run_tool", "open toby ai in vs code"])
+def test_vscode_targets_are_not_taken_for_just_opening_the_app(text):
+    from toby import intents
+
+    assert intents.NOT_APPS.search(text) and not intents.NOT_APPS.search("open the thing I write code in")

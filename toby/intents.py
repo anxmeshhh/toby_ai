@@ -56,7 +56,7 @@ APPS = {
     "terminal": "command line, terminal, shell",
 }
 APP_MIN = 0.80  # real model: app requests 0.84+, "open the pod bay doors" 0.75
-NOT_APPS = re.compile(r"\b(folder|file|files|tab|site|website|page|url|link)\b|\.\w{2,4}\b")
+NOT_APPS = re.compile(r"\b(folder|file|files|tab|site|website|page|url|link)\b|\bcode at\b|\bin (vs ?code|visual studio code)\b|\.\w{2,4}\b")
 
 _lock = threading.Lock()
 _table: tuple[np.ndarray, list[tuple]] | None = None

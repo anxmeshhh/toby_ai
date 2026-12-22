@@ -37,6 +37,7 @@ CASES: list[tuple[str, dict, str]] = [
     ("open spotify and tell me my battery", {"open_app": {"name": "spotify"}, "system_status": {}}, "76"),
     ("create a document called ideas on my desktop that says buy a lamp",
      {"desktop_doc": {"action": "create", "name": "ideas", "text": "lamp"}}, ""),
+    ("open vs code at the run_tool function in my toby project", {"vscode_open": {"target": "run_tool"}}, ""),
     ("what's 15% of 240?", {}, "36"),
     ("who made you and what can you do, in one sentence?", {}, ""),
 ]
