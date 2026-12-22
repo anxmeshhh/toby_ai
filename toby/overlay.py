@@ -1073,7 +1073,7 @@ class Overlay:
                 self._status(READY_SUBTITLE)
                 self._set_bug("idle")
             return
-        self._on_reply(task.reply, task.ok)
+        self._on_reply(buddy.finished(task), task.ok)
         self._offer_tip(task)
         self._buddy_break()
 

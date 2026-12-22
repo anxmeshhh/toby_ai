@@ -290,3 +290,28 @@ def test_tips_come_at_the_right_moment(ov, monkeypatch):  # noqa: F811
     ov.runner.tasks[0].status = "running"
     ov._offer_tip(first)
     assert offered == ["search", "voice", "steer"]
+
+
+# ---- tone -------------------------------------------------------------------------------
+
+def test_a_long_task_says_it_is_done_and_uses_your_name_sparingly(bar, monkeypatch):
+    clock = [1000.0]
+    monkeypatch.setattr(buddy.time, "monotonic", lambda: clock[0])
+    now = buddy.time.time()
+    quick = Task(1, "x", reply="Opening Word.", started=now - 2)
+    long = Task(2, "read my mail", reply="Two are urgent.", started=now - 90)
+    broken = Task(3, "x", reply="No internet.", ok=False, started=now - 90)
+    assert buddy.finished(quick) == "Opening Word." and buddy.finished(broken) == "No internet."
+    assert buddy.finished(long) == "That's done, Tester. Two are urgent."
+    assert buddy.finished(long) == "That's done. Two are urgent."
+    clock[0] += buddy.NAME_EVERY
+    assert "Tester" in buddy.finished(long)
+
+
+def test_the_same_suggestion_is_never_made_twice(bar):
+    buddy.notify("Chrome uses 4 GB", "memory")
+    buddy.answer(buddy.current(), never=False)
+    state = json.loads(buddy.STATE_FILE.read_text("utf-8"))
+    buddy.STATE_FILE.write_text(json.dumps({**state, "date": "2000-01-01"}), "utf-8")  # shown days ago
+    assert not buddy.notify("Chrome uses 4 GB", "memory") and buddy.notify("Chrome uses 6 GB", "memory")
+    assert buddy.notify("Ann replied", "mail", asked=True) and buddy.notify("Ann replied", "mail", asked=True)

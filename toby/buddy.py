@@ -5,6 +5,7 @@
     buddy.notify(text, kind) the one way Toby speaks up unasked. Held while you're busy, and
                              shown at the next natural break: you pause, switch apps, a task
                              finishes, or you say goodbye
+    buddy.finished(task)     how Toby tells you a task is done
     buddy.tip(key, text)     teach one trick: at most one a day, each only once ever
 
 Suggestions (asked=False) also cost from a small daily budget, and each has two answers:
@@ -25,6 +26,8 @@ from dataclasses import dataclass
 from . import config, winapi
 
 STATE_FILE = config.HOME / "buddy.json"  # today's count and Not nows; tips given
+LONG_TASK = 60  # seconds; after this you've probably moved on, so say what the answer is about
+NAME_EVERY = 3600  # seconds between two uses of your name
 NUDGE_SECONDS = 60  # an unanswered suggestion makes room for the next one after this long
 TYPING_SECONDS = 4  # no key or mouse for this long counts as a pause
 # Apps you write in. Anywhere else, moving the mouse or scrolling doesn't count as busy.
@@ -57,14 +60,15 @@ _show = None  # the bar's function that puts a Message on screen
 _held: list[Message] = []
 _front = 0  # the front window at the last look, to notice you switching apps
 _nudge: Message | None = None  # the suggestion on screen
+_named = float("-inf")  # when Toby last used your name
 _cfg: dict | None = None  # the bar's settings; None = read them from disk
 
 
 def start(show, cfg: dict | None = None) -> None:
     """The bar is up: from now on show(message) puts one on screen. It must return at once."""
-    global _show, _cfg, _nudge
+    global _show, _cfg, _nudge, _named
     with _lock:
-        _show, _cfg, _nudge = show, cfg, None
+        _show, _cfg, _nudge, _named = show, cfg, None, float("-inf")
         _held.clear()
 
 
@@ -114,11 +118,11 @@ def nudges_today() -> int:
     return _state()["nudges"]
 
 
-def _welcome(kind: str) -> bool:
-    """Whether a suggestion of this kind may still be made today."""
+def _welcome(message: Message) -> bool:
+    """Whether this suggestion may still be made today. The same words are never said twice."""
     cfg, state = _settings(), _state()
-    return (state["nudges"] < cfg.get("nudge_budget", 3) and kind not in cfg.get("nudge_never", [])
-            and kind not in state["quiet"])
+    return (state["nudges"] < cfg.get("nudge_budget", 3) and message.kind not in cfg.get("nudge_never", [])
+            and message.kind not in state["quiet"] and message.text not in state.get("said", []))
 
 
 def current() -> Message | None:
@@ -149,6 +153,7 @@ def _deliver(message: Message) -> None:
     if not message.asked:
         state = _state()
         state["nudges"] += 1
+        state["said"] = (state.get("said", []) + [message.text])[-200:]
         if message.tip:
             state.setdefault("tips", {})[message.tip] = state["date"]
         _save(state)
@@ -179,7 +184,7 @@ def tip(key: str, text: str) -> bool:
 def _speak(message: Message, urgent: bool = False) -> bool:
     asked, kind = message.asked, message.kind
     with _lock:
-        if not asked and not _welcome(kind):
+        if not asked and not _welcome(message):
             return False
         if _show and (urgent or not is_busy()) and (asked or not current()):  # one suggestion at a time
             _deliver(message)
@@ -203,7 +208,7 @@ def pump(natural_break: bool = False) -> None:
         switched, _front = bool(_front and now != _front), now
         if _do_not_disturb() if natural_break or switched else is_busy():
             return
-        _held[:] = [m for m in _held if m.asked or _welcome(m.kind)]  # the budget may be spent by now
+        _held[:] = [m for m in _held if m.asked or _welcome(m)]  # the budget may be spent by now
         suggestion = None if current() else next((m for m in _held if not m.asked), None)
         for message in [m for m in _held if m.asked] + ([suggestion] if suggestion else []):
             _held.remove(message)
@@ -217,3 +222,22 @@ def goodbye() -> list[str]:
         texts = [] if sharing_screen() else [m.text for m in _held if m.asked]
         _held.clear()
         return texts
+
+
+# ---- Toby's tone --------------------------------------------------------------------------
+
+def name() -> str:
+    """", Sam" to end a phrase with, or "" if Toby used your name in the last hour."""
+    global _named
+    who = config.user_name(_settings())
+    if not who or time.monotonic() - _named < NAME_EVERY:
+        return ""
+    _named = time.monotonic()
+    return f", {who}"
+
+
+def finished(task) -> str:
+    """A finished task's answer. After a long one, Toby first says that it's done."""
+    if not task.ok or time.time() - task.started < LONG_TASK:
+        return task.reply
+    return f"That's done{name()}. {task.reply}"
