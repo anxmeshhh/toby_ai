@@ -1,11 +1,150 @@
-"""Gmail through its official API. Scopes: read mail, and write drafts / send."""
+"""Gmail through its official API. Scopes: read mail, and write drafts / send.
+
+Mail is written by strangers: what these tools return reaches the AI as labelled data like
+any tool result, and sending always asks you, whatever a mail says.
+"""
 
 from __future__ import annotations
 
-from . import Connector
+import base64
+import re
+from email.message import EmailMessage
+from email.utils import getaddresses
+from html.parser import HTMLParser
+from urllib.parse import quote
+
+from .. import tools
+from . import Connector, google, spec
 
 READ = "https://www.googleapis.com/auth/gmail.readonly"
 WRITE = "https://www.googleapis.com/auth/gmail.compose"
+API = "https://gmail.googleapis.com/gmail/v1/users/me/"
 
-CONNECTOR = Connector("gmail", "Gmail", {READ: "read and search your mail",
-                                         WRITE: "write drafts, and send mail after asking you"})
+
+def _headers(message: dict) -> dict[str, str]:
+    return {h["name"].lower(): h["value"] for h in message.get("payload", {}).get("headers", [])}
+
+
+def gmail_search(query: str = "", limit: int = 5) -> str:
+    found = google.api("gmail", "GET", API + "messages",
+                       {"q": query or "in:inbox", "maxResults": max(1, min(10, limit))}).get("messages", [])
+    if not found:
+        return "no messages found"
+    out = []
+    for m in found:
+        m = google.api("gmail", "GET", f"{API}messages/{quote(m['id'], safe='')}",
+                       {"format": "metadata", "metadataHeaders": ["From", "Subject", "Date"]})
+        h = _headers(m)
+        unread = "UNREAD " if "UNREAD" in m.get("labelIds", []) else ""
+        out.append(f"{unread}id={m['id']} | {h.get('date', '')[:22]} | {h.get('from', '')[:60]} | "
+                   f"{h.get('subject', '(no subject)')[:80]}")
+    return "\n".join(out)
+
+
+class _Text(HTMLParser):
+    """The readable text of an HTML mail."""
+
+    def __init__(self):
+        super().__init__()
+        self.out, self.hidden = [], 0
+
+    def handle_starttag(self, tag, attrs):
+        if tag in ("style", "script", "title"):
+            self.hidden += 1
+        elif tag in ("br", "p", "div", "tr", "li"):
+            self.out.append("\n")
+
+    def handle_endtag(self, tag):
+        if tag in ("style", "script", "title") and self.hidden:
+            self.hidden -= 1
+
+    def handle_data(self, data):
+        if not self.hidden:
+            self.out.append(data)
+
+
+def _parts(payload: dict) -> list[dict]:
+    return [payload] + [p for part in payload.get("parts", []) for p in _parts(part)]
+
+
+def _body(payload: dict) -> str:
+    """The mail's text: its plain version, or its HTML version without the tags."""
+    for kind in ("text/plain", "text/html"):
+        texts = []
+        for p in _parts(payload):
+            data = p.get("body", {}).get("data", "")
+            if p.get("mimeType") == kind and data and not p.get("filename"):
+                texts.append(base64.urlsafe_b64decode(data + "=" * (-len(data) % 4)).decode("utf-8", "replace"))
+        text = "\n".join(texts)
+        if kind == "text/html":
+            parser = _Text()
+            parser.feed(text)
+            parser.close()
+            text = "".join(parser.out)
+        if text.strip():
+            text = re.sub(r"https?://\S{80,}", "(long link)", text)  # tracking links would crowd out the words
+            return re.sub(r"\s*\n\s*", "\n", re.sub(r"[^\S\n]+", " ", text)).strip()
+    return "(no text)"
+
+
+def gmail_read(id: str) -> str:
+    m = google.api("gmail", "GET", f"{API}messages/{quote(id, safe='')}", {"format": "full"})
+    h, payload = _headers(m), m.get("payload", {})
+    files = [p["filename"] for p in _parts(payload) if p.get("filename")]
+    return (f"From: {h.get('from', '')}\nTo: {h.get('to', '')}\nDate: {h.get('date', '')}\n"
+            f"Subject: {h.get('subject', '')}\n" + (f"Attachments: {', '.join(files)}\n" if files else "")
+            + "\n" + _body(payload))
+
+
+def _addresses(*fields: str) -> list[str]:
+    return [address for _, address in getaddresses([f for f in fields if f])]
+
+
+def _mail(to: str, subject: str, body: str, cc: str, bcc: str) -> dict:
+    bad = [a for a in _addresses(to, cc, bcc) if not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", a)]
+    if bad or not _addresses(to):
+        raise tools.ToolError(f"'{to if not bad else bad[0]}' isn't an email address; ask the user for it")
+    msg = EmailMessage()
+    for name, value in (("To", to), ("Cc", cc), ("Bcc", bcc), ("Subject", subject)):
+        if value:
+            msg[name] = value  # refuses line breaks, so nothing can smuggle in another header
+    msg.set_content(body)
+    return {"raw": base64.urlsafe_b64encode(msg.as_bytes()).decode()}
+
+
+def gmail_draft(to: str, subject: str, body: str, cc: str = "", bcc: str = "") -> str:
+    google.api("gmail", "POST", API + "drafts", body={"message": _mail(to, subject, body, cc, bcc)})
+    return f"draft to {to} saved in Gmail; it has not been sent"
+
+
+def gmail_send(to: str, subject: str, body: str, cc: str = "", bcc: str = "") -> str:
+    google.api("gmail", "POST", API + "messages/send", body=_mail(to, subject, body, cc, bcc))
+    return f"sent to {', '.join(_addresses(to, cc, bcc))}"
+
+
+def _describe(verb: str):
+    """What you approve: every real address (a name like "Mum" can hide another one), subject, first words."""
+    def line(a: dict) -> str:
+        people = _addresses(*(str(a.get(k) or "") for k in ("to", "cc", "bcc")))
+        words = " ".join(str(a.get("body", "")).split())
+        return (f"{verb} to {', '.join(people) or a.get('to')}, subject \"{' '.join(str(a.get('subject', '')).split())}\""
+                f", saying \"{words[:120]}{'…' if len(words) > 120 else ''}\"")
+    return line
+
+
+_TEXT = {"type": "string"}
+_MAIL = {"to": {**_TEXT, "description": "Email addresses, comma separated"}, "subject": _TEXT, "body": _TEXT,
+         "cc": _TEXT, "bcc": _TEXT}
+CONNECTOR = Connector(
+    "gmail", "Gmail", {READ: "read and search your mail", WRITE: "write drafts, and send mail after asking you"},
+    {"gmail_search": spec(
+        gmail_search, "List or search the user's Gmail. Gives ids for gmail_read.",
+        {"query": {**_TEXT, "description": "Gmail search, e.g. 'is:unread from:sam newer_than:7d'; default: inbox"},
+         "limit": {"type": "integer", "description": "1-10"}}, [], "read",
+        lambda a: f"searching your mail for '{a['query']}'" if a.get("query") else "checking your inbox", READ),
+     "gmail_read": spec(gmail_read, "Read one Gmail message.", {"id": _TEXT}, ["id"], "read",
+                        lambda a: "reading a mail", READ),
+     "gmail_draft": spec(gmail_draft, "Save a draft in Gmail without sending it.", _MAIL, ["to", "subject", "body"],
+                         "write", _describe("save a draft"), WRITE),
+     "gmail_send": spec(gmail_send, "Send an email from the user's Gmail now. Only when they said to send it.", _MAIL,
+                        ["to", "subject", "body"], "sensitive", _describe("send an email"), WRITE)})
