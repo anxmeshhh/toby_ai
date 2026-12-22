@@ -45,8 +45,8 @@ def k(n: float) -> str:
     return f"{n / 1e6:.2f}M" if n >= 1e6 else f"{n / 1e3:.1f}K" if n >= 1e3 else f"{n:.0f}"
 
 
-def describe(name: str) -> str:
-    return tools.TOOLS[name]["schema"]["function"]["description"]
+def describe(spec: dict) -> str:
+    return spec["schema"]["function"]["description"]
 
 
 def risk(tool: str) -> tuple[str, str]:
@@ -106,7 +106,7 @@ def static_skills(h, C) -> None:
 def asks_first(name: str, cfg: dict) -> bool:
     """Whether this skill asks first, always or for some of its actions."""
     mode = tools.permission(name, cfg)
-    return mode == "ask" or (mode == "auto" and bool(tools.TOOLS[name]["confirm"]))
+    return mode == "ask" or (mode == "auto" and bool(tools.TOOLS.get(name, {}).get("confirm")))
 
 
 def live_skills(h, t) -> None:
@@ -118,8 +118,9 @@ def live_skills(h, t) -> None:
     for (name, _args, result), when in zip(results, times):
         used[name] = used.get(name, 0) + 1
         last[name] = (when, str(result))
-    names = list(tools.TOOLS)
-    sel = h.sel_skill if h.sel_skill in tools.TOOLS else names[0]
+    table = dict(tools.TOOLS)  # a copy: connecting an account changes it on another thread
+    names = list(table)
+    sel = h.sel_skill if h.sel_skill in table else names[0]
 
     x1, y1, x2, y2 = B["list"]
     asks = [n for n in names if asks_first(n, h.cfg)]
@@ -140,21 +141,21 @@ def live_skills(h, t) -> None:
                          (f"USED {used[name]}×", H.ACCENT) if used.get(name) else ("READY", H.DIM))
         h._text(x2 - 18, y + 9, H.spaced(status), 7, color, "ne", font=h.font, tag=("live", tag))
         if row >= 48:
-            h._text(x1 + 18, y + 28, h.fit(describe(name), 8, x2 - x1 - 36), 8, H.DIM, tag=("live", tag))
+            h._text(x1 + 18, y + 28, h.fit(describe(table[name]), 8, x2 - x1 - 36), 8, H.DIM, tag=("live", tag))
         h._bind_once(tag, lambda n=name: setattr(h, "sel_skill", n))
         y += row
     h._text(x1 + 18, y2 - 16, H.spaced(f"{len(used)} USED  ·  {len(asks)} ASK FIRST  ·  {len(names) - len(used)} "
                                        "IDLE"), 7, H.DIM, "sw", font=h.font)
 
     x1, y1, x2, y2 = B["detail"]
-    spec = tools.TOOLS[sel]
+    spec = table[sel]
     h._badge(B["detail"], sel.replace("_", " ").upper(), H.ACCENT)
     big = h._text(x1 + 18, y1 + 44, h.scramble("skill", sel.replace("_", " ").upper()), 19, H.TITLE, font=h.font)
     status = "OFF" if tools.permission(sel, h.cfg) == "off" else "ASKS FIRST" if asks_first(sel, h.cfg) else "IN USE" if sel in used else "READY"
     h._text(h.c.bbox(big)[2] + 12, y1 + 66, H.spaced(status), 7, H.ACCENT, font=h.font)
     h.c.create_line(x1 + 18, y1 + 92, x2 - 18, y1 + 92, fill=H.LINE, tags="live")
     h._text(x1 + 18, y1 + 102, H.spaced("WHAT IT DOES"), 7, H.DIM, font=h.font)
-    bottom = lines(h, x1 + 18, y1 + 120, describe(sel), 11, H.TEXT, x2 - x1 - 36)
+    bottom = lines(h, x1 + 18, y1 + 120, describe(spec), 11, H.TEXT, x2 - x1 - 36)
     params = spec["schema"]["function"]["parameters"]["properties"]
     stats = [("CALLS", str(used.get(sel, 0))),
              ("LAST USED", H.ago(time.time() - last[sel][0]) + " ago" if sel in last else "never"),
@@ -314,7 +315,8 @@ def toggle(h, x, y, label, on, action, color) -> None:
 def _permissions(h, box) -> None:
     x1, y1, x2, y2 = box
     cfg = h.cfg
-    off = sum(tools.permission(n, cfg) == "off" for n in tools.TOOLS)
+    names = list(tools.TOOLS)  # a copy: connecting an account changes it on another thread
+    off = sum(tools.permission(n, cfg) == "off" for n in names)
     h._badge(box, f"{off} OFF" if off else "YOU DECIDE", H.RED if off else H.ACCENT)
 
     def pick(name, mode):
@@ -328,12 +330,12 @@ def _permissions(h, box) -> None:
     recent = [d for d in (h.ov.decisions if h.ov else config.decisions()) if "answered" in d][-3:][::-1]
     foot = y2 - 122
     # shortcut: rows shrink to fit, readable up to ~45 skills on a 1080p screen; add scrolling past that
-    row = min(34, (foot - y1 - 46) / (len(tools.TOOLS) + len(tools.RISKS)))
+    row = min(34, (foot - y1 - 46) / (len(names) + len(tools.RISKS)))
     y = y1 + 46 + row / 2
     for level, title in zip(tools.RISKS, ("LOOKS THINGS UP, HARMLESS", "CHANGES THINGS", "SENSITIVE, NEVER AUTO")):
         h._text(x1 + 18, y, H.spaced(title), 7, H.ACCENT, "w", font=h.font)
         y += row
-        for name in (n for n in tools.TOOLS if tools.skill_risk(n) == level):
+        for name in (n for n in names if tools.skill_risk(n) == level):
             now = tools.permission(name, cfg)
             h._text(x1 + 18, y, h.fit(name.replace("_", " ").capitalize(), 10, x2 - x1 - 206), 10,
                     H.DIM if now == "off" else H.TEXT, "w")
@@ -353,6 +355,9 @@ def _permissions(h, box) -> None:
         h._text(x1 + 36, foot + 24 + i * 17, h.fit(question_text(d), 9, x2 - x1 - 100), 9, H.TEXT)
         h._text(x2 - 18, foot + 24 + i * 17, H.ago(time.time() - d["answered"]), 8, H.DIM, "ne", font=h.mono)
     button(h, x2 - 18, y2 - 22, "RESET TO SAFE DEFAULTS", reset, primary=False, width=210)
+    h._text(x1 + 18, y2 - 22, H.spaced("CONNECTIONS") + "  ›", 7, H.ACCENT, "w", font=h.font,
+            tag=("live", "to_connections"))
+    h._bind_once("to_connections", lambda: h.set_page("connections"))
 
 
 def live_approvals(h, t) -> None:
@@ -774,7 +779,7 @@ def live_usage(h, t) -> None:
 
 PROMISES = ["You sign in on Google's own page, in your browser. I never see your password.",
             "The sign-in is kept in Windows Credential Manager. The AI only sees results, never the keys.",
-            "Reading runs on its own. Adding something asks you first. Sending mail always asks you first.",
+            "Reading runs on its own. Adding something asks first, unless you pick Auto in Permissions. Sending always asks.",
             "Writing a mail or an event for you to send yourself works without connecting anything."]
 
 

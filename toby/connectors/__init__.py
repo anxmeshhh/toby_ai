@@ -65,10 +65,12 @@ def tools() -> dict[str, dict]:
 
 
 def refresh() -> None:
-    """Match Toby's tools to what is connected now. Swaps the whole table in one step,
-    because tasks on other threads may be reading it."""
-    ours = {n for c in every() for n in c.tools}
-    _host.TOOLS = {**{n: s for n, s in _host.TOOLS.items() if n not in ours}, **tools()}
+    """Match Toby's tools to what is connected now. Changes the table in place, on whichever
+    thread connected, so anything that loops over TOOLS must loop over a copy."""
+    now = tools()
+    for name in {n for c in every() for n in c.tools} - now.keys():
+        _host.TOOLS.pop(name, None)
+    _host.TOOLS.update(now)
 
 
 def connect(name: str) -> str:

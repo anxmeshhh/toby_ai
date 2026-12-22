@@ -92,7 +92,9 @@ def asks(risk: str, cfg: dict) -> bool:
 
 def skill_risk(name: str) -> str:
     """The risk a skill is listed under. Power counts as sensitive: only locking is harmless."""
-    return "sensitive" if name == "power" else TOOLS[name]["risk"]
+    if name == "power":
+        return "sensitive"
+    return TOOLS.get(name, {}).get("risk", "sensitive")  # gone: its account was just disconnected
 
 
 def _chosen(name: str, cfg: dict) -> str | None:
@@ -130,7 +132,7 @@ def needs_ok(name: str, args: dict, cfg: dict) -> bool:
 
 def schemas(cfg: dict) -> list[dict]:
     """What the AI is offered: every skill that isn't turned off."""
-    return [t["schema"] for name, t in TOOLS.items() if permission(name, cfg) != "off"]
+    return [t["schema"] for name, t in list(TOOLS.items()) if permission(name, cfg) != "off"]
 
 
 def check_args(name: str, args: dict) -> tuple[dict, list[str]]:

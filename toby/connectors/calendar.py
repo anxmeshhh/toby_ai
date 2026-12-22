@@ -103,7 +103,7 @@ def _describe_add(a: dict) -> str:
 _TEXT = {"type": "string"}
 _DAY = {**_TEXT, "description": "YYYY-MM-DD; default today"}
 CONNECTOR = Connector(
-    "calendar", "Google Calendar", {EVENTS: "see your events, and add new ones after asking you"},
+    "calendar", "Google Calendar", {EVENTS: "see your events, and add new ones"},
     {"calendar_agenda": spec(calendar_agenda, "The user's Google Calendar events for a day or several.",
                              {"day": _DAY, "days": {"type": "integer"}}, [], "read",
                              lambda a: "checking your calendar", EVENTS),

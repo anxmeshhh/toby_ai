@@ -121,6 +121,16 @@ def test_bad_addresses_and_smuggled_headers_send_nothing(http, assistant, args):
 
 
 def test_risk_levels(http):
-    got = {n: (tools.TOOLS[n]["risk"], tools.TOOLS[n]["confirm"]) for n in gmail.CONNECTOR.tools}
-    assert got == {"gmail_search": ("read", False), "gmail_read": ("read", False),
-                   "gmail_draft": ("write", True), "gmail_send": ("sensitive", True)}
+    got = {n: tools.risk_of(n, {}) for n in gmail.CONNECTOR.tools}
+    assert got == {"gmail_search": "read", "gmail_read": "read", "gmail_draft": "write", "gmail_send": "sensitive"}
+
+
+def test_auto_works_for_drafts_but_never_for_sending(http, assistant, events):
+    args = {"to": "a@b.com", "subject": "x", "body": "y"}
+    tools.set_permission("gmail_draft", "auto", assistant.cfg)
+    assert "saved" in assistant.run_tool("gmail_draft", args) and "confirm" not in events.kinds()
+    with pytest.raises(ValueError, match="sensitive"):
+        tools.set_permission("gmail_send", "auto", assistant.cfg)
+    assistant.cfg.update(write_actions="auto", permissions={"gmail_send": "auto"})  # even in an edited settings file
+    assistant.run_tool("gmail_send", args)
+    assert "confirm" in events.kinds()

@@ -808,6 +808,27 @@ def test_ask_panel_queue_lanes(hud_ov, monkeypatch):
     assert wait_until(hud_ov, lambda: not hud_ov.busy)
 
 
+def test_permissions_panel_lists_accounts_and_links_to_connections(hud_ov, vault):
+    import json
+
+    from toby import connectors
+    from toby.connectors import calendar, gmail
+
+    for c in (gmail.CONNECTOR, calendar.CONNECTOR):
+        vault["toby", c.name] = json.dumps({"refresh_token": "r", "scopes": list(c.scopes)})
+    connectors.refresh()
+    h = hud_ov.hud
+    h.set_page("approvals")
+    h._frame()
+    assert "Gmail send" in [h.c.itemcget(i, "text") for i in h.c.find_all() if h.c.type(i) == "text"]
+    assert not h.c.find_withtag("perm_gmail_send_auto") and h.c.find_withtag("perm_calendar_add_auto")
+    link, reset = h.c.bbox("to_connections"), h.c.bbox(next(t for t in h.bound if t.startswith("btn_RESET")))
+    assert link[2] < reset[0]  # they don't overlap
+    assert h.c.tag_bind("to_connections")
+    h.set_page("skills")
+    h._frame()
+
+
 def test_permissions_panel_changes_the_settings(hud_ov, monkeypatch):
     from toby import config, tools
 

@@ -83,7 +83,7 @@ Try asking Toby: *"any unread mail from this week?"* or *"when am I free tomorro
 |---|---|
 | View your email messages and settings | search and read mail |
 | Manage drafts and send emails | write drafts, and send after you press Allow |
-| See, create, change and delete events on calendars you own | show your day, find free time, add events after you press Allow |
+| See, create, change and delete events on calendars you own | show your day, find free time, add events (asks first, unless you set it to Auto) |
 
 Google bundles some of these together. Toby has no way to delete mail, or to change or delete
 events, even where Google's wording allows it.

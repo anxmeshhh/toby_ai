@@ -153,6 +153,42 @@ def sign_in(vault, name="gmail"):
     vault["toby", name] = json.dumps({"refresh_token": f"refresh-{name}", "scopes": [READ]})
 
 
+def test_a_table_held_from_before_sees_new_tools(vault):
+    held = tools.TOOLS
+    sign_in(vault)
+    connectors.refresh()
+    assert "gmail_search" in held and "gmail_send" not in held  # only reading was allowed
+    vault.clear()
+    connectors.refresh()
+    assert "gmail_search" not in held and held is tools.TOOLS
+
+
+def test_connecting_while_toby_reads_its_tools_breaks_nothing(vault, cfg):
+    import sys
+
+    saved = json.dumps({"refresh_token": "r", "scopes": list(gmail.CONNECTOR.scopes)})
+    stop = threading.Event()
+
+    def flip():
+        while not stop.is_set():
+            vault["toby", "gmail"] = saved
+            connectors.refresh()
+            vault.pop(("toby", "gmail"))
+            connectors.refresh()
+
+    pace = sys.getswitchinterval()
+    sys.setswitchinterval(1e-6)  # switch threads as often as possible
+    worker = threading.Thread(target=flip, daemon=True)
+    worker.start()
+    try:
+        for _ in range(1500):
+            assert tools.schemas(cfg)
+    finally:
+        stop.set()
+        worker.join(5)
+        sys.setswitchinterval(pace)
+
+
 def test_access_token_is_reused_then_renewed(fake_google, vault, monkeypatch):
     sign_in(vault)
     first = google.access_token("gmail")
