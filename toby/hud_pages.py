@@ -406,8 +406,8 @@ def static_tasks(h, C) -> None:
 def live_tasks(h, t) -> None:
     ov, B, now = h.ov, h.pbox, time.time()
     all_tasks = list(ov.runner.tasks) if ov else []
-    groups = [("QUEUED", [x for x in all_tasks if x.status == "queued"]),
-              ("RUNNING", [x for x in all_tasks if x.status == "running"]),
+    groups = [("QUEUED", [x for x in all_tasks if x.status in ("queued", "paused") and not x.holds_slot]),
+              ("RUNNING", [x for x in all_tasks if x.status in ("running", "paused") and x.holds_slot]),
               ("NEEDS YOU", [x for x in all_tasks if x.status == "waiting"]),
               ("DONE", [x for x in reversed(all_tasks) if not x.active])]
     x1, y1, x2, y2 = B["command"]

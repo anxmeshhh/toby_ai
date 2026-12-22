@@ -13,8 +13,15 @@ HUD's task cards and mini mode show. Code running inside a task can ask
 `tasks.current()` which task it belongs to (a thread-local), so tool calls and
 Allow/Deny prompts get filed under the right task.
 
-Cancelling can't interrupt an AI request already in flight, but the task's next tool
-call is refused and its answer is dropped.
+Steering a task while it runs (v2). Every task has an inbox that it reads at each
+checkpoint, which is the moment before it runs its next tool:
+
+    cancel     the next tool call is refused and the answer is dropped
+    pause      the task waits at its next checkpoint until resumed (it keeps its slot)
+    redirect   "don't answer them": the next tool is skipped and the AI gets your note
+    priority   higher-priority tasks leave the queue first
+
+An AI request already in flight can't be interrupted; steering takes effect at the next step.
 """
 
 from __future__ import annotations
@@ -32,7 +39,7 @@ KEEP = 30  # finished tasks kept for the task list
 _local = threading.local()
 
 STATUS_WORDS = {"queued": "Waiting its turn", "running": "Working", "waiting": "Needs your OK",
-                "done": "Done", "failed": "Didn't work", "cancelled": "Cancelled"}
+                "paused": "Paused", "done": "Done", "failed": "Didn't work", "cancelled": "Cancelled"}
 
 
 def current() -> Task | None:
@@ -45,7 +52,7 @@ class Task:
     id: int
     text: str
     spoken: bool = False
-    status: str = "queued"  # queued, running, waiting, done, failed, cancelled
+    status: str = "queued"  # queued, running, waiting, paused, done, failed, cancelled
     steps: list[list] = field(default_factory=list)  # [description, ok: True/False/None while running]
     reply: str = ""
     ok: bool = True
@@ -53,10 +60,38 @@ class Task:
     finished: float = 0.0
     cancelled: threading.Event = field(default_factory=threading.Event)
     asking: tuple[str, dict] | None = None  # the tool waiting for your OK, for the HUD
+    priority: int = 0  # higher leaves the queue first
+    parent: int | None = None  # the task this one was split from
+    started: float = 0.0
+    retries: int = 0  # tool calls repeated after a network error
+    inbox: list[str] = field(default_factory=list)  # redirect notes, read at the next checkpoint
+    resume: threading.Event = field(default_factory=threading.Event)  # cleared while paused
+
+    def __post_init__(self):
+        self.resume.set()
 
     @property
     def active(self) -> bool:
-        return self.status in ("queued", "running", "waiting")
+        return self.status in ("queued", "running", "waiting", "paused")
+
+    @property
+    def holds_slot(self) -> bool:
+        """Started and not finished: running, waiting for an OK, or paused mid-way."""
+        return self.status in ("running", "waiting") or (self.status == "paused" and bool(self.started))
+
+    def checkpoint(self) -> str | None:
+        """Called by the worker before each step: waits while paused and returns any
+        redirect notes, joined, or None. Cancelling also ends a pause."""
+        if not self.resume.is_set():
+            self.status = "paused"
+            while not self.resume.wait(0.1) and not self.cancelled.is_set():
+                pass
+            if self.status == "paused":
+                self.status = "running"
+        if self.inbox:
+            notes, self.inbox[:] = "; ".join(self.inbox), []
+            return notes
+        return None
 
     @property
     def last_step(self) -> str:
@@ -73,8 +108,8 @@ class Runner:
         self.lock = threading.Lock()
         self.ids = itertools.count(1)
 
-    def submit(self, text: str, spoken: bool = False) -> Task:
-        task = Task(next(self.ids), text, spoken)
+    def submit(self, text: str, spoken: bool = False, priority: int = 0, parent: int | None = None) -> Task:
+        task = Task(next(self.ids), text, spoken, priority=priority, parent=parent)
         with self.lock:
             self.tasks.append(task)
             done = [t for t in self.tasks if not t.active]
@@ -86,20 +121,60 @@ class Runner:
     def active(self) -> list[Task]:
         return [t for t in self.tasks if t.active]
 
-    def cancel(self, task_id: int) -> None:
-        for t in self.tasks:
-            if t.id == task_id and t.active:
-                t.cancelled.set()
-                if t.status == "queued":  # never started: finished right away
-                    t.status, t.finished = "cancelled", time.time()
-                    self.on_done(t)
+    def get(self, task_id: int) -> Task | None:
+        return next((t for t in self.tasks if t.id == task_id), None)
+
+    def cancel(self, task_id: int) -> bool:
+        t = self.get(task_id)
+        if not (t and t.active):
+            return False
+        t.cancelled.set()
+        t.resume.set()
+        if not t.started:  # never started: finished right away
+            t.status, t.finished = "cancelled", time.time()
+            self.on_done(t)
+        return True
+
+    def pause(self, task_id: int) -> bool:
+        t = self.get(task_id)
+        if not (t and t.active and t.status != "paused"):
+            return False
+        t.resume.clear()
+        if not t.started:
+            t.status = "paused"  # stays out of the queue until resumed
+        return True
+
+    def resume(self, task_id: int) -> bool:
+        t = self.get(task_id)
+        if not (t and t.active and (t.status == "paused" or not t.resume.is_set())):
+            return False
+        t.resume.set()
+        if not t.started:
+            t.status = "queued"
+            self._pump()
+        return True
+
+    def redirect(self, task_id: int, note: str) -> bool:
+        t = self.get(task_id)
+        if not (t and t.active):
+            return False
+        t.inbox.append(note)
+        return True
+
+    def prioritise(self, task_id: int, priority: int) -> bool:
+        t = self.get(task_id)
+        if not (t and t.active):
+            return False
+        t.priority = priority
+        return True
 
     def _pump(self) -> None:
         with self.lock:
-            free = MAX_PARALLEL - sum(t.status in ("running", "waiting") for t in self.tasks)
-            starting = [t for t in self.tasks if t.status == "queued"][:max(0, free)]
+            free = MAX_PARALLEL - sum(t.holds_slot for t in self.tasks)
+            queue = sorted((t for t in self.tasks if t.status == "queued"), key=lambda t: (-t.priority, t.id))
+            starting = queue[:max(0, free)]
             for t in starting:
-                t.status = "running"
+                t.status, t.started = "running", time.time()
         for t in starting:
             threading.Thread(target=self._run, args=(t,), daemon=True, name=f"toby-task-{t.id}").start()
 
