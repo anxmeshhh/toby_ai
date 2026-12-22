@@ -534,10 +534,10 @@ def test_hud_approve_and_deny_buttons(hud_ov):
     def ask(name):
         answers[name] = hud_ov.confirm(f"Toby wants to: {name}. Allow?")
 
-    first = threading.Thread(target=ask, args=("shut down",))
+    first = threading.Thread(target=ask, args=("shut down",), daemon=True)
     first.start()
     assert wait_until(hud_ov, lambda: hud_ov.pending_confirm)
-    second = threading.Thread(target=ask, args=("empty the bin",))
+    second = threading.Thread(target=ask, args=("empty the bin",), daemon=True)
     second.start()
     assert wait_until(hud_ov, lambda: len(hud_ov.confirm_waiting) == 2)
     h = hud_ov.hud
@@ -645,7 +645,7 @@ def test_approvals_page_queues_and_records_decisions(hud_ov, monkeypatch):
     task.asking = ("run_command", {"command": "Remove-Item junk"})
     monkeypatch.setattr(core.tasks, "current", lambda: task)
     box = {}
-    worker = threading.Thread(target=lambda: box.setdefault("ok", hud_ov.confirm("Toby wants to: run X. Allow?")))
+    worker = threading.Thread(target=lambda: box.setdefault("ok", hud_ov.confirm("Toby wants to: run X. Allow?")), daemon=True)
     worker.start()
     assert wait_until(hud_ov, lambda: hud_ov.pending_confirm)
     h = hud_ov.hud
