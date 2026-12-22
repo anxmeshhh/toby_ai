@@ -9,6 +9,7 @@
     SCHEDULE   timers, today on a 24-hour timeline, the session log
     USAGE      tokens today / 7 days / month / pace, daily tokens by model, limits,
                per-model table, the monthly budget
+    CONNECTIONS  your accounts: connected or not, what Toby may do there, Connect / Disconnect
 
 Each page has `static_<page>(h, box)` (panels, drawn once) and `live_<page>(h, t)`
 (everything that changes, drawn every frame). `h` is the Hud; colors are read from
@@ -20,6 +21,7 @@ from __future__ import annotations
 import calendar
 import datetime as dt
 import json
+import threading
 import time
 
 from . import config, semantic, tools
@@ -768,7 +770,80 @@ def live_usage(h, t) -> None:
           x2 - x1 - 36)
 
 
+# ------------------------------------------------------------------ connections -------
+
+PROMISES = ["You sign in on Google's own page, in your browser. I never see your password.",
+            "The sign-in is kept in Windows Credential Manager. The AI only sees results, never the keys.",
+            "Reading runs on its own. Adding something asks you first. Sending mail always asks you first.",
+            "Writing a mail or an event for you to send yourself works without connecting anything."]
+
+
+def static_connections(h, C) -> None:
+    from . import connectors
+
+    connectors.refresh()  # also picks up `toby connect` from a terminal
+    h.accounts = [(c, connectors.granted(c.name)) for c in connectors.every()]
+    x1, y1, x2, y2 = C
+    g = int(h.size[0] * 0.012)
+    mid = y1 + int((y2 - y1) * 0.6)
+    h.pbox = {"safety": (x1, mid + g, x2, y2)}
+    for (c, _), (a, b) in zip(h.accounts, cols(x1, x2, (1 / len(h.accounts),) * len(h.accounts), g)):
+        h.pbox[c.name] = (a, y1, b, mid)
+        h._panel(h.pbox[c.name], c.label.upper())
+    h._panel(h.pbox["safety"], "HOW THIS STAYS SAFE")
+
+
+def change_connection(h, name: str, on: bool) -> None:
+    """Connect or disconnect on a worker thread, which only sets plain values: the next frame draws them."""
+    from . import connectors
+    from .connectors import google
+
+    if h.connecting:
+        return
+    h.connecting = name
+    h.connect_note = "Answer on the page that opened in your browser." if on else "Disconnecting…"
+
+    def work():
+        try:
+            note = connectors.connect(name) if on else connectors.disconnect(name)
+        except Exception as exc:  # shown on the page; the button must come back whatever happened
+            note = f"That didn't work: {exc}."
+        h.accounts = [(c, connectors.granted(c.name)) for c in connectors.every()]
+        h.connect_note, h.connecting = note, ""
+        if on and h.ov:
+            h.ov.notify(note)  # you're in the browser by now, not on this page
+
+    threading.Thread(target=work, daemon=True).start()
+    if on and google.client_id():
+        h.step_aside()
+
+
+def live_connections(h, t) -> None:
+    for c, allowed in h.accounts:
+        box = x1, y1, x2, y2 = h.pbox[c.name]
+        busy = h.connecting == c.name
+        h._badge(box, "WAITING FOR YOU" if busy else "CONNECTED" if allowed else "NOT CONNECTED",
+                 H.AMBER if busy else H.ACCENT if allowed else H.DIM)
+        h._text(x1 + 18, y1 + 56, H.spaced("WHAT I MAY DO HERE" if allowed else "WHAT I WOULD ASK FOR"), 7, H.DIM,
+                font=h.font)
+        y = y1 + 80
+        for scope, words in c.scopes.items():
+            on = scope in allowed
+            h.c.create_rectangle(x1 + 18, y + 6, x1 + 26, y + 14, outline=H.ACCENT if on else H.DIM,
+                                 fill=H.ACCENT if on else "", tags="live")
+            y = lines(h, x1 + 38, y, words[:1].upper() + words[1:], 12, H.TEXT if on else H.DIM, x2 - x1 - 56) + 10
+        if not h.connecting:
+            button(h, x2 - 18, y2 - 30, "DISCONNECT" if allowed else "CONNECT",
+                   lambda n=c.name, on=not allowed: change_connection(h, n, on), primary=not allowed, width=130)
+    x1, y1, x2, y2 = h.pbox["safety"]
+    y = y1 + 54
+    for text in PROMISES:
+        y = lines(h, x1 + 18, y, text, 11, H.TEXT, x2 - x1 - 36) + 8
+    if h.connect_note:
+        lines(h, x1 + 18, y + 6, "> " + h.connect_note, 11, H.AMBER if h.connecting else H.ACCENT, x2 - x1 - 36)
+
+
 STATIC = {"skills": static_skills, "approvals": static_approvals, "tasks": static_tasks, "schedule": static_schedule,
-          "usage": static_usage}
+          "usage": static_usage, "connections": static_connections}
 LIVE = {"skills": live_skills, "approvals": live_approvals, "tasks": live_tasks, "schedule": live_schedule,
-        "usage": live_usage}
+        "usage": live_usage, "connections": live_connections}

@@ -62,7 +62,7 @@ OPENERS = ("open_app", "open_web", "open_path", "vscode_open", "compose")  # res
 MOODS = {"idle": 0.4, "thinking": 3.0, "working": 2.2, "talking": 1.4, "listening": 0.8, "happy": 1.2,
          "error": 0.4, "sleeping": 0.1}
 PAGE_TITLES = [("overview", "OVERVIEW"), ("skills", "SKILLS"), ("approvals", "APPROVALS"), ("tasks", "TASKS"),
-               ("schedule", "SCHEDULE"), ("usage", "USAGE")]
+               ("schedule", "SCHEDULE"), ("usage", "USAGE"), ("connections", "CONNECTIONS")]
 PAGE_KEYS = [p for p, _ in PAGE_TITLES]
 MOOD_WORD = {"idle": "READY", "happy": "DONE", "thinking": "THINKING", "working": "WORKING", "talking": "SPEAKING",
              "listening": "LISTENING", "error": "PROBLEM", "sleeping": "SLEEPING"}
@@ -319,7 +319,7 @@ class Hud:
         self.win.bind("<Escape>", self._on_escape)
         self.win.bind("<Control-m>", lambda e: self.toggle_mini())
         self.win.bind("<Return>", lambda e: self.ov and self.ov.pending_confirm and self.ov._answer_confirm(True))
-        for n in range(1, 7):
+        for n in range(1, len(PAGE_KEYS) + 1):
             self.win.bind(f"<Control-Key-{n}>", lambda e, n=n: self.set_page(PAGE_KEYS[n - 1]))
         self.win.protocol("WM_DELETE_WINDOW", self.close)
         load_fonts()
@@ -368,6 +368,8 @@ class Hud:
         self.pbox: dict[str, tuple] = {}  # panel boxes of the current page
         self.sel_skill = ""
         self.history = config.usage_history()
+        self.accounts: list[tuple] = []  # Connections page: (connector, permissions you gave)
+        self.connecting, self.connect_note = "", ""  # the service being signed in to; what came of it
         self.entry = None
         if ov is not None:
             self.entry = tk.Entry(self.c, bg=SURFACE, fg=TEXT, insertbackground=ACCENT, relief="flat",
@@ -475,7 +477,7 @@ class Hud:
         self.size = (0, 0)  # redraw the fixed parts in the new colors
 
     def set_page(self, page: str) -> None:
-        """Switch tabs: Overview, Skills, Approvals, Tasks, Schedule, Usage."""
+        """Switch tabs: Overview, Skills, Approvals, Tasks, Schedule, Usage, Connections."""
         if page != self.page:
             self.page = page
             self.size = (0, 0)  # redraw the panels for this page
@@ -827,7 +829,7 @@ class Hud:
             self.c.create_line(x, fy - 10, x, fy + 6, fill=LINE, tags=S)
         self._text(fx1 + 30, fy, spaced(dict(PAGE_TITLES)[self.page]), 7, DIM, "w", font=self.mono, tag=S)
         self._text(fx2 - 30, fy, spaced("SHRINK  CTRL+M"), 7, ACCENT, "e", font=self.mono, tag=(S, "shrink"))
-        self._text(self.c.bbox("shrink")[0] - 22, fy, spaced(f"CTRL+1…6 PAGES     ESC HIDES     TOBY {__version__}"),
+        self._text(self.c.bbox("shrink")[0] - 22, fy, spaced(f"CTRL+1…{len(PAGE_KEYS)} PAGES     ESC HIDES     TOBY {__version__}"),
                    7, DIM, "e", font=self.mono, tag=S)
         self._clickable("shrink", self.toggle_mini)
         if self.page != "overview":
@@ -850,21 +852,27 @@ class Hud:
 
     def _tabs(self, x1: float, x2: float, y1: float, y2: float) -> None:
         """The header's page tabs; the current one is lit and underlined."""
-        S, width = "static", min(150, (x2 - x1) / len(PAGE_TITLES))
+        S, x = "static", x1
+        words = [self.measure(spaced(title), 8, self.font) for _, title in PAGE_TITLES]
+        room = (x2 - x1 - sum(words)) / len(words)  # tabs are as wide as their word, plus this
+        icon = 20 if room >= 26 else 0  # small screens: words only
+        pad = min(60, room)
         self.tab_x: dict[str, float] = {}
-        for i, (page, title) in enumerate(PAGE_TITLES):
-            x, on, tag = x1 + i * width, page == self.page, f"tab_{page}"
+        for (page, title), word in zip(PAGE_TITLES, words):
+            width, on, tag = word + pad, page == self.page, f"tab_{page}"
             self.c.create_rectangle(x, y1 + 1, x + width - 4, y2 - 1, fill=blend(BG, ACCENT, 0.1) if on else BG,
                                     width=0, tags=(S, tag))
             if on:
                 self.c.create_line(x + 10, y2 - 2, x + width - 14, y2 - 2, fill=ACCENT, width=2, tags=S)
             cy, color = (y1 + y2) / 2, TITLE if on else DIM
             label = spaced(title)
-            lx = x + (width - 4) / 2 - (self.measure(label, 8, self.font) + 20) / 2
-            self._tab_icon(page, lx + 6, cy, color, (S, tag))
-            item = self._text(lx + 20, cy, label, 8, color, "w", font=self.font, tag=(S, tag))
+            lx = x + (width - 4 - word - icon) / 2
+            if icon:
+                self._tab_icon(page, lx + 6, cy, color, (S, tag))
+            item = self._text(lx + icon, cy, label, 8, color, "w", font=self.font, tag=(S, tag))
             self.tab_x[page] = self.c.bbox(item)[2]
             self._clickable(tag, lambda p=page: self.set_page(p))
+            x += width
 
     def _tab_icon(self, page: str, x: float, y: float, color: str, tag) -> None:
         """Tiny line icons for the tabs, drawn so they follow the palette."""
@@ -885,6 +893,10 @@ class Hud:
         elif page == "schedule":
             c.create_oval(x - 6, y - 6, x + 6, y + 6, outline=color, **k)
             c.create_line(x, y - 4, x, y, x + 3, y + 2, fill=color, **k)
+        elif page == "connections":
+            c.create_oval(x - 7, y - 3, x - 1, y + 3, outline=color, **k)
+            c.create_oval(x + 1, y - 3, x + 7, y + 3, outline=color, **k)
+            c.create_line(x - 3, y, x + 3, y, fill=color, **k)
         else:  # usage
             for i, hgt in enumerate((5, 10, 7)):
                 c.create_line(x - 4 + i * 4, y + 6, x - 4 + i * 4, y + 6 - hgt, fill=color, width=2, **k)

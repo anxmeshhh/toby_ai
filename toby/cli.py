@@ -314,7 +314,7 @@ def cmd_disconnect(args) -> int:
 
 def _tell_running_toby() -> None:
     if config.running_pid():
-        ui.info("Toby is awake: run toby stop, then toby start, so it notices.")
+        ui.info("Toby is awake: open its Connections page (Ctrl+7) and it will notice.")
 
 
 def cmd_connections(_args) -> int:
