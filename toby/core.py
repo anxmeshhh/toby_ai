@@ -23,7 +23,7 @@ import re
 import subprocess
 import time
 
-from . import config, leaving, memory, tasks, tools
+from . import config, leaving, memory, plans, tasks, tools
 from .brain import Brain, BrainError
 
 log = logging.getLogger("toby")
@@ -69,6 +69,7 @@ class Assistant:
         self.cfg = cfg
         self.events = events
         self.brain = Brain(cfg, self.run_tool, events)
+        self.brain.preview = self.preview
         self.last_request = ""
 
     def handle(self, text: str) -> tuple[str, bool]:
@@ -215,11 +216,12 @@ class Assistant:
             return f"error: You turned off {name.replace('_', ' ')} in Permissions."
         return None
 
-    def _blocked(self, name: str, args: dict) -> str | None:
-        """Why this step may not run (turned off, steered away, or you said no), or None. Asks if it has to."""
+    def _blocked(self, name: str, args: dict, approved: bool = False) -> str | None:
+        """Why this step may not run (turned off, steered away, or you said no), or None. Asks if it has to.
+        approved: you already said yes to exactly this, in a plan."""
         if self._off(name):
             return self._off(name)
-        if tools.needs_ok(name, args, self.cfg):
+        if not approved and tools.needs_ok(name, args, self.cfg):
             task = tasks.current()
             if task:
                 task.asking = (name, args)
@@ -252,6 +254,8 @@ class Assistant:
         if task and task.cancelled.is_set():
             return "error: the user cancelled this task. Stop, and just say it was cancelled."
         if note:
+            if task.plan:
+                task.plan.each = True  # you said yes to the old plan, not to the changed one
             return (f"{tasks.CHANGED}: \"{note}\". "
                     f"{name} was not run. Follow the user's change: skip what they no longer want "
                     "and keep what you already have.")
@@ -272,9 +276,69 @@ class Assistant:
         if problems:
             log.info("tool %s: invalid arguments %s", name, problems)
             return f"error: invalid arguments: {'; '.join(problems)}. Fix them and call {name} again."
+        if name == "plan":
+            return self._plan(args["steps"], task)
+        step, approved = task.plan.find(name, args) if task and task.plan else (None, False)
+        if step and step.status == "skipped":
+            return "error: the user skipped this step. Don't do it another way; go on with the rest."
+        if step:
+            step.status = "running"
+        result = self._perform(name, spec, args, task, approved)
+        if step:
+            step.status = ("next" if result.startswith(tasks.CHANGED) else "failed" if result.startswith("error")
+                           else "done")
+        return result
+
+    def _plan(self, steps: list, task: tasks.Task | None) -> str:
+        """The AI's plan: show it, ask once, and tell the AI what you decided."""
+        try:
+            plan = plans.build(steps, self.cfg)
+        except tools.ToolError as exc:
+            return f"error: {exc}"
+        if not self._agree(plan, task):
+            return "error: the user declined the plan. Do none of it, and do not try again unless they ask."
+        steered = self._steered("plan", task)
+        if steered:
+            return steered
+        skipped = [str(n) for n, s in enumerate(plan.steps, 1) if s.status == "skipped"]
+        return ("go ahead" + (f", except step {', '.join(skipped)}: the user skipped that" if skipped else "")
+                + ". Do the steps now, with exactly these args.")
+
+    def _agree(self, plan: plans.Plan, task: tasks.Task | None) -> bool:
+        """Put the plan on the task and ask about it, if it has 2 or more steps that would each ask."""
+        if not task:
+            return True  # nothing to keep the OK on: every step asks for itself
+        task.plan = plan
+        if plans.asking(plan, self.cfg) < 2:
+            plan.each = True
+            return True
+        task.asking = ("plan", {"steps": [s.what for s in plan.steps]})
+        if self.events.confirm(plans.question(plan)):
+            return True
+        if task.cancelled.is_set() or task.inbox:  # you changed the task instead of answering
+            plan.each = True
+            return True  # the next step sees the change and stops
+        plan.skip_all()
+        return False
+
+    def preview(self, calls: list[tuple[str, dict | None]]) -> None:
+        """The AI sent several steps in one go without a plan: make the list for it."""
+        task = tasks.current()
+        if not task or len(calls) < 2 or any(name == "plan" for name, _ in calls) or self._off("plan"):
+            return
+        if task.plan and any(s.status == "next" for s in task.plan.steps):
+            return  # these belong to the plan you already saw
+        try:
+            plan = plans.build([{"tool": n, "args": a} for n, a in calls], self.cfg)
+            if plans.asking(plan, self.cfg) >= 2:
+                self._agree(plan, task)
+        except tools.ToolError:
+            pass  # something is wrong with a call: each one explains itself when it runs
+
+    def _perform(self, name: str, spec: dict, args: dict, task: tasks.Task | None, approved: bool) -> str:
         desc = spec["describe"](args)
         once = tools.risk_of(name, args) != "read" or tools.needs_ok(name, args, self.cfg)
-        blocked = self._blocked(name, args)
+        blocked = self._blocked(name, args, approved)
         if blocked:
             return blocked
 

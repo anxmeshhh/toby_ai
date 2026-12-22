@@ -1261,13 +1261,14 @@ class Hud:
         if ov and ov.pending_confirm and not any(e.get("shown") for e in waiting):  # asked outside confirm()
             waiting.insert(0, {"question": getattr(ov, "confirm_question", ""), "shown": True, "asked": time.time()})
         if waiting:
-            from .hud_pages import question_text, risk
+            from .hud_pages import plan_list, plan_of, question_text, risk
 
             self.c.create_rectangle(x1 + 2, y1 + 6, x1 + 200, y1 + 36, fill=PANEL, width=0, tags="live")
             self._text(x1 + 16, y1 + 21, spaced("WAITING ON YOU"), 9, AMBER, "w", font=self.font)
             self._badge(box, f"{len(waiting)} PENDING", AMBER)
             waiting.sort(key=lambda e: not e.get("shown"))  # the one Enter/Esc answers goes first
-            rows = waiting[:max(1, int((y2 - y1 - 140) // 44))]
+            plan = plan_of(ov, waiting[0])
+            rows = waiting[:1 if plan else max(1, int((y2 - y1 - 140) // 44))]
             now = time.time()
             for i, e in enumerate(rows):
                 key = id(e)
@@ -1291,6 +1292,8 @@ class Hud:
                     self._text(right - 45, ry + 19, spaced(label), 8, fg, "center", font=self.font,
                                tag=("live", tag))
                     self._bind_once(tag, lambda i=i, ok=ok: self._answer_row(i, ok))
+            if plan:
+                plan_list(self, plan, x1 + 24, y1 + 94, x2 - 28, y2 - 92, size=9, asking=True)
             self.ask_rows = [(e, self.row_y[id(e)], text) for e, text in
                              ((e, question_text(e)) for e in rows)]
             more = len(waiting) - len(rows)

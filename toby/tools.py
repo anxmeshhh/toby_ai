@@ -857,4 +857,4 @@ from . import connectors  # noqa: E402  (last: connectors use the names above)
 
 TOOLS.update(connectors.tools())
 
-from . import watching  # noqa: E402, F401  (adds the `watch` tool)
+from . import plans, watching  # noqa: E402, F401  (they add the `plan` and `watch` tools)

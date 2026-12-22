@@ -68,6 +68,7 @@ class Task:
     retries: int = 0  # tool calls repeated after a network error
     inbox: list[str] = field(default_factory=list)  # redirect notes, read at the next checkpoint
     resume: threading.Event = field(default_factory=threading.Event)  # cleared while paused
+    plan: object = None  # plans.Plan, once you were shown its steps
 
     def __post_init__(self):
         self.resume.set()

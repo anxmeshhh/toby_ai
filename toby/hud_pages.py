@@ -361,6 +361,47 @@ def _permissions(h, box) -> None:
     h._bind_once("to_connections", lambda: h.set_page("connections"))
 
 
+MARKS = {"next": "○", "running": "▸", "done": "✓", "failed": "✗", "skipped": "–"}
+
+
+def plan_of(ov, entry):
+    """The plan this waiting question is about, or None."""
+    return next((t.plan for t in ov.runner.tasks if t.asking and t.asking[1] is entry.get("args")), None) \
+        if ov and entry.get("tool") == "plan" else None
+
+
+def plan_list(h, plan, x1, y, x2, bottom, size=10, asking=False) -> None:
+    """A plan's steps with their progress. SKIP / KEEP works until a step has started.
+    asking: your OK is being asked here, so a sensitive step that doesn't fit won't be covered by it."""
+    colors = {"next": H.TEXT, "running": H.ACCENT, "done": H.MINT, "failed": H.RED, "skipped": H.DIM}
+    room = (bottom - y) / len(plan.steps)
+    for i, s in enumerate(plan.steps):
+        color = colors[s.status]
+        h._text(x1, y, MARKS[s.status], size, color)
+        text, width = f"{i + 1}. {s.what}", x2 - x1 - 74
+        rows = max(1, int(room // (2.5 * size)))
+        space = width if rows == 1 else width * rows * 0.85  # wrapping wastes some of each line
+        if asking and h.measure(text, size) > space and tools.risk_of(s.tool, s.args) == "sensitive":
+            s.cut, note = True, " (asks again)"
+            text = h.fit(text, size, space - h.measure(note, size)) + note
+        low = lines(h, x1 + 18, y, h.fit(text, size, space), size, color, width + (20 if rows == 1 else 0))
+        if s.status in ("next", "skipped"):
+            tag = f"skip_{plan.id}_{i}"
+            h._text(x2, y + 2, H.spaced("KEEP" if s.status == "skipped" else "SKIP"), 7, H.ACCENT, "ne", font=h.font,
+                    tag=("live", tag))
+            h._bind_once(tag, lambda s=s: plan.toggle_skip(s))
+        y += min(room, max(low + 4 - y, size + 8))
+
+
+def ask_each(h) -> None:
+    """Say yes to the job, but keep the question before every risky step."""
+    entry = next((e for e in (h.ov.confirm_waiting if h.ov else []) if e.get("shown")), {})
+    plan = plan_of(h.ov, entry)
+    if plan:
+        plan.each = True
+        h.ov._answer_confirm(True)
+
+
 def live_approvals(h, t) -> None:
     ov, B, now = h.ov, h.pbox, time.time()
     waiting = list(ov.confirm_waiting) if ov else []
@@ -403,19 +444,26 @@ def live_approvals(h, t) -> None:
                 font=h.font)
         word, color = risk(tool)
         h._text(x2 - 18, y1 + 60, H.spaced(f"{word} RISK"), 7, color, "e", font=h.font)
-        bottom = lines(h, x1 + 18, y1 + 80, h.scramble("ask", question_text(shown)), 17, H.TITLE, x2 - x1 - 36,
-                   font=h.body)
-        args = shown.get("args") or {}
-        code = args.get("command") or args.get("path") or args.get("action") or json.dumps(args)[:120]
-        y = bottom + 12
-        h.c.create_rectangle(x1 + 18, y, x2 - 18, y + 40, fill=H.BG, outline=H.LINE, tags="live")
-        h._text(x1 + 30, y + 20, h.fit(f"$ {code}", 10, x2 - x1 - 60, h.mono), 10, H.TEXT, "w", font=h.mono)
-        y += 54
-        h._text(x1 + 18, y, H.spaced("TOBY SAYS"), 7, H.ACCENT, font=h.font)
-        lines(h, x1 + 18, y + 16, WHY.get(tool, "I ask before anything risky."), 10, H.TEXT, x2 - x1 - 36)
+        plan = plan_of(ov, shown)
+        if plan:
+            plan_list(h, plan, x1 + 18, y1 + 84, x2 - 18, y2 - 78, asking=True)
+            h._text(x1 + 18, y2 - 66, "Your OK covers only what's listed. Anything else asks again.", 8, H.DIM)
+            button(h, x1 + 18 + 330, y2 - 30, "ASK EACH", lambda: ask_each(h), primary=False)
+        else:
+            bottom = lines(h, x1 + 18, y1 + 80, h.scramble("ask", question_text(shown)), 17, H.TITLE, x2 - x1 - 36,
+                           font=h.body)
+            args = shown.get("args") or {}
+            code = args.get("command") or args.get("path") or args.get("action") or json.dumps(args)[:120]
+            y = bottom + 12
+            h.c.create_rectangle(x1 + 18, y, x2 - 18, y + 40, fill=H.BG, outline=H.LINE, tags="live")
+            h._text(x1 + 30, y + 20, h.fit(f"$ {code}", 10, x2 - x1 - 60, h.mono), 10, H.TEXT, "w", font=h.mono)
+            y += 54
+            h._text(x1 + 18, y, H.spaced("TOBY SAYS"), 7, H.ACCENT, font=h.font)
+            lines(h, x1 + 18, y + 16, WHY.get(tool, "I ask before anything risky."), 10, H.TEXT, x2 - x1 - 36)
         button(h, x1 + 18 + 110, y2 - 30, "APPROVE", lambda: ov._answer_confirm(True))
         button(h, x1 + 18 + 220, y2 - 30, "DENY", lambda: ov._answer_confirm(False), primary=False)
-        h._text(x2 - 18, y2 - 30, "Enter approves, Esc denies", 8, H.DIM, "e")
+        if not plan:
+            h._text(x2 - 18, y2 - 30, "Enter approves, Esc denies", 8, H.DIM, "e")
 
     x1, y1, x2, y2 = B["decisions"]
     today = dt.date.today()
@@ -516,7 +564,8 @@ def live_tasks(h, t) -> None:
             continue
         for n, task in enumerate(items):
             needs = task.status == "waiting"
-            ch = 86 if needs else 66
+            plan = task.plan if task.active else None
+            ch = (86 if needs else 66) + (18 * len(plan.steps) + 8 if plan else 0)
             if y + ch > y2 - 30:
                 h._text(c0 + 4, y + 4, f"{len(items) - n} more", 8, H.DIM)
                 break
@@ -532,6 +581,8 @@ def live_tasks(h, t) -> None:
             if needs:
                 h._text(c0 + 12, y + 58, h.fit("Needs your OK", 9, c1 - c0 - 140), 9, H.AMBER, font=h.mono)
                 button(h, c1 - 12, y + 64, "REVIEW", lambda: h.set_page("approvals"), primary=False, width=80)
+            if plan:
+                plan_list(h, plan, c0 + 12, y + (88 if needs else 58), c1 - 12, y + ch - 6, size=8)
             if task.status == "running":  # a light runs along the card's foot while it works
                 p = (now - task.created) * 0.6 % 1.4 - 0.2
                 a, b = c0 + (c1 - c0) * max(0, p), c0 + (c1 - c0) * min(1, p + 0.25)

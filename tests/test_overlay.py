@@ -7,6 +7,7 @@ call the same handlers the keyboard would, and pump tkinter's event loop by hand
 
 import threading
 import time
+from _tkinter import DONT_WAIT
 
 import pytest
 
@@ -21,7 +22,10 @@ def pump(ov, seconds=0.0):
         while not ov.inbox.empty():
             kind, *args = ov.inbox.get_nowait()
             getattr(ov, f"_on_{kind}")(*args)
-        ov.root.update()
+        # not root.update(): on a busy PC a redraw outlasts its own timer, so update() never runs dry
+        stop = time.time() + 0.5
+        while ov.root.tk.dooneevent(DONT_WAIT) and time.time() < stop:
+            pass
         if time.time() >= end:
             break
         time.sleep(0.01)
