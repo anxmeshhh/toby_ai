@@ -485,7 +485,6 @@ def type_into(window: str, text: str, press_enter: bool = False, win: winapi.Win
 # ==== where you are =================================================================
 
 SELECTION_CHARS = 3000  # what the AI can rewrite in one go
-last_rewrite: dict = {}  # the text before the latest rewrite. buddy: record for undo once B1 is merged
 
 
 def current_window() -> winapi.Window:
@@ -524,6 +523,26 @@ def copy_selection(win: winapi.Window) -> str:
     return ""
 
 
+def _undo_rewrite(win: winapi.Window, original: str, new: str) -> None:
+    """Ctrl+Z in that window, but only while the rewrite is the thing it would undo."""
+    def flat(text: str) -> str:
+        return " ".join(text.split())
+
+    def still_there() -> bool:
+        return flat(new) in flat(uia.read(win.hwnd))
+
+    with _hands:
+        if still_there():
+            bring_to_front(win)
+            winapi.press("ctrl", "z")
+            time.sleep(0.3)
+            if flat(new) in flat(original) or not still_there():
+                return
+        winapi.set_clipboard(original)
+    raise ToolError("I can't be sure Ctrl+Z would undo the right thing there, so I put your original text on the "
+                    "clipboard; paste it where you want it")
+
+
 def _prepare_rewrite(a: dict) -> dict:
     win = current_window()
     if is_terminal(win):
@@ -549,10 +568,10 @@ def rewrite_selection(how: str, win: winapi.Window | None = None) -> str:
         if winapi.modifier_held():
             raise ToolError("a Ctrl, Shift, Alt or Windows key is being held down, so I changed nothing")
         _still_in_front(win, "changed nothing")  # you moved on while the AI was thinking
-        last_rewrite.update(window=win, original=text, new=new)
         winapi.press("ctrl", "v")
+        buddy.can_undo(lambda: _undo_rewrite(win, text, new))
         time.sleep(0.5)  # apps read the clipboard a moment after the key press
-    return f"Rewrote it in {_app_name(win)}. Ctrl+Z there brings the old text back."
+    return f"Rewrote it in {_app_name(win)}. Say \"undo that\" to get the old text back."
 
 
 WINDOW_CHARS = 4000

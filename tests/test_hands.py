@@ -2,7 +2,7 @@
 
 import pytest
 
-from toby import core, tasks, tools, winapi
+from toby import buddy, core, tasks, tools, winapi
 
 CHAT, NOTES, TERM, CLAUDE = 1, 2, 3, 4
 
@@ -215,8 +215,45 @@ def test_rewrites_the_selection_in_place(toby, desk, events, ai):
     assert out.startswith("Rewrote it in Notepad.")
     assert ai == [("  send it now\n", "polite")] and desk.selected[NOTES] == "  SEND IT NOW\n"
     assert desk.clip == [(8, b"a picture")]  # what you had copied is back
-    assert tools.last_rewrite["original"] == "  send it now\n"
     assert asked(events) == ["Toby wants to: rewriting the text you selected in “ideas.txt - Notepad” (polite). Allow?"]
+
+
+@pytest.fixture
+def rewritten(toby, desk, ai, monkeypatch):
+    """Notepad after "make it polite": Ctrl+Z there takes the rewrite back. Returns the text on screen."""
+    screen = {"text": "hello SEND IT bye"}
+    monkeypatch.setattr(tools.uia, "read", lambda hwnd: screen["text"])
+    desk.selected[NOTES] = "send it"
+    toby.run_tool("rewrite_selection", {"how": "polite"})
+    press = winapi.press
+    monkeypatch.setattr(winapi, "press", lambda *keys: screen.update(text=screen["then"]) if keys == ("ctrl", "z")
+                        else press(*keys))
+    screen["then"] = "hello send it bye"
+    return screen
+
+
+def test_undo_that_brings_the_old_text_back(rewritten, desk):
+    said, ok = buddy.undo()
+    assert ok and said.startswith("Undone: rewriting the text") and rewritten["text"] == "hello send it bye"
+    assert desk.clip == [(8, b"a picture")]
+
+
+def test_undo_leaves_later_changes_alone(rewritten, desk):
+    rewritten["text"] = "you wrote something else"  # the rewrite is gone: Ctrl+Z would undo your own typing
+    said, ok = buddy.undo()
+    assert not ok and "on the clipboard" in said
+    assert rewritten["text"] == "you wrote something else" and desk.get_clipboard() == "send it"
+
+
+def test_undo_is_honest_when_ctrl_z_undid_something_else(rewritten, desk):
+    rewritten["then"] = "hello SEND IT"  # it took back a later edit; the rewrite is still there
+    said, ok = buddy.undo()
+    assert not ok and desk.get_clipboard() == "send it"
+
+
+def test_nothing_to_undo_when_nothing_was_pasted(toby, desk, ai):
+    toby.run_tool("rewrite_selection", {"how": "polite"})  # nothing was selected
+    assert "nothing to undo" in buddy.undo()[0]
 
 
 def test_works_in_the_window_you_asked_from(toby, desk, ai):
