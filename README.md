@@ -32,7 +32,8 @@ toby logs        what Toby has been doing (-f to follow, -n 100 for more)
   several tasks at once, mini mode, search by meaning, and the control-room screen
   with personal colors.
 - **Waiting on you:** a live test (Phases 2 and 4), running `toby index` and `toby eval`.
-- **Next:** UI changes you decide on, then Phase 6 (useful skills).
+- **Next:** Phase 6, Toby the agent: a steerable task engine, then its own connectors
+  (Gmail and Calendar first), each used only after you allow it.
 
 ## Install
 
@@ -239,29 +240,84 @@ next phase. Boxes are ticked as work lands.
 - [x] Personal colors: Cyan, Blue, Amber, Mono, or any custom color (saved)
 - [x] Six connected pages from header tabs (Ctrl+1…6): Overview, Skills, Approvals, Tasks, Schedule, Usage; overview panels link to their pages
 - [x] New data behind them: usage history per day and per model (tokens in/out), every Allow/Deny decision with its wait, the tool and the exact command waiting for approval, when each skill ran
-- [x] Motion and type from the reference video: Chakra Petch, Saira and JetBrains Mono bundled (OFL, loaded only for Toby); tab icons; frame brackets; hover a panel to lock it; tasks circle the core as labelled markers; click the core for a roll call of Toby's parts; every waiting request gets its own Approve/Deny row that slides away when answered; detail titles decode into place; running task cards carry a moving light
+- [x] Motion and type from the reference video: Chakra Petch, Saira and JetBrains Mono bundled (OFL, loaded only for Toby); tab icons; frame brackets; tasks circle the core as labelled markers; click the core for a roll call of Toby's parts; every waiting request gets its own Approve/Deny row that slides away when answered; detail titles decode into place; running task cards carry a moving light
 - [ ] Next UI changes: you decide
 
-### Phase 6: Useful skills (daily driver)
-- [ ] Clipboard: summarize, translate, fix what you copied
-- [ ] Windows: switch to, minimize, snap, arrange, close by name
-- [ ] Files: recent files, move/rename in bulk (asks first), open a project in VS Code
-- [ ] Instant local answers without AI: calculator, unit conversion; weather (Open-Meteo, no key)
-- [ ] Opt-in "what's on my screen?" with a vision model and a big visible indicator
+### Phase 6: Toby the agent (many jobs, steerable)
 
-### Phase 7: Proactive Toby (the JARVIS feel)
+Toby gets its own connectors and a task engine you can steer while it works. Every
+platform is reached directly from your PC, only after you connect it and only with the
+access you approved on that platform's own consent page.
+
+Each action has a risk level:
+
+| Level | Examples | What Toby does |
+|---|---|---|
+| Read | list mail, read calendar, search files | runs on its own |
+| Write | create a draft, add an event, make a doc | follows your setting (ask or auto) |
+| Sensitive | send mail, post, pay, delete, share | always asks on the Approvals page |
+
+**Phase 6a: task engine v2 + orchestrator**
+- [ ] Task states: queued, running, waiting for you, paused, done, failed, cancelled
+- [ ] Each task has a priority, a parent, retries (2, with backoff, never for sensitive writes) and a step log
+- [ ] A task inbox: cancel, pause, resume or redirect a task while it runs
+- [ ] Orchestrator: sorts each message into new task(s), steer task N, cancel, pause, status or chat
+- [ ] "What are you working on?" answered from the task table, no AI call
+- [ ] Tested on the mail example with fake tools: redirect A, start B and C in parallel
+
+**Phase 6b: desktop agent + tool registry v2**
+- [ ] One tool schema for desktop and cloud tools: risk level, scopes, can it be undone
+- [ ] Desktop documents: create and update docs on the Desktop
+- [ ] VS Code: open a project or jump to a file, line or symbol ("open VS Code at xyz")
+- [ ] Windows: switch to, minimize, snap, close by name
+- [ ] Clipboard: summarize, translate, fix what you copied
+
+**Phase 6c: connectors + Gmail and Google Calendar**
+- [ ] Desktop OAuth login with PKCE: the browser opens the platform's consent page, Toby receives the login on a local address
+- [ ] Tokens kept in Windows Credential Manager (keyring), never in files; the AI never sees them
+- [ ] Connections page in the HUD (connect / disconnect / what Toby may do) and `toby connect <service>`
+- [ ] A setup guide per platform for registering your own OAuth app
+- [ ] Gmail: read, search, draft, send (send always asks)
+- [ ] Google Calendar: agenda, find free time, add events
+
+**Phase 6d: watch tasks + steering from the HUD**
+- [ ] Watch tasks: keep a Desktop summary doc up to date as today's mail arrives
+- [ ] Pause, resume and reprioritise by voice and from the Tasks page
+- [ ] Learning doc for Phase 6
+
+### Phase 7: More platforms (one issue each)
+- [ ] GitHub: issues, PRs, reviews, notifications
+- [ ] Slack: read channels, draft and send messages
+- [ ] Outlook / Microsoft 365: mail, calendar, OneDrive, Teams
+- [ ] Google Drive, Docs and Sheets
+- [ ] Zoom: meetings and recordings
+- [ ] Notion: pages and databases
+- [ ] Spotify: play, queue, playlists
+- [ ] Then the rest: Meta (Instagram, Facebook pages), Shopify, Stripe, Philips Hue, health and finance apps
+
+### Phase 8: Proactive Toby
 - [x] Alerts in the HUD: battery low, an app hogging memory, disk almost full, offline
 - [ ] Offer to act on them ("Chrome uses 4 GB, close it?")
 - [ ] Routines: "good morning" = briefing + your apps; custom routines in /settings
-- [ ] Focus mode: block distracting sites/apps for N minutes, with a countdown in the HUD
 - [ ] Reminders at a set time that survive restarts
+- [ ] WhatsApp as another way to talk to Toby
 
-### Phase 8: Polish and ship
+### Phase 9: Polish and ship
+- [x] The reference fonts bundled (Chakra Petch, Saira, JetBrains Mono)
 - [ ] Installer: no Python setup needed; onboarding without a terminal
-- [ ] The reference fonts bundled (Chakra Petch, Saira, JetBrains Mono); today it uses Bahnschrift and Cascadia Mono
 - [ ] Subtle toggleable sounds, reduced-motion option
 - [ ] Performance (HUD under 3% CPU) and accessibility (font size, high contrast)
 - [ ] Final docs: user guide + the full learning path in `docs/learn`
+
+## Working on Toby together
+
+- The plan lives on the GitHub Project board **Toby roadmap** (To do, In progress,
+  Review, Done). Each phase is a milestone and each checkbox above is an issue.
+- Pick an issue, assign yourself, and move it to In progress.
+- Work on a branch (`feature/<short-name>`), open a pull request into `main`, and ask
+  for a review. CI (ruff + tests on Windows) must be green before it merges.
+- Never commit keys or tokens: settings and logins stay in `%USERPROFILE%\.toby` and
+  Windows Credential Manager.
 
 ## Future enhancements
 
