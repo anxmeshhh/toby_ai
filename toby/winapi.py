@@ -60,6 +60,8 @@ for _lib, _name, _result, _args in (
     (user32, "MonitorFromWindow", wintypes.HMONITOR, [wintypes.HWND, wintypes.DWORD]),
     (user32, "GetMonitorInfoW", wintypes.BOOL, [wintypes.HMONITOR, ctypes.POINTER(MonitorInfo)]),
     (user32, "SetWindowPos", wintypes.BOOL, [wintypes.HWND, wintypes.HWND, *[ctypes.c_int] * 4, wintypes.UINT]),
+    (user32, "GetClipboardSequenceNumber", wintypes.DWORD, []),
+    (user32, "EnumClipboardFormats", wintypes.UINT, [wintypes.UINT]),
     (user32, "GetClassNameW", ctypes.c_int, [wintypes.HWND, wintypes.LPWSTR, ctypes.c_int]),
     (user32, "RegisterWindowMessageW", wintypes.UINT, [wintypes.LPCWSTR]),
     (user32, "GetAsyncKeyState", ctypes.c_short, [ctypes.c_int]),
@@ -113,6 +115,31 @@ def front() -> int:
     return user32.GetForegroundWindow() or 0
 
 
+def window(hwnd: int) -> Window | None:
+    """Title and app of an open window. None if it's gone, untitled, the desktop, or Toby's own."""
+    if not hwnd or not user32.IsWindowVisible(hwnd) or hwnd == user32.GetShellWindow():
+        return None
+    name, pid = title(hwnd), wintypes.DWORD()
+    user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
+    if not name or pid.value == os.getpid():
+        return None
+    try:
+        return Window(hwnd, name, psutil.Process(pid.value).name())
+    except psutil.Error:
+        return Window(hwnd, name, "")
+
+
+last_window = 0  # the window you were in before Toby's own came to the front
+
+
+def note_front() -> None:
+    """Remember where you are. Only the window's number is kept, and only the latest."""
+    global last_window
+    hwnd = front()
+    if hwnd != last_window and window(hwnd):
+        last_window = hwnd
+
+
 def windows() -> list[Window]:
     """Open windows with a title, most recently used first, without Toby's own.
     shortcut: a suspended Store app can leave an invisible window in this list; telling
@@ -121,19 +148,11 @@ def windows() -> list[Window]:
 
     @ENUM_PROC
     def each(hwnd, _):  # Windows goes from the front window to the back one
-        if user32.IsWindowVisible(hwnd) and hwnd != user32.GetShellWindow():  # the shell window is the desktop
-            name, pid = title(hwnd), wintypes.DWORD()
-            user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
-            if name and pid.value != os.getpid():
-                try:
-                    exe = psutil.Process(pid.value).name()
-                except psutil.Error:
-                    exe = ""
-                found.append(Window(hwnd, name, exe))
+        found.append(window(hwnd))
         return True
 
     _check(user32.EnumWindows(each, 0))
-    return found
+    return [w for w in found if w]
 
 
 SHOW = {"minimize": 6, "maximize": 3, "restore": 9}
@@ -243,27 +262,60 @@ def get_clipboard() -> str:
 
 
 def set_clipboard(text: str) -> None:
-    # Prepared first: if anything here fails, what was copied before is still there.
     raw = (text.replace("\0", "").replace("\r\n", "\n").replace("\n", "\r\n") + "\0").encode("utf-16-le", "replace")
-    handle = kernel32.GlobalAlloc(2, len(raw))  # 2 = movable, which the clipboard requires
-    _check(handle)
-    owner = None
+    put_clipboard([(CF_UNICODETEXT, raw)])
+
+
+def clipboard_count() -> int:
+    """Goes up whenever something is copied."""
+    return user32.GetClipboardSequenceNumber()
+
+
+# Formats that aren't plain memory (bitmap and metafile handles). Windows also offers a copied
+# picture as plain memory (CF_DIB), so pictures survive without these.
+HANDLE_FORMATS = {2, 3, 9, 14, 0x80, 0x82, 0x83, 0x8E, *range(0x200, 0x400)}
+
+
+def save_clipboard() -> list[tuple[int, bytes]]:
+    """Everything that's copied right now, in every format, for put_clipboard later."""
+    saved, kind = [], 0
+    _open_clipboard()
     try:
-        address = kernel32.GlobalLock(handle)
-        _check(address)
-        ctypes.memmove(address, raw, len(raw))
-        kernel32.GlobalUnlock(handle)
+        while kind := user32.EnumClipboardFormats(kind):
+            handle = user32.GetClipboardData(kind) if kind not in HANDLE_FORMATS else None
+            address = kernel32.GlobalLock(handle) if handle else None
+            if address:
+                saved.append((kind, ctypes.string_at(address, kernel32.GlobalSize(handle))))
+                kernel32.GlobalUnlock(handle)
+    finally:
+        user32.CloseClipboard()
+    return saved
+
+
+def put_clipboard(formats: list[tuple[int, bytes]]) -> None:
+    # Prepared first: if anything here fails, what was copied before is still there.
+    ready, owner = [], None
+    try:
+        for kind, raw in formats:
+            handle = kernel32.GlobalAlloc(2, max(1, len(raw)))  # 2 = movable, which the clipboard requires
+            _check(handle)
+            ready.append((kind, handle))
+            address = kernel32.GlobalLock(handle)
+            _check(address)
+            ctypes.memmove(address, raw, len(raw))
+            kernel32.GlobalUnlock(handle)
         owner = user32.CreateWindowExW(0, "STATIC", None, 0, 0, 0, 0, 0, None, None, None, None)
         _check(owner)  # Windows only takes data from a clipboard owner, which must be a window
         _open_clipboard(owner)
         try:
             _check(user32.EmptyClipboard())
-            _check(user32.SetClipboardData(CF_UNICODETEXT, handle))
-            handle = None  # Windows owns that memory now
+            while ready:
+                _check(user32.SetClipboardData(*ready[0]))
+                ready.pop(0)  # Windows owns that memory now
         finally:
             user32.CloseClipboard()
     finally:
-        if handle:
+        for _, handle in ready:
             kernel32.GlobalFree(handle)
         if owner:
             user32.DestroyWindow(owner)

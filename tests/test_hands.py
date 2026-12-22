@@ -18,6 +18,8 @@ class Desk:
         self.got = {hwnd: "" for hwnd in self.titles}
         self.refuse_focus = self.held = self.admin = False
         self.on_type = lambda: None
+        self.selected = {}  # hwnd: selected text
+        self.clip, self.copies = [(8, b"a picture")], 0
 
     def windows(self):
         return [winapi.Window(h, t, self.exes[h]) for h, t in self.titles.items()]
@@ -32,7 +34,22 @@ class Desk:
         self.on_type()
 
     def press(self, *keys):
-        self.got[self.front] += f"<{'+'.join(keys)}>"
+        if keys == ("ctrl", "c"):
+            if self.selected.get(self.front):
+                self.set_clipboard(self.selected[self.front])
+        elif keys == ("ctrl", "v"):
+            self.selected[self.front] = self.get_clipboard()
+        else:
+            self.got[self.front] += f"<{'+'.join(keys)}>"
+
+    def set_clipboard(self, text):
+        self.put_clipboard([(13, text)])
+
+    def put_clipboard(self, formats):
+        self.clip, self.copies = list(formats), self.copies + 1
+
+    def get_clipboard(self):
+        return dict(self.clip).get(13, "")
 
     def check_can_type(self, hwnd):
         if self.admin:
@@ -47,8 +64,12 @@ def desk(monkeypatch):
     monkeypatch.setattr(winapi, "window_class", lambda hwnd: "")
     monkeypatch.setattr(winapi, "front", lambda: d.front)
     monkeypatch.setattr(winapi, "modifier_held", lambda: d.held)
-    for name in ("focus", "type_chars", "press", "check_can_type"):
+    for name in ("focus", "type_chars", "press", "check_can_type", "set_clipboard", "put_clipboard", "get_clipboard"):
         monkeypatch.setattr(winapi, name, getattr(d, name))
+    monkeypatch.setattr(winapi, "save_clipboard", lambda: list(d.clip))
+    monkeypatch.setattr(winapi, "clipboard_count", lambda: d.copies)
+    monkeypatch.setattr(winapi, "window", lambda hwnd: next((w for w in d.windows() if w.hwnd == hwnd), None))
+    monkeypatch.setattr(winapi, "last_window", NOTES)
     monkeypatch.setattr(tools.time, "sleep", lambda s: None)
     return d
 
@@ -175,3 +196,73 @@ def test_missing_window_and_bad_flag(toby, desk, events):
     assert "no open window" in toby.run_tool("type_into", {"window": "photoshop", "text": "hi"})
     assert "true or false" in toby.run_tool("type_into", {"window": "mom", "text": "hi", "press_enter": "maybe"})
     assert events.log == []
+
+
+# ---- rewrite the selection (#45) ---------------------------------------------------
+
+@pytest.fixture
+def ai(toby, monkeypatch):
+    """What the AI was asked to rewrite; answers in capitals."""
+    asked_for = []
+    monkeypatch.setattr(tools, "rewrite_text", lambda text, how: asked_for.append((text, how)) or text.upper())
+    return asked_for
+
+
+def test_rewrites_the_selection_in_place(toby, desk, events, ai):
+    desk.selected[NOTES] = "  send it now\n"
+    out = toby.run_tool("rewrite_selection", {"how": "polite"})
+    assert out.startswith("Rewrote it in Notepad.")
+    assert ai == [("  send it now\n", "polite")] and desk.selected[NOTES] == "  SEND IT NOW\n"
+    assert desk.clip == [(8, b"a picture")]  # what you had copied is back
+    assert tools.last_rewrite["original"] == "  send it now\n"
+    assert asked(events) == ["Toby wants to: rewriting the text you selected in “ideas.txt - Notepad” (polite). Allow?"]
+
+
+def test_works_in_the_window_you_asked_from(toby, desk, ai):
+    task = tasks.Task(1, "make it polite")  # asked from Notepad
+    winapi.last_window = CHAT
+    desk.selected = {NOTES: "a", CHAT: "b"}
+    tasks._local.task = task
+    try:
+        toby.run_tool("rewrite_selection", {"how": "polite"})
+    finally:
+        tasks._local.task = None
+    assert desk.selected == {NOTES: "A", CHAT: "b"}
+
+
+def test_never_presses_ctrl_c_in_a_terminal(toby, desk, events, ai):
+    winapi.last_window = TERM
+    desk.selected[TERM] = "npm run dev"
+    assert "terminal" in toby.run_tool("rewrite_selection", {"how": "polite"})
+    with pytest.raises(tools.ToolError, match="terminal"):
+        tools.copy_selection(winapi.window(TERM))
+    assert not ai and not asked(events) and desk.front == 99
+
+
+def test_nothing_selected_or_too_much(toby, desk, ai):
+    assert "no text is selected" in toby.run_tool("rewrite_selection", {"how": "polite"})
+    desk.selected[NOTES] = "a" * 3001
+    assert "3001 characters" in toby.run_tool("rewrite_selection", {"how": "polite"})
+    assert not ai and desk.clip == [(8, b"a picture")]
+
+
+def test_does_not_paste_somewhere_else(toby, desk, monkeypatch):
+    desk.selected = {NOTES: "a", CHAT: "b"}
+    monkeypatch.setattr(tools, "rewrite_text", lambda text, how: setattr(desk, "front", CHAT) or "new")
+    assert "changed nothing" in toby.run_tool("rewrite_selection", {"how": "polite"})
+    assert desk.selected == {NOTES: "a", CHAT: "b"} and desk.clip == [(8, b"a picture")]
+
+
+def test_ai_trouble_leaves_the_text_alone(toby, desk, monkeypatch):
+    def fail(text, how):
+        raise core.BrainError("I can't reach Groq.")
+
+    desk.selected[NOTES] = "a"
+    monkeypatch.setattr(tools, "rewrite_text", fail)
+    assert toby.run_tool("rewrite_selection", {"how": "polite"}) == "error: I can't reach Groq."
+    assert desk.selected[NOTES] == "a" and desk.clip == [(8, b"a picture")]
+
+
+def test_unknown_window(toby, desk, ai):
+    winapi.last_window = 0
+    assert "which window" in toby.run_tool("rewrite_selection", {"how": "polite"})

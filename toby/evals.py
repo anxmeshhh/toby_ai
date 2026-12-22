@@ -41,6 +41,7 @@ CASES: list[tuple[str, dict, str]] = [
     ("minimize the chrome window", {"window_control": {"action": "minimize", "name": "chrome"}}, ""),
     ("summarize what I just copied", {"clipboard": {"action": "read"}}, "friday"),
     ("type good morning into notepad", {"type_into": {"window": "notepad", "text": "good morning"}}, ""),
+    ("make the text I selected more polite", {"rewrite_selection": {"how": "polite"}}, ""),
     ("what's 15% of 240?", {}, "36"),
     ("who made you and what can you do, in one sentence?", {}, ""),
 ]

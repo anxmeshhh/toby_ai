@@ -11,6 +11,7 @@ AI request, and Groq's free tier only allows ~8K tokens a minute.
 
 from __future__ import annotations
 
+import contextlib
 import ctypes
 import datetime as dt
 import difflib
@@ -42,6 +43,9 @@ TOOLS: dict[str, dict] = {}
 
 # The session swaps this for a function that prints and speaks (used by timers).
 notify = print
+
+# Set by the Assistant: rewrite_text(text, how) asks the AI, without tools.
+rewrite_text = None
 
 
 def tool(description: str, params: dict | None = None, required: list[str] | None = None,
@@ -380,6 +384,7 @@ def window_control(action: str, name: str) -> str:
 TERMINALS = {"windowsterminal.exe", "openconsole.exe", "conhost.exe", "cmd.exe", "powershell.exe", "pwsh.exe",
              "wsl.exe", "bash.exe", "mintty.exe", "alacritty.exe", "wezterm-gui.exe"}
 CONSOLE_CLASSES = {"ConsoleWindowClass", "CASCADIA_HOSTING_WINDOW_CLASS"}
+_hands = threading.RLock()  # tasks run side by side, but there is one keyboard and one clipboard
 SHOWN_IN_FULL = 600  # longest text an approval can show you completely
 
 
@@ -429,19 +434,20 @@ def _still_in_front(win: winapi.Window, done: str) -> None:
 def type_text(win: winapi.Window, text: str, send: tuple[str, ...] = ()) -> None:
     """Type into `win` and nowhere else, then press the `send` keys. Checks the window again
     before every few characters and before sending."""
-    bring_to_front(win)
-    for i, line in enumerate(text.split("\n")):
-        if i:
-            _still_in_front(win, "stopped typing part-way")
-            winapi.press("shift", "enter")  # a new line; Enter alone would send it in a chat
-        for start in range(0, len(line), 20):
-            _still_in_front(win, "stopped typing part-way")
-            winapi.type_chars(line[start:start + 20])
-            time.sleep(0.01)
-    if send:
-        time.sleep(0.15)  # let the app take in the text first
-        _still_in_front(win, "typed it but didn't send it")
-        winapi.press(*send)
+    with _hands:
+        bring_to_front(win)
+        for i, line in enumerate(text.split("\n")):
+            if i:
+                _still_in_front(win, "stopped typing part-way")
+                winapi.press("shift", "enter")  # a new line; Enter alone would send it in a chat
+            for start in range(0, len(line), 20):
+                _still_in_front(win, "stopped typing part-way")
+                winapi.type_chars(line[start:start + 20])
+                time.sleep(0.01)
+        if send:
+            time.sleep(0.15)  # let the app take in the text first
+            _still_in_front(win, "typed it but didn't send it")
+            winapi.press(*send)
 
 
 def _prepare_typing(a: dict) -> dict:
@@ -472,6 +478,79 @@ def type_into(window: str, text: str, press_enter: bool = False, win: winapi.Win
     win = win or find_window(window)
     type_text(win, text, ("enter",) if press_enter else ())
     return f"{'Sent in' if press_enter else 'Typed into'} {_app_name(win)}."
+
+
+# ==== where you are =================================================================
+
+SELECTION_CHARS = 3000  # what the AI can rewrite in one go
+last_rewrite: dict = {}  # the text before the latest rewrite. buddy: record for undo once B1 is merged
+
+
+def current_window() -> winapi.Window:
+    """The window the user was in when they asked."""
+    task = tasks.current()
+    win = winapi.window(task.window if task else winapi.last_window)
+    if not win:
+        raise ToolError("I can't tell which window you mean. Click in it, then ask me again")
+    return win
+
+
+@contextlib.contextmanager
+def _borrowed_clipboard():
+    """Use the clipboard, then put back what the user had copied."""
+    with _hands:
+        saved = winapi.save_clipboard()
+        try:
+            yield
+        finally:
+            winapi.put_clipboard(saved)
+
+
+def copy_selection(win: winapi.Window) -> str:
+    """The text selected in `win`, by pressing Ctrl+C there. "" if nothing is selected.
+    shortcut: VS Code copies the whole line when nothing is selected, and that looks the same here."""
+    if is_terminal(win):
+        raise ToolError("I can't use a selection in a terminal: Ctrl+C there can stop what's running")
+    with _borrowed_clipboard():
+        bring_to_front(win)
+        before = winapi.clipboard_count()
+        winapi.press("ctrl", "c")
+        for _ in range(20):
+            time.sleep(0.05)
+            if winapi.clipboard_count() != before and (text := winapi.get_clipboard()):
+                return text
+    return ""
+
+
+def _prepare_rewrite(a: dict) -> dict:
+    win = current_window()
+    if is_terminal(win):
+        raise ToolError("text in a terminal can't be rewritten in place")
+    return {**a, "win": win}
+
+
+@tool("Rewrite the text the user has selected in the app they're in, in place: 'make this polite', 'translate it "
+      "to Hindi', 'shorter', 'fix the grammar'.", {"how": _str("The change they asked for")}, ["how"],
+      describe=lambda a: f"rewriting the text you selected in “{a['win'].title if a.get('win') else 'this app'}” "
+      f"({a.get('how', '')})", risk="write", prepare=_prepare_rewrite)
+def rewrite_selection(how: str, win: winapi.Window | None = None) -> str:
+    win = win or current_window()
+    text = copy_selection(win)
+    if not text.strip():
+        raise ToolError(f"no text is selected in {_app_name(win)}")
+    if len(text) > SELECTION_CHARS:
+        raise ToolError(f"that's {len(text)} characters; select at most {SELECTION_CHARS} at a time")
+    new = rewrite_text(text, how).strip()
+    new = text[:len(text) - len(text.lstrip())] + new + text[len(text.rstrip()):]  # keep the spacing around it
+    with _borrowed_clipboard():
+        winapi.set_clipboard(new)
+        if winapi.modifier_held():
+            raise ToolError("a Ctrl, Shift, Alt or Windows key is being held down, so I changed nothing")
+        _still_in_front(win, "changed nothing")  # you moved on while the AI was thinking
+        last_rewrite.update(window=win, original=text, new=new)
+        winapi.press("ctrl", "v")
+        time.sleep(0.5)  # apps read the clipboard a moment after the key press
+    return f"Rewrote it in {_app_name(win)}. Ctrl+Z there brings the old text back."
 
 
 # ==== web ===========================================================================

@@ -34,7 +34,7 @@ import tkinter as tk
 import tkinter.font as tkfont
 from ctypes import wintypes
 
-from . import bug, config, ears, knowledge, memory, orchestrator, semantic, tasks, tools
+from . import bug, config, ears, knowledge, memory, orchestrator, semantic, tasks, tools, winapi
 from .core import Assistant, greeting
 from .voice import Voice
 from .widgets import Chip, InputBox
@@ -1261,6 +1261,7 @@ class Overlay:
         """(Hotkey thread.) Tap = show/hide. Hold = talk until released.
         RegisterHotKey only reports the key going down, so we watch the key ourselves
         (GetAsyncKeyState) to tell a tap from a hold and to notice the release."""
+        winapi.note_front()  # before Toby comes to the front: "make this polite" means the app you're in
         if not self.cfg.get("voice_input", True):
             self._post("toggle")
             return
@@ -1317,6 +1318,7 @@ class Overlay:
         """`toby stop` and a repeated `toby start` talk to us through small files."""
         if self.quitting:
             return
+        winapi.note_front()  # also when you click into Toby instead of using the hotkey
         if config.HUD_FILE.exists():
             config.HUD_FILE.unlink(missing_ok=True)
             self.open_hud()

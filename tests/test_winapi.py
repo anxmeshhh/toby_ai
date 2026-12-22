@@ -6,6 +6,7 @@ from types import SimpleNamespace
 import pytest
 
 from toby import winapi
+from toby.winapi import note_front  # before conftest swaps it out
 
 
 def test_windows_skips_hidden_untitled_desktop_and_toby(monkeypatch):
@@ -72,6 +73,7 @@ class FakeClipboard:
 
     def __init__(self, busy=0, refuse=False):
         self.busy, self.refuse = busy, refuse
+        self.kinds = {}
         self.blocks, self.data, self.is_open, self.log = {}, None, False, []
 
     def GlobalAlloc(self, flags, size):
@@ -108,16 +110,22 @@ class FakeClipboard:
 
     def EmptyClipboard(self):
         self.data = None
+        self.kinds.clear()
         return True
 
     def GetClipboardData(self, kind):
-        return self.data
+        return self.kinds.get(kind)
 
     def SetClipboardData(self, kind, handle):
         if self.refuse:
             return None
         self.data = handle
+        self.kinds[kind] = handle
         return handle
+
+    def EnumClipboardFormats(self, kind):
+        order = [0, *self.kinds, 0]
+        return order[order.index(kind) + 1]
 
 
 @pytest.fixture
@@ -194,3 +202,25 @@ def test_blocked_typing_is_an_error(monkeypatch):
         winapi.press("enter")
     with pytest.raises(PermissionError):
         winapi.check_can_type(7)
+
+
+def test_everything_copied_can_be_put_back(clip):
+    fake = clip()
+    winapi.put_clipboard([(8, b"picture"), (13, "text\0".encode("utf-16-le")), (49300, b"<b>html</b>")])
+    fake.kinds[2] = 12345  # a bitmap handle, not memory: must not be read
+    saved = winapi.save_clipboard()
+    assert [k for k, _ in saved] == [8, 13, 49300] and saved[0][1].startswith(b"picture")
+    winapi.set_clipboard("borrowed")
+    winapi.put_clipboard(saved)
+    assert winapi.get_clipboard() == "text" and set(fake.kinds) == {8, 13, 49300} and not fake.is_open
+    winapi.put_clipboard([])
+    assert winapi.save_clipboard() == []
+
+
+def test_remembers_the_last_window_that_is_not_toby(monkeypatch):
+    known = {5: winapi.Window(5, "Mail", "mail.exe")}
+    monkeypatch.setattr(winapi, "window", known.get)  # None for Toby's own windows and the desktop
+    for hwnd, remembered in ((5, 5), (6, 5), (0, 5)):
+        monkeypatch.setattr(winapi, "front", lambda h=hwnd: h)
+        note_front()
+        assert winapi.last_window == remembered

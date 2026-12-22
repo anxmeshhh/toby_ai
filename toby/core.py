@@ -70,6 +70,7 @@ class Assistant:
         self.events = events
         self.brain = Brain(cfg, self.run_tool, events)
         self.last_request = ""
+        tools.rewrite_text = self.brain.rewrite
 
     def handle(self, text: str) -> tuple[str, bool]:
         """Returns (reply, ok). ok is False when something went wrong."""

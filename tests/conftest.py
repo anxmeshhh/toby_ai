@@ -90,6 +90,8 @@ def pc(monkeypatch):
         user32=SimpleNamespace(LockWorkStation=lock))))
     monkeypatch.setattr(winapi, "user32", None)  # no test can reach the real windows or clipboard
     monkeypatch.setattr(winapi, "kernel32", None)
+    monkeypatch.setattr(winapi, "note_front", lambda: None)
+    monkeypatch.setattr(winapi, "last_window", 0)
     return log
 
 
