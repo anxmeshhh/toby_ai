@@ -1,7 +1,8 @@
 """The control room's other pages, one per tab in the header.
 
     SKILLS     every tool Toby has, the selected one in detail, how Toby is wired
-               (brain, backups, ears, voice, memory, search), live transcript, handoffs
+               (brain, backups, ears, voice, memory, search), live transcript, handoffs,
+               your saved window setups
     APPROVALS  questions waiting on you, the request in detail with Approve / Deny,
                decisions today by hour, the safety rules, and Permissions: Ask / Auto /
                Off for every skill
@@ -26,7 +27,7 @@ import json
 import threading
 import time
 
-from . import buddy, config, semantic, tools
+from . import buddy, config, semantic, setups, tools
 from . import hud as H
 
 GROQ_FREE_DAILY = 200_000  # Groq's free tier for gpt-oss-120b, tokens per day
@@ -97,11 +98,12 @@ def static_skills(h, C) -> None:
     x1, y1, x2, y2 = C
     g = int(h.size[0] * 0.012)
     (a0, a1), (b0, b1), (c0, c1) = cols(x1, x2, (0.28, 0.42, 0.30), g)
-    mid = y1 + int((y2 - y1) * 0.5)
-    h.pbox = {"list": (a0, y1, a1, y2), "detail": (b0, y1, b1, mid - g // 2), "transcript": (b0, mid + g // 2, b1, y2),
+    mid, low = y1 + int((y2 - y1) * 0.5), y1 + int((y2 - y1) * 0.78)
+    h.pbox = {"list": (a0, y1, a1, y2), "detail": (b0, y1, b1, mid - g // 2),
+              "transcript": (b0, mid + g // 2, b1, low - g // 2), "setups": (b0, low + g // 2, b1, y2),
               "chart": (c0, y1, c1, y1 + int((y2 - y1) * 0.56)), "handoffs": (c0, y1 + int((y2 - y1) * 0.56) + g, c1, y2)}
     for key, title in (("list", "SKILLS"), ("detail", "SKILL DETAIL"), ("transcript", "LIVE TRANSCRIPT"),
-                       ("chart", "HOW TOBY IS WIRED"), ("handoffs", "HANDOFFS")):
+                       ("setups", "YOUR SETUPS"), ("chart", "HOW TOBY IS WIRED"), ("handoffs", "HANDOFFS")):
         h._panel(h.pbox[key], title)
 
 
@@ -193,6 +195,7 @@ def live_skills(h, t) -> None:
         y += 22
     h._text(x1 + 104, y, ">  " + ("_" if int(t * 2) % 2 else " "), 9, H.ACCENT, font=h.mono)
 
+    _setups(h, B["setups"])
     _wiring(h, B["chart"])
 
     x1, y1, x2, y2 = B["handoffs"]
@@ -212,6 +215,51 @@ def live_skills(h, t) -> None:
         h._text(x1 + 18, y + 17, h.fit(summary, 9, x2 - x1 - 36), 9, H.TEXT)
         h.c.create_line(x1 + 12, y + 37, x2 - 12, y + 37, fill=H.LINE, tags="live")
         y += 44
+
+
+def _links(h, x2, y, links) -> float:
+    """Small text buttons, right to left from x2: [(tag, label, action)]. Returns their left edge."""
+    for tag, label, action in links:
+        item = h._text(x2, y, H.spaced(label), 7, H.ACCENT, "ne", font=h.font, tag=("live", tag))
+        h._bind_once(tag, action)
+        x2 = h.c.bbox(item)[0] - 14
+    return x2
+
+
+def _setups(h, box) -> None:
+    """The window setups you saved: bring back, rename, delete."""
+    x1, y1, x2, y2 = box
+    have = setups.saved()
+    h._badge(box, f"{len(have)} SAVED", H.ACCENT)
+    if not have:
+        lines(h, x1 + 18, y1 + 48, "Say \"save this as study mode\" and I'll remember which windows are open and "
+              "where. \"Study mode\" brings them back.", 9, H.DIM, x2 - x1 - 36)
+
+    def rename(name):  # the new name is typed in Toby's own box, on the overview
+        h.set_page("overview")
+        if h.entry:
+            h.entry.delete(0, "end")
+            h.entry.insert(0, f"rename {name} to ")
+            h.entry.focus_set()
+
+    def delete(name):
+        what = setups.delete(name)
+        buddy.record(what.replace("deleted", "deleting", 1), buddy.take_undo(), tool="window_setup")
+
+    # shortcut: shows as many as fit; "what setups do I have" names them all
+    for i, (key, setup) in enumerate(have.items()):
+        y = y1 + 48 + i * 24
+        if y + 18 > y2 - 6:
+            break
+        name = setup["name"]
+        tag = key.encode().hex()  # Tk reads signs like & and ! in a tag as "and" and "not"
+        left = _links(h, x2 - 18, y + 2, [
+            (f"setdel_{tag}", "DELETE", lambda n=name: delete(n)),
+            (f"setren_{tag}", "RENAME", lambda n=name: rename(n)),
+            (f"setrun_{tag}", "BRING BACK", lambda k=key: h.ov and h.ov._submit(f"bring back the {k} setup"))])
+        item = h._text(x1 + 18, y, h.fit(name, 10, (left - x1) * 0.45), 10, H.TEXT)
+        after = h.c.bbox(item)[2] + 12
+        h._text(after, y + 1, h.fit(setups.describe(setup), 9, left - after - 8), 9, H.DIM)
 
 
 def _wiring(h, box) -> None:

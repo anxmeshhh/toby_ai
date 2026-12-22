@@ -90,6 +90,9 @@ def pc(monkeypatch):
         user32=SimpleNamespace(LockWorkStation=lock))))
     monkeypatch.setattr(winapi, "user32", None)  # no test can reach the real windows or clipboard
     monkeypatch.setattr(winapi, "kernel32", None)
+    monkeypatch.setattr(winapi, "dwmapi", None)
+    monkeypatch.setattr(winapi, "app_windows", lambda: [])
+    monkeypatch.setattr(winapi, "explorer_folders", lambda: {})
     monkeypatch.setattr(winapi, "front_window", lambda: None)  # nobody at the keyboard, nothing open
     monkeypatch.setattr(winapi, "idle_seconds", lambda: 999.0)
     monkeypatch.setattr(winapi, "window_names", lambda: [])

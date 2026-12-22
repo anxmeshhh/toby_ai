@@ -23,7 +23,7 @@ import re
 import subprocess
 import time
 
-from . import buddy, config, memory, tasks, tools
+from . import buddy, config, memory, setups, tasks, tools
 from .brain import Brain, BrainError
 
 log = logging.getLogger("toby")
@@ -102,6 +102,11 @@ class Assistant:
         recall = self.memory_intent(text)
         if recall:
             return recall
+        setup = setups.understand(t)
+        if setup:
+            result = self.run_tool("window_setup", setup)
+            said = self._said(result, result[:1].upper() + result[1:] + ".")
+            return said or f"I couldn't do that: {result.removeprefix('error: ')}."
         if t in ("time", "what time is it", "what's the time", "whats the time"):
             return f"It's {dt.datetime.now():%I:%M %p}.".replace(" 0", " ")
         if t in ("date", "what's the date", "whats the date", "what day is it", "today's date"):

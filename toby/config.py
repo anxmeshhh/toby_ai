@@ -11,6 +11,7 @@ Everything lives in %USERPROFILE%\\.toby (outside the repo, so your API key is n
   usage.json   AI tokens used today (Toby stops calling the AI past the daily budget)
   notes.md     notes you ask Toby to take
   actions.json everything Toby did, when, and who allowed it
+  setups.json  the window setups you saved ("study mode")
   buddy.json   suggestions made today, and the ones you answered Not now
 """
 
