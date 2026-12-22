@@ -242,7 +242,7 @@ def goodbye() -> list[str]:
 
 # Tools that leave a way back through can_undo(). Sensitive steps that aren't here say so when Toby asks.
 CAN_UNDO = {"desktop_doc", "window_control", "clipboard", "calendar_add", "set_timer", "notes", "memory",
-            "window_setup"}
+            "window_setup", "rewrite_selection"}
 _actions: list[dict] | None = None  # the log, read from disk once
 # shortcut: the ways back live in memory (they can hold a document's old text), so they are gone when Toby stops
 _undos: dict[str, tuple] = {}  # this session's changes, oldest first: id → (how to undo it or None, when, what)

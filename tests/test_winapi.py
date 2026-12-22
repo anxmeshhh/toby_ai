@@ -6,12 +6,9 @@ from types import SimpleNamespace
 import pytest
 
 from toby import winapi
-from toby.winapi import (  # the real ones: conftest swaps them for fakes
-    app_windows,
-    front_window,
-    idle_seconds,
-    window_names,
-)
+
+# the real ones: conftest swaps them for fakes
+from toby.winapi import app_windows, front_window, idle_seconds, note_front, window_names
 
 
 def test_windows_skips_hidden_untitled_desktop_and_toby(monkeypatch):
@@ -78,6 +75,7 @@ class FakeClipboard:
 
     def __init__(self, busy=0, refuse=False):
         self.busy, self.refuse = busy, refuse
+        self.kinds = {}
         self.blocks, self.data, self.is_open, self.log = {}, None, False, []
 
     def GlobalAlloc(self, flags, size):
@@ -114,16 +112,22 @@ class FakeClipboard:
 
     def EmptyClipboard(self):
         self.data = None
+        self.kinds.clear()
         return True
 
     def GetClipboardData(self, kind):
-        return self.data
+        return self.kinds.get(kind)
 
     def SetClipboardData(self, kind, handle):
         if self.refuse:
             return None
         self.data = handle
+        self.kinds[kind] = handle
         return handle
+
+    def EnumClipboardFormats(self, kind):
+        order = [0, *self.kinds, 0]
+        return order[order.index(kind) + 1]
 
 
 @pytest.fixture
@@ -166,6 +170,65 @@ def test_refused_clipboard_is_closed_and_freed(clip):
         winapi.set_clipboard("x")
     assert not fake.is_open and fake.log == ["free", "destroy"]
 
+
+# ---- keyboard ----------------------------------------------------------------------
+
+@pytest.fixture
+def keyboard(monkeypatch):
+    sent = []
+
+    def send(count, events, size):
+        assert size == winapi.ctypes.sizeof(winapi.Input) == 40  # what 64-bit Windows expects
+        sent.extend((e.u.ki.wVk, e.u.ki.wScan, e.u.ki.dwFlags) for e in events)
+        return count
+
+    monkeypatch.setattr(winapi, "user32", SimpleNamespace(SendInput=send))
+    return sent
+
+
+def test_typing_sends_unicode_and_splits_emoji(keyboard):
+    winapi.type_chars("é🦊")
+    assert keyboard == [(0, u, f) for u in (0xE9, 0xD83E, 0xDD8A) for f in (4, 6)]
+
+
+def test_pressing_keys_together(keyboard):
+    winapi.press("ctrl", "c")
+    assert keyboard == [(0x11, 0, 0), (0x43, 0, 0), (0x43, 0, 2), (0x11, 0, 2)]
+
+
+def test_blocked_typing_is_an_error(monkeypatch):
+    monkeypatch.setattr(winapi.ctypes, "get_last_error", lambda: 5)
+    monkeypatch.setattr(winapi, "user32", SimpleNamespace(
+        SendInput=lambda *a: 0, PostMessageW=lambda *a: False, RegisterWindowMessageW=lambda name: 0xC123))
+    with pytest.raises(PermissionError):
+        winapi.press("enter")
+    with pytest.raises(PermissionError):
+        winapi.check_can_type(7)
+
+
+def test_everything_copied_can_be_put_back(clip):
+    fake = clip()
+    winapi.put_clipboard([(8, b"picture"), (13, "text\0".encode("utf-16-le")), (49300, b"<b>html</b>")])
+    fake.kinds[2] = 12345  # a bitmap handle, not memory: must not be read
+    saved = winapi.save_clipboard()
+    assert [k for k, _ in saved] == [8, 13, 49300] and saved[0][1].startswith(b"picture")
+    winapi.set_clipboard("borrowed")
+    winapi.put_clipboard(saved)
+    assert winapi.get_clipboard() == "text" and set(fake.kinds) == {8, 13, 49300} and not fake.is_open
+    winapi.put_clipboard([])
+    assert winapi.save_clipboard() == []
+
+
+def test_remembers_the_last_window_that_is_not_toby(monkeypatch):
+    known = {5: winapi.Window(5, "Mail", "mail.exe")}
+    monkeypatch.setattr(winapi, "window", known.get)  # None for Toby's own windows and the desktop
+    for hwnd, remembered in ((5, 5), (6, 5), (0, 5)):
+        monkeypatch.setattr(winapi, "front", lambda h=hwnd: h)
+        note_front()
+        assert winapi.last_window == remembered
+
+
+# ---- what you are doing right now --------------------------------------------------
 
 @pytest.mark.parametrize("rect, style, cls, pid, expected", [
     ((0, 0, 1920, 1080), 0, "Game", 50, True),

@@ -45,7 +45,7 @@ class FakeKeyring(KeyringBackend):
 
 keyring.set_keyring(FakeKeyring())
 
-from toby import buddy, config, connectors, tools, winapi  # noqa: E402  (must come after TOBY_HOME and the keyring are set)
+from toby import buddy, config, connectors, tools, uia, winapi  # noqa: E402  (must come after TOBY_HOME and the keyring are set)
 from toby.connectors import google, oauth  # noqa: E402
 
 FAKE_APPS = [
@@ -93,6 +93,9 @@ def pc(monkeypatch):
     monkeypatch.setattr(winapi, "dwmapi", None)
     monkeypatch.setattr(winapi, "app_windows", lambda: [])
     monkeypatch.setattr(winapi, "explorer_folders", lambda: {})
+    monkeypatch.setattr(uia, "_automation", None)  # and no test can read a real window
+    monkeypatch.setattr(winapi, "note_front", lambda: None)
+    monkeypatch.setattr(winapi, "last_window", 0)
     monkeypatch.setattr(winapi, "front_window", lambda: None)  # nobody at the keyboard, nothing open
     monkeypatch.setattr(winapi, "idle_seconds", lambda: 999.0)
     monkeypatch.setattr(winapi, "window_names", lambda: [])

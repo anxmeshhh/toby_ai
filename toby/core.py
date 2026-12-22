@@ -72,6 +72,7 @@ class Assistant:
         self.brain = Brain(cfg, self._ai_step, events)
         self.last_request = ""
         self._did = threading.local()  # .steps: what the AI did for this thread's request, to learn from
+        tools.rewrite_text = self.brain.rewrite
 
     def handle(self, text: str) -> tuple[str, bool]:
         """Returns (reply, ok). ok is False when something went wrong."""
@@ -315,6 +316,11 @@ class Assistant:
         if problems:
             log.info("tool %s: invalid arguments %s", name, problems)
             return f"error: invalid arguments: {'; '.join(problems)}. Fix them and call {name} again."
+        if spec.get("prepare"):
+            try:
+                args = spec["prepare"](args)
+            except Exception as exc:  # e.g. no such window: nothing was asked or done yet
+                return f"error: {friendly(exc)}"
         desc = spec["describe"](args)
         changes, asks = tools.risk_of(name, args) != "read", tools.needs_ok(name, args, self.cfg)
         once = changes or asks
