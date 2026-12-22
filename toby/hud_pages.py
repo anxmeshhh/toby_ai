@@ -100,6 +100,11 @@ def static_skills(h, C) -> None:
         h._panel(h.pbox[key], title)
 
 
+def asks_first(spec: dict, cfg: dict) -> bool:
+    """Whether this skill asks first, always or for some of its actions."""
+    return bool(spec["confirm"]) or tools.asks(spec["risk"], cfg)
+
+
 def live_skills(h, t) -> None:
     ov, B = h.ov, h.pbox
     results = list(ov.results) if ov else []
@@ -113,7 +118,7 @@ def live_skills(h, t) -> None:
     sel = h.sel_skill if h.sel_skill in tools.TOOLS else names[0]
 
     x1, y1, x2, y2 = B["list"]
-    asks = [n for n in names if tools.TOOLS[n]["confirm"]]
+    asks = [n for n in names if asks_first(tools.TOOLS[n], h.cfg)]
     h._badge(B["list"], f"{len(names)} SKILLS", H.ACCENT)
     y = y1 + 50
     row = max(40, min(56, (y2 - y1 - 90) // max(1, len(names))))
@@ -126,7 +131,7 @@ def live_skills(h, t) -> None:
                              tags=("live", tag))
         h._text(x1 + 18, y + 8, H.spaced(name.replace("_", " ").upper()), 9, H.TITLE if on else H.TEXT, font=h.font,
                 tag=("live", tag))
-        status, color = (("ASKS FIRST", H.AMBER) if spec["confirm"] else
+        status, color = (("ASKS FIRST", H.AMBER) if asks_first(spec, h.cfg) else
                          (f"USED {used[name]}×", H.ACCENT) if used.get(name) else ("READY", H.DIM))
         h._text(x2 - 18, y + 9, H.spaced(status), 7, color, "ne", font=h.font, tag=("live", tag))
         if row >= 48:
@@ -140,7 +145,7 @@ def live_skills(h, t) -> None:
     spec = tools.TOOLS[sel]
     h._badge(B["detail"], sel.replace("_", " ").upper(), H.ACCENT)
     big = h._text(x1 + 18, y1 + 44, h.scramble("skill", sel.replace("_", " ").upper()), 19, H.TITLE, font=h.font)
-    status = "ASKS FIRST" if spec["confirm"] else "IN USE" if sel in used else "READY"
+    status = "ASKS FIRST" if asks_first(spec, h.cfg) else "IN USE" if sel in used else "READY"
     h._text(h.c.bbox(big)[2] + 12, y1 + 66, H.spaced(status), 7, H.ACCENT, font=h.font)
     h.c.create_line(x1 + 18, y1 + 92, x2 - 18, y1 + 92, fill=H.LINE, tags="live")
     h._text(x1 + 18, y1 + 102, H.spaced("WHAT IT DOES"), 7, H.DIM, font=h.font)
@@ -148,7 +153,7 @@ def live_skills(h, t) -> None:
     params = spec["schema"]["function"]["parameters"]["properties"]
     stats = [("CALLS", str(used.get(sel, 0))),
              ("LAST USED", H.ago(time.time() - last[sel][0]) + " ago" if sel in last else "never"),
-             ("ASKS FIRST", "yes" if spec["confirm"] else "no"), ("INPUTS", str(len(params)))]
+             ("ASKS FIRST", "yes" if asks_first(spec, h.cfg) else "no"), ("INPUTS", str(len(params)))]
     y = bottom + 16
     cw = (x2 - x1 - 36) / 4
     for i, (label, value) in enumerate(stats):
@@ -265,7 +270,8 @@ WHY = {"power": "This can't be undone from here, so I always ask first.",
        "open_path": "This file can run a program. Only approve it if you trust where it came from."}
 RULES = [("Shut down, restart, sleep, sign out", "ASK"), ("Lock the PC", "AUTO"),
          ("Run a PowerShell command", "ASK"), ("Open a program or script (.exe, .bat, .ps1 …)", "ASK"),
-         ("Open apps, files, folders and sites", "AUTO"), ("Close system processes (explorer, csrss …)", "NEVER")]
+         ("Open apps, files, folders and sites", "AUTO"),
+         ("Close apps, change files", "SETTING"), ("Close system processes (explorer, csrss …)", "NEVER")]
 
 
 def static_approvals(h, C) -> None:
@@ -378,6 +384,8 @@ def live_approvals(h, t) -> None:
     h._badge(B["rules"], "ALWAYS ON", H.ACCENT)
     y, step = y1 + 52, (y2 - y1 - 60) / len(RULES)
     for text, mode in RULES:
+        if mode == "SETTING":
+            mode = "ASK" if tools.asks("write", h.cfg) else "AUTO"
         color = {"ASK": H.AMBER, "AUTO": H.ACCENT, "NEVER": H.RED}[mode]
         h._text(x1 + 18, y + step / 2, text, 10, H.TEXT, "w")
         h.c.create_rectangle(x2 - 88, y + step / 2 - 11, x2 - 18, y + step / 2 + 11, outline=color, tags="live")

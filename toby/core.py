@@ -218,7 +218,8 @@ class Assistant:
             log.info("tool %s: invalid arguments %s", name, problems)
             return f"error: invalid arguments: {'; '.join(problems)}. Fix them and call {name} again."
         desc = spec["describe"](args)
-        needs_ok = spec["confirm"](args) if callable(spec["confirm"]) else spec["confirm"]
+        risk = tools.risk_of(name, args)
+        needs_ok = tools.asks(risk, self.cfg)
         if needs_ok and (task := tasks.current()):
             task.asking = (name, args)
         if needs_ok and not self.events.confirm(f"Toby wants to: {desc}. Allow?"):
@@ -230,8 +231,8 @@ class Assistant:
                 try:
                     result = str(spec["fn"](**args))
                     break
-                except (ConnectionError, TimeoutError):  # never repeat a step that needed your OK
-                    if needs_ok or attempt == RETRIES:
+                except (ConnectionError, TimeoutError):  # never repeat a step that changes something
+                    if risk != "read" or attempt == RETRIES:
                         raise
                     if task:
                         task.retries += 1

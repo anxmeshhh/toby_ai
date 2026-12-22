@@ -694,6 +694,16 @@ def test_after_open_setting(hud_ov, monkeypatch):
     assert hud_ov.cfg["hud_after_open"] == "corner"
 
 
+def test_write_actions_setting(hud_ov):
+    from toby import config
+
+    assert hud_ov.cfg["write_actions"] == "ask"
+    hud_ov._toggle_write_actions()
+    assert config.load()["write_actions"] == "auto"
+    hud_ov._toggle_write_actions()
+    assert config.load()["write_actions"] == "ask"
+
+
 def test_hotkey_brings_toby_back_as_it_was(hud_ov, monkeypatch):
     stub_window_manager(hud_ov.hud, monkeypatch)
     hud_ov.hud.toggle_mini()

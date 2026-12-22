@@ -177,3 +177,30 @@ def test_do_that_again(cfg, events):
     a.handle("do that again")
     a.handle("Toby, one more time!")
     assert asked == ["open my project folder in vs code"] * 3
+
+
+@pytest.mark.parametrize("risk, setting, asks", [
+    ("read", "ask", False), ("read", "auto", False),
+    ("write", "ask", True), ("write", "auto", False), ("write", "typo", True),
+    ("sensitive", "ask", True), ("sensitive", "auto", True),
+])
+def test_risk_level_decides_asking(cfg, events, monkeypatch, risk, setting, asks):
+    monkeypatch.setitem(tools.TOOLS["system_status"], "risk", risk)
+    monkeypatch.setitem(tools.TOOLS["system_status"], "fn", lambda: "ok")
+    cfg["write_actions"] = setting
+    assert not core.Assistant(cfg, events).run_tool("system_status", {}).startswith("error")
+    assert ("confirm" in events.kinds()) == asks
+
+
+def test_changes_are_never_retried_even_on_auto(cfg, events, monkeypatch):
+    calls = []
+
+    def flaky():
+        calls.append(1)
+        raise ConnectionError("reset")
+
+    monkeypatch.setitem(tools.TOOLS["system_status"], "risk", "write")
+    monkeypatch.setitem(tools.TOOLS["system_status"], "fn", flaky)
+    cfg["write_actions"] = "auto"
+    assert core.Assistant(cfg, events).run_tool("system_status", {}).startswith("error")
+    assert len(calls) == 1

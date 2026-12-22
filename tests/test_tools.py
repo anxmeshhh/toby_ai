@@ -186,3 +186,32 @@ def test_check_args_fixes_obvious_things(name, args, fixed):
 def test_check_args_problems(name, args, problem):
     _, problems = tools.check_args(name, args)
     assert any(problem in p for p in problems), problems
+
+
+# ---- risk levels -------------------------------------------------------------------
+
+def test_every_tool_has_a_risk_level():
+    for name, spec in tools.TOOLS.items():
+        assert spec["risk"] in tools.RISKS, name
+
+
+@pytest.mark.parametrize("name, args, risk", [
+    ("find_files", {"name": "cv"}, "read"),
+    ("close_app", {"name": "chrome"}, "write"),
+    ("run_command", {"command": "dir"}, "sensitive"),
+    ("power", {"action": "lock"}, "read"),
+    ("power", {"action": "shutdown"}, "sensitive"),
+    ("open_path", {"path": "C:/x/setup.exe"}, "sensitive"),
+    ("open_path", {"path": "C:/x/notes.txt"}, "read"),
+])
+def test_risk_of_a_call(name, args, risk):
+    assert tools.risk_of(name, args) == risk
+
+
+@pytest.mark.parametrize("floor, confirm, risk", [
+    ("write", False, "write"), ("write", lambda a: "read", "write"),  # confirm can't lower it
+    ("read", lambda a: "write", "write"), ("write", lambda a: True, "sensitive"), ("sensitive", False, "sensitive"),
+])
+def test_confirm_only_raises_the_risk(monkeypatch, floor, confirm, risk):
+    monkeypatch.setitem(tools.TOOLS, "x", {"risk": floor, "confirm": confirm})
+    assert tools.risk_of("x", {}) == risk

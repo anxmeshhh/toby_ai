@@ -45,14 +45,18 @@ notify = print
 
 
 def tool(description: str, params: dict | None = None, required: list[str] | None = None,
-         confirm=False, describe=None):
+         confirm=False, describe=None, *, risk: str):
     """Register a function as a tool.
-    confirm: True, or a function(args) -> bool, when the user must approve first.
+    risk: "read" (harmless, runs on its own), "write" (follows the write_actions setting)
+      or "sensitive" (always asks). The least this tool can ever be.
+    confirm: raises the risk for some calls: True (always ask), or a function(args)
+      returning True/False or a risk level.
     describe: function(args) -> str, the line shown in the terminal while it runs."""
 
     def register(fn):
         TOOLS[fn.__name__] = {
             "fn": fn,
+            "risk": risk,
             "confirm": confirm,
             "describe": describe or (lambda a, n=fn.__name__: n.replace("_", " ")),
             "schema": {
@@ -67,6 +71,23 @@ def tool(description: str, params: dict | None = None, required: list[str] | Non
         return fn
 
     return register
+
+
+RISKS = ("read", "write", "sensitive")  # lowest to highest
+
+
+def risk_of(name: str, args: dict) -> str:
+    """How risky this call is: the tool's own level, or higher if its `confirm` says so."""
+    spec = TOOLS[name]
+    raised = spec["confirm"](args) if callable(spec["confirm"]) else spec["confirm"]
+    if raised not in RISKS:
+        raised = "sensitive" if raised else "read"
+    return max(spec["risk"], raised, key=RISKS.index)
+
+
+def asks(risk: str, cfg: dict) -> bool:
+    """Whether a step this risky needs the user's OK first."""
+    return risk == "sensitive" or (risk == "write" and cfg.get("write_actions") != "auto")
 
 
 def schemas() -> list[dict]:
@@ -234,7 +255,7 @@ def launch(kind: str, target: str) -> None:
 
 @tool("Open an installed app or Windows settings page by name.",
       {"name": _str("App name, e.g. 'chrome', 'spotify', 'vs code', 'bluetooth settings'")}, ["name"],
-      describe=lambda a: f"opening {a.get('name', 'app')}")
+      describe=lambda a: f"opening {a.get('name', 'app')}", risk="read")
 def open_app(name: str) -> str:
     found = find_app(name)
     if not found:
@@ -248,7 +269,7 @@ def open_app(name: str) -> str:
 
 @tool("Close a running app gracefully (it may ask to save).",
       {"name": _str("App name, e.g. 'chrome', 'notepad'")}, ["name"],
-      describe=lambda a: f"closing {a.get('name', 'app')}")
+      describe=lambda a: f"closing {a.get('name', 'app')}", risk="write")
 def close_app(name: str) -> str:
     q = _normal(name)
     wanted = PROCESS_NAMES.get(q, "").lower()
@@ -291,7 +312,7 @@ def _web_desc(a: dict) -> str:
       {"url": _str("Site name or URL to open, e.g. 'youtube', 'github.com'"),
        "query": _str("Search text, if searching"),
        "site": _str("Where to search", enum=list(SEARCH))},
-      describe=_web_desc)
+      describe=_web_desc, risk="read")
 def open_web(url: str = "", query: str = "", site: str = "google") -> str:
     if query:
         link = SEARCH.get(site, SEARCH["google"]).format(urllib.parse.quote_plus(query))
@@ -333,7 +354,7 @@ def _resolve(path: str) -> Path:
 @tool("Open a file or folder. Accepts 'downloads', 'desktop', 'documents' etc., or a full path.",
       {"path": _str("Folder name or full path")}, ["path"],
       confirm=lambda a: _resolve(a.get("path", "")).suffix.lower() in RUNNABLE,
-      describe=lambda a: f"opening {a.get('path', '')}")
+      describe=lambda a: f"opening {a.get('path', '')}", risk="read")
 def open_path(path: str) -> str:
     target = _resolve(path)
     if not target.exists():
@@ -345,7 +366,7 @@ def open_path(path: str) -> str:
 @tool("Find files by name in the user's folders (Desktop, Documents, Downloads, ...).",
       {"name": _str("Part of the file name, e.g. 'resume'"),
        "folder": _str("Where to look; default: all user folders")}, ["name"],
-      describe=lambda a: f"searching for '{a.get('name', '')}'")
+      describe=lambda a: f"searching for '{a.get('name', '')}'", risk="read")
 def find_files(name: str, folder: str = "") -> str:
     roots = [_resolve(folder)] if folder else [p for p in (known_folder(f) for f in
              ("desktop", "documents", "downloads", "pictures", "videos", "music")) if p]
@@ -389,7 +410,7 @@ def system_summary() -> str:
 
 
 @tool("Battery, CPU, memory, disk, uptime, and the apps using the most memory.",
-      describe=lambda a: "reading system status")
+      describe=lambda a: "reading system status", risk="read")
 def system_status() -> str:
     procs = sorted((p for p in psutil.process_iter(["name", "memory_info"]) if p.info["memory_info"]),
                    key=lambda p: p.info["memory_info"].rss, reverse=True)
@@ -415,7 +436,7 @@ def _press(vk: int, times: int = 1) -> None:
       {"action": _str("What to do", enum=["set_volume", *_VK]),
        "level": {"type": "integer", "description": "0-100, for set_volume"}}, ["action"],
       describe=lambda a: (f"setting volume to {a.get('level')}%" if a.get("action") == "set_volume"
-                          else str(a.get("action", "media")).replace("_", " ")))
+                          else str(a.get("action", "media")).replace("_", " ")), risk="read")
 def media_keys(action: str, level: int = 50) -> str:
     if action == "set_volume":
         level = max(0, min(100, int(level)))
@@ -430,8 +451,8 @@ def media_keys(action: str, level: int = 50) -> str:
 
 @tool("Lock, sleep, restart, shut down or sign out of the PC.",
       {"action": _str("Power action", enum=["lock", "sleep", "restart", "shutdown", "sign_out"])}, ["action"],
-      confirm=lambda a: a.get("action") != "lock",
-      describe=lambda a: {"lock": "locking the PC", "sign_out": "signing out"}.get(a.get("action"), f"{a.get('action')}"))
+      confirm=lambda a: a.get("action") != "lock",  # locking is harmless, the rest always asks
+      describe=lambda a: {"lock": "locking the PC", "sign_out": "signing out"}.get(a.get("action"), f"{a.get('action')}"), risk="read")
 def power(action: str) -> str:
     if action == "lock":
         ctypes.windll.user32.LockWorkStation()
@@ -450,7 +471,7 @@ def power(action: str) -> str:
 
 @tool("Run a PowerShell command and return its output. Only when nothing else fits; the user must approve.",
       {"command": _str("PowerShell command")}, ["command"], confirm=True,
-      describe=lambda a: f"running: {a.get('command', '')}")
+      describe=lambda a: f"running: {a.get('command', '')}", risk="sensitive")
 def run_command(command: str) -> str:
     try:
         out = subprocess.run(
@@ -489,7 +510,7 @@ def _nice_minutes(minutes) -> str:
 @tool("Set a timer or reminder; Toby announces it when time is up.",
       {"minutes": {"type": "number", "description": "Minutes from now"},
        "label": _str("What it's for")}, ["minutes"],
-      describe=lambda a: f"setting a {_nice_minutes(a.get('minutes', 0))} timer")
+      describe=lambda a: f"setting a {_nice_minutes(a.get('minutes', 0))} timer", risk="read")
 def set_timer(minutes: float, label: str = "timer") -> str:
     minutes = float(minutes)
     if not 0 < minutes <= 24 * 60:
@@ -508,7 +529,7 @@ def set_timer(minutes: float, label: str = "timer") -> str:
       {"action": _str("What to do", enum=["remember", "forget", "list"]),
        "fact": _str("The fact, e.g. 'project folder is D:\\work'; for forget, a word it contains")}, ["action"],
       describe=lambda a: {"remember": "remembering that", "forget": "forgetting that"}.get(a.get("action"),
-                                                                                         "checking my memory"))
+                                                                                         "checking my memory"), risk="read")
 def memory(action: str, fact: str = "") -> str:
     from . import memory as mem
 
@@ -527,7 +548,7 @@ def memory(action: str, fact: str = "") -> str:
       {"query": _str("What to look for, in plain words"),
        "where": _str("documents or project (Toby itself)", enum=["documents", "project"])}, ["query"],
       describe=lambda a: "searching your documents" if a.get("where", "documents") == "documents"
-      else "reading my own code")
+      else "reading my own code", risk="read")
 def search_knowledge(query: str, where: str = "documents") -> str:
     from . import knowledge, semantic
 
@@ -545,7 +566,7 @@ def search_knowledge(query: str, where: str = "documents") -> str:
 
 @tool("Save a note, or read back recent notes.",
       {"action": _str("add or read", enum=["add", "read"]), "text": _str("Note text, for add")}, ["action"],
-      describe=lambda a: "saving a note" if a.get("action") == "add" else "reading notes")
+      describe=lambda a: "saving a note" if a.get("action") == "add" else "reading notes", risk="read")
 def notes(action: str, text: str = "") -> str:
     config.ensure_home()
     if action == "add":
