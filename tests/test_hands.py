@@ -433,3 +433,84 @@ def test_reply_needs_a_messaging_app_and_the_right_chat(toby, desk, events, chat
     winapi.last_window = NOTES
     assert "isn't WhatsApp" in toby.run_tool("reply_here", {"text": "hi"})
     assert not asked(events) and not any(desk.got.values())
+
+
+# ---- tell Claude (#36) -------------------------------------------------------------
+
+@pytest.fixture
+def claude(desk, monkeypatch):
+    """A terminal running Claude Code. claude["screen"] is what it shows; typing appears on it."""
+    shown = {"screen": "Welcome back!\n> \n? for shortcuts", "echo": True}
+    desk.exes[CLAUDE] = "WindowsTerminal.exe"
+    monkeypatch.setattr(tools.uia, "read", lambda hwnd: shown["screen"] and
+                        shown["screen"] + ("\n> " + desk.got[CLAUDE] if shown["echo"] and desk.got[CLAUDE] else ""))
+    return shown
+
+
+def test_tells_claude_after_asking(toby, desk, events, claude):
+    assert toby.run_tool("tell_claude", {"message": "make 4 agents:\none lead"}) == "Sent to Claude Code."
+    assert asked(events) == ["Toby wants to: telling Claude Code in “✳ fixing tests - claude”: "
+                             "“make 4 agents: one lead”. I can't undo this. Allow?"]
+    assert desk.got[CLAUDE] == "make 4 agents: one lead<enter>"
+
+
+@pytest.mark.parametrize("title, exe, found", [
+    ("✳ Fix login", "WindowsTerminal.exe", True), ("⠂ Fix login", "powershell.exe", True),
+    ("Claude", "claude.exe", False),  # the desktop app
+    ("Claude - Google Chrome", "chrome.exe", False), ("PS C:\\work", "WindowsTerminal.exe", False),
+])
+def test_finds_claude_code_only_in_terminals(desk, title, exe, found):
+    desk.titles, desk.exes = {5: title}, {5: exe}
+    assert bool(tools.coding.claude_windows()) == found
+
+
+def test_asks_which_session_when_there_are_several(toby, desk, events, claude):
+    desk.titles[TERM] = "⠂ write docs"
+    out = toby.run_tool("tell_claude", {"message": "go on"})
+    assert "ask which" in out and "write docs" in out and "fixing tests" in out and not asked(events)
+    toby.run_tool("tell_claude", {"message": "go on", "session": "fixing"})
+    assert desk.got[CLAUDE] == "go on<enter>" and not desk.got[TERM]
+
+
+@pytest.mark.parametrize("screen, says", [
+    ("bye!\nPS C:\\work>", "isn't running"), ("bye!\nme@pc MINGW64 ~/x\n$", "isn't running"),
+    ("Do you want to proceed?\n❯ 1. Yes\n  2. No\n", "Answer that first"), ("", "can't see"),
+])
+def test_types_nothing_unless_claude_is_ready_for_a_message(toby, desk, claude, screen, says):
+    claude["screen"] = screen
+    assert says in toby.run_tool("tell_claude", {"message": "delete the old logs"})
+    assert not desk.got[CLAUDE]
+
+
+def test_enter_only_once_the_message_is_on_screen(toby, desk, claude):
+    claude["echo"] = False
+    assert "didn't press Enter" in toby.run_tool("tell_claude", {"message": "hello"})
+    assert desk.got[CLAUDE] == "hello"
+
+
+def test_another_tab_gets_nothing(toby, desk, events, claude):
+    events.confirm = lambda q: desk.titles.update({CLAUDE: "PS C:\\work"}) or True
+    assert "typed nothing" in toby.run_tool("tell_claude", {"message": "hello"})
+    assert not desk.got[CLAUDE]
+
+
+def test_shell_escape_and_empty_messages_are_refused(toby, desk, events, claude):
+    for bad in ("!del *", "  ", "x" * 700):
+        assert toby.run_tool("tell_claude", {"message": bad}).startswith("error:")
+    assert not asked(events)
+
+
+def test_new_session_starts_in_the_folder(toby, events, monkeypatch, tmp_path):
+    started = []
+    monkeypatch.setattr(tools.shutil, "which", lambda name: "claude")
+    monkeypatch.setattr(tools.subprocess, "Popen", lambda cmd, **k: started.append((cmd, k)))
+    args = {"message": '--resume say "hi" --yolo\\', "new_session": True, "folder": str(tmp_path)}
+    assert "Started" in toby.run_tool("tell_claude", args)
+    (cmd, options), = started
+    assert options["cwd"] == tmp_path and options["env"]["TOBY_MESSAGE"] == "resume say 'hi' --yolo"
+    assert "yolo" not in " ".join(cmd)  # the message is never part of the command line
+    assert "resume say 'hi' --yolo" in asked(events)[0] and str(tmp_path) in asked(events)[0]
+    assert "which project folder" in toby.run_tool("tell_claude", {"message": "hi", "new_session": True})
+    events.allow = False
+    toby.run_tool("tell_claude", args)
+    assert len(started) == 1

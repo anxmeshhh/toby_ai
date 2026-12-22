@@ -273,7 +273,8 @@ def _wiring(h, box) -> None:
 
 # ------------------------------------------------------------------ approvals --------
 
-WHY = {"reply_here": "A sent message can't be taken back. Check who it goes to and every word.",
+WHY = {"tell_claude": "Claude Code can change files and run commands. Read the whole message.",
+       "reply_here": "A sent message can't be taken back. Check who it goes to and every word.",
        "type_into": "I type exactly this, only into that window. Enter usually sends it, and that can't be undone.",
        "desktop_doc": "This replaces all of its text. You can undo it while I'm awake, but check the name first.",
        "power": "This can't be undone from here, so I always ask first.",

@@ -1213,6 +1213,6 @@ def notes(action: str, text: str = "") -> str:
     return "\n".join(config.NOTES_FILE.read_text("utf-8").splitlines()[-10:])
 
 
-from . import connectors  # noqa: E402  (last: connectors use the names above)
+from . import coding, connectors  # noqa: E402, F401  (last: they use the names above)
 
 TOOLS.update(connectors.tools())
