@@ -336,3 +336,56 @@ def test_vscode_targets_are_not_taken_for_just_opening_the_app(text):
     from toby import intents
 
     assert intents.NOT_APPS.search(text) and not intents.NOT_APPS.search("open the thing I write code in")
+
+
+# ---- windows -----------------------------------------------------------------------
+
+@pytest.fixture
+def screen(monkeypatch):
+    """Fake open windows, most recently used first; returns the list of what was done."""
+    from toby import winapi
+
+    done = []
+    monkeypatch.setattr(winapi, "windows", lambda: [
+        winapi.Window(1, "Why Chrome is slow - Edge", "msedge.exe"),
+        winapi.Window(2, "Mail - Google Chrome", "chrome.exe"),
+        winapi.Window(3, "Docs - Google Chrome", "chrome.exe"),
+        winapi.Window(4, "core.py - Visual Studio Code", "Code.exe"),
+        winapi.Window(5, "Downloads", "explorer.exe"),
+    ])
+    monkeypatch.setattr(winapi, "focus", lambda hwnd: done.append(("focus", hwnd)) or True)
+    monkeypatch.setattr(winapi, "show", lambda hwnd, how: done.append((how, hwnd)))
+    monkeypatch.setattr(winapi, "snap", lambda hwnd, side: done.append((side, hwnd)))
+    monkeypatch.setattr(winapi, "close", lambda hwnd: done.append(("close", hwnd)))
+    return done
+
+
+@pytest.mark.parametrize("action, name, did, said", [
+    ("focus", "chrome", ("focus", 2), "switched to 'Mail - Google Chrome'"),  # the app, not a page about it
+    ("minimize", "the VS Code window", ("minimize", 4), "minimized 'core.py"),
+    ("maximize", "docs", ("maximize", 3), "maximized 'Docs"),
+    ("restore", "CORE.PY", ("restore", 4), "restored"),
+    ("snap_left", "edge", ("left", 1), "to the left"),
+    ("snap_right", "downloads", ("right", 5), "to the right"),
+    ("close", "mail", ("close", 2), "asked 'Mail"),
+])
+def test_window_control(screen, action, name, did, said):
+    assert said in tools.window_control(action, name)
+    assert screen == [did]
+
+
+def test_window_control_refusals(screen, monkeypatch):
+    for name in ("photoshop", "", "window"):
+        with pytest.raises(tools.ToolError, match="no open window"):
+            tools.window_control("focus", name)
+    with pytest.raises(tools.ToolError, match="don't close explorer"):
+        tools.window_control("close", "downloads")
+    monkeypatch.setattr(tools.winapi, "focus", lambda hwnd: False)
+    with pytest.raises(tools.ToolError, match="wouldn't let me"):
+        tools.window_control("focus", "chrome")
+    assert screen == []
+
+
+def test_only_closing_a_window_asks():
+    assert tools.risk_of("window_control", {"action": "close", "name": "x"}) == "write"
+    assert tools.risk_of("window_control", {"action": "snap_left", "name": "x"}) == "read"

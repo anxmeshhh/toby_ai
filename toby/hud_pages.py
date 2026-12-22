@@ -272,7 +272,7 @@ WHY = {"desktop_doc": "Replacing a document loses its old text, so check the nam
 RULES = [("Shut down, restart, sleep, sign out", "ASK"), ("Lock the PC", "AUTO"),
          ("Run a PowerShell command", "ASK"), ("Open a program or script (.exe, .bat, .ps1 …)", "ASK"),
          ("Open apps, files, folders and sites", "AUTO"),
-         ("Close apps, change files", "SETTING"), ("Close system processes (explorer, csrss …)", "NEVER")]
+         ("Close apps and windows, change files", "SETTING"), ("Close system processes (explorer, csrss …)", "NEVER")]
 
 
 def static_approvals(h, C) -> None:

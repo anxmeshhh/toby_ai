@@ -29,7 +29,7 @@ from pathlib import Path
 
 import psutil
 
-from . import config
+from . import config, winapi
 
 NO_WINDOW = subprocess.CREATE_NO_WINDOW
 
@@ -283,6 +283,46 @@ def close_app(name: str) -> str:
     for exe in matches:
         subprocess.run(["taskkill", "/IM", exe], capture_output=True, creationflags=NO_WINDOW)  # no /F: graceful
     return f"asked {', '.join(matches)} to close"
+
+
+# ==== windows =======================================================================
+
+def find_window(name: str) -> winapi.Window:
+    """The most recently used window of the app `name`, else one with `name` in its title or app."""
+    q = re.sub(r"\s+window$", "", _normal(name))
+    exe = PROCESS_NAMES.get(q, q.replace(" ", "") + ".exe").lower()
+    found = winapi.windows()
+    hits = [w for w in found if w.exe.lower() == exe] or [w for w in found if q in f"{w.title}\n{w.exe}".lower()]
+    if not q or not hits:
+        raise ToolError(f"there is no open window matching '{name}'")
+    return hits[0]
+
+
+@tool("Switch to, minimize, maximize, restore, snap or close one open window. To quit a whole app use close_app.",
+      {"action": _str("What to do", enum=["focus", "minimize", "maximize", "restore", "snap_left", "snap_right",
+                                          "close"]),
+       "name": _str("App or part of the window title")}, ["action", "name"],
+      confirm=lambda a: "write" if a.get("action") == "close" else "read",  # like close_app
+      describe=lambda a: {"focus": "switching to", "minimize": "minimizing", "maximize": "maximizing",
+                          "restore": "restoring", "close": "closing"}.get(a.get("action"), "snapping")
+      + f" the {a.get('name', '')} window", risk="read")
+def window_control(action: str, name: str) -> str:
+    win = find_window(name)
+    if action == "focus":
+        if not winapi.focus(win.hwnd):
+            raise ToolError(f"Windows wouldn't let me bring '{win.title}' to the front")
+        return f"switched to '{win.title}'"
+    if action == "close":
+        if win.exe.lower() in NEVER_CLOSE:
+            raise ToolError(f"I don't close {win.exe} windows")
+        winapi.close(win.hwnd)
+        return f"asked '{win.title}' to close"
+    if action.startswith("snap_"):
+        side = action.removeprefix("snap_")
+        winapi.snap(win.hwnd, side)
+        return f"snapped '{win.title}' to the {side}"
+    winapi.show(win.hwnd, action)
+    return f"{action.removesuffix('e')}ed '{win.title}'"
 
 
 # ==== web ===========================================================================

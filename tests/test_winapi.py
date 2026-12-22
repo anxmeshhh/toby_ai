@@ -1,0 +1,67 @@
+"""The direct Windows calls, against a fake user32 (conftest removes the real one)."""
+
+import os
+from types import SimpleNamespace
+
+import pytest
+
+from toby import winapi
+
+
+def test_windows_skips_hidden_untitled_desktop_and_toby(monkeypatch):
+    mine = os.getpid()
+    #        hwnd: (visible, title, pid)
+    fake = {1: (True, "Toby", mine), 2: (True, "Mail", 50), 3: (False, "Hidden", 50), 4: (True, "", 50),
+            5: (True, "Program Manager", 60), 6: (True, "Gone", 70)}
+
+    def text(hwnd, buf, size):
+        buf.value = fake[hwnd][1]
+
+    def pid(hwnd, ref):
+        ref._obj.value = fake[hwnd][2]
+
+    def process(pid):
+        if pid == 70:
+            raise winapi.psutil.NoSuchProcess(pid)
+        return SimpleNamespace(name=lambda: "mail.exe")
+
+    monkeypatch.setattr(winapi.psutil, "Process", process)
+    monkeypatch.setattr(winapi, "user32", SimpleNamespace(
+        EnumWindows=lambda each, _: all(each(h, 0) for h in fake), GetShellWindow=lambda: 5,
+        IsWindowVisible=lambda h: fake[h][0], GetWindowTextW=text, GetWindowThreadProcessId=pid))
+    assert winapi.windows() == [(2, "Mail", "mail.exe"), (6, "Gone", "")]
+
+
+@pytest.mark.parametrize("side, x", [("left", -1000), ("right", -500)])
+def test_snap_fills_half_of_its_own_screen(monkeypatch, side, x):
+    calls = []
+
+    def info(monitor, ref):
+        ref._obj.rcWork = winapi.wintypes.RECT(-1000, 0, 0, 760)  # a second screen, left of the main one
+        return True
+
+    monkeypatch.setattr(winapi, "user32", SimpleNamespace(
+        IsHungAppWindow=lambda h: False, MonitorFromWindow=lambda h, how: 9, GetMonitorInfoW=info,
+        ShowWindow=lambda h, how: calls.append(how), SetWindowPos=lambda *a: calls.append(a) or True))
+    winapi.snap(7, side)
+    assert calls == [9, (7, None, x, 0, 500, 760, 0x10)]
+
+
+@pytest.mark.parametrize("allowed", [True, False])
+def test_focus_restores_and_always_leaves_the_other_input_queue(monkeypatch, allowed):
+    calls = []
+    monkeypatch.setattr(winapi, "kernel32", SimpleNamespace(GetCurrentThreadId=lambda: 1))
+    monkeypatch.setattr(winapi, "user32", SimpleNamespace(
+        IsIconic=lambda h: True, ShowWindowAsync=lambda h, how: calls.append(("show", how)) or True,
+        GetForegroundWindow=lambda: 3, GetWindowThreadProcessId=lambda h, _: 2,
+        AttachThreadInput=lambda a, b, on: calls.append(("join", on)) or True,
+        SetForegroundWindow=lambda h: allowed))
+    assert winapi.focus(7) is allowed
+    assert calls == [("show", 9), ("join", True), ("join", False)]
+
+
+def test_a_refused_close_is_an_error(monkeypatch):
+    monkeypatch.setattr(winapi.ctypes, "get_last_error", lambda: 5)
+    monkeypatch.setattr(winapi, "user32", SimpleNamespace(PostMessageW=lambda *a: False))
+    with pytest.raises(PermissionError):
+        winapi.close(7)
