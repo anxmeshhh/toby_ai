@@ -2,11 +2,19 @@ name: tests
 
 on:
   push:
+    branches: [main]  # branches are tested through their pull request, not twice
+    paths-ignore: ["**.md", "docs/**"]
   pull_request:
+    paths-ignore: ["**.md", "docs/**"]
+
+concurrency:  # a newer push cancels the run for the older one
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   test:
     runs-on: windows-latest  # Toby is Windows-only (winreg, ctypes.windll, SAPI)
+    timeout-minutes: 15  # a hang can never burn hours of Actions minutes
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5

@@ -128,6 +128,13 @@ def hidden_hud(monkeypatch):
         def focus_force(self):
             pass
 
+        # a fixed 1080p screen, so layouts match on any PC or CI runner (GitHub's is 1024x768)
+        def winfo_screenwidth(self):
+            return 1920
+
+        def winfo_screenheight(self):
+            return 1080
+
     monkeypatch.setattr(hud.tk, "Toplevel", HiddenTop)
 
 
