@@ -353,6 +353,8 @@ def screen(monkeypatch):
         winapi.Window(4, "core.py - Visual Studio Code", "Code.exe"),
         winapi.Window(5, "Downloads", "explorer.exe"),
     ])
+    monkeypatch.setattr(winapi, "placement", lambda hwnd: f"where {hwnd} was")
+    monkeypatch.setattr(winapi, "put_back", lambda hwnd, where: done.append((where, hwnd)))
     monkeypatch.setattr(winapi, "focus", lambda hwnd: done.append(("focus", hwnd)) or True)
     monkeypatch.setattr(winapi, "show", lambda hwnd, how: done.append((how, hwnd)))
     monkeypatch.setattr(winapi, "snap", lambda hwnd, side: done.append((side, hwnd)))
