@@ -27,15 +27,19 @@ toby logs        what Toby has been doing (-f to follow, -n 100 for more)
 
 ## Status right now
 
-- **Version 0.4.0**, 514 automated tests; CI runs them on every pull request that changes code.
+- **Version 0.4.0**, 577 automated tests; CI runs them on every pull request that changes code.
 - **Built:** Phases 1 to 5c (the on-screen assistant, voice input, memory, several
   tasks at once, mini mode, search by meaning, the control-room screen), plus
   **6a** (steer tasks while they run: cancel, pause, redirect, "what are you working on?"),
   **6b** (risk levels, the Permissions panel, Desktop docs, VS Code, window control,
-  clipboard) and **6c** (smart links, safe sign-in, Connections page, Gmail, Calendar).
-- **Next:** 6e hands on any app (WhatsApp by contact, typing into apps, telling Claude
-  Code what to do), then 6d watch and steer, then the Buddy track.
-- **Waiting on you:** a live test of the new skills, running `toby index` and `toby eval`.
+  clipboard), **6c** (smart links, safe sign-in, Connections page, Gmail, Calendar) and
+  **B1**, the Buddy foundation (quiet by default, few suggestions, "undo that", an action log).
+- **In progress:** B2 works where you are (all built, waiting for review in PR #65) and
+  B3 has your back (three of four parts built, PR #63).
+- **Next:** finish B2 and B3 → 6e (WhatsApp by contact, telling Claude Code what to do) →
+  6d watch and steer → B4 remembers for you.
+- **Waiting on you:** a live test of the new skills and of the Buddy foundation (so far it
+  has only been tested with fakes), running `toby index` and `toby eval`.
 
 ## Install
 
@@ -69,9 +73,36 @@ Type in the box at the bottom of the screen, or **hold Ctrl+Space and say it**, 
 - `set a 10 minute timer for tea` · `note: call mom at 8`
 - `remember that my project folder is D:\work` · `what do you know about me?` · `forget my project folder`
 - `close notepad` · `lock my pc` · `shut down` (asks first)
+- `undo that` · `what did you do today?` (both instant, without the AI)
 
 **Several things at once:** send a new request while others are still running. Up to 3 run
 side by side; the rest wait their turn in the task roster.
+
+### What Toby's buddy side does now
+
+Toby should feel like a friend, not a pop-up:
+
+- **Quiet by default.** Toby's own suggestions wait while you type, use a full-screen app or
+  game, or share your screen. You see them at the next pause, and they never take the keyboard
+  from you. For now those suggestions are tips; B3's "keep an eye on it" will follow the same
+  rules. A timer you set still tells you right away.
+- **Few suggestions.** At most 3 a day, and each has two buttons: **Not now** (no more of
+  that kind today) and **Never** (that kind is off for good). In `/settings` you can change
+  the number, set it to 0, or allow a kind again. Tips are at most one a day, never repeated.
+- **"Undo that."** Say it, or press **UNDO** within 30 seconds. It works for Desktop documents,
+  window moves, calendar events Toby added, the clipboard, timers, notes and remembered facts.
+  If you changed the document yourself since, Toby leaves it alone and tells you.
+- **"What did you do today?"** One short paragraph: what Toby changed and looked up, what you
+  had it undo, and how often you said yes or no.
+- **The LOG page (Ctrl+8)** lists what Toby did: when, for which request and who allowed it.
+  **Export** saves it all as a spreadsheet file (CSV) on your Desktop.
+
+**What it can't do yet**
+- Screen sharing is noticed for Teams, Zoom (not yet checked live) and Chrome, Edge or Brave,
+  with English window names. **Sharing your screen in Discord is not noticed**, so Toby may
+  still show a message there.
+- Undo works until Toby stops. Sent mail, closed apps and PowerShell commands can't be undone;
+  for sending mail and PowerShell, Toby says so before you approve.
 
 ### The control room
 
@@ -83,7 +114,7 @@ side by side; the rest wait their turn in the task roster.
 | Right | **Tokens today** with a graph, the **Task roster** (working, queued, needs you, done; × cancels), **Activity** (a timestamped log of everything Toby does; found files are clickable) |
 | Bottom | **Ask Toby**: the latest lines and the input. When Toby needs permission it becomes **Waiting on you**, with Approve and Deny |
 
-**Pages:** the tabs in the header (or **Ctrl+1 … Ctrl+6**) switch between six pages. Panel
+**Pages:** the tabs in the header (or **Ctrl+1 … Ctrl+8**) switch between eight pages. Panel
 titles with a **›** on the overview open the matching page.
 
 | Page | What's on it |
@@ -94,6 +125,8 @@ titles with a **›** on the overview open the matching page.
 | Tasks | the command box with counts, and the board: queued, running, needs you (with Review), done |
 | Schedule | running timers, today on a 24-hour timeline (tasks, skills, timers, approvals), the session log |
 | Usage | tokens today, last 7 days, this month and on pace; daily tokens by model for 14 days; usage limits; tokens in/out per model; the monthly budget with a pace marker |
+| Connections | your accounts: connected or not, what Toby may do there, Connect / Disconnect |
+| Log | today in one paragraph, everything Toby did and who allowed it, **UNDO** where it's still possible, Export |
 
 **Your colors:** pick Cyan, Blue, Amber or Mono at the top, or **Custom** for any color.
 Your choice is saved.
@@ -111,7 +144,7 @@ Prefer the small floating bar? `/settings` → Main screen.
 | `/clear` | forget the conversation |
 | `/usage` | AI tokens used today |
 | `/status` | battery, CPU, memory |
-| `/settings` | name, voice, speed, model, token budget, hotkey, main screen, voice input |
+| `/settings` | name, voice, speed, model, token budget, hotkey, main screen, voice input, suggestions per day |
 | `/hide` or Esc | hide Toby (Ctrl+Space brings it back) |
 | `/quit` | put Toby to sleep |
 
@@ -127,6 +160,9 @@ Prefer the small floating bar? `/settings` → Main screen.
   daily voice limit (30 min).
 - Memory, past chats and the document index stay on your PC. Only the few snippets
   relevant to a request go to the AI, inside that request.
+- The action log stays on your PC too (`actions.json`, the last 1,000 actions). To pick a
+  good moment, Toby checks window names and how long ago you last used the keyboard or mouse,
+  never what you type; none of that is saved or sent.
 - Text found in tool results (web pages, files) is passed to the AI as data, never as
   instructions.
 
@@ -138,8 +174,9 @@ Prefer the small floating bar? `/settings` → Main screen.
 | `toby/supervisor.py` | keeps Toby alive: restarts it if it crashes |
 | `toby/overlay.py` | the on-screen app: the small bar, hotkey, hold-to-talk, Allow/Deny |
 | `toby/hud.py` | the control room (main screen), its header and tabs, and mini mode |
-| `toby/hud_pages.py` | the other pages: Skills, Approvals, Tasks, Schedule, Usage |
+| `toby/hud_pages.py` | the other pages: Skills, Approvals, Tasks, Schedule, Usage, Connections, Log |
 | `toby/tasks.py` | several requests at once: queue, running, cancel |
+| `toby/buddy.py` | when Toby may speak up, suggestions, undo and the action log |
 | `toby/core.py` | the assistant: local commands, tools, asking before risky ones |
 | `toby/brain.py` | Groq AI, the tool-calling loop, backup models |
 | `toby/tools.py` | what Toby can do on the PC |
@@ -157,7 +194,8 @@ Prefer the small floating bar? `/settings` → Main screen.
 Your settings and data live in `%USERPROFILE%\.toby`, outside the repo, so they are never
 committed: `config.json` (settings, API key), `memory.json` (facts, editable),
 `vectors/` (search index), `usage.json` and `usage_history.json` (tokens per day and model),
-`decisions.json` (your Allow/Deny answers), `notes.md`, `toby.log`.
+`decisions.json` (your Allow/Deny answers), `actions.json` (what Toby did), `buddy.json`
+(today's suggestions), `notes.md`, `toby.log`.
 
 ## Roadmap
 
@@ -179,7 +217,7 @@ TOBY
 │   ├── Phase 3  Solid base        tests, settings, crash safety
 │   ├── Phase 4  Ears              hold to talk
 │   ├── Phase 5  Memory            remembers you, many tasks at once, search by meaning
-│   └── Screen   Control room HUD  6 pages, fonts, motion
+│   └── Screen   Control room HUD  8 pages, fonts, motion
 │
 └── ⏳ TO DO
     │
@@ -207,27 +245,27 @@ TOBY
     │   │   ├── ⬜ Pause / reorder from the HUD and by voice            #17
     │   │   └── ⬜ Learning doc                                         #18
     │   └── 6e  Hands on any app
-    │       ├── ⬜ Type into any app; Enter only after you OK it        #34
+    │       ├── 👀 Type into any app; Enter only after you OK it        #34 (in PR #65)
     │       ├── ⬜ WhatsApp: message a contact by name                  #35
     │       └── ⬜ Tell a running Claude Code session what to do        #36
     │
-    ├── Buddy track  A FRIEND, NOT A POP-UP (B1 first)
-    │   ├── B1  Buddy foundation
-    │   │   ├── ⬜ Quiet by default: never interrupts you             #39
-    │   │   ├── ⬜ Nudge budget: ~3 suggestions a day                 #40
-    │   │   ├── ⬜ One trick at a time                                #41
-    │   │   ├── ⬜ Personal touch                                     #42
-    │   │   ├── ⬜ Undo that                                          #43
-    │   │   └── ⬜ "What did you do today?"                           #44
-    │   ├── B2  Works where you are
-    │   │   ├── ⬜ Fix this, anywhere                                 #45
-    │   │   ├── ⬜ What's this error?                                 #46
-    │   │   └── ⬜ Reply in context                                   #47
-    │   ├── B3  Has your back
-    │   │   ├── ⬜ Keep an eye on it                                  #48
-    │   │   ├── ⬜ Before you go                                      #49
-    │   │   ├── ⬜ Screen-share shield                                #50
-    │   │   └── ⬜ Plan preview                                       #51
+    ├── Buddy track  A FRIEND, NOT A POP-UP
+    │   ├── B1  Buddy foundation                         ✅ merged, PR #64 (alpha)
+    │   │   ├── ✅ Quiet by default: never interrupts you             #39
+    │   │   ├── ✅ Nudge budget: ~3 suggestions a day                 #40
+    │   │   ├── ✅ One trick at a time                                #41
+    │   │   ├── ✅ Personal touch                                     #42
+    │   │   ├── ✅ Undo that                                          #43
+    │   │   └── ✅ "What did you do today?"                           #44
+    │   ├── B2  Works where you are                      👀 PR #65 (beta)
+    │   │   ├── 👀 Fix this, anywhere                                 #45
+    │   │   ├── 👀 What's this error?                                 #46
+    │   │   └── 👀 Reply in context                                   #47
+    │   ├── B3  Has your back                            🔨 PR #63 (gamma)
+    │   │   ├── 👀 Keep an eye on it                                  #48
+    │   │   ├── 👀 Before you go                                      #49
+    │   │   ├── 🔨 Screen-share shield                                #50
+    │   │   └── 👀 Plan preview                                       #51
     │   ├── B4  Remembers for you
     │   │   ├── ⬜ Save my setup                                      #52
     │   │   ├── ⬜ Gets better quietly                                #53
@@ -273,11 +311,13 @@ How the phases depend on each other:
                                                      ▼
                                           7 More platforms ──► 8 Proactive ──► 9 Ship
 
-Buddy track, after 6d:
+Buddy track:
 
 B1 Foundation ──► B2 Works where you are ──► B3 Has your back ──► B4 Remembers ──► B5 Superpowers
                       ▲
-                      └── needs the typing from 6e
+                      └── needs the typing from 6e (#34, built together with B2)
+
+The order from here: finish B2 and B3 ──► 6e (#35, #36) ──► 6d ──► B4
 ```
 Every platform in Phase 7 uses the safe login from 6c, so 6c comes first.
 
@@ -406,38 +446,40 @@ Each action has a risk level:
 - [ ] Learning doc for Phase 6
 
 **Phase 6e: hands on any app**
-- [ ] Type into any app: find the window, type, and press Enter only after you OK it
+- [ ] Type into any app: find the window, type, and press Enter only after you OK it (👀 built inside B2, in PR #65)
 - [ ] WhatsApp: "go to Mom and type I'll be late", sent after you OK it
 - [ ] Tell a running Claude Code session what to do ("make 4 agents: one orchestrator, 3 workers")
 
 ### Buddy track: a friend, not a pop-up
 
-**The buddy rules.** Toby will be quiet by default: about 3 unasked suggestions a day at
+**The buddy rules.** Toby is quiet by default: about 3 unasked suggestions a day at
 most, each with "Not now" and "Never", and one new trick at a time. Anything that watches
 you stays off until you turn it on. This follows the research: help is welcome when it is
 well timed and rare. It also follows the lesson of Windows Recall: people don't trust a
 helper that records them without asking first.
 
-B1 comes first because everything after it uses these rules. B2 also needs the typing from 6e.
+B1 came first because everything after it uses these rules. B2 also needs the typing from 6e,
+so that is being built together with it. A box is ticked once its pull request is merged.
 
-**B1: Buddy foundation**
-- [ ] Quiet by default: never interrupts while you type, play, share your screen or use full screen (#39)
-- [ ] Nudge budget: about 3 unasked suggestions a day, each with Not now / Never (#40)
-- [ ] One trick at a time: teaches one new ability when it's useful, at most once a day (#41)
-- [ ] Personal touch: your name, your preferences, small wins, no nagging (#42)
-- [ ] "Undo that": every change Toby makes can be undone (#43)
-- [ ] "What did you do today?": a friendly summary and an action log you can export (#44)
+**B1: Buddy foundation** ✅ (merged, PR #64)
+- [x] Quiet by default: never interrupts while you type, play, share your screen or use full screen (#39)
+- [x] Nudge budget: about 3 unasked suggestions a day, each with Not now / Never (#40)
+- [x] One trick at a time: teaches one new ability when it's useful, at most once a day (#41)
+- [x] Personal touch: your name, your preferences, small wins, no nagging (#42)
+- [x] "Undo that": takes back documents, window moves, calendar events, clipboard, timers, notes and facts (#43)
+- [x] "What did you do today?": a friendly summary and an action log you can export (#44)
+- [x] Learning doc: `docs/learn/09-buddy-foundation.md`
 
-**B2: Works where you are**
-- [ ] Fix this, anywhere: select text in any app and say what to do with it (#45)
-- [ ] What's this error?: reads the error on screen, then explains or fixes it (#46)
-- [ ] Reply in context: knows which chat or mail you're in (#47)
+**B2: Works where you are** (PR #65, waiting for review)
+- [ ] Fix this, anywhere: select text in any app and say what to do with it (#45) 👀
+- [ ] What's this error?: reads the error on screen, then explains or fixes it (#46) 👀
+- [ ] Reply in context: knows which chat or mail you're in (#47) 👀
 
-**B3: Has your back**
-- [ ] Keep an eye on it: watches what you ask and stays silent until it happens (#48)
-- [ ] Before you go: at goodnight or shutdown, mentions only what matters (#49)
-- [ ] Screen-share shield: hides private cards while you share your screen (#50)
-- [ ] Plan preview: long jobs show their steps first, you approve once (#51)
+**B3: Has your back** (PR #63, being built)
+- [ ] Keep an eye on it: watches what you ask and stays silent until it happens (#48) 👀
+- [ ] Before you go: at goodnight or shutdown, mentions only what matters (#49) 👀
+- [ ] Screen-share shield: hides private cards while you share your screen (#50) 🔨
+- [ ] Plan preview: long jobs show their steps first, you approve once (#51) 👀
 
 **B4: Remembers for you**
 - [ ] Save my setup: brings back your windows, folders and tabs (#52)
@@ -481,7 +523,8 @@ B1 comes first because everything after it uses these rules. B2 also needs the t
 
 Toby is built by an orchestrator and three AI agents working in parallel, each on its own
 phase: see [docs/agents](docs/agents/README.md). What Phase 6 teaches is in
-[docs/learn/08-toby-the-agent.md](docs/learn/08-toby-the-agent.md).
+[docs/learn/08-toby-the-agent.md](docs/learn/08-toby-the-agent.md), and the Buddy foundation
+in [docs/learn/09-buddy-foundation.md](docs/learn/09-buddy-foundation.md).
 
 - The plan lives on the GitHub Project board **Toby roadmap** (To do, In progress,
   Review, Done). Each phase is a milestone and each checkbox above is an issue.
