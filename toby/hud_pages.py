@@ -273,7 +273,9 @@ def _wiring(h, box) -> None:
 
 # ------------------------------------------------------------------ approvals --------
 
-WHY = {"desktop_doc": "This replaces all of its text. You can undo it while I'm awake, but check the name first.",
+WHY = {"reply_here": "A sent message can't be taken back. Check who it goes to and every word.",
+       "type_into": "I type exactly this, only into that window. Enter usually sends it, and that can't be undone.",
+       "desktop_doc": "This replaces all of its text. You can undo it while I'm awake, but check the name first.",
        "power": "This can't be undone from here, so I always ask first.",
        "run_command": "PowerShell can change anything on your PC. Read the command before you approve.",
        "open_path": "This file can run a program. Only approve it if you trust where it came from."}
