@@ -53,6 +53,7 @@ DEFAULTS = {
     "permissions": {},  # per skill, over the defaults: {"close_app": "auto"}; "ask", "auto" or "off"
     "nudge_budget": 3,  # suggestions you didn't ask for, per day; 0 = none
     "nudge_never": [],  # kinds of suggestion you answered Never
+    "screen_shield": True,  # cover private things on the HUD, and stay silent, while you share your screen
     "voice_input": True,  # hold the hotkey to talk (Groq Whisper)
     "stt_model": "whisper-large-v3-turbo",
     "daily_audio_minutes": 30,  # voice-input limit per day (Groq free tier allows far more)

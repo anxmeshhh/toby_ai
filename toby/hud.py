@@ -38,7 +38,7 @@ from tkinter import font as tkfont
 
 import psutil
 
-from . import __version__, buddy, config, tasks, tools
+from . import __version__, buddy, config, shield, tasks, tools
 
 BG, GRID, PANEL, LINE = "#05080c", "#0c1820", "#0a1219", "#1d3a48"
 SURFACE = "#0f1e28"  # the running task, the input, highlighted rows
@@ -515,6 +515,8 @@ class Hud:
             self.focus()
 
     def _mini_height(self) -> int:
+        if shield.on(self.cfg):
+            return 146 + (52 if self.entry else 0)
         asking = bool(self.ov and self.ov.pending_confirm)
         return 70 + 42 * max(1, min(4, len(self._mini_tasks()))) + (64 if asking else 0) + (52 if self.entry else 0) \
             + (64 if self.strip() else 0)
@@ -587,7 +589,8 @@ class Hud:
         ov = self.ov
         text = self.entry.get().strip()
         if ov.pending_confirm and not text:
-            ov._answer_confirm(True)
+            if not shield.on(self.cfg):  # never a yes to a question that's covered
+                ov._answer_confirm(True)
             return "break"
         if text:
             self.entry.delete(0, "end")
@@ -661,7 +664,7 @@ class Hud:
                 del self.cards[key]
         self.c.delete("live")
         self._live_mini(w, h, t, dt_s) if self.mini else self._live(w, h, t, dt_s)
-        if not self.mini:
+        if not self.mini and not shield.on(self.cfg):
             self._effects(now)
         self.win.after(FPS_MS, self._frame)
 
@@ -951,10 +954,18 @@ class Hud:
             self.c.create_arc(14, 12, 54, 52, start=90 - i * 45 - 5, extent=-35, style="arc", width=5,
                               outline=ACCENT if i in (lead, (lead + 4) % 8) else blend(BG, ACCENT, 0.3), tags="live")
         ov = self.ov
-        status = ov.subtitle.cget("text") if ov else "Watching over your PC."
+        covered = shield.on(self.cfg)
+        status = "Private things are hidden." if covered else ov.subtitle.cget("text") if ov else \
+            "Watching over your PC."
         self._text(68, 12, spaced("TOBY"), 11, TITLE, font=self.font)
         self._text(68, 34, self.fit(status, 9, w - 100), 9, ov.subtitle.cget("fg") if ov else DIM)
         y = 64
+        if covered:
+            text, buttons = self.strip()
+            self._text(18, y + 4, self.fit(self._hidden_note(), 9, w - 36), 9, AMBER if ov and ov.pending_confirm else DIM)
+            self._text(18, y + 30, self.fit(text, 10, w - 36), 10, TEXT)
+            self._strip_buttons(buttons, w - 18, y + 63)
+            return
         rows = self._mini_tasks()
         if not rows:
             last = self.feed_rows()[-1:] if ov else []
@@ -989,10 +1000,21 @@ class Hud:
             self._text(18, y + 6, self.fit(strip[0], 10, w - 36), 10, TEXT)
             self._strip_buttons(strip[1], w - 18, y + 39)
 
+    def _hidden_note(self) -> str:
+        return ("I need your OK. Press SHOW ANYWAY to read it first." if self.ov and self.ov.pending_confirm else
+                "Hidden while you share your screen.")
+
+    def _cover(self, box) -> None:
+        x1, y1, x2, y2 = box
+        self.c.create_rectangle(x1, y1, x2, y2, fill=PANEL, outline=LINE, tags="live")
+        self._text((x1 + x2) / 2, (y1 + y2) / 2, self._hidden_note(), 13, TEXT, "center")
+
     # ------------------------------------------------------------------ the strip --
 
     def strip(self) -> tuple[str, list] | None:
         """What Toby offers right now without being asked: (text, [(button, action)])."""
+        if shield.on(self.cfg):
+            return "Shield on: you're sharing your screen", [("SHOW ANYWAY", shield.show_anyway)]
         nudge = buddy.current() if self.ov else None
         if nudge:
             return nudge.text, [("NOT NOW", lambda: self.ov._answer_nudge(nudge, False)),
@@ -1055,6 +1077,10 @@ class Hud:
         if asking and "approvals" in getattr(self, "tab_x", {}):
             self._text(self.tab_x["approvals"] + 6, mid, str(asking), 8, AMBER, "w", font=self.mono)
         self._draw_strip(L, w)
+        covered = shield.on(self.cfg)
+        if covered and self.page != "overview":
+            self._cover((w * 0.3, h * 0.45, w * 0.7, h * 0.45 + 90))
+            return
         if self.page != "overview":
             from . import hud_pages
 
@@ -1074,9 +1100,15 @@ class Hud:
         self._core(L, t, dt_s, busy, len(waiting))
         lb, rb = L["left"], L["right"]
         self._limits(lb[0])
-        self._timers(lb[1])
         self._pulse(lb[2], d)
         self._tokens(rb[0])
+        if covered:
+            for box in (lb[1], rb[1], rb[2]):
+                self._text(box[0] + 16, box[1] + 56, "Hidden while you share your screen.", 9, DIM)
+            self._text(L["bottom"][0] + 16, L["bottom"][1] + 56, self._hidden_note(), 10,
+                       AMBER if self.ov and self.ov.pending_confirm else DIM)
+            return
+        self._timers(lb[1])
         self._roster(rb[1], all_tasks)
         self._activity(rb[2])
         self._ask(L["bottom"], queued)
@@ -1316,13 +1348,14 @@ class Hud:
         if ov and ov.pending_confirm and not any(e.get("shown") for e in waiting):  # asked outside confirm()
             waiting.insert(0, {"question": getattr(ov, "confirm_question", ""), "shown": True, "asked": time.time()})
         if waiting:
-            from .hud_pages import question_text, risk
+            from .hud_pages import plan_list, plan_of, question_text, risk
 
             self.c.create_rectangle(x1 + 2, y1 + 6, x1 + 200, y1 + 36, fill=PANEL, width=0, tags="live")
             self._text(x1 + 16, y1 + 21, spaced("WAITING ON YOU"), 9, AMBER, "w", font=self.font)
             self._badge(box, f"{len(waiting)} PENDING", AMBER)
             waiting.sort(key=lambda e: not e.get("shown"))  # the one Enter/Esc answers goes first
-            rows = waiting[:max(1, int((y2 - y1 - 140) // 44))]
+            plan = plan_of(ov, waiting[0])
+            rows = waiting[:1 if plan else max(1, int((y2 - y1 - 140) // 44))]
             now = time.time()
             for i, e in enumerate(rows):
                 key = id(e)
@@ -1346,6 +1379,8 @@ class Hud:
                     self._text(right - 45, ry + 19, spaced(label), 8, fg, "center", font=self.font,
                                tag=("live", tag))
                     self._bind_once(tag, lambda i=i, ok=ok: self._answer_row(i, ok))
+            if plan:
+                plan_list(self, plan, x1 + 24, y1 + 94, x2 - 28, y2 - 92, size=9, asking=True)
             self.ask_rows = [(e, self.row_y[id(e)], text) for e, text in
                              ((e, question_text(e)) for e in rows)]
             more = len(waiting) - len(rows)
