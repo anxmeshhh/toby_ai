@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import ctypes
 import os
+import struct
 import time
 from ctypes import wintypes
 from typing import NamedTuple
@@ -16,6 +17,7 @@ import psutil
 
 user32 = ctypes.WinDLL("user32", use_last_error=True)
 kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+gdi32 = ctypes.WinDLL("gdi32", use_last_error=True)
 
 
 class MonitorInfo(ctypes.Structure):
@@ -90,6 +92,23 @@ for _lib, _name, _result, _args in (
                                                 *[ctypes.c_int] * 4, wintypes.HWND, wintypes.HMENU,
                                                 wintypes.HINSTANCE, wintypes.LPVOID]),
     (user32, "DestroyWindow", wintypes.BOOL, [wintypes.HWND]),
+    (user32, "GetWindowDisplayAffinity", wintypes.BOOL, [wintypes.HWND, ctypes.POINTER(wintypes.DWORD)]),
+    (user32, "PrintWindow", wintypes.BOOL, [wintypes.HWND, wintypes.HDC, wintypes.UINT]),
+    (user32, "GetDC", wintypes.HDC, [wintypes.HWND]),
+    (user32, "ReleaseDC", ctypes.c_int, [wintypes.HWND, wintypes.HDC]),
+    (gdi32, "CreateCompatibleDC", wintypes.HDC, [wintypes.HDC]),
+    (gdi32, "CreateCompatibleBitmap", wintypes.HBITMAP, [wintypes.HDC, ctypes.c_int, ctypes.c_int]),
+    (gdi32, "SelectObject", wintypes.HGDIOBJ, [wintypes.HDC, wintypes.HGDIOBJ]),
+    (gdi32, "GetDIBits", ctypes.c_int, [wintypes.HDC, wintypes.HBITMAP, wintypes.UINT, wintypes.UINT, wintypes.LPVOID,
+                                        wintypes.LPVOID, wintypes.UINT]),
+    (gdi32, "DeleteObject", wintypes.BOOL, [wintypes.HGDIOBJ]),
+    (gdi32, "DeleteDC", wintypes.BOOL, [wintypes.HDC]),
+    (user32, "RegisterClipboardFormatW", wintypes.UINT, [wintypes.LPCWSTR]),
+    (user32, "IsClipboardFormatAvailable", wintypes.BOOL, [wintypes.UINT]),
+    (user32, "GetClipboardOwner", wintypes.HWND, []),
+    (user32, "SystemParametersInfoW", wintypes.BOOL, [wintypes.UINT, wintypes.UINT, ctypes.c_void_p, wintypes.UINT]),
+    (user32, "SendMessageTimeoutW", ctypes.c_ssize_t, [wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPCWSTR,
+                                                       wintypes.UINT, wintypes.UINT, ctypes.c_void_p]),
     (kernel32, "GetCurrentThreadId", wintypes.DWORD, []),
     (kernel32, "GetTickCount", wintypes.DWORD, []),
     (kernel32, "GlobalAlloc", wintypes.HGLOBAL, [wintypes.UINT, ctypes.c_size_t]),
@@ -264,6 +283,68 @@ def check_can_type(hwnd: int) -> None:
     _check(user32.PostMessageW(hwnd, user32.RegisterWindowMessageW("TobyCanType"), 0, 0))
 
 
+# ---- a picture of one window (looking.py) --------------------------------------------------
+
+def forbids_pictures(hwnd: int) -> bool:
+    """Whether the app asked Windows to keep its window out of screenshots."""
+    how = wintypes.DWORD()
+    _check(user32.GetWindowDisplayAffinity(hwnd, ctypes.byref(how)))
+    return how.value != 0
+
+
+def picture(hwnd: int) -> tuple[int, int, bytes]:
+    """(width, height, pixels as blue-green-red-unused) of this one window. The window draws itself, so what
+    lies over it or next to it is never in the picture. Kept in memory only."""
+    r = wintypes.RECT()
+    _check(user32.GetWindowRect(hwnd, ctypes.byref(r)))
+    w, h = r.right - r.left, r.bottom - r.top
+    if not (0 < w <= 10_000 and 0 < h <= 10_000):
+        raise OSError("that window has no size I can take a picture of")
+    screen = memory = bitmap = None
+    try:
+        screen = user32.GetDC(None)  # only to make a bitmap of the right kind; nothing is copied from it
+        _check(screen)
+        memory = gdi32.CreateCompatibleDC(screen)
+        _check(memory)
+        bitmap = gdi32.CreateCompatibleBitmap(screen, w, h)
+        _check(bitmap)
+        before = gdi32.SelectObject(memory, bitmap)
+        drawn = user32.PrintWindow(hwnd, memory, 2)  # 2 = also what the graphics card draws, as in browsers
+        gdi32.SelectObject(memory, before)  # GetDIBits needs the bitmap to be free again
+        _check(drawn)
+        # BITMAPINFOHEADER: 40 bytes; a negative height means the top row comes first; 32 bits a pixel
+        header = ctypes.create_string_buffer(struct.pack("<IiiHHIIiiII", 40, w, -h, 1, 32, 0, 0, 0, 0, 0, 0), 40 + 16)
+        pixels = ctypes.create_string_buffer(w * h * 4)
+        _check(gdi32.GetDIBits(memory, bitmap, 0, h, pixels, header, 0) == h)
+        return w, h, pixels.raw
+    finally:
+        if bitmap:
+            gdi32.DeleteObject(bitmap)
+        if memory:
+            gdi32.DeleteDC(memory)
+        if screen:
+            user32.ReleaseDC(None, screen)
+
+
+# ---- Windows settings (pc_settings.py) -------------------------------------------------
+
+def settings_changed() -> None:
+    """Tell open windows to look at their settings again, so dark mode shows right away."""
+    everyone, setting_change, skip_stuck_ones = 0xFFFF, 0x001A, 2
+    user32.SendMessageTimeoutW(everyone, setting_change, 0, "ImmersiveColorSet", skip_stuck_ones, 100, None)
+
+
+def mouse_speed() -> int:
+    """1 (slowest) to 20 (fastest)."""
+    speed = ctypes.c_int()
+    _check(user32.SystemParametersInfoW(0x70, 0, ctypes.byref(speed), 0))
+    return speed.value
+
+
+def set_mouse_speed(speed: int) -> None:
+    _check(user32.SystemParametersInfoW(0x71, 0, speed, 3))  # 3 = keep it after a restart, and tell apps
+
+
 # ---- what you're doing right now (buddy.py) -------------------------------------------
 
 class Front(NamedTuple):
@@ -337,21 +418,48 @@ def _open_clipboard(owner=None) -> None:
     raise TimeoutError("another app is using the clipboard")
 
 
+def _clipboard_data(kind: int) -> bytes:
+    """One format of what's copied, or b"". The clipboard must be open."""
+    handle = user32.GetClipboardData(kind)
+    address = kernel32.GlobalLock(handle) if handle else None
+    if not address:
+        return b""
+    try:
+        return ctypes.string_at(address, kernel32.GlobalSize(handle))
+    finally:
+        kernel32.GlobalUnlock(handle)
+
+
 def get_clipboard() -> str:
     """The copied text, or "" when there is none (empty, or an image or files)."""
     _open_clipboard()
     try:
-        handle = user32.GetClipboardData(CF_UNICODETEXT)
-        address = kernel32.GlobalLock(handle) if handle else None
-        if not address:
-            return ""
-        try:
-            raw = ctypes.string_at(address, kernel32.GlobalSize(handle))
-        finally:
-            kernel32.GlobalUnlock(handle)
+        raw = _clipboard_data(CF_UNICODETEXT)
     finally:
         user32.CloseClipboard()
     return raw.decode("utf-16-le", "replace").split("\0")[0]
+
+
+def copied() -> tuple[str, str, bool]:
+    """(text, the program that copied it or "", whether it asked clipboard managers to leave it alone).
+    The text of something private is never read."""
+    _open_clipboard()
+    try:
+        may_keep = user32.RegisterClipboardFormatW("CanIncludeInClipboardHistory")
+        if (any(user32.IsClipboardFormatAvailable(user32.RegisterClipboardFormatW(mark)) for mark in
+                ("ExcludeClipboardContentFromMonitorProcessing", "Clipboard Viewer Ignore"))
+                or (user32.IsClipboardFormatAvailable(may_keep) and not any(_clipboard_data(may_keep)[:4]))):
+            return "", "", True
+        pid = wintypes.DWORD()
+        user32.GetWindowThreadProcessId(user32.GetClipboardOwner(), ctypes.byref(pid))
+        raw = _clipboard_data(CF_UNICODETEXT)
+    finally:
+        user32.CloseClipboard()
+    try:
+        owner = psutil.Process(pid.value).name() if pid.value else ""
+    except psutil.Error:
+        owner = ""
+    return raw.decode("utf-16-le", "replace").split("\0")[0], owner, False
 
 
 def set_clipboard(text: str) -> None:

@@ -46,6 +46,10 @@ notify = print
 
 # Set by the Assistant: rewrite_text(text, how) asks the AI, without tools.
 rewrite_text = None
+# Also set by the Assistant: look_up(question) has Groq search the web; returns its message.
+look_up = None
+# And see(jpeg, question): Groq's picture model answers about one picture.
+see = None
 
 
 def tool(description: str, params: dict | None = None, required: list[str] | None = None,
@@ -576,6 +580,7 @@ def _borrowed_clipboard():
             yield
         finally:
             winapi.put_clipboard(saved)
+            clips.skip()
 
 
 def copy_selection(win: winapi.Window) -> str:
@@ -955,6 +960,7 @@ def clipboard(action: str, text: str = "") -> str:
             if winapi.get_clipboard().replace("\r\n", "\n") != text.replace("\r\n", "\n"):
                 raise ToolError("you copied something else since, so I left it alone")
             winapi.set_clipboard(before)
+            clips.skip()
 
         if before:  # an image or files can't be put back
             buddy.can_undo(back)
@@ -1303,4 +1309,4 @@ from . import coding, connectors  # noqa: E402, F401  (last: they use the names 
 
 TOOLS.update(connectors.tools())
 
-from . import automations, focus, plans, watching  # noqa: E402, F401  (each adds its own tool)
+from . import automations, clips, filework, focus, looking, pc_settings, plans, tidy, watching, web  # noqa: E402, F401  (each adds its own tool)

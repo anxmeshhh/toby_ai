@@ -33,6 +33,7 @@ import threading
 import time
 import tkinter as tk
 import tkinter.font as tkfont
+import webbrowser
 from ctypes import wintypes
 
 from . import (
@@ -40,7 +41,9 @@ from . import (
     automations,
     buddy,
     bug,
+    clips,
     config,
+    dictate,
     ears,
     knowledge,
     kokoro,
@@ -55,6 +58,7 @@ from . import (
     tools,
     turn,
     wake,
+    web,
     winapi,
     wrap,
 )
@@ -184,6 +188,8 @@ class Overlay:
         self.related: list[list[tuple[str, str, str]]] = []  # recall results per request, read by the HUD
         self.runner = tasks.Runner(lambda text: self.assistant.handle(text), lambda t: self._post("task_done", t))
         self.confirm_lock = threading.Lock()  # Allow/Deny prompts from different tasks take turns
+        self.dictating = False  # you're talking to another app: Toby neither speaks nor listens for its name
+        self.dictation_opened = False  # the bar came up only to show that Toby is listening
         self.talk_source = ""  # "hold" (hotkey held), "click" (mic button) or "wake" ("Hey Jarvis")
         self.wake: wake.Listener | None = None
         self.hotkey_vk = 0x20
@@ -755,6 +761,11 @@ class Overlay:
             button(r, "sends by itself" if itself else "click to send", self._toggle_end_of_turn)
             value(r, "when you've finished your sentence" if itself else "click the mic again when you're done", FAINT)
 
+        r = row("Dictate")
+        dictating = cfg.get("dictation")
+        button(r, "On" if dictating else "Off", self._toggle_dictation, OK if dictating else DIM)
+        value(r, f"hold {dictate.LABEL}, talk, and it's typed at your cursor", FAINT)
+
         r = row("Main screen")
         main = self.cfg.get("main_screen", "hud")
         button(r, "HUD" if main == "hud" else "Bar", self._toggle_main_screen)
@@ -810,6 +821,14 @@ class Overlay:
             button(r, "on" if pages else "off", self._toggle_pages, OK if pages else DIM)
             value(r, "Chrome and Edge pages too, maybe also private ones" if pages else
                   "Chrome and Edge pages aren't kept", WARN if pages else FAINT)
+
+        r = row("Copied text")
+        keeping = cfg.get("clipboard_history")
+        button(r, "On" if keeping else "Off", self._toggle_clips, OK if keeping else DIM)
+        if keeping:
+            button(r, "Clear now", self._clear_clips)
+        value(r, "kept here for 7 days, encrypted; off wipes it" if keeping else
+              "remember what you copy, so you can ask for it later", FAINT)
 
         r = row("Screen shield")
         shielded = self.cfg.get("screen_shield", True)
@@ -1018,6 +1037,26 @@ class Overlay:
             self.cfg["handoff_tag"] = tag
             self._save_settings(redraw)
 
+    def _toggle_clips(self) -> None:
+        clips.turn(not self.cfg.get("clipboard_history"), self.cfg)
+        self._save_settings()
+
+    def _clear_clips(self) -> None:
+        clips.wipe()
+        self._line("Cleared. I've forgotten what you copied.", DIM, icon="◆", icon_color=ACCENT)
+
+    def _toggle_dictation(self) -> None:
+        self.cfg["dictation"] = not self.cfg.get("dictation")
+        self._apply_dictation()
+        self._save_settings()
+
+    def _apply_dictation(self) -> None:
+        inbox = self.inbox  # not self: the key's thread must never hold a window
+        if self.cfg.get("dictation"):
+            dictate.start(self.cfg, lambda state, text: inbox.put(("dictation", state, text)))
+        else:
+            dictate.stop()
+
     def _toggle_voice_input(self) -> None:
         self.cfg["voice_input"] = not self.cfg.get("voice_input", True)
         self.input.set_hint(ICON_MIC if self.cfg["voice_input"] else ICON_ENTER)
@@ -1058,7 +1097,7 @@ class Overlay:
             if not turn.ready():
                 turn.fetch()
             listener = wake.Listener(lambda: self._post("wake"),
-                                     deaf=lambda: self.recorder.recording or bool(self.voice and self.voice.talking()))
+                                     deaf=lambda: self.recorder.recording or self.dictating or bool(self.voice and self.voice.talking()))
         except Exception:
             log.exception("couldn't listen for the wake phrase")
             self._post("wake_failed")
@@ -1172,6 +1211,10 @@ class Overlay:
     def _on_result(self, name: str, args: dict, result: str) -> None:
         self.results.append((name, args, result))
         self.result_times.append(time.time())
+        for title, url in web.links(result) if name == "web_answer" else ():
+            link = self._line(title, ACCENT, icon="↗", icon_color=ACCENT, size=10)
+            link.configure(cursor="hand2")
+            link.bind("<Button-1>", lambda e, u=url: webbrowser.open(u))
 
     def notice(self, text: str) -> None:
         self._post("line", text, DIM, "↻")
@@ -1685,11 +1728,36 @@ class Overlay:
         self.speak(message, sorry=True)
         self._schedule_collapse()
 
+    def _on_dictation(self, state: str, text: str) -> None:
+        """How a dictation into another app is going. Never takes the keyboard."""
+        self.dictating = state == "listening"
+        if state == "pressed":
+            self.hush()
+            return
+        if state == "listening":
+            self.dictation_opened = not self.visible and not self.hud_open()
+            if self.dictation_opened:
+                self.show(focus=False)
+            self._status("Dictating… let go to type it", ACCENT)
+        elif state == "writing":
+            self._status("Writing it down…")
+        else:
+            self._status(READY_SUBTITLE if not self.busy else "Working on it…")
+            if state == "problem":
+                if not self.visible and not self.hud_open():
+                    self.show(focus=False)
+                self._feed_open()
+                self._line(text, WARN, icon="!", icon_color=WARN)
+            elif self.dictation_opened:
+                self.hide()
+        self.activity += 1
+        self._schedule_collapse()
+
     # ================================================================ voice ===========
 
     def speak(self, text: str, sorry: bool = False) -> None:
         """`sorry`: something went wrong, so say it gently."""
-        if self.recorder.recording:  # never talk over you; the text is on screen
+        if self.recorder.recording or self.dictating:  # never talk over you; the text is on screen
             return
         if self.voice and not self.muted and not shield.silent(self.cfg):
             quiet = late(self.cfg)
@@ -1873,11 +1941,13 @@ class Overlay:
         inbox = self.inbox  # only the inbox: worker threads must never hold a window
         buddy.start(lambda message: inbox.put(("buddy", message)), self.cfg)
         automations.start(lambda rule: inbox.put(("automation", rule)))
+        clips.start(self.cfg)
         ahead.start(self.cfg, lambda text: inbox.put(("handoff", text)))
         threading.Thread(target=self._start_voice, daemon=True, name="toby-voice-init").start()
         threading.Thread(target=tools.app_index, daemon=True, name="toby-apps").start()
         threading.Thread(target=lambda: (semantic.warm_up(), knowledge.refresh_in_background()), daemon=True,
                          name="toby-semantic").start()
+        self._apply_dictation()
         threading.Thread(target=self._hotkey_thread, daemon=True, name="toby-hotkey").start()
         threading.Thread(target=self._check_brain, daemon=True, name="toby-brain-check").start()
         self._update_voice_status()

@@ -108,6 +108,7 @@ def pc(monkeypatch):
     monkeypatch.setattr(winapi, "user32", None)  # no test can reach the real windows or clipboard
     monkeypatch.setattr(winapi, "kernel32", None)
     monkeypatch.setattr(winapi, "dwmapi", None)
+    monkeypatch.setattr(winapi, "gdi32", None)  # nor take a picture
     monkeypatch.setattr(winapi, "app_windows", lambda: [])
     monkeypatch.setattr(winapi, "explorer_folders", lambda: {})
     monkeypatch.setattr(rewind, "_day", "")

@@ -77,6 +77,8 @@ DEFAULTS = {
     "handoff": 0,  # do what you mail yourself from your phone: 0 = off, else when you turned it on
     "handoff_tag": "toby:",  # how the subject of such a mail starts
     "screen_shield": True,  # cover private things on the HUD, and stay silent, while you share your screen
+    "clipboard_history": False,  # remember copied text for a week, encrypted (clips.py)
+    "dictation": False,  # hold Ctrl+Alt+D in any app, talk, and the words are typed there
     "voice_input": True,  # hold the hotkey to talk (Groq Whisper)
     "end_of_turn": True,  # after a click on the mic, send by itself when you've finished (turn.py)
     "wake_word": False,  # keep the mic open and wait for "Hey Jarvis" (wake.py)

@@ -320,3 +320,14 @@ def test_a_rejected_call_to_a_skill_not_sent_is_retried_with_it(make):
     assert b.ask("control volume and media playback") == "fine"
     first, second = b.client.requests
     assert "watch" not in offered(first) and "watch" in offered(second)
+
+
+def test_a_picture_goes_only_to_the_model_that_can_see(make, monkeypatch):
+    monkeypatch.setattr("toby.brain.time.sleep", lambda s: None)
+    b = make(limited(), answer(" A red error box. "))
+    assert b.see(b"jpeg", "what's wrong?") == "A red error box."
+    assert [r["model"] for r in b.client.requests] == ["qwen/qwen3.8-27b"] * 2  # it waits; no other model can see
+    text, image = b.client.requests[0]["messages"][1]["content"]
+    assert text["text"] == "what's wrong?" and image["image_url"]["url"] == "data:image/jpeg;base64,anBlZw=="
+    assert "tools" not in b.client.requests[0]
+    assert b.history == [] and b.current_model() == "openai/gpt-oss-120b"  # other requests keep their model
