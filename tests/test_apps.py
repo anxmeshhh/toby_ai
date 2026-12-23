@@ -3,7 +3,7 @@
 from types import SimpleNamespace as NS
 
 import pytest
-from test_hands import CHAT, desk  # noqa: F401  (desk: a fixture)
+from test_hands import CHAT, asked, desk, toby  # noqa: F401  (desk, toby: fixtures)
 from test_uia import NAMES, Element, show  # noqa: F401  (show: a fixture)
 
 from toby import apps, tasks, tools, uia
@@ -203,3 +203,58 @@ def test_presses_go_on_when_a_part_cannot_do_it(monkeypatch):
     monkeypatch.setattr(uia, "_automation", lambda: (names, None))
     row = Part(1, 3)
     assert list(apps.presses(apps.Row("Mom", row, Part()))) == ["Select"] and row.did == ["Select"]
+
+
+# ---- the skill (#35) -------------------------------------------------------------------
+
+LATE = {"to": "mom", "text": "I'll be late"}
+
+
+def test_sends_only_after_you_ok_the_name_and_the_text(toby, phone, desk, events):  # noqa: F811
+    phone.chats = ["Mom ❤️", "Boss"]
+    seen = []
+    events.confirm = lambda question: seen.append((question, desk.got[CHAT])) or True
+    assert toby.run_tool("message_contact", LATE) == "Sent to Mom ❤️ in WhatsApp."
+    assert seen == [("Toby wants to: sending “I'll be late” to “Mom ❤️” in WhatsApp. I can't undo this. Allow?",
+                     "<ctrl+a>mom")]  # nothing of the message was typed before you said yes
+    assert desk.got[CHAT] == "<ctrl+a>momI'll be late<enter>"
+
+
+def test_no_means_nothing_is_typed(toby, phone, desk, events):  # noqa: F811
+    events.allow = False
+    assert "declined" in toby.run_tool("message_contact", LATE)
+    assert "late" not in desk.got[CHAT] and "<enter>" not in desk.got[CHAT]
+
+
+def test_not_sent_when_another_chat_opens_while_asking(toby, phone, desk, events):  # noqa: F811
+    events.confirm = lambda question: setattr(phone, "open", "Boss") or True
+    assert "another chat is open" in toby.run_tool("message_contact", LATE)
+    assert "late" not in desk.got[CHAT]
+
+
+def test_asks_which_one_before_asking_to_send(toby, phone, desk, events):  # noqa: F811
+    phone.chats = ["Mom Work", "Mom Home"]
+    assert "Ask the user which one" in toby.run_tool("message_contact", LATE)
+    assert not asked(events)
+
+
+def test_always_asks_and_can_be_turned_off(toby, phone, desk, events):  # noqa: F811
+    toby.cfg["write_actions"] = "auto"
+    with pytest.raises(ValueError, match="sensitive"):
+        tools.set_permission("message_contact", "auto", toby.cfg)
+    toby.run_tool("message_contact", LATE)
+    assert len(asked(events)) == 1
+    tools.set_permission("message_contact", "off", toby.cfg)
+    before = desk.got[CHAT]
+    assert "turned off" in toby.run_tool("message_contact", LATE) and desk.got[CHAT] == before
+
+
+def test_text_that_cannot_be_shown_opens_nothing(toby, phone, desk):  # noqa: F811
+    for text in ("x" * 700, "\x1b"):
+        assert "characters" in toby.run_tool("message_contact", {"to": "Mom", "text": text})
+    assert not desk.got[CHAT] and phone.pressed == []
+
+
+def test_the_ai_cannot_choose_the_window(toby, phone, desk):  # noqa: F811
+    toby.run_tool("message_contact", {**LATE, "win": [2, "x", "y"], "chat": "Boss", "draft": "z"})
+    assert desk.got[CHAT].endswith("late<enter>") and phone.open == "Mom"

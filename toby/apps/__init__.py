@@ -221,3 +221,23 @@ def open_chat(app: Messenger, person: str) -> tuple[winapi.Window, str]:
 from . import whatsapp  # noqa: E402  (last: it uses Messenger)
 
 APPS = {m.name: m for m in (whatsapp.APP,)}
+
+
+# ---- the skill -----------------------------------------------------------------------
+
+def _prepare(a: dict) -> dict:
+    """Finds the chat before asking, so you approve the real name and not just what was heard."""
+    text = tools.sendable(a["text"])
+    win, name = open_chat(APPS[a.get("app") or "WhatsApp"], a["to"])
+    return tools.prepare_reply({"text": text, "chat": name}, win)
+
+
+@tools.tool("Message a person or group by name in a messenger ('open WhatsApp, go to Mom and type I'll be late'). "
+            "Opens the app and finds the chat itself; the user approves before it's sent.",
+            {"to": {"type": "string", "description": "Name of the person or group"},
+             "text": {"type": "string", "description": "Exact message"},
+             "app": {"type": "string", "enum": list(APPS)}}, ["to", "text"],
+            describe=tools.reply_line, risk="sensitive", prepare=_prepare)
+def message_contact(to: str, text: str, app: str = "WhatsApp", chat: str = "", win: winapi.Window | None = None,
+                    draft: str = "") -> str:
+    return tools.reply_here(text, chat, True, win, app, to, draft)

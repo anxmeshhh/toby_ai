@@ -711,14 +711,20 @@ def _open_chat(app: str, win: winapi.Window, box: uia.Box) -> str:
     return "" if NOT_A_CHAT.fullmatch(name) and not in_box else name[:80]
 
 
-def _prepare_reply(a: dict) -> dict:
-    win = current_window()
+def sendable(text: str) -> str:
+    """The text as it will be typed, or why it can't be."""
+    text = _typable(text)
+    if not text or len(text) > SHOWN_IN_FULL:
+        raise ToolError(f"the reply must be 1 to {SHOWN_IN_FULL} characters, so the approval can show all of it")
+    return text
+
+
+def prepare_reply(a: dict, win: winapi.Window | None = None) -> dict:
+    win = win or current_window()
     app = _messenger(win)
     if not app:
         raise ToolError(f"'{win.title}' isn't WhatsApp, Gmail, Outlook or Teams")
-    text, said = _typable(a["text"]), a.get("chat", "").strip()
-    if not text or len(text) > SHOWN_IN_FULL:
-        raise ToolError(f"the reply must be 1 to {SHOWN_IN_FULL} characters, so the approval can show all of it")
+    text, said = sendable(a["text"]), a.get("chat", "").strip()
     box = _message_box(win)
     to = _open_chat(app, win, box)
     if not to and not said:
@@ -728,7 +734,7 @@ def _prepare_reply(a: dict) -> dict:
     return {**a, "text": text, "chat": said, "win": win, "app": app, "to": to, "draft": box.text}
 
 
-def _reply_line(a: dict) -> str:
+def reply_line(a: dict) -> str:
     who = a.get("to") or a.get("chat", "")
     line = (f"{'drafting' if a.get('send') is False else 'sending'} “{a.get('text', '')}” to “{who}” "
             f"in {a.get('app', 'this app')}")
@@ -744,7 +750,7 @@ def _reply_line(a: dict) -> str:
       {"text": _str("Exact reply"), "chat": _str("Who it's for, only if the user said"),
        "send": {"type": "boolean", "description": "false: only draft it"}}, ["text"],
       confirm=lambda a: a.get("send") is not False or "\n" in a.get("text", ""),
-      describe=_reply_line, risk="write", prepare=_prepare_reply)
+      describe=reply_line, risk="write", prepare=prepare_reply)
 def reply_here(text: str, chat: str = "", send: bool = True, win: winapi.Window | None = None, app: str = "",
                to: str = "", draft: str = "") -> str:
     def same_chat(problem: str) -> uia.Box:
@@ -1310,4 +1316,4 @@ from . import coding, connectors  # noqa: E402, F401  (last: they use the names 
 
 TOOLS.update(connectors.tools())
 
-from . import automations, clips, filework, focus, looking, pc_settings, plans, tidy, watching, web  # noqa: E402, F401  (each adds its own tool)
+from . import apps, automations, clips, filework, focus, looking, pc_settings, plans, tidy, watching, web  # noqa: E402, F401  (each adds its own tool)
