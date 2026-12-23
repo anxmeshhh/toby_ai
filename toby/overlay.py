@@ -210,7 +210,7 @@ class Overlay:
         root.withdraw()
         root.title("Toby")
         self.outline = Outline(root, ACCENT)  # around what Toby is about to use
-        driving.show_first = True
+        driving.show_first = bool(cfg.get("show_first", True))
         root.overrideredirect(True)  # no title bar, no taskbar button
         root.attributes("-topmost", True)
         root.attributes("-alpha", 0.0)
@@ -512,6 +512,8 @@ class Overlay:
         self.outline.show(at_work.aim if at_work else None)
         drive = driving.shown()
         if drive is self.driving:
+            if drive and self.drive_step.cget("text") != (drive.step or drive.what):
+                self.drive_step.configure(text=drive.step or drive.what)
             return
         self.driving = drive
         for child in self.drive_row.winfo_children():
@@ -520,8 +522,9 @@ class Overlay:
             Chip(self.drive_row, "STOP  esc", driving.stop, bg=BG, fill="#2a1818", hover="#3a1f1f", fg=ERR,
                  font=(FONT, 10), height=self._s(28), padx=self._s(14)).pack(side="right")
             tk.Label(self.drive_row, text="●  Toby is driving", fg=ACCENT, bg=BG, font=(FONT_SEMIBOLD, 10)).pack(side="left")
-            tk.Label(self.drive_row, text=drive.what, fg=DIM, bg=BG, font=(FONT, 10), anchor="w").pack(
-                side="left", padx=(self._s(8), 0))
+            self.drive_step = tk.Label(self.drive_row, text=drive.step or drive.what, fg=DIM, bg=BG, font=(FONT, 10),
+                                       anchor="w")
+            self.drive_step.pack(side="left", padx=(self._s(8), 0))
             self.drive_row.pack(fill="x", padx=self._s(PAD), pady=(self._s(12), 0), after=self.header)
             if not self.visible and not (self.hud_open() and self.hud.mini):  # the app covers a full-screen HUD
                 self.driving_opened = True
@@ -893,6 +896,12 @@ class Overlay:
         value(r, "for Meet and Teams, not Discord" if shielded else
               "Toby hides nothing while you share", FAINT)
 
+        r = row("Show me first")
+        shows = cfg.get("show_first", True)
+        button(r, "On" if shows else "Off", self._toggle_show_first, OK if shows else DIM)
+        value(r, "outlines a button or box before Toby uses it, so you can stop it" if shows else
+              "Toby presses and types right away; Esc still stops it", FAINT)
+
         for key, (_, _, label, about) in ahead.HELPERS.items():
             r = row(label)
             button(r, "On" if cfg.get(key) else "Off", lambda k=key: self._toggle_helper(k))
@@ -1098,6 +1107,10 @@ class Overlay:
 
     def _toggle_shield(self) -> None:
         self.cfg["screen_shield"] = not self.cfg.get("screen_shield", True)
+        self._save_settings()
+
+    def _toggle_show_first(self) -> None:
+        self.cfg["show_first"] = driving.show_first = not self.cfg.get("show_first", True)
         self._save_settings()
 
     def _toggle_helper(self, key: str) -> None:

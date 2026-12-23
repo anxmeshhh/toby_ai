@@ -1036,7 +1036,7 @@ class Hud:
         """What Toby offers right now without being asked: (text, [(button, action)])."""
         drive = driving.shown()
         if drive:
-            return f"Toby is driving: {drive.what} (Esc stops it)", [("STOP", driving.stop)]
+            return f"Toby is driving: {drive.step or drive.what} (Esc stops it)", [("STOP", driving.stop)]
         if shield.on(self.cfg):
             return "Shield on: you're sharing your screen", [("SHOW ANYWAY", shield.show_anyway)]
         nudge = buddy.current() if self.ov else None

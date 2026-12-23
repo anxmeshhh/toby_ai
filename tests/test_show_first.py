@@ -3,7 +3,7 @@
 import pytest
 from test_driving import quiet_bar  # noqa: F401
 from test_hands import CHAT, NOTES, desk  # noqa: F401  (the pretend desktop)
-from test_overlay import ov  # noqa: F401
+from test_overlay import ov, texts  # noqa: F401
 
 from toby import driving, tools, uia, widgets, winapi
 
@@ -87,11 +87,11 @@ def test_a_button_is_outlined_before_it_is_pressed(desk, pointed, monkeypatch, m
 
 
 def test_no_wait_when_there_is_nothing_to_show(pointed, monkeypatch):
-    assert not driving.point(BOX)  # nobody is driving
+    assert not driving.point(BOX, "typing")  # nobody is driving
     with driving.hands("typing"):
-        assert not driving.point(None) and not driving.point((5, 5, 5, 5))
+        assert not driving.point(None, "typing") and not driving.point((5, 5, 5, 5), "typing")
         monkeypatch.setattr(driving, "show_first", False)  # no bar to draw it
-        assert not driving.point(BOX)
+        assert not driving.point(BOX, "typing")
     assert not pointed
 
 
@@ -128,3 +128,25 @@ def test_the_outline_lets_clicks_through(ov, monkeypatch):  # noqa: F811
     assert shown == ["114x34+-107+13"] and len(through) == 1 and through[0]
     ov.outline.show(None)
     assert ov.outline.win.state() == "withdrawn"
+
+
+def test_the_bar_says_what_is_next(ov, quiet_bar, monkeypatch):  # noqa: F811
+    monkeypatch.setattr(driving, "POINT", 0)
+    monkeypatch.setattr(ov.outline, "show", lambda rect: None)
+    with driving.hands("clicking in Notepad"):
+        ov._show_driving()
+        assert ov.drive_step.cget("text") == "clicking in Notepad"
+        driving.point(BOX, "pressing “Export”")
+        ov._show_driving()
+        assert ov.drive_step.cget("text") == "pressing “Export”"
+
+
+def test_it_can_be_turned_off(ov, monkeypatch):  # noqa: F811
+    saved = []
+    monkeypatch.setattr(ov, "_save_settings", lambda: saved.append(ov.cfg["show_first"]))
+    ov._toggle_show_first()
+    assert saved == [False] and not driving.show_first
+    ov._show_settings()
+    assert "Show me first" in texts(ov) and "right away" in texts(ov)
+    ov._toggle_show_first()
+    assert saved == [False, True] and driving.show_first

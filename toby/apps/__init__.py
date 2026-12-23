@@ -225,7 +225,7 @@ def open_chat(app: Messenger, person: str) -> tuple[winapi.Window, str]:
             return now if last == before else []
 
         row = pick(app, person, _until(settled, 5) or [])
-        driving.point(row.rect)
+        driving.point(row.rect, f"opening the chat with “{row.name[:40]}”")
         tools._still_in_front(win, "opened no chat")
         for _ in presses(row):  # each is asked for only when the one before opened nothing
             if _until(lambda: _same(_chat_open(app, win), row.name), 2.5):

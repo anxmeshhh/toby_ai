@@ -27,7 +27,7 @@ LOOK = 0.02  # seconds between looks at Esc
 POINT = 0.7  # seconds a button or box is outlined before Toby uses it: time to say stop
 SHOW_AFTER = 0.3  # seconds; quicker jobs would only make the sign on screen flicker
 
-show_first = False  # the bar turns this on when it's there to draw the outline
+show_first = False  # the bar turns this on when it's there to draw the outline, and you want it
 lock = threading.RLock()  # the keyboard and the clipboard: one user at a time
 
 
@@ -38,6 +38,7 @@ class Drive:
     since: float = 0.0  # when it got its turn; 0 = still waiting for it
     stopped: threading.Event = field(default_factory=threading.Event)
     over: threading.Event = field(default_factory=threading.Event)
+    step: str = ""  # the part it's at: "pressing “Export”"
     aim: tuple[int, int, int, int] | None = None  # what to outline now: left, top, right, bottom on the screen
 
 
@@ -96,10 +97,12 @@ def check(done: str) -> None:
         raise ToolError(f"cancelled; I {done}")
 
 
-def point(rect: tuple[int, int, int, int] | None) -> bool:
-    """Outline what's about to be used, and give the user a moment to say stop. True: that took time, so
-    check() and look at the window again."""
+def point(rect: tuple[int, int, int, int] | None, step: str) -> bool:
+    """Say what's next ("pressing “Export”"), outline it, and give the user a moment to say stop.
+    True: that took time, so check() and look at the window again."""
     drive = getattr(_mine, "drive", None)
+    if drive:
+        drive.step = step
     if not (show_first and drive and rect and rect[2] > rect[0] and rect[3] > rect[1]):
         return False
     drive.aim = rect
