@@ -14,6 +14,9 @@
     CONNECTIONS  your accounts: connected or not, what Toby may do there, Connect / Disconnect
     LOG        today in one paragraph, and everything Toby did: when, for what, who allowed it,
                UNDO while that's possible; Export
+    MEMORY     what Toby learned about you: when, and what you said; BOX (work, personal,
+               any), FIX, and DELETE with UNDO;
+               and the earlier conversations it can recall: DELETE, FORGET ALL
 
 Each page has `static_<page>(h, box)` (panels, drawn once) and `live_<page>(h, t)`
 (everything that changes, drawn every frame). `h` is the Hud; colors are read from
@@ -24,6 +27,7 @@ from __future__ import annotations
 
 import calendar
 import datetime as dt
+import hashlib
 import json
 import threading
 import time
@@ -230,6 +234,15 @@ def _links(h, x2, y, links) -> float:
     return x2
 
 
+def type_for_you(h, text: str) -> None:
+    """Put a half-finished command in Toby's own box, on the overview, for you to complete."""
+    h.set_page("overview")
+    if h.entry:
+        h.entry.delete(0, "end")
+        h.entry.insert(0, text)
+        h.entry.focus_set()
+
+
 def _setups(h, box) -> None:
     """The window setups you saved: bring back, rename, delete."""
     x1, y1, x2, y2 = box
@@ -238,13 +251,6 @@ def _setups(h, box) -> None:
     if not have:
         lines(h, x1 + 18, y1 + 48, "Say \"save this as study mode\" and I'll remember which windows are open and "
               "where. \"Study mode\" brings them back.", 9, H.DIM, x2 - x1 - 36)
-
-    def rename(name):  # the new name is typed in Toby's own box, on the overview
-        h.set_page("overview")
-        if h.entry:
-            h.entry.delete(0, "end")
-            h.entry.insert(0, f"rename {name} to ")
-            h.entry.focus_set()
 
     def delete(name):
         what = setups.delete(name)
@@ -259,7 +265,7 @@ def _setups(h, box) -> None:
         tag = key.encode().hex()  # Tk reads signs like & and ! in a tag as "and" and "not"
         left = _links(h, x2 - 18, y + 2, [
             (f"setdel_{tag}", "DELETE", lambda n=name: delete(n)),
-            (f"setren_{tag}", "RENAME", lambda n=name: rename(n)),
+            (f"setren_{tag}", "RENAME", lambda n=name: type_for_you(h, f"rename {n} to ")),
             (f"setrun_{tag}", "BRING BACK", lambda k=key: h.ov and h.ov._submit(f"bring back the {k} setup"))])
         item = h._text(x1 + 18, y, h.fit(name, 10, (left - x1) * 0.45), 10, H.TEXT)
         after = h.c.bbox(item)[2] + 12
@@ -1120,7 +1126,93 @@ def live_log(h, t) -> None:
             h._text(cx[4], y, H.spaced(word), 7, color, "e", font=h.font)
 
 
+# ------------------------------------------------------------------ memory -----------
+
+def static_memory(h, C) -> None:
+    x1, y1, x2, y2 = C
+    (a0, a1), (b0, b1) = cols(x1, x2, (0.58, 0.42), int(h.size[0] * 0.012))
+    h.pbox = {"facts": (a0, y1, a1, y2), "chats": (b0, y1, b1, y2)}
+    h._panel(h.pbox["facts"], "WHAT I LEARNED ABOUT YOU")
+    h._panel(h.pbox["chats"], "EARLIER CONVERSATIONS")
+    h.forget_until = 0.0  # FORGET ALL needs a second click before this time
+
+
+def live_memory(h, t) -> None:
+    _facts(h, h.pbox["facts"])
+    _chats(h, h.pbox["chats"])
+
+
+def _chats(h, box) -> None:
+    """Requests and answers Toby can recall later, newest first. Deleting here is for good."""
+    from . import memory
+
+    x1, y1, x2, y2 = box
+    have = memory.chats()
+    h._badge(box, f"{len(have)} SAVED", H.ACCENT)
+    if not have:
+        lines(h, x1 + 18, y1 + 48, "Nothing yet. I keep what you asked and what I answered, on this PC, so I can "
+              "recall it later.", 9, H.DIM, x2 - x1 - 36)
+        return
+
+    def forget_all():
+        if time.time() < h.forget_until:
+            h.forget_until = 0.0
+            memory.forget_chats()
+            buddy.record("deleting all earlier conversations", tool="memory")
+        else:
+            h.forget_until = time.time() + 5
+
+    def forget(text):
+        memory.forget_chats(text)
+        buddy.record("deleting an earlier conversation", tool="memory")
+
+    sure = time.time() < h.forget_until
+    _links(h, x2 - 18, y2 - 26, [("chatdel_all", "CLICK AGAIN TO FORGET ALL" if sure else "FORGET ALL", forget_all)])
+    # shortcut: shows as many as fit, newest first; FORGET ALL reaches the rest
+    for i, it in enumerate(reversed(have[-max(1, int((y2 - y1 - 90) // 40)):])):
+        y, said, _, answer = y1 + 48 + i * 40, *it["text"].partition("\nToby answered: ")
+        tag = hashlib.sha1(it["text"].encode()).hexdigest()
+        left = _links(h, x2 - 18, y + 2, [(f"chatdel_{tag}", "DELETE", lambda w=it["text"]: forget(w))])
+        h._text(x1 + 18, y, h.fit(" ".join(said.removeprefix("You said: ").split()), 10, left - x1 - 30), 10, H.TEXT)
+        h._text(x1 + 18, y + 18, h.fit(f"{it.get('added', '')}   {' '.join(answer.split())}", 8, x2 - x1 - 36), 8, H.DIM)
+
+
+def _facts(h, box) -> None:
+    """Everything Toby remembers, newest first: when, what you said, and Delete."""
+    from . import memory
+
+    x1, y1, x2, y2 = box
+    have = memory.facts()
+    h._badge(box, f"{len(have)} FACTS", H.ACCENT)
+    if not have:
+        lines(h, x1 + 18, y1 + 48, "Nothing yet. Say \"remember that …\", or let me ask during a chat.", 9, H.DIM,
+              x2 - x1 - 36)
+
+    def delete(fact):
+        gone = memory.delete(fact)
+        if gone:  # the log is on disk too, so it doesn't repeat what you deleted
+            buddy.record("deleting a memory", lambda: memory.put_back(gone), tool="memory")
+
+    def fix(fact):
+        number = next((i for i, f in enumerate(memory.facts(), 1) if f["fact"] == fact), 0)
+        if number:
+            type_for_you(h, f"fix memory {number}: {fact}")
+
+    room = max(1, int((y2 - y1 - 56) // 40))
+    # shortcut: shows as many as fit, newest first; "forget …" and memory.json reach the rest
+    for i, f in enumerate(reversed(have[-room:])):
+        y, fact = y1 + 48 + i * 40, f["fact"]
+        tag = fact.encode().hex()
+        left = _links(h, x2 - 18, y + 2, [(f"memdel_{tag}", "DELETE", lambda w=fact: delete(w)),
+                                          (f"memfix_{tag}", "FIX", lambda w=fact: fix(w)),
+                                          (f"membox_{tag}", f"BOX: {memory.box(f).upper() or 'ANY'}",
+                                           lambda w=fact: memory.next_box(w))])
+        h._text(x1 + 18, y, h.fit(fact, 10, left - x1 - 30), 10, H.TEXT)
+        source = f"{f.get('added', '')}   you said: {f['said']}" if f.get("said") else f.get("added", "")
+        h._text(x1 + 18, y + 18, h.fit(source, 8, x2 - x1 - 36), 8, H.DIM)
+
+
 STATIC = {"skills": static_skills, "approvals": static_approvals, "tasks": static_tasks, "schedule": static_schedule,
-          "usage": static_usage, "connections": static_connections, "log": static_log}
+          "usage": static_usage, "connections": static_connections, "log": static_log, "memory": static_memory}
 LIVE = {"skills": live_skills, "approvals": live_approvals, "tasks": live_tasks, "schedule": live_schedule,
-        "usage": live_usage, "connections": live_connections, "log": live_log}
+        "usage": live_usage, "connections": live_connections, "log": live_log, "memory": live_memory}

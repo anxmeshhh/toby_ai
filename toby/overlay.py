@@ -41,6 +41,7 @@ from . import (
     automations,
     buddy,
     bug,
+    chat,
     clips,
     config,
     dictate,
@@ -128,7 +129,7 @@ def find_related(text: str, inbox) -> None:
     """Worker thread: memories and documents related to a request, for the HUD's recall cards."""
     found = []
     try:
-        for it in memory.related(text, k=2):
+        for it in memory.related(text, k=2, only=memory.boxes(text)):
             if it.get("kind") == "chat" and it["text"].lower().startswith(f"you said: {text.lower()}"):
                 continue  # the same request again isn't a memory worth showing
             found.append(("chat" if it.get("kind") == "chat" else "fact", it["text"], ""))
@@ -800,6 +801,24 @@ class Overlay:
             value(r, kind.replace("_", " "))
             button(r, "Allow again", lambda k=kind: self._allow_nudge(k))
 
+        r = row("End-of-day chat")
+        on = bool(cfg.get("day_chat"))
+        button(r, "on" if on else "off", self._toggle_day_chat, OK if on else DIM)
+        value(r, "after the day wrap: how did it go, and what's first tomorrow?", FAINT)
+
+        r = row("Chat")
+        level = cfg.get("chattiness", "off")
+        button(r, level.title(), self._cycle_chat, DIM if level == "off" else OK)
+        value(r, {"off": "Toby never starts a chat; \"let's chat\" still works", "sometimes": "Toby may start a chat "
+                  "once a day, at a quiet moment", "chatty": "up to 3 chats a day, at quiet moments"}.get(level, ""), FAINT)
+        if level != "off":
+            r = row("Quiet hours")
+            for key in ("quiet_from", "quiet_to"):
+                button(r, "–", lambda k=key: self._move_quiet(k, -30))
+                value(r, cfg.get(key, ""))
+                button(r, "+", lambda k=key: self._move_quiet(k, 30))
+                value(r, "to" if key == "quiet_from" else "no chats from Toby then", FAINT)
+
         r = row("Day wrap")
         at = cfg.get("day_wrap", "")
         button(r, "on" if at else "off", lambda: self._set_wrap("" if at else wrap.DEFAULT), OK if at else DIM)
@@ -982,6 +1001,24 @@ class Overlay:
 
     def _change_nudges(self, step: int) -> None:
         self.cfg["nudge_budget"] = max(0, min(10, self.cfg.get("nudge_budget", 3) + step))
+        self._save_settings()
+
+    def _toggle_day_chat(self) -> None:
+        self.cfg["day_chat"] = not self.cfg.get("day_chat")
+        if self.cfg["day_chat"] and not self.cfg.get("day_wrap"):  # it comes after the wrap, so it needs one
+            wrap.set_time(self.cfg, wrap.DEFAULT)
+        self._save_settings()
+
+    def _cycle_chat(self) -> None:
+        levels = list(chat.LEVELS)
+        now = self.cfg.get("chattiness")
+        self.cfg["chattiness"] = levels[(levels.index(now) + 1) % len(levels) if now in levels else 0]
+        self._save_settings()
+
+    def _move_quiet(self, key: str, minutes: int) -> None:
+        hour, minute = map(int, self.cfg[key].split(":"))
+        now = (hour * 60 + minute + minutes) % (24 * 60)
+        self.cfg[key] = f"{now // 60:02}:{now % 60:02}"
         self._save_settings()
 
     def _allow_nudge(self, kind: str) -> None:
@@ -1176,7 +1213,13 @@ class Overlay:
             self._line(text, DIM, icon="›", icon_color=ACCENT)
         if self.voice:
             self.voice.stop()
+        private = chat.off_record()
         kind, steered = orchestrator.route(text, self.runner)
+        if private and self.history[-1:] == [text]:  # not in what the up arrow brings back
+            self.history.pop()
+            self.history_pos = len(self.history)
+        if kind == "private":  # it starts or ends: what was said isn't left on the screen
+            self._feed_clear()
         if kind == "undo":
             self._undo()
             return
@@ -1184,6 +1227,10 @@ class Overlay:
             self._on_reply(steered, True)
             return
         self._set_bug("thinking")
+        if chat.off_record():
+            self.runner.submit(chat.HIDDEN, spoken, secret=text)
+            self._status("Thinking…")
+            return
         self.runner.submit(text, spoken)
         # the thread gets only the inbox, never self: Tk dies if a background thread drops the last reference to a window
         threading.Thread(target=find_related, args=(text, self.inbox), daemon=True, name="toby-recall").start()
@@ -1363,7 +1410,7 @@ class Overlay:
         self.related.append(found)
 
     def _on_task_done(self, task: tasks.Task) -> None:
-        if task.status == "cancelled" or task.work:
+        if task.status == "cancelled" or task.work or not task.reply:  # no reply: you left the chat meanwhile
             self.busy = bool(self.runner.active())
             if task.status == "cancelled":
                 self._line(f"Cancelled: {task.text}", DIM, icon="–", icon_color=DIM)
@@ -1374,9 +1421,13 @@ class Overlay:
                 self._status(READY_SUBTITLE)
                 self._set_bug("idle")
             return
-        self._on_reply(buddy.finished(task), task.ok)
+        self._on_reply(task.secret or buddy.finished(task), task.ok)
+        task.secret = ""
         self._offer_tip(task)
         self._buddy_break()
+        if task.steps:
+            chat.job_done(time.time() - task.started, self.cfg)
+        chat.offer()
 
     def _on_automation(self, rule: dict) -> None:
         """A rule's trigger happened: its steps become a task, unless the last run is still going."""
@@ -1453,7 +1504,7 @@ class Overlay:
         else:
             row = tk.Frame(self.feed, bg=BG)
             row.pack(fill="x", anchor="w", padx=(self._s(22), 0), pady=(self._s(2), self._s(4)))
-            answers = [("Not now", lambda: self._answer_nudge(message, False)),
+            answers = [(message.no, lambda: self._answer_nudge(message, False)),
                        ("Never", lambda: self._answer_nudge(message, True))]
             if message.button:
                 answers.insert(0, (message.button[0], lambda: self._accept_nudge(message)))
@@ -1482,7 +1533,10 @@ class Overlay:
 
     def _answer_nudge(self, message: buddy.Message, never: bool) -> None:
         buddy.answer(message, never)
-        self._close_nudge("Okay, never again. You can change that in /settings." if never else "Okay, not today.")
+        if message.kind == "chat":
+            chat.close()
+        self._close_nudge("Okay, never again. You can change that in /settings." if never else
+                          "Okay, I won't." if message.talk else "Okay, not today.")
 
     def _accept_nudge(self, message: buddy.Message) -> None:
         try:
@@ -1508,6 +1562,7 @@ class Overlay:
             self._buddy_break(False)
             try:
                 rewind.tick(self.cfg)
+                chat.tick(self.cfg, bool(self.runner.active()))
                 if wrap.due(self.cfg):
                     threading.Thread(target=wrap.deliver, args=(self.cfg, wrap.still_open(self.runner)), daemon=True,
                                      name="toby-wrap").start()

@@ -6,7 +6,7 @@ from types import SimpleNamespace
 import pytest
 from test_overlay import hud_ov, ov, submit, texts, wait_until  # noqa: F401  (fixtures)
 
-from toby import buddy, hud, overlay, shield, tasks, winapi
+from toby import buddy, hud, memory, overlay, shield, tasks, winapi
 
 SHARING = [("meet.google.com is sharing your screen.", "Chrome_WidgetWin_1")]
 
@@ -41,6 +41,8 @@ def private(hud_ov, monkeypatch):  # noqa: F811
                 "args": {}, "task": "SECRET", "ok": True}
     o.decisions.append(decision)
     o._line("SECRET line")
+    memory.remember("SECRET fact", said="SECRET words")
+    memory.remember_chat("SECRET question", "SECRET reply")
     yield o
     o.runner.tasks.clear()
     o.pending_confirm = None
@@ -56,7 +58,7 @@ def test_nothing_private_on_any_page(private, share, page):
     share(False)
     after = on_screen(h)
     assert "Shield on" not in after and "Hidden while" not in after
-    if page in ("overview", "tasks", "approvals", "log"):
+    if page in ("overview", "tasks", "approvals", "log", "memory"):
         assert "SECRET" in after  # everything is back
 
 

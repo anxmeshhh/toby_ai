@@ -68,6 +68,11 @@ class Message:
     quiet: bool = False
     until: float = 0.0
     button: tuple | None = None  # (label, function() -> what to say): your yes to a suggestion
+    talk: bool = False  # a question inside a chat you're having: it's free, No means only this one, and it isn't saved
+
+    @property
+    def no(self) -> str:
+        return "No" if self.talk else "Not now"
 
     def stale(self) -> bool:
         return bool(self.until) and time.time() > self.until
@@ -155,6 +160,8 @@ def nudges_today() -> int:
 def _welcome(message: Message) -> bool:
     """Whether this suggestion may still be made today. The same words are never said twice."""
     cfg, state = _settings(), _state()
+    if message.talk:
+        return message.kind not in cfg.get("nudge_never", [])
     return (state["nudges"] < cfg.get("nudge_budget", 3) and message.kind not in cfg.get("nudge_never", [])
             and message.kind not in state["quiet"] and message.text not in state.get("said", []))
 
@@ -165,6 +172,13 @@ def current() -> Message | None:
     return nudge if nudge and time.time() - nudge.shown < NUDGE_SECONDS else None
 
 
+def quiet_today(kind: str) -> None:
+    with _lock:
+        state = _state()
+        state["quiet"].append(kind)
+        _save(state)
+
+
 def answer(message: Message, never: bool) -> None:
     """You pressed Not now or Never."""
     global _nudge
@@ -173,12 +187,16 @@ def answer(message: Message, never: bool) -> None:
             cfg = _settings()
             cfg["nudge_never"] = sorted({*cfg.get("nudge_never", []), message.kind})
             config.save(cfg)
-        else:
-            state = _state()
-            state["quiet"].append(message.kind)
-            _save(state)
+        elif not message.talk:
+            quiet_today(message.kind)
         if _nudge is message:
             _nudge = None
+
+
+def replied() -> None:
+    """You answered the suggestion on screen in words, so its buttons aren't needed any more."""
+    global _nudge
+    _nudge = None
 
 
 def accept(message: Message) -> str:
@@ -194,13 +212,14 @@ def accept(message: Message) -> str:
 def _deliver(message: Message) -> None:
     global _nudge
     message.shown = time.time()
-    if not message.asked:
+    if not message.asked and not message.talk:
         state = _state()
         state["nudges"] += 1
         state["said"] = (state.get("said", []) + [message.text])[-200:]
         if message.tip:
             state.setdefault("tips", {})[message.tip] = state["date"]
         _save(state)
+    if not message.asked:
         _nudge = message
     _show(message)
 
@@ -208,7 +227,7 @@ def _deliver(message: Message) -> None:
 # ---- speaking up ------------------------------------------------------------------------
 
 def notify(text: str, kind: str, *, asked: bool = False, urgent: bool = False, quiet: bool = False,
-           until: float = 0.0, button: tuple | None = None) -> bool:
+           until: float = 0.0, button: tuple | None = None, talk: bool = False) -> bool:
     """Show a message now, or hold it until a natural break. True if it was shown now, False if
     it's held, or dropped because you said Not now or Never or today's budget is spent.
     kind: what it's about ("mail", "tip"); a newer unasked message replaces a held one of its kind.
@@ -216,8 +235,9 @@ def notify(text: str, kind: str, *, asked: bool = False, urgent: bool = False, q
     urgent: don't wait (a timer going off).
     quiet: only show it, never say it aloud.
     until: a time after which it's no use any more, so a held one is dropped.
-    button: (label, function() -> what to say) to say yes to a suggestion. It runs on the UI thread, so keep it quick."""
-    return _speak(Message(text, kind, asked, quiet=quiet, until=until, button=button), urgent)
+    button: (label, function() -> what to say) to say yes to a suggestion. It runs on the UI thread, so keep it quick.
+    talk: a question inside a chat you're having (see Message)."""
+    return _speak(Message(text, kind, asked, quiet=quiet, until=until, button=button, talk=talk), urgent)
 
 
 def tip(key: str, text: str) -> bool:

@@ -24,7 +24,7 @@ import subprocess
 import threading
 import time
 
-from . import buddy, config, leaving, memory, plans, recipes, rewind, setups, tasks, tools, wrap
+from . import buddy, chat, config, leaving, memory, plans, recipes, rewind, setups, tasks, tools, wrap
 from .brain import Brain, BrainError
 
 log = logging.getLogger("toby")
@@ -58,6 +58,9 @@ def greeting(cfg: dict) -> str:
 REPEAT = re.compile(r"(do )?(that|it) again|again|repeat( that| it)?|one more time|same again")
 
 
+MEMORY_IN_CHAT = re.compile(r"^remember that\b|^fix memory \d|\b(?:know|remember) about me$")
+
+
 def normalize(text: str) -> str:
     """Lowercase, no end punctuation, no "hey toby," / "please" in front."""
     t = text.lower().strip().rstrip(".!?")
@@ -79,6 +82,12 @@ class Assistant:
 
     def handle(self, text: str) -> tuple[str, bool]:
         """Returns (reply, ok). ok is False when something went wrong."""
+        mine = tasks.current()
+        if chat.off_record() or mine and mine.secret:  # no jobs, no commands, nothing kept
+            try:
+                return chat.why(normalize(text)) or chat.reply(text, self.brain) or "", True
+            except BrainError as exc:
+                return str(exc), False
         repeat = bool(REPEAT.fullmatch(normalize(text)))
         if repeat:
             if not self.last_request:
@@ -90,6 +99,10 @@ class Assistant:
             local = self.quick_intent(text)
             if local:
                 return local, True
+            if chat.start(normalize(text)) or not repeat and chat.talking():
+                said = chat.reply(text, self.brain)
+                if said is not None:
+                    return said, True
             learned, left = self._from_recipe(text, repeat)
             if learned:
                 return learned, True
@@ -99,6 +112,7 @@ class Assistant:
             return str(exc), False
         if not left:
             recipes.learn(text, self._did.steps)
+        chat.answered(text, reply)
         memory.remember_chat(text, reply)
         return reply, True
 
@@ -143,10 +157,15 @@ class Assistant:
         talk = self.small_talk(t)
         if talk:
             return talk
+        because = chat.why(t)
+        if because:
+            return because
+        chat.said_something_else()
         rewound = rewind.handle(t, self.cfg)  # first: "forget rewind" isn't about a remembered fact
         if rewound:
             return rewound
-        recall = self.memory_intent(text)
+        # in a chat, "remember when we…" and "forget about work" are just talk
+        recall = self.memory_intent(text) if not chat.talking() or MEMORY_IN_CHAT.search(t) else None
         if recall:
             return recall
         wanted = wrap.understand(t)
@@ -220,6 +239,8 @@ class Assistant:
     def meaning_intent(self, t: str) -> str | None:
         """Common commands matched by meaning ("make it quieter", "open the thing I write
         code in"), still without the AI. Only confident matches; the rest go to the AI."""
+        if chat.talking():  # "I love quiet mornings" in a chat isn't a command
+            return None
         from . import intents
 
         hit = intents.match(t)
@@ -235,15 +256,30 @@ class Assistant:
         t = re.sub(r"^(hey |ok )?toby[, ]*", "", text.strip(), flags=re.I).rstrip("!?")
         m = re.fullmatch(r"(?:please )?remember (?:that )?(?!to )(.+)", t, re.I)
         if m:
-            blocked = self._blocked("memory", {"action": "remember"})
+            # you asked for exactly this, so only your own Ask setting makes it ask again
+            blocked = self._blocked("memory", {"action": "remember", "fact": m.group(1)},
+                                    approved=tools.permission("memory", self.cfg) == "auto")
             if blocked:
                 return self._said(blocked)
             told = m.group(1)
             fact = re.sub(r"^my ", "your ", told.strip(" ."), flags=re.I)
-            if not memory.remember(told):
+            if not memory.remember(told, said=text):
                 return f"I already know {fact}."
             buddy.record(f"remembering {fact}", lambda: memory.forget(told, exact=True), tool="memory")
             return "Got it, I'll remember that."
+        m = re.fullmatch(r"fix memory (\d+): (.+)", t, re.I)  # what FIX on the MEMORY page fills in
+        if m:
+            blocked = self._blocked("memory", {"action": "remember", "fact": m[2]},
+                                    approved=tools.permission("memory", self.cfg) == "auto")
+            if blocked:
+                return self._said(blocked)
+            number, changed = int(m[1]), memory.change(int(m[1]), m[2])
+            if not changed:
+                return f"I didn't change memory {number}: it's gone, or I already know that."
+            old, new = changed
+            buddy.record("fixing a memory", lambda: memory.change(
+                next((i for i, f in enumerate(memory.facts(), 1) if f["fact"] == new), 0), old), tool="memory")
+            return f"Fixed. I now remember: {new}."
         m = re.fullmatch(r"(?:please )?forget (?:about |that )?(.+)", t, re.I)
         if m and m.group(1).lower() not in ("it", "that", "everything"):
             blocked = self._blocked("memory", {"action": "forget"})
