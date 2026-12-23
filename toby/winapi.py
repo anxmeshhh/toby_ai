@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import ctypes
 import os
+import struct
 import time
 from ctypes import wintypes
 from typing import NamedTuple
@@ -16,6 +17,7 @@ import psutil
 
 user32 = ctypes.WinDLL("user32", use_last_error=True)
 kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+gdi32 = ctypes.WinDLL("gdi32", use_last_error=True)
 
 
 class MonitorInfo(ctypes.Structure):
@@ -90,6 +92,17 @@ for _lib, _name, _result, _args in (
                                                 *[ctypes.c_int] * 4, wintypes.HWND, wintypes.HMENU,
                                                 wintypes.HINSTANCE, wintypes.LPVOID]),
     (user32, "DestroyWindow", wintypes.BOOL, [wintypes.HWND]),
+    (user32, "GetWindowDisplayAffinity", wintypes.BOOL, [wintypes.HWND, ctypes.POINTER(wintypes.DWORD)]),
+    (user32, "PrintWindow", wintypes.BOOL, [wintypes.HWND, wintypes.HDC, wintypes.UINT]),
+    (user32, "GetDC", wintypes.HDC, [wintypes.HWND]),
+    (user32, "ReleaseDC", ctypes.c_int, [wintypes.HWND, wintypes.HDC]),
+    (gdi32, "CreateCompatibleDC", wintypes.HDC, [wintypes.HDC]),
+    (gdi32, "CreateCompatibleBitmap", wintypes.HBITMAP, [wintypes.HDC, ctypes.c_int, ctypes.c_int]),
+    (gdi32, "SelectObject", wintypes.HGDIOBJ, [wintypes.HDC, wintypes.HGDIOBJ]),
+    (gdi32, "GetDIBits", ctypes.c_int, [wintypes.HDC, wintypes.HBITMAP, wintypes.UINT, wintypes.UINT, wintypes.LPVOID,
+                                        wintypes.LPVOID, wintypes.UINT]),
+    (gdi32, "DeleteObject", wintypes.BOOL, [wintypes.HGDIOBJ]),
+    (gdi32, "DeleteDC", wintypes.BOOL, [wintypes.HDC]),
     (user32, "RegisterClipboardFormatW", wintypes.UINT, [wintypes.LPCWSTR]),
     (user32, "IsClipboardFormatAvailable", wintypes.BOOL, [wintypes.UINT]),
     (user32, "GetClipboardOwner", wintypes.HWND, []),
@@ -268,6 +281,49 @@ def check_can_type(hwnd: int) -> None:
     """Raises PermissionError for a window running as admin. Windows drops keys sent to those
     without any error, but it does refuse a message, so try a harmless one of our own first."""
     _check(user32.PostMessageW(hwnd, user32.RegisterWindowMessageW("TobyCanType"), 0, 0))
+
+
+# ---- a picture of one window (see.py) --------------------------------------------------
+
+def forbids_pictures(hwnd: int) -> bool:
+    """Whether the app asked Windows to keep its window out of screenshots."""
+    how = wintypes.DWORD()
+    _check(user32.GetWindowDisplayAffinity(hwnd, ctypes.byref(how)))
+    return how.value != 0
+
+
+def picture(hwnd: int) -> tuple[int, int, bytes]:
+    """(width, height, pixels as blue-green-red-unused) of this one window. The window draws itself, so what
+    lies over it or next to it is never in the picture. Kept in memory only."""
+    r = wintypes.RECT()
+    _check(user32.GetWindowRect(hwnd, ctypes.byref(r)))
+    w, h = r.right - r.left, r.bottom - r.top
+    if not (0 < w <= 10_000 and 0 < h <= 10_000):
+        raise OSError("that window has no size I can take a picture of")
+    screen = memory = bitmap = None
+    try:
+        screen = user32.GetDC(None)  # only to make a bitmap of the right kind; nothing is copied from it
+        _check(screen)
+        memory = gdi32.CreateCompatibleDC(screen)
+        _check(memory)
+        bitmap = gdi32.CreateCompatibleBitmap(screen, w, h)
+        _check(bitmap)
+        before = gdi32.SelectObject(memory, bitmap)
+        drawn = user32.PrintWindow(hwnd, memory, 2)  # 2 = also what the graphics card draws, as in browsers
+        gdi32.SelectObject(memory, before)  # GetDIBits needs the bitmap to be free again
+        _check(drawn)
+        # BITMAPINFOHEADER: 40 bytes; a negative height means the top row comes first; 32 bits a pixel
+        header = ctypes.create_string_buffer(struct.pack("<IiiHHIIiiII", 40, w, -h, 1, 32, 0, 0, 0, 0, 0, 0), 40 + 16)
+        pixels = ctypes.create_string_buffer(w * h * 4)
+        _check(gdi32.GetDIBits(memory, bitmap, 0, h, pixels, header, 0) == h)
+        return w, h, pixels.raw
+    finally:
+        if bitmap:
+            gdi32.DeleteObject(bitmap)
+        if memory:
+            gdi32.DeleteDC(memory)
+        if screen:
+            user32.ReleaseDC(None, screen)
 
 
 # ---- Windows settings (pc_settings.py) -------------------------------------------------
