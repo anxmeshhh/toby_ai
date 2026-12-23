@@ -194,3 +194,29 @@ def test_stops_when_the_app_changed_the_words(toby, desk, monkeypatch):  # noqa:
     Screen(desk, monkeypatch, app=lambda t: t.replace("duck", "luck"))
     out = toby.run_tool("type_into", {"window": "mom", "text": "good duck", "press_enter": True})
     assert "doesn't look right" in out and desk.got[CHAT] == "good duck"
+
+
+def test_checks_that_a_message_left_the_box(toby, desk, monkeypatch):  # noqa: F811
+    screen = Screen(desk, monkeypatch, name="Type a message to Mom")
+    send = {"window": "mom", "text": "on my way", "press_enter": True}
+    assert toby.run_tool("type_into", send) == "Sent in WhatsApp."
+    desk.got[CHAT], screen.sent = "", False
+    out = toby.run_tool("type_into", send)
+    assert "still in the box" in out and "don't send it again" in out
+
+
+def test_enter_in_a_document_is_not_sending(toby, desk, monkeypatch):  # noqa: F811
+    Screen(desk, monkeypatch, name="Text editor").sent = False
+    assert toby.run_tool("type_into", {"window": "notepad", "text": "hi", "press_enter": True}) == "Sent in Notepad."
+
+
+def test_a_shortcut_alone_needs_no_box_but_can_be_stopped(toby, desk, monkeypatch):  # noqa: F811
+    monkeypatch.setattr(uia, "cursor", lambda: uia.Field("", "a page", False, True))
+    win = tools.find_window("whatsapp")
+    tools.type_text(win, "", ("ctrl", "k"))
+    assert desk.got[CHAT] == "<ctrl+k>"
+    with driving.hands("a search"):
+        driving.stop()
+        with pytest.raises(tools.ToolError, match="you stopped me"):
+            tools.type_text(win, "", ("ctrl", "k"))
+    assert desk.got[CHAT] == "<ctrl+k>"

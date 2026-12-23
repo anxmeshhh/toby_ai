@@ -538,15 +538,31 @@ def _arrived(before: uia.Field | None, text: str) -> bool | None:
     return False
 
 
+def _sent(box: str, text: str) -> bool | None:
+    """Whether the message left the box named `box`. None: can't tell. Anywhere else, Enter isn't "send"."""
+    wanted = _words_only(text)
+    if not uia.MESSAGE_BOX.match(box) or not wanted:
+        return None
+    for _ in range(20):
+        now = uia.cursor()
+        if not now or now.text is None:
+            return None
+        if wanted not in _words_only(now.text):
+            return True
+        time.sleep(0.1)
+    raise ToolError("I pressed send, but the message is still in the box, so it probably wasn't sent. "
+                    "Ask the user to look; don't send it again")
+
+
 NOT_SEEN = "I typed it, but can't see it in the box, so I didn't send it"
 
 
 def type_text(win: winapi.Window, text: str, send: tuple[str, ...] = ()) -> bool | None:
     """Type into `win` and nowhere else, then press the `send` keys. Checks the window again
-    before every few characters and before sending. Returns whether the text is really there; None: can't tell."""
+    before every few characters and before sending. Returns whether it's really there, or sent; None: can't tell."""
     with driving.hands(f"typing into {_app_name(win)}"):
         bring_to_front(win)
-        before = _check_box(win)
+        before = _check_box(win) if text else None  # a shortcut alone, like Ctrl+K, needs no box
         for i, line in enumerate(text.split("\n")):
             if i:
                 _still_in_front(win, "stopped typing part-way")
@@ -562,6 +578,7 @@ def type_text(win: winapi.Window, text: str, send: tuple[str, ...] = ()) -> bool
             time.sleep(0.15)  # let the app take in the text first
             _still_in_front(win, "typed it but didn't send it")
             winapi.press(*send)
+            seen = _sent(before.name, text) if before else None
         return seen
 
 
@@ -806,6 +823,7 @@ def reply_here(text: str, chat: str = "", send: bool = True, win: winapi.Window 
             same_chat("typed it but didn't send it")
             _still_in_front(win, "typed it but didn't send it")
             winapi.press(*MESSENGERS[app][1])
+            _sent(box.name, text)
     return f"{'Sent to' if send else 'Drafted for'} {to or chat} in {app}{'' if send else ', not sent'}."
 
 
