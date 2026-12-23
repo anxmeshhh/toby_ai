@@ -99,3 +99,8 @@ def check(task) -> None:
         return
     done = [s[0] for s in task.steps if s[1]]
     raise GaveUp(f"I gave up after {after}, as you asked. " + (f"Done so far: {'; '.join(done)}." if done else "Nothing is done yet."))
+
+
+def near(task) -> bool:
+    """Most of a limit is used up."""
+    return bool(task.max_seconds and worked(task) > 0.8 * task.max_seconds or task.max_tokens and task.tokens > 0.8 * task.max_tokens)

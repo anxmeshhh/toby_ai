@@ -37,6 +37,7 @@ from . import (
     coding,
     config,
     details,
+    limits,
     living,
     recipes,
     semantic,
@@ -491,6 +492,13 @@ def plan_list(h, plan, x1, y, x2, bottom, size=10, asking=False) -> None:
         y += min(room, max(low + 4 - y, size + 8))
 
 
+def cost(task) -> str:
+    """What a task took so far, with its limits: "2m of 10m · 1.2K of 5.0K tokens"."""
+    took = H.ago(limits.worked(task)) + (f" of {H.ago(task.max_seconds)}" if task.max_seconds else "")
+    used = k(task.tokens) + (f" of {k(task.max_tokens)}" if task.max_tokens else "")
+    return took + (f" · {used} tokens" if task.tokens or task.max_tokens else "")
+
+
 STEP_MARKS = {True: "✔", False: "✖", None: "⏳"}
 
 
@@ -817,9 +825,12 @@ def live_tasks(h, t) -> None:
                                outline=H.blend(H.LINE, H.AMBER, 0.5) if needs else "", tags="live")
             h._text(c0 + 12, y + 10, h.fit(task.text, 11, c1 - c0 - 40), 11, H.TEXT if task.active else H.DIM)
             color = H.STATUS_COLOR.get(task.status, H.ACCENT)
-            h._text(c0 + 12, y + 34, f"#{task.id}", 8, color, font=h.mono)
+            left = h._text(c0 + 12, y + 34, f"#{task.id}", 8, color, font=h.mono)
+            if task.started:
+                left = h._text(h.c.bbox(left)[2] + 8, y + 34, cost(task), 8, H.AMBER if limits.near(task) else H.DIM, font=h.mono)
             age = H.ago(now - (task.created if task.active else task.finished))
-            meta = h.fit(H.task_detail(task), 8, c1 - c0 - 110, h.mono) if task.status != "waiting" else ""
+            meta = "" if task.active and task.steps else \
+                h.fit(H.task_detail(task), 8, max(0, c1 - 60 - h.c.bbox(left)[2]), h.mono) if task.status != "waiting" else ""
             h._text(c1 - 12, y + 34, f"{meta}  {age}".strip(), 8, H.DIM, "ne", font=h.mono)
             if needs:
                 h._text(c0 + 12, y + 58, h.fit("Needs your OK", 9, c1 - c0 - 140), 9, H.AMBER, font=h.mono)

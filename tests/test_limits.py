@@ -1,11 +1,14 @@
 """What a task costs, and stopping it at a limit."""
 
+# ruff: noqa: F811  (pytest fixtures are used by name)
+
 import time
 from types import SimpleNamespace as NS
 
 import pytest
+from test_overlay import hud_ov, ov  # noqa: F401  (fixtures)
 
-from toby import limits, tasks
+from toby import hud, limits, tasks
 
 
 @pytest.fixture
@@ -105,3 +108,22 @@ def test_a_limit_for_the_task_that_is_going(task, assistant, events):
 def test_a_limit_as_a_change_to_a_task(task, assistant):
     task.inbox.append("use at most 500 tokens")
     assert assistant.run_tool("open_app", {"name": "spotify"}).startswith(tasks.CHANGED) and task.max_tokens == 500
+
+
+def test_the_card_shows_what_it_costs(hud_ov, clock):
+    t = tasks.Task(3, "find a flight", status="running", started=clock[0], tokens=1234)
+    hud_ov.runner.tasks.append(t)
+    clock[0] += 130
+    h = hud_ov.hud
+    h.set_page("tasks")
+
+    def seen():
+        h._frame()
+        return {h.c.itemcget(i, "text"): h.c.itemcget(i, "fill") for i in h.c.find_all() if h.c.type(i) == "text"}
+
+    assert "2m · 1.2K tokens" in seen()
+    t.max_seconds, t.max_tokens = 600, 1500
+    assert seen()["2m of 10m · 1.2K of 1.5K tokens"] == hud.AMBER  # nearly there
+    t.status, t.finished, t.max_tokens = "done", clock[0], 0
+    clock[0] += 999
+    assert "2m of 10m · 1.2K tokens" in seen()  # it stops counting when it's finished
