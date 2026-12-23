@@ -141,6 +141,7 @@ def your_turn(why: str, done: str) -> None:
         raise ToolError(f"{why}, so I {done}. Ask the user to do that part, and to ask again after it")
     drive.yours, drive.handed, task.status = why, True, "paused"
     task.resume.clear()
+    task.on_pause()  # the next one in line may start
     buddy.notify(f"Your turn: {why}. Do that part yourself, and say \"go on\" when you're done.", "your turn",
                  asked=True, urgent=True)
     free = threading.Condition(lock)
@@ -154,6 +155,8 @@ def your_turn(why: str, done: str) -> None:
     drive.holds += 1
     drive.quiet_from = time.time()
     check(done)
+    if task.inbox:  # the AI reads it before the next step
+        raise ToolError(f"the user changed the task meanwhile, so I {done}")
 
 
 def go_on(said: str = "") -> bool:

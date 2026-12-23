@@ -593,3 +593,36 @@ def test_the_step_offers_undo_or_says_it_cannot(ov, desk, plain_box, monkeypatch
     pump(ov)
     buddy.undo()  # the timer
     assert texts(ov).count("undo") == 1 and "UNDO" not in texts(ov)
+
+
+def test_a_change_during_your_turn_comes_before_the_next_press():
+    job = Handed()
+    job.task.inbox.append("use my work account instead")
+    driving.go_on()
+    job.thread.join(5)
+    assert job.said == ["the user changed the task meanwhile, so I typed nothing"]
+    assert job.task.take() == "use my work account instead"
+
+
+def test_your_turn_lets_the_next_task_start(monkeypatch):
+    monkeypatch.setattr(tasks, "MAX_PARALLEL", 1)
+    ran = threading.Event()
+
+    def work(text):
+        if text == "next":
+            ran.set()
+            return "done", True
+        with driving.hands("signing up"):
+            driving.your_turn("it asks for your password", "typed nothing")
+        return "signed up", True
+
+    runner = tasks.Runner(work, lambda task: None)
+    first = runner.submit("sign me up")
+    runner.submit("next")
+    assert ran.wait(5) and first.status == "paused"
+    assert runner.resume(first.id)  # "resume it" works as well as "go on"
+    end = time.time() + 5
+    while first.active:
+        assert time.time() < end
+        time.sleep(0.01)
+    assert first.reply == "signed up"
