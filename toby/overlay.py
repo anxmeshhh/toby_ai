@@ -44,6 +44,7 @@ from . import (
     knowledge,
     kokoro,
     memory,
+    moonshine,
     orchestrator,
     rewind,
     semantic,
@@ -734,8 +735,11 @@ class Overlay:
         button(r, "on" if on else "off", self._toggle_voice_input, OK if on else DIM)
         if on:
             used = config.usage_today().get("audio_seconds", 0) / 60
-            value(r, f"hold {self.hotkey_label or 'the hotkey'} · {used:.0f} of "
-                     f"{self.cfg.get('daily_audio_minutes', 30)} min today", FAINT)
+            offline = cfg["stt_offline"]
+            button(r, "on this PC" if offline else "with Groq", self._toggle_offline_ears)
+            value(r, f"hold {self.hotkey_label or 'the hotkey'} · " + (
+                "English only, nothing is sent" if offline else
+                f"{used:.0f} of {self.cfg.get('daily_audio_minutes', 30)} min today"), FAINT)
             r = row("Hands-free")
             handsfree = cfg["wake_word"]
             button(r, "on" if handsfree else "off", self._toggle_wake, OK if handsfree else DIM)
@@ -1005,6 +1009,12 @@ class Overlay:
         self.cfg["voice_input"] = not self.cfg.get("voice_input", True)
         self.input.set_hint(ICON_MIC if self.cfg["voice_input"] else ICON_ENTER)
         self._apply_wake()
+        self._save_settings()
+
+    def _toggle_offline_ears(self) -> None:
+        self.cfg["stt_offline"] = not self.cfg["stt_offline"]
+        if self.cfg["stt_offline"] and not moonshine.ready():
+            threading.Thread(target=moonshine.fetch, daemon=True, name="toby-moonshine").start()
         self._save_settings()
 
     def _toggle_wake(self) -> None:
