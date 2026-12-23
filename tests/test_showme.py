@@ -6,16 +6,19 @@ import threading
 from types import SimpleNamespace as NS
 
 import pytest
-from test_driving import labels, quiet_bar  # noqa: F401
+from test_driving import Buttons, labels, quiet_bar  # noqa: F401
+from test_hands import asked, desk, toby  # noqa: F401
 from test_overlay import hud_ov, ov, pump, texts  # noqa: F401
 
-from toby import buddy, config, showme, uia, winapi
+from toby import buddy, config, recipes, showme, uia, winapi
 
 KINDS = {f"UIA_{k}ControlTypeId": k for k in ("Button", "SplitButton", "MenuItem", "TabItem", "CheckBox", "RadioButton")}
 
 
-def thing(kind, name, inside=None, pid=4242):
-    return NS(CurrentControlType=kind, CurrentName=name, CurrentProcessId=pid, parent=inside)
+def thing(kind, name, inside=None, pid=4242, menu=None):
+    """menu: None (no menu), 3 (it has none to open now) or 0 (closed)."""
+    can = NS(QueryInterface=lambda k: NS(CurrentExpandCollapseState=menu)) if menu is not None else None
+    return NS(CurrentControlType=kind, CurrentName=name, CurrentProcessId=pid, parent=inside, GetCurrentPattern=lambda k: can)
 
 
 @pytest.fixture
@@ -23,7 +26,8 @@ def screen(monkeypatch):
     """screen[(x, y)] = the element there. Nothing real is read."""
     at = {}
     auto = NS(ElementFromPoint=lambda p: at[p.x, p.y], ControlViewWalker=NS(GetParentElement=lambda e: e.parent))
-    monkeypatch.setattr(uia, "_automation", lambda: (NS(**KINDS), auto))
+    names = NS(**KINDS, UIA_ExpandCollapsePatternId=1, IUIAutomationExpandCollapsePattern=1, ExpandCollapseState_LeafNode=3)
+    monkeypatch.setattr(uia, "_automation", lambda: (names, auto))
     monkeypatch.setattr(showme.psutil, "Process", lambda pid: NS(name=lambda: "EXCEL.EXE"))
     monkeypatch.setattr(showme, "_now", None)
     return at
@@ -31,15 +35,16 @@ def screen(monkeypatch):
 
 def test_notes_buttons_by_name_even_from_the_icon_inside(screen):
     screen[1, 1] = thing("Image", "", inside=thing("Text", "Export", inside=thing("Button", "Export")))
-    screen[2, 2] = thing("MenuItem", "Save As")
-    assert showme.pressed(1, 1) == ("excel.exe", "button", "Export")
-    assert showme.pressed(2, 2) == ("excel.exe", "menu", "Save As")
+    screen[2, 2], screen[3, 3] = thing("MenuItem", "File", menu=0), thing("MenuItem", "Save As", menu=3)
+    assert showme.pressed(1, 1) == ("excel.exe", "button", "Export", False)
+    assert showme.pressed(2, 2) == ("excel.exe", "menu", "File", True)
+    assert showme.pressed(3, 3) == ("excel.exe", "menu", "Save As", False)
 
 
 def test_text_files_and_chats_are_not_noted(screen):
     screen[1, 1] = thing("Edit", "my secret text", inside=thing("Window", "Letter to Mom - Word"))
     screen[2, 2] = thing("ListItem", "Mom", inside=thing("List", "Chats"))
-    screen[3, 3] = thing("Button", "")
+    screen[3, 3] = thing("Button", "A > B")
     screen[4, 4] = thing("Button", "STOP", pid=os.getpid())
     rec = showme.Recording()
     for spot in ((1, 1), (2, 2), (3, 3), (4, 4), (9, 9)):  # the last can't be read
@@ -137,3 +142,80 @@ def test_the_show_me_button_is_there_only_when_turned_on(hud_ov, idle_mouse, mon
     assert h.mini and h.strip()[0] == "Recording steps: 0 noted"
     h._strip_click("STOP")
     assert showme.recording() is None
+
+
+# ---- saving and repeating (E8.3) ---------------------------------------------------------
+
+def press(app, name, opens=False):
+    return showme.Step(app, "menu" if opens else "button", name, opens)
+
+
+@pytest.fixture
+def showed(monkeypatch):
+    """You just showed Toby: File > Save As, then OK, in Notepad."""
+    rec = showme.Recording()
+    rec.steps = [press("notepad.exe", "File", True), press("notepad.exe", "Save As"), press("notepad.exe", "OK")]
+    rec.over.set()
+    monkeypatch.setattr(showme, "_now", rec)
+    return rec
+
+
+STEPS = [["click_button", {"button": "File > Save As", "window": "notepad", "shown": True}],
+         ["click_button", {"button": "OK", "window": "notepad", "shown": True}]]
+
+
+def test_a_menu_and_its_choice_are_one_step(showed):
+    assert showme.as_steps(showed) == STEPS
+    showed.steps = [press("a.exe", "File", True), press("b.exe", "Save"), press("a.exe", "Edit", True)]
+    assert [s[1]["button"] for s in showme.as_steps(showed)] == ["File", "Save", "Edit"]
+
+
+def test_saved_under_your_name_and_undone(assistant, showed):
+    said, ok = assistant.handle("Hey Toby, save these steps as Save my notes.")
+    assert ok and said.startswith('Saved. Say "Save my notes"')
+    (key, recipe), = recipes.saved().items()
+    assert recipe["steps"] == STEPS and recipe["text"] == "Save my notes"
+    assert "no steps" in assistant.handle("save these steps as something else")[0]
+    recipes.learn("save my notes", [("open_app", {"name": "word"}, "ok"), ("system_status", {}, "ok")])
+    assert recipes.saved()[key] == recipe  # the AI doesn't change what you showed
+    assert buddy.undo()[1] and recipes.saved() == {}
+
+
+def test_a_name_that_says_nothing_keeps_the_steps(assistant, showed):
+    assert "won't work" in assistant.handle("save these steps as please")[0]
+    assert assistant.handle("forget these steps")[0] == "Forgotten." and showme._now is None
+    assert recipes.saved() == {}
+
+
+@pytest.fixture
+def app(desk, monkeypatch):  # noqa: F811
+    """Notepad's buttons. The Save As choice and OK are there only after what opens them."""
+    monkeypatch.setattr(winapi, "family", lambda hwnd: [hwnd])
+    return Buttons(monkeypatch, "File", "OK", "Export", File=["Save As"])
+
+
+def test_repeats_the_steps_and_asks_for_each_final_button(toby, app, showed, events):  # noqa: F811
+    toby.cfg["write_actions"] = "auto"
+    toby.brain.ask = lambda text: pytest.fail(f"asked the AI: {text}")
+    toby.handle("save these steps as save my notes")
+    said, ok = toby.handle("save my notes")  # right away is fine: you taught it
+    assert ok and said.startswith("Done") and app.pressed == ["File", "Save As", "OK"]
+    assert len(asked(events)) == 1 and "“OK”" in asked(events)[0]
+    events.allow, app.pressed, app.names = False, [], ["File", "OK"]  # the menu closed again
+    assert toby.handle("save my notes") == ("Okay, I won't.", True) and "OK" not in app.pressed
+
+
+def test_presses_nothing_like_it_instead(toby, app, showed, monkeypatch):  # noqa: F811
+    toby.cfg["write_actions"] = "auto"
+    showed.steps = [press("notepad.exe", "Exp")]
+    toby.handle("save these steps as send it out")
+    toby.brain.ask = lambda text: f"AI: {text}"
+    assert "clicking “Exp”" in toby.handle("send it out")[0] and not app.pressed
+
+
+def test_turned_on_in_settings(ov, monkeypatch):  # noqa: F811
+    monkeypatch.setattr(ov, "_save_settings", lambda: None)
+    ov._show_settings()
+    assert "Show me once" in texts(ov) and not ov.cfg["show_me"]
+    ov._toggle_show_me()
+    assert ov.cfg["show_me"] is True

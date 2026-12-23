@@ -662,7 +662,10 @@ def _prepare_click(a: dict) -> dict:
     path = _button_path(a["button"])
     if not path:
         raise ToolError("which button?")
-    return {**a, "win": win, "path": [find_button(win, path[0]).name, *path[1:]]}
+    first = find_button(win, path[0], 5 if a.get("shown") else 0).name
+    if a.get("shown") and uia.same_name(first) != uia.same_name(path[0]):
+        raise ToolError(f"there is “{first}”, not the “{path[0]}” the user showed me, so I pressed nothing")
+    return {**a, "win": win, "path": [first, *path[1:]]}
 
 
 @tool("Press a button, menu, tab, link or tick box in an open app, by its name: 'click Export', 'File > Save as'.",
@@ -671,7 +674,8 @@ def _prepare_click(a: dict) -> dict:
       confirm=_button_risk, risk="write", prepare=_prepare_click,
       describe=lambda a: f"clicking “{' › '.join(a.get('path') or _button_path(a.get('button', '')))}” in "
       f"“{a['win'].title if a.get('win') else a.get('window') or 'this app'}”")
-def click_button(button: str, window: str = "", win: winapi.Window | None = None, path: list | None = None) -> str:
+def click_button(button: str, window: str = "", win: winapi.Window | None = None, path: list | None = None,
+                 shown: bool = False) -> str:  # shown: a step of showme.py, so exactly that button; it may take a moment
     if not win:
         ready = _prepare_click({"button": button, "window": window})
         win, path = ready["win"], ready["path"]

@@ -10,13 +10,14 @@ from __future__ import annotations
 
 import logging
 import os
+import re
 import threading
 import time
 from typing import NamedTuple
 
 import psutil
 
-from . import uia, winapi
+from . import recipes, uia, winapi
 
 log = logging.getLogger("toby.showme")
 
@@ -29,6 +30,7 @@ class Step(NamedTuple):
     app: str  # its program, like "excel.exe"
     kind: str  # "button", "menu", "tab", "tick box"
     name: str
+    opens: bool = False  # it opens a menu, so what's clicked next is in there
 
 
 class Recording:
@@ -74,7 +76,41 @@ def summary(rec: Recording) -> str:
     said = "I noted: " + ", then ".join(f"“{s.name}” in {s.app.removesuffix('.exe')}" for s in rec.steps) + "."
     if rec.missed:
         said += f" {rec.missed} other click{'s' * (rec.missed > 1)}, like on a file or a link, can't be repeated."
-    return said
+    return said + " Say \"save these steps as …\" with a name, or \"forget these steps\"."
+
+
+def as_steps(rec: Recording) -> list[list]:
+    """The recording as a recipe's steps: [[tool, args]]. A menu and what was picked in it are one step."""
+    paths: list[tuple[str, list[str]]] = []
+    in_menu = False
+    for step in rec.steps:
+        if in_menu and step.app == paths[-1][0]:
+            paths[-1][1].append(step.name)
+        else:
+            paths.append((step.app, [step.name]))
+        in_menu = step.opens
+    return [["click_button", {"button": " > ".join(path), "window": app.removesuffix(".exe"), "shown": True}]
+            for app, path in paths]
+
+
+def understand(text: str) -> str | None:
+    """"save these steps as export report" and "forget these steps": the answer, or None if it's neither."""
+    global _now
+    said = re.sub(r"^\s*((hey |ok )?toby\b[, ]*)?(please )?", "", text, flags=re.I).strip().rstrip(".!")
+    save = re.fullmatch(r"(?:save|keep) (?:these|those|the|my) steps as (.+)", said, re.I)
+    if not save and not re.fullmatch(r"(forget|delete|drop|throw away) (these|those|the|my) steps", said, re.I):
+        return None
+    rec = stop()
+    if not rec or not rec.steps:
+        return "There are no steps to save or forget. Press SHOW ME on the Skills page first."
+    if not save:
+        _now = None
+        return "Forgotten."
+    name = save[1].strip(" \"'“”")
+    if not recipes.keep(name, as_steps(rec)):
+        return "That name won't work. Use a few words you'll say later, like \"export the report\"."
+    _now = None
+    return f"Saved. Say \"{name}\" and I'll press the same buttons, asking first where I normally would."
 
 
 def _watch(rec: Recording) -> None:
@@ -120,7 +156,11 @@ def pressed(x: int, y: int) -> Step | None:
         if not element:
             break
         kind, name = kinds.get(element.CurrentControlType), (element.CurrentName or "").strip()
-        if kind and name:
-            return Step(psutil.Process(pid).name().lower(), kind, name[:80])
+        if kind and name and not re.search("[>›→]", name):  # those would read as a menu path
+            menu = element.GetCurrentPattern(names.UIA_ExpandCollapsePatternId)
+            opens = bool(menu) and menu.QueryInterface(
+                names.IUIAutomationExpandCollapsePattern).CurrentExpandCollapseState != names.ExpandCollapseState_LeafNode
+            # shortcut: a Store app's window belongs to another program, so its steps may not find it again
+            return Step(psutil.Process(pid).name().lower(), kind, name, opens)
         element = auto.ControlViewWalker.GetParentElement(element)
     return None

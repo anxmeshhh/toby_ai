@@ -305,7 +305,7 @@ def _recipes(h, box) -> None:
             break
         left = _links(h, x2 - 18, y + 2, [(f"recdel_{key.encode().hex()}", "DELETE", lambda k=key: recipes.delete(k))])
         off = recipes.retired(r)
-        note = h._text(left, y + 1, "retired" if off else f"worked {r['worked']} of {r['worked'] + r['failed']}", 8,
+        note = h._text(left, y + 1, "retired" if off else "new" if not r["worked"] + r["failed"] else f"worked {r['worked']} of {r['worked'] + r['failed']}", 8,
                        H.DIM, "ne", font=h.mono)
         h._text(x1 + 18, y, h.fit(r["text"], 10, h.c.bbox(note)[0] - x1 - 30), 10, H.DIM if off else H.TEXT)
 

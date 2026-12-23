@@ -24,7 +24,7 @@ import subprocess
 import threading
 import time
 
-from . import buddy, chat, config, driving, leaving, memory, plans, recipes, rewind, setups, tasks, tools, wrap
+from . import buddy, chat, config, driving, leaving, memory, plans, recipes, rewind, setups, showme, tasks, tools, wrap
 from .apps import ready
 from .brain import Brain, BrainError
 
@@ -164,6 +164,9 @@ class Assistant:
         because = chat.why(t)
         if because:
             return because
+        steps = showme.understand(text)
+        if steps:
+            return steps
         chat.said_something_else()
         rewound = rewind.handle(t, self.cfg)  # first: "forget rewind" isn't about a remembered fact
         if rewound:

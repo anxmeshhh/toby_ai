@@ -911,6 +911,12 @@ class Overlay:
         value(r, "for Meet and Teams, not Discord" if shielded else
               "Toby hides nothing while you share", FAINT)
 
+        r = row("Show me once")
+        teach = cfg.get("show_me", False)
+        button(r, "On" if teach else "Off", self._toggle_show_me, OK if teach else DIM)
+        value(r, "SHOW ME on the Skills page notes the buttons you click, never what you type" if teach else
+              "do a job once, and Toby notes the buttons, to repeat it later", FAINT)
+
         r = row("Show me first")
         shows = cfg.get("show_first", True)
         button(r, "On" if shows else "Off", self._toggle_show_first, OK if shows else DIM)
@@ -1122,6 +1128,11 @@ class Overlay:
 
     def _toggle_shield(self) -> None:
         self.cfg["screen_shield"] = not self.cfg.get("screen_shield", True)
+        self._save_settings()
+
+    def _toggle_show_me(self) -> None:
+        self.cfg["show_me"] = not self.cfg.get("show_me", False)
+        showme.stop()
         self._save_settings()
 
     def _toggle_show_first(self) -> None:
