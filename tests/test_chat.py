@@ -9,7 +9,7 @@ from types import SimpleNamespace
 import pytest
 from test_overlay import hud_ov, ov, stub_window_manager, submit, texts, wait_until  # noqa: F401  (ov, hud_ov: fixtures)
 
-from toby import buddy, chat, config, orchestrator, winapi
+from toby import buddy, chat, config, memory, orchestrator, winapi
 from toby.tasks import Runner
 
 NOON = dt.datetime(2030, 3, 5, 12, 0)
@@ -279,3 +279,51 @@ def test_an_answer_after_you_left_is_not_shown(ov, desk, ai):  # noqa: F811
     release.set()
     assert wait_until(ov, lambda: not ov.runner.active() and not ov.busy and ov.typing is None)
     assert "Okay." in texts(ov) and "TOO LATE" not in texts(ov) and "TOO LATE" not in ov.spoken
+
+
+# ---- ask before remembering ---------------------------------------------------------------------
+
+@pytest.fixture
+def mentioned(ov, desk, ai):  # noqa: F811
+    """You mentioned your sister in a chat; Toby answered, and asks."""
+    buddy.start(ov._on_buddy, ov.cfg)
+    ai.says("Say hi to her!", remember="Your sister is called Ana.")
+    submit(ov, "let's chat")
+    assert wait_until(ov, lambda: not ov.runner.active() and not ov.busy and ov.typing is None)
+    return ov
+
+
+def test_nothing_is_kept_before_you_say_yes(mentioned):
+    assert "Say hi to her!" in texts(mentioned) and "Shall I remember that: Your sister is called Ana." in texts(mentioned)
+    assert len(mentioned.nudge_row.winfo_children()) == 3 and buddy.current().no == "No"
+    assert memory.facts() == [] and buddy.nudges_today() == 0  # a question in a chat you're having is free
+    mentioned._accept_nudge(buddy.current())
+    assert [f["fact"] for f in memory.facts()] == ["Your sister is called Ana"]
+    assert buddy.undo()[1] and memory.facts() == []
+
+
+def test_no_means_only_this_one_and_leaves_no_trace(mentioned, ai):
+    mentioned._answer_nudge(buddy.current(), False)
+    assert memory.facts() == [] and "I won't" in texts(mentioned)
+    assert not any(b"Ana" in p.read_bytes() for p in config.HOME.rglob("*") if p.is_file())
+    for fact, asks in (("Your sister is called Ana.", False), ("You have a cat.", True)):  # not the same one again
+        ai.says("Nice.", remember=fact)
+        submit(mentioned, "and another thing")
+        assert wait_until(mentioned, lambda: not mentioned.runner.active() and mentioned.typing is None)
+        assert bool(buddy.current()) is asks
+
+
+def test_never_stops_the_asking(mentioned, ai):
+    mentioned._answer_nudge(buddy.current(), True)
+    ai.says("Nice.", remember="You have a cat.")
+    submit(mentioned, "I have a cat")
+    assert wait_until(mentioned, lambda: not mentioned.runner.active() and mentioned.typing is None)
+    assert not buddy.current() and config.load()["nudge_never"] == ["remember"]
+
+
+def test_what_toby_knows_is_not_asked_again(desk, shown, ai, assistant):
+    memory.remember("Your sister is called Ana")
+    ai.says("Hi.", remember="Your sister is called Ana.")
+    assistant.handle("let's chat")
+    chat.offer()
+    assert shown == []
