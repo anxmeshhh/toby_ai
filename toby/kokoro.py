@@ -210,6 +210,8 @@ def chosen(cfg: dict) -> bool:
 
 def label(cfg: dict) -> str:
     """The chosen voice's name, for showing; "" is the Windows default."""
+    if cfg.get("voice_engine") == "groq":
+        return cfg["groq_voice"].title()
     if chosen(cfg):
         return VOICES.get(cfg["natural_voice"], cfg["natural_voice"])
     return cfg["voice_name"].replace("Microsoft ", "").replace(" Desktop", "")
@@ -218,19 +220,50 @@ def label(cfg: dict) -> str:
 # ---- the engine (see voice.py for what an engine does) -----------------------------------
 
 
+class Speaker:
+    """Plays one sound after the other; play() returns as soon as its own sound has started."""
+
+    def __init__(self):
+        import sounddevice
+
+        self.sd = sounddevice
+        self.lock = threading.Lock()  # cut() comes from another thread
+
+    def play(self, audio, rate: int, volume: int, going) -> None:
+        self.wait(going)
+        with self.lock:
+            if going():
+                self.sd.play(audio * (volume / 100), rate)
+
+    def wait(self, going) -> None:
+        while going() and self.playing():
+            time.sleep(0.02)
+
+    def playing(self) -> bool:
+        try:
+            return self.sd.get_stream().active
+        except RuntimeError:  # nothing was ever played
+            return False
+        except self.sd.PortAudioError:  # just closed
+            return False
+
+    def cut(self) -> None:
+        with self.lock:
+            self.sd.stop()
+
+
 class Natural:
     label = "Kokoro"
 
     def __init__(self, name: str):
         import numpy as np
-        import sounddevice
 
-        self.np, self.sd = np, sounddevice
+        self.np, self.speaker = np, Speaker()
+        self.playing, self.cut = self.speaker.playing, self.speaker.cut
         self.words, self.model = _words(name.startswith("b")), _model()
         with np.load(folder() / "voices.npz") as styles:
             self.style = styles[name]
         self.voices = [name]
-        self.lock = threading.Lock()  # stop() comes from another thread
 
     def make(self, text: str, rate: int):
         """The sound of one sentence, or None if there's nothing in it Kokoro can say."""
@@ -250,20 +283,5 @@ class Natural:
         """Makes the sentence while the one before still plays, then starts it and returns."""
         for part in parts(text):
             audio = self.make(part, rate) if going() else None
-            while going() and self.playing():
-                time.sleep(0.02)
-            with self.lock:
-                if audio is not None and going():
-                    self.sd.play(audio * (volume / 100), RATE)
-
-    def playing(self) -> bool:
-        try:
-            return self.sd.get_stream().active
-        except RuntimeError:  # nothing was ever played
-            return False
-        except self.sd.PortAudioError:  # just closed
-            return False
-
-    def cut(self) -> None:
-        with self.lock:
-            self.sd.stop()
+            if audio is not None:
+                self.speaker.play(audio, RATE, volume, going)

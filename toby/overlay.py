@@ -22,6 +22,7 @@ How it runs:
 from __future__ import annotations
 
 import ctypes
+import functools
 import gc
 import itertools
 import json
@@ -46,6 +47,7 @@ from . import (
     memory,
     moonshine,
     orchestrator,
+    orpheus,
     rewind,
     semantic,
     shield,
@@ -709,13 +711,16 @@ class Overlay:
         r = row("Voice")
         button(r, "on" if cfg["voice"] else "off", self._toggle_voice, OK if cfg["voice"] else DIM)
         if cfg["voice"]:
-            if kokoro.available():
+            if len(self._engines()) > 1:
                 button(r, cfg["voice_engine"], self._toggle_engine)
-            if self._natural():
-                button(r, kokoro.kind(cfg["natural_voice"]), self._toggle_kind)
+            if choices := self._choices():
+                key, _, kind = choices
+                button(r, kind(cfg[key]), self._toggle_kind)
             button(r, "‹", lambda: self._cycle_voice(-1))
             value(r, self._voice_label())
             button(r, "›", lambda: self._cycle_voice(1))
+            if cfg["voice_engine"] == "groq":
+                value(r, "what I say is sent to Groq · about 100 sentences a day", FAINT)
             r = row("Speed")
             button(r, "–", lambda: self._change_rate(-1))
             value(r, f"{cfg['voice_rate']:+d}")
@@ -885,17 +890,24 @@ class Overlay:
         self.hush()
         self.speak("Hi there. This is how I sound.")
 
-    def _natural(self) -> bool:
-        return kokoro.chosen(self.cfg)
+    def _engines(self) -> list[str]:
+        return [*(["natural"] if kokoro.available() else []), *(["groq"] if config.api_key(self.cfg) else []), "windows"]
+
+    def _choices(self) -> tuple | None:
+        """(setting, voices, function that says female or male) of the engine you chose; None for Windows."""
+        if kokoro.chosen(self.cfg):
+            return "natural_voice", kokoro.VOICES, kokoro.kind
+        return ("groq_voice", orpheus.VOICES, orpheus.kind) if self.cfg["voice_engine"] == "groq" else None
 
     def _toggle_engine(self) -> None:
-        self.cfg["voice_engine"] = "windows" if self.cfg["voice_engine"] == "natural" else "natural"
+        engines, now = self._engines(), self.cfg["voice_engine"]
+        self.cfg["voice_engine"] = engines[(engines.index(now) + 1) % len(engines) if now in engines else 0]
         self._apply_voice()
         self._save_settings()
 
     def _toggle_kind(self) -> None:
-        now = kokoro.kind(self.cfg["natural_voice"])
-        self.cfg["natural_voice"] = next(v for v in kokoro.VOICES if kokoro.kind(v) != now)
+        key, voices, kind = self._choices()
+        self.cfg[key] = next(v for v in voices if kind(v) != kind(self.cfg[key]))
         self._apply_voice()
         self._save_settings()
 
@@ -917,10 +929,11 @@ class Overlay:
         self._save_settings()
 
     def _cycle_voice(self, step: int) -> None:
-        if self._natural():
-            now = self.cfg["natural_voice"]
-            same = [v for v in kokoro.VOICES if kokoro.kind(v) == kokoro.kind(now)]
-            self.cfg["natural_voice"] = same[(same.index(now) + step if now in same else 0) % len(same)]
+        if choices := self._choices():
+            key, voices, kind = choices
+            now = self.cfg[key]
+            same = [v for v in voices if kind(v) == kind(now)]
+            self.cfg[key] = same[(same.index(now) + step if now in same else 0) % len(same)]
             self._apply_voice()
             self._save_settings()
             return
@@ -1499,7 +1512,7 @@ class Overlay:
         elif self.muted:
             self._set_status(self.voice_status, WARN, "Muted")
         elif self.voice:
-            stand_in = self.cfg["voice_engine"] == "natural" and self.voice.label != "Kokoro"
+            stand_in = self.cfg["voice_engine"] != "windows" and self.voice.label not in ("Kokoro", "Orpheus")
             self._set_status(self.voice_status, OK, "Voice on (Windows voice for now)" if stand_in else "Voice on")
         else:
             self._set_status(self.voice_status, FAINT, "Voice starting…")
@@ -1691,12 +1704,12 @@ class Overlay:
         return talking
 
     def _wanted_voice(self) -> tuple:
-        return tuple(self.cfg[k] for k in ("voice_engine", "natural_voice", "voice_name", "voice_rate"))
+        return tuple(self.cfg[k] for k in ("voice_engine", "natural_voice", "groq_voice", "voice_name", "voice_rate"))
 
     def _start_voice(self) -> None:
         if not self.cfg["voice"]:
             return
-        wanted = engine, natural, name, rate = self._wanted_voice()  # read before the slow start-up
+        wanted = engine, natural, expressive, name, rate = self._wanted_voice()  # read before the slow start-up
 
         def start(*args, **options) -> bool:
             v = Voice(True, *args, **options)
@@ -1707,6 +1720,8 @@ class Overlay:
                 log.warning("voice unavailable: %s", v.error)
             return v.ok
 
+        if engine == "groq" and start(expressive, rate, engine=functools.partial(orpheus.Orpheus, cfg=dict(self.cfg))):
+            return
         use_natural = engine == "natural" and kokoro.available()
         if use_natural and kokoro.downloaded() and start(natural, rate, engine=kokoro.Natural):
             return
