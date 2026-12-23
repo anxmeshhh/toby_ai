@@ -15,6 +15,7 @@ phase, with the owner (anxmeshhh) in charge of what gets merged.
        ALPHA               BETA               GAMMA
      Phase 6a            Phase 6b           Phase 6c
   steerable tasks      desktop hands     connect accounts
+  B1, B4               B2, B5 part 1     B3, B5 part 2
   pushes as            pushes as          pushes as
   laylatechie          anxmeshhh          anxmeshhh
   updates README
@@ -58,7 +59,7 @@ phase, with the owner (anxmeshhh) in charge of what gets merged.
 | branch | a copy on a separate table | `phase-6b/desktop` |
 | commit | a photo with a note | one per checkpoint, e.g. "Closes #9" |
 | pull request (PR) | "can I add this to the castle?" | one per phase (#30, #31, #32) |
-| issue | a sticky note with one job | #2 … #61 |
+| issue | a sticky note with one job | #2 … #71 |
 | milestone | a chapter in a storybook | "Phase 6b: desktop agent + tool registry v2" |
 | label | a coloured sticker | `area:desktop`, `area:connectors` |
 | GitHub Actions | a robot that runs the tests on every PR | ✅ or ❌; stops after 15 minutes |
@@ -78,9 +79,15 @@ So far, and what's next:
 | #30 | beta | 6b desktop hands + Permissions panel | 2 |
 | #32 | gamma | 6c smart links, sign-in, Connections, Gmail, Calendar | 3, after rebasing on #30 |
 | #64 | alpha (laylatechie) | B1 Buddy foundation | 4 |
-| next | alpha (laylatechie) | README updates + B4 next | |
-| next | beta | B2 (PR #65), then 6e (#35 #36) | after #64 |
-| next | gamma | B3 (PR #63) | after #64 |
+| #65 | beta | B2 works where you are | 5 |
+| #63 | gamma | B3 has your back | 6 |
+| #72 | gamma | only the skills a request needs (#71) | 7 |
+| #68 | alpha (laylatechie) | B4 remembers for you | 8 |
+| #73 | gamma | B5 part 2: phone handoff, promises, meeting prep | 9 |
+| #69 | beta | B5 part 1: Claude Code, coding agents, automations, focus | 10 |
+
+Small README updates by alpha come in between. **Next:** 6e WhatsApp by contact (#35), then
+6d watch and steer (#16 to #18), then Phase 7 platforms. The orchestrator hands these out.
 
 ## GitHub badges
 
