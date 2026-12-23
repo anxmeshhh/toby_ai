@@ -283,3 +283,16 @@ def test_the_arrows_stay_with_female_or_male(picker):
         picker._cycle_voice(1)
         seen.append(picker.cfg["natural_voice"])
     assert seen == ["af_bella", "bf_emma", "af_heart", "af_bella"]
+
+
+def test_hear_it_waits_for_the_new_voice(picker):
+    new = NS(wanted=picker._wanted_voice(), label="Kokoro", close=lambda: None, talking=lambda: False)
+    picker._hear_it()  # just changed: the voice is still loading, so nobody hears this one
+    picker.spoken.clear()
+    picker._on_voice_ready(new)
+    assert picker.spoken == ["Hi there. This is how I sound."]
+    picker._on_voice_ready(new)
+    assert len(picker.spoken) == 1
+    picker._hear_it()
+    assert len(picker.spoken) == 2 and not picker.sample_due
+    picker.voice = None

@@ -155,6 +155,7 @@ class Overlay:
         self.inbox: queue.Queue = queue.Queue()
         self.voice: Voice | None = None
         self.hello_due = False  # the greeting waits for the voice to load
+        self.sample_due = False  # and so does "Hear it"
         self.muted = False
         self.busy = False
         self.visible = True
@@ -712,7 +713,7 @@ class Overlay:
             button(r, "–", lambda: self._change_rate(-1))
             value(r, f"{cfg['voice_rate']:+d}")
             button(r, "+", lambda: self._change_rate(1))
-            button(r, "Say hello", lambda: self.speak("Hello. This is how I sound."))
+            button(r, "Hear it", self._hear_it)
             r = row("Quiet hours")
             at = cfg["quiet_hours"]
             button(r, "on" if at else "off", lambda: self._set_quiet("" if at else QUIET_START), OK if at else DIM)
@@ -858,6 +859,12 @@ class Overlay:
                 log.exception("couldn't list voices")
                 self._voices = []
         return self._voices
+
+    def _hear_it(self) -> None:
+        """Say a line in the chosen voice, as soon as that voice is there."""
+        self.sample_due = self.voice is None
+        self.hush()
+        self.speak("Hi there. This is how I sound.")
 
     def _natural(self) -> bool:
         return self.cfg["voice_engine"] == "natural" and kokoro.available()
@@ -1398,6 +1405,8 @@ class Overlay:
         if self.hello_due and not self.activity:  # not once you've started on something
             self.speak(greeting(self.cfg))
         self.hello_due = False
+        if self.sample_due:
+            self._hear_it()
 
     def _on_voice_kept(self) -> None:
         self._update_voice_status()
