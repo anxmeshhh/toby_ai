@@ -116,6 +116,15 @@ class Assistant:
         memory.remember_chat(text, reply)
         return reply, True
 
+    def go_on(self, text: str) -> tuple[str, bool]:
+        """More of a request that was just answered. Straight to the AI: these aren't your words, so they are
+        never a command, a recipe or a memory."""
+        try:
+            self._did.steps = []
+            return self.brain.ask(text), True
+        except BrainError as exc:
+            return str(exc), False
+
     # ---- recipes: jobs that worked before ------------------------------------------
 
     def _ai_step(self, name: str, args: dict) -> str:
@@ -373,11 +382,9 @@ class Assistant:
         if task and task.cancelled.is_set():
             return "error: the user cancelled this task. Stop, and just say it was cancelled."
         if note:
-            if task.plan:
-                task.plan.each = True  # you said yes to the old plan, not to the changed one
             return (f"{tasks.CHANGED}: \"{note}\". "
-                    f"{name} was not run. Follow the user's change: skip what they no longer want "
-                    "and keep what you already have.")
+                    f"{name} was not run. {task.brief()} Go on with the original request as changed: keep what "
+                    "is already done, and skip what they no longer want.")
         return None
 
     def run_tool(self, name: str, args: dict) -> str:
