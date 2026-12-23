@@ -600,3 +600,29 @@ def test_no_look_at_the_calendar_when_chat_is_off_or_offline(cfg, desk, shown, m
     cfg["chattiness"] = "chatty"
     job(cfg, desk, took=5)
     assert asked and shown[0].text in chat.CURIOUS  # offline: just another reason
+
+
+@pytest.mark.parametrize("fact, day", [  # today is Tuesday 5 March 2030
+    ("my exam is on Friday", "2030-03-08"), ("the trip starts tomorrow", "2030-03-06"), ("my move is on Tuesday", "2030-03-12"),
+    ("Ana's birthday is on May 3rd", "2030-05-03"), ("the wedding is on 2 March", "2031-03-02"),
+    ("I play tennis every Friday", ""), ("I work from home on Fridays", ""), ("I like tea", ""), ("may 40", ""),
+    ("the party was on Friday", "")])
+def test_the_day_a_memory_is_about(desk, monkeypatch, fact, day):
+    monkeypatch.setattr(memory.dt, "date", chat.dt.date)
+    assert memory.day_in(fact) == day
+
+
+def test_on_its_day_toby_asks_once(cfg, desk, shown, assistant):
+    cfg["chattiness"], cfg["nudge_budget"] = "sometimes", 10
+    assistant.handle("remember that my exam is on Friday")
+    job(cfg, desk, took=5)
+    assert shown == []
+    desk.now = NOON + dt.timedelta(days=3)
+    job(cfg, desk, took=5)
+    assert [m.text for m in shown] == ["You told me about this, and it's today: my exam is on Friday. How are you feeling "
+                                       "about it?"]
+    chat.close()
+    cfg["chattiness"] = "chatty"
+    desk.later(3 * 3600)
+    job(cfg, desk, took=5)
+    assert len(shown) == 1 or "exam" not in shown[1].text

@@ -72,6 +72,32 @@ def next_box(fact: str) -> None:
     _save(items)
 
 
+MONTHS = ["january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november",
+          "december"]
+DAYS = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"]
+
+
+def day_in(text: str) -> str:
+    """The one day a fact is about ("my exam is on Friday"), as 2026-12-25, or "". Not "every Friday"."""
+    t, today = text.lower(), dt.date.today()
+    if re.search(r"\b(?:every|each|always|usually|last|since|was|were)\b|\bon \w+days\b", t):
+        return ""
+    if re.search(r"\btomorrow\b", t):
+        return (today + dt.timedelta(days=1)).isoformat()
+    m = re.search(rf"\b(?:on|this|next) ({'|'.join(DAYS)})\b", t)
+    if m:
+        return (today + dt.timedelta(days=(DAYS.index(m[1]) - today.weekday() - 1) % 7 + 1)).isoformat()
+    months = "|".join(MONTHS)
+    m = re.search(rf"\b(?P<m>{months}) (?P<d>\d\d?)(?:st|nd|rd|th)?\b|\b(?P<d2>\d\d?)(?:st|nd|rd|th)?(?: of)? (?P<m2>{months})\b", t)
+    if not m:
+        return ""
+    try:
+        day = dt.date(today.year, MONTHS.index(m["m"] or m["m2"]) + 1, int(m["d"] or m["d2"]))
+        return (day if day >= today else day.replace(year=today.year + 1)).isoformat()
+    except ValueError:  # "February 30"
+        return ""
+
+
 def remember(fact: str, said: str = "") -> bool:
     """Save a fact, with the words of yours it came from. Returns False if it was already known (or empty)."""
     fact = " ".join(fact.split()).strip(" .")
@@ -81,6 +107,8 @@ def remember(fact: str, said: str = "") -> bool:
     if any(f["fact"].lower() == fact.lower() for f in items):
         return False
     items.append({"fact": fact, "added": dt.date.today().isoformat(), "said": " ".join(said.split())[:300]})
+    if day_in(fact):
+        items[-1]["on"] = day_in(fact)  # chat.py asks about it that day
     _save(items)
     _index_add([fact], [{"kind": "fact", "added": items[-1]["added"]}])
     return True
@@ -113,6 +141,9 @@ def change(number: int, new: str) -> tuple[str, str] | None:
         return None
     old = items[number - 1]["fact"]
     items[number - 1]["fact"] = new
+    items[number - 1].pop("on", None)
+    if day_in(new):
+        items[number - 1]["on"] = day_in(new)
     _save(items)
     if semantic.available():
         semantic.index("memory").remove(lambda it: not (it.get("kind") == "fact" and it["text"] == old))

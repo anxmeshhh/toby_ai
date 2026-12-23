@@ -5,7 +5,8 @@
     how often                Sometimes: once a day. Chatty: up to 3 times. Never in your quiet hours. It also costs
                              from the daily suggestions, and has Not now and Never (buddy.notify)
     what it says             it needs a reason: a break after long work, a long job done, a curious question (Chatty
-                             only), or a meeting that just ended (if Google Calendar is on Auto). Each has a score; below the bar, Toby stays silent. No AI in this
+                             only), a meeting that just ended (if Google Calendar is on Auto), or something
+                             you asked Toby to remember, on its day. Each has a score; below the bar, Toby stays silent. No AI in this
     "let's chat"             you start one, also when the setting is off
 
 While a chat is open, what you type goes to the AI without any skills, so a chat can't do anything on the
@@ -189,6 +190,9 @@ def reasons(moment: str, seconds: float) -> list[tuple[int, str, list[str]]]:
                                        f"Glad that long one is finished. How's the rest of your {day} looking?"]))
     if _meeting and dt.datetime.now() - _meeting[1] <= JUST_ENDED:
         found.append((70, "meeting", [f"\"{_meeting[0]}\" is over. How did it go?"]))
+    today = dt.date.today().isoformat()
+    found += [(90, "your day", [f"You told me about this, and it's today: {f['fact']}. How are you feeling about it?"])
+              for f in memory.facts() if f.get("on") == today and f.get("added") != today]
     return found
 
 
