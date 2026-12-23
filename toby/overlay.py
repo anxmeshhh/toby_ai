@@ -1019,7 +1019,13 @@ class Overlay:
             self._line(text, DIM, icon="›", icon_color=ACCENT)
         if self.voice:
             self.voice.stop()
+        private = chat.off_record()
         kind, steered = orchestrator.route(text, self.runner)
+        if private and self.history[-1:] == [text]:  # not in what the up arrow brings back
+            self.history.pop()
+            self.history_pos = len(self.history)
+        if kind == "private":  # it starts or ends: what was said isn't left on the screen
+            self._feed_clear()
         if kind == "undo":
             self._undo()
             return

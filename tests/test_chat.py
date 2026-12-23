@@ -676,3 +676,19 @@ def test_words_still_on_their_way_when_it_ends_stay_private(desk, assistant, mon
 def test_bye_ends_it_too(desk):
     chat.record("just between us")
     assert orchestrator.route("bye", Runner(None, None))[0] == "private" and not chat.off_record()
+
+
+def test_the_words_leave_the_screen_when_its_over(hud_ov, desk, ai):  # noqa: F811
+    o = hud_ov
+    say(o, "just between us")
+    ai.says("Your zebra is safe with me.")
+    say(o, "I have a zebra")
+    o.hud._watch_tasks()
+    assert "zebra" in texts(o) and "zebra" not in " ".join(o.history)
+    say(o, "back on the record")
+    o.hud._watch_tasks()
+    for page in ("overview", "tasks", "skills", "log"):
+        o.hud.set_page(page)
+        o.hud._frame()
+        assert "zebra" not in page_text(o.hud)
+    assert "zebra" not in texts(o) and "zebra" not in str(o.hud.activity)
