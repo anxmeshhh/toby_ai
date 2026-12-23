@@ -53,7 +53,7 @@ from . import (
     wrap,
 )
 from .core import Assistant, greeting
-from .voice import Voice
+from .voice import QUIET_END, QUIET_START, Voice, gentle, late
 from .widgets import Chip, InputBox
 
 log = logging.getLogger("toby")
@@ -137,6 +137,13 @@ class _POINT(ctypes.Structure):
 def on_a_monitor(x: int, y: int) -> bool:
     """Is this screen point on any connected monitor?"""
     return bool(user32.MonitorFromPoint(_POINT(x, y), 0))  # 0 = MONITOR_DEFAULTTONULL
+
+
+def _moved(at: str, minutes: int) -> str:
+    """"18:00" moved by some minutes, never past midnight."""
+    hour, minute = map(int, at.split(":"))
+    now = max(30, min(23 * 60 + 30, hour * 60 + minute + minutes))
+    return f"{now // 60:02}:{now % 60:02}"
 
 
 class Overlay:
@@ -536,13 +543,13 @@ class Overlay:
             self._submit(command)
         self._focus()
 
-    def _say(self, text: str, color: str = FG, speak: bool = True) -> None:
+    def _say(self, text: str, color: str = FG, speak: bool = True, sorry: bool = False) -> None:
         """Type a reply out letter by letter and speak it."""
         self._feed_open()
         lbl = self._line("", color=color, size=12)
         self.typing = {"label": lbl, "text": text, "i": 0, "step": max(1, len(text) // 70)}
         if speak:
-            self.speak(text)
+            self.speak(text, sorry=sorry)
         self._type_step()
 
     def _type_step(self) -> None:
@@ -700,6 +707,14 @@ class Overlay:
             value(r, f"{cfg['voice_rate']:+d}")
             button(r, "+", lambda: self._change_rate(1))
             button(r, "Say hello", lambda: self.speak("Hello. This is how I sound."))
+            r = row("Quiet hours")
+            at = cfg["quiet_hours"]
+            button(r, "on" if at else "off", lambda: self._set_quiet("" if at else QUIET_START), OK if at else DIM)
+            if at:
+                button(r, "–", lambda: self._set_quiet(_moved(at, -30)))
+                value(r, at)
+                button(r, "+", lambda: self._set_quiet(_moved(at, 30)))
+            value(r, f"until {QUIET_END}: a quieter, slower voice", FAINT)
 
         r = row("Talk to Toby")
         on = self.cfg.get("voice_input", True)
@@ -905,9 +920,11 @@ class Overlay:
         self._save_settings()
 
     def _move_wrap(self, minutes: int) -> None:
-        hour, minute = map(int, self.cfg["day_wrap"].split(":"))
-        now = max(30, min(23 * 60 + 30, hour * 60 + minute + minutes))
-        self._set_wrap(f"{now // 60:02}:{now % 60:02}")
+        self._set_wrap(_moved(self.cfg["day_wrap"], minutes))
+
+    def _set_quiet(self, at: str) -> None:
+        self.cfg["quiet_hours"] = at
+        self._save_settings()
 
     def _toggle_write_actions(self) -> None:
         self.cfg["write_actions"] = "ask" if self.cfg.get("write_actions") == "auto" else "auto"
@@ -1230,7 +1247,7 @@ class Overlay:
         self.thinking_since = None
         self._status(READY_SUBTITLE if not still else f"Still working on {still} more…")
         self._set_bug("talking")
-        self._say(reply, color=FG if ok else WARN)
+        self._say(reply, color=FG if ok else WARN, sorry=not ok)
         talk_time = min(4.0, 0.6 + len(reply) / 45)
         if not ok:
             self.root.after(int(talk_time * 1000), lambda: self._set_bug("error", 1.6))
@@ -1488,16 +1505,18 @@ class Overlay:
         self._status(READY_SUBTITLE)
         self._line(message, WARN, icon="!", icon_color=WARN)
         self._set_bug("error", 1.6)
-        self.speak(message)
+        self.speak(message, sorry=True)
         self._schedule_collapse()
 
     # ================================================================ voice ===========
 
-    def speak(self, text: str) -> None:
+    def speak(self, text: str, sorry: bool = False) -> None:
+        """`sorry`: something went wrong, so say it gently."""
         if self.recorder.recording:  # never talk over you; the text is on screen
             return
         if self.voice and not self.muted and not shield.silent(self.cfg):
-            self.voice.say(text)
+            quiet = late(self.cfg)
+            self.voice.say(gentle(text) if sorry else text, slower=sorry + 2 * quiet, volume=60 if quiet else 100)
 
     def hush(self) -> bool:
         """Stop talking at once (any thread). True if Toby was talking."""

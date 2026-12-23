@@ -16,7 +16,7 @@ class Speech:
 
     def __init__(self):
         self.Rate = 0
-        self.said, self.cut = [], []
+        self.said, self.cut, self.how = [], [], []
         self.started, self.finish = threading.Event(), threading.Event()
 
     def GetVoices(self):
@@ -27,6 +27,7 @@ class Speech:
             self.cut.append(self.said[-1])
         else:
             self.said.append(text)
+            self.how.append((self.Rate, self.Volume))
             self.started.set()
 
     def WaitUntilDone(self, ms):
@@ -97,8 +98,9 @@ class Talker:
     def stop(self):
         self.on = False
 
-    def say(self, text):
+    def say(self, text, slower=0, volume=100):
         self.said.append(text)
+        self.how = (slower, volume)
 
 
 @pytest.fixture
@@ -169,3 +171,51 @@ def test_toby_never_talks_over_you(ov, talker):  # noqa: F811
     ov.recorder.stop()
     overlay.Overlay.speak(ov, "Tea is ready.")
     assert talker.said == ["Tea is ready."]
+
+
+# ---- calm voice --------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("start, now, quiet", [
+    ("22:00", "21:59", False), ("22:00", "22:00", True), ("22:00", "03:00", True), ("22:00", "07:00", False),
+    ("00:30", "23:00", False), ("00:30", "01:00", True), ("00:30", "12:00", False), ("", "23:00", False),
+])
+def test_quiet_hours(monkeypatch, start, now, quiet):
+    monkeypatch.setattr(voice.time, "strftime", lambda fmt: now)
+    assert voice.late({"quiet_hours": start}) is quiet
+
+
+def test_each_sentence_keeps_its_own_speed_and_volume(toby_voice, speech):
+    speech.finish.set()
+    toby_voice.say("Sorry. No internet.", slower=3, volume=60)
+    toby_voice.say("Done.")
+    toby_voice.wait()
+    assert speech.how == [(-2, 60), (-2, 60), (1, 100)]
+
+
+@pytest.mark.parametrize("quiet, sorry, said, how", [
+    (False, False, "It broke.", (0, 100)), (False, True, "Sorry. It broke.", (1, 100)),
+    (True, False, "It broke.", (2, 60)), (True, True, "Sorry. It broke.", (3, 60)),
+])
+def test_problems_are_said_gently_and_nights_are_quiet(ov, talker, monkeypatch, quiet, sorry, said, how):  # noqa: F811
+    monkeypatch.setattr(overlay, "late", lambda cfg: quiet)
+    ov.muted = False
+    overlay.Overlay.speak(ov, "It broke.", sorry=sorry)
+    assert talker.said == [said] and talker.how == how
+
+
+def test_a_failed_answer_is_gentle_aloud_but_exact_on_screen(ov, monkeypatch):  # noqa: F811
+    told = []
+    monkeypatch.setattr(ov, "speak", lambda text, sorry=False: told.append((text, sorry)))
+    ov._on_reply("I can't reach Groq.", False)
+    ov._on_reply("Opened Spotify.", True)
+    assert told == [("I can't reach Groq.", True), ("Opened Spotify.", False)]
+    assert voice.gentle("Sorry, no luck.") == "Sorry, no luck."
+
+
+def test_quiet_hours_setting(ov):  # noqa: F811
+    ov._show_settings()
+    ov._set_quiet(overlay._moved("22:00", 30))
+    assert ov.cfg["quiet_hours"] == "22:30"
+    ov._set_quiet("")
+    assert not voice.late(ov.cfg)

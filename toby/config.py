@@ -52,6 +52,7 @@ DEFAULTS = {
     "voice": True,
     "voice_name": "",  # part of an installed voice's name, e.g. "Zira"; empty = Windows default
     "voice_rate": 1,  # -10 (slow) .. 10 (fast)
+    "quiet_hours": "22:00",  # from then until 7:00 Toby speaks quieter and slower; "" = off
     "user_name": "",
     # Groq's free tier allows ~200K tokens/day on gpt-oss-120b; stay safely under it.
     "daily_token_budget": 150_000,

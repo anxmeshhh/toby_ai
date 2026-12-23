@@ -14,6 +14,7 @@ import time
 
 SVSF_ASYNC = 1
 SVSF_PURGE = 2
+QUIET_START, QUIET_END = "22:00", "07:00"
 SVSF_IS_NOT_XML = 16  # read "<" and ">" literally instead of as SAPI markup
 
 
@@ -43,6 +44,19 @@ def sentences(text: str) -> list[str]:
     return out
 
 
+def gentle(text: str) -> str:
+    """How a problem is said aloud; on screen it stays as it is."""
+    return text if text.lower().startswith("sorry") else f"Sorry. {text}"
+
+
+def late(cfg: dict) -> bool:
+    """True during quiet hours: from the time you chose until QUIET_END."""
+    at, now = cfg.get("quiet_hours"), time.strftime("%H:%M")
+    if not at:
+        return False
+    return at <= now < QUIET_END if at < QUIET_END else now >= at or now < QUIET_END
+
+
 class Voice:
     def __init__(self, enabled: bool = True, voice_name: str = "", rate: int = 1):
         self.enabled = enabled
@@ -51,7 +65,7 @@ class Voice:
         self.error = ""
         self._name = voice_name
         self._rate = rate
-        self._queue: queue.Queue[tuple[int, str] | None] = queue.Queue()
+        self._queue: queue.Queue[tuple[int, str, int, int] | None] = queue.Queue()
         self._turn = 0  # stop() moves this on; anything from an earlier turn is dropped
         self._busy = threading.Event()
         self._ready = threading.Event()
@@ -60,11 +74,12 @@ class Voice:
 
     # -- public ---------------------------------------------------------------------
 
-    def say(self, text: str) -> None:
+    def say(self, text: str, slower: int = 0, volume: int = 100) -> None:
+        """`slower` is in steps of the speed setting; `volume` is 0 to 100."""
         if self.enabled and self.ok:
             turn = self._turn
             for sentence in sentences(text):
-                self._queue.put((turn, sentence))
+                self._queue.put((turn, sentence, slower, volume))
 
     def stop(self) -> None:
         """Cut off whatever is being said now, and drop anything queued."""
@@ -108,7 +123,6 @@ class Voice:
                 self._all_voices.append(desc)
                 if self._name and self._name.lower() in desc.lower():
                     sp.Voice = tokens.Item(i)
-            sp.Rate = max(-10, min(10, int(self._rate)))
             self.label = sp.Voice.GetDescription().split(" - ")[0]
             self.ok = True
         except Exception as exc:  # no SAPI, broken COM, etc. Toby still works as text.
@@ -121,11 +135,13 @@ class Voice:
             item = self._queue.get()
             if item is None:
                 break
-            turn, text = item
+            turn, text, slower, volume = item
             if turn != self._turn:
                 continue
             self._busy.set()
             try:
+                sp.Rate = max(-10, min(10, int(self._rate) - slower))
+                sp.Volume = volume
                 sp.Speak(text, SVSF_ASYNC | SVSF_IS_NOT_XML)
                 while not sp.WaitUntilDone(80):
                     if turn != self._turn:
