@@ -57,8 +57,8 @@ LONG_OUTPUT = {"clipboard": tools.CLIPBOARD_CHARS + 100, "read_window": tools.WI
 # When a model is rate-limited or overloaded, use this one for a while instead.
 BACKUP = {
     "openai/gpt-oss-120b": "openai/gpt-oss-20b",
-    "openai/gpt-oss-20b": "llama-3.3-70b-versatile",
-    "llama-3.3-70b-versatile": "openai/gpt-oss-20b",
+    "openai/gpt-oss-20b": "qwen/qwen3.8-27b",
+    "qwen/qwen3.8-27b": "openai/gpt-oss-20b",
 }
 BACKUP_SECONDS = 120
 
@@ -259,6 +259,8 @@ class Brain:
             kwargs.update(tools=offered, tool_choice="auto")
         if "gpt-oss" in model:
             kwargs["extra_body"] = {"reasoning_effort": "low"}  # faster, fewer tokens
+        elif "qwen" in model:
+            kwargs["extra_body"] = {"reasoning_effort": "none"}  # or its thinking could end up in the answer
         self.events.thinking(True)
         try:
             return self.client.chat.completions.create(**kwargs)
