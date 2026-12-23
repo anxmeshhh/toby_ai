@@ -737,7 +737,7 @@ def live_tasks(h, t) -> None:
                 button(h, c1 - 12, y + 64, "REVIEW", lambda: h.set_page("approvals"), primary=False, width=80)
             if plan:
                 plan_list(h, plan, c0 + 12, y + (88 if needs else 58), c1 - 12, y + ch - extra - 6, size=8)
-            _steer_rows(h, ov.runner, task, c0 + 12, y + ch - extra)
+            _steer_rows(h, ov.runner, task, c0 + 12, y + ch - extra, c1 - 12)
             if task.status == "running":  # a light runs along the card's foot while it works
                 p = (now - task.created) * 0.6 % 1.4 - 0.2
                 a, b = c0 + (c1 - c0) * max(0, p), c0 + (c1 - c0) * min(1, p + 0.25)
@@ -764,13 +764,24 @@ def _all(runner, label: str) -> None:
         (runner.pause if label == "PAUSE ALL" else runner.resume)(t.id)
 
 
+NOTE_MARK = {"add": "+", "change": "↺", "drop": "–"}
+
+
+def _notes(task) -> list[dict]:
+    return task.changes[-3:] if task.active else []
+
+
 def _steer_height(task) -> int:
-    return 22 if task.active and task.status != "waiting" else 0
+    return 16 * len(_notes(task)) + (22 if task.active and task.status != "waiting" else 0)
 
 
-def _steer_rows(h, runner, task, x, y) -> None:
-    """The card's foot: pause or resume it, or do it first."""
-    if not _steer_height(task):
+def _steer_rows(h, runner, task, x, y, x2) -> None:
+    """The card's foot: what you changed (bright until the AI has read it), then pause, resume or do it first."""
+    for c in _notes(task):
+        h._text(x, y, NOTE_MARK[c["kind"]], 9, H.ACCENT, font=h.mono)
+        h._text(x + 14, y, h.fit(c["note"], 9, x2 - x - 14), 9, H.DIM if c["seen"] else H.TEXT)
+        y += 16
+    if not task.active or task.status == "waiting":
         return
     paused = not task.resume.is_set()
     x = _link(h, x, y + 4, "RESUME" if paused else "PAUSE", f"steer_{paused}:{task.id}",

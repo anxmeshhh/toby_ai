@@ -306,7 +306,7 @@ def test_steering_on_the_tasks_page(runner, hud_ov, monkeypatch, size):  # noqa:
         hud_pages.live_tasks(h, 0)
         return [h.c.itemcget(i, "text") for i in h.c.find_withtag("live") if h.c.type(i) == "text"]
 
-    draw()
+    before = draw()
     assert "steer_RESUME ALL" not in clicks and "steer_first:3" not in clicks  # 3 is first already
     clicks["steer_first:4"]()
     assert [t.id for t in runner.line()] == [4, 3]
@@ -323,8 +323,14 @@ def test_steering_on_the_tasks_page(runner, hud_ov, monkeypatch, size):  # noqa:
     assert "steer_PAUSE ALL" not in clicks
     clicks["steer_RESUME ALL"]()
     assert all(t.resume.is_set() for t in runner.tasks)
+    assert "also CC Sam" not in before
+    for note in ("too old to show", "also CC Sam", "skip the PDF", "use the May report " * 9):
+        route(f"task 1: {note}", runner)
+    shown = draw()
+    assert "also CC Sam" in shown and "skip the PDF" in shown and "too old to show" not in shown
+    assert [shown[shown.index(n) - 1] for n in ("also CC Sam", "skip the PDF")] == ["+", "–"]
     x1, y1, x2, y2 = h.pbox["board"]
-    for tag in ("steer_RESUME ALL", "steer_True:1"):
+    for tag in ("steer_PAUSE ALL", "steer_False:1"):
         box = h.c.bbox(tag)
         assert x1 < box[0] and box[2] < x2 and y1 < box[1] and box[3] <= y2, (tag, box)
 
