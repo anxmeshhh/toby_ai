@@ -376,8 +376,8 @@ class Assistant:
             if task.plan:
                 task.plan.each = True  # you said yes to the old plan, not to the changed one
             return (f"{tasks.CHANGED}: \"{note}\". "
-                    f"{name} was not run. Follow the user's change: skip what they no longer want "
-                    "and keep what you already have.")
+                    f"{name} was not run. {task.brief()} Go on with the original request as changed: keep what "
+                    "is already done, and skip what they no longer want.")
         return None
 
     def run_tool(self, name: str, args: dict) -> str:

@@ -42,6 +42,10 @@ MAX_PARALLEL = 3
 KEEP = 30  # finished tasks kept for the task list
 _local = threading.local()
 CHANGED = "note: before this step ran, the user changed this task"  # how a redirect reaches the AI
+# what each kind of change means for the rest of the job (AIs often drop the old request, or mix the two up)
+KINDS = {"add": "an extra: do this too, and keep everything else",
+         "change": "a correction: it replaces the part it talks about, and the rest stays",
+         "drop": "leave this out; if it's already done, say so"}
 
 STATUS_WORDS = {"queued": "Waiting its turn", "running": "Working", "waiting": "Needs your OK",
                 "paused": "Paused", "done": "Done", "failed": "Didn't work", "cancelled": "Cancelled"}
@@ -75,6 +79,7 @@ class Task:
     started: float = 0.0
     retries: int = 0  # tool calls repeated after a network error
     inbox: list[str] = field(default_factory=list)  # redirect notes, read at the next checkpoint
+    changes: list[dict] = field(default_factory=list)  # every redirect: {"kind", "note", "seen": the AI got it}
     window: int = field(default_factory=lambda: winapi.last_window)  # where you were when you asked
     resume: threading.Event = field(default_factory=threading.Event)  # cleared while paused
     on_pause: Callable = lambda: None  # the runner starts the next one in line
@@ -111,10 +116,21 @@ class Task:
                 pass
             if self.status == "paused":
                 self.status = "running"
-        if self.inbox:
-            notes, self.inbox[:] = "; ".join(self.inbox), []
-            return notes
-        return None
+        return self.take()
+
+    def take(self) -> str | None:
+        """The redirect notes nobody has read yet, joined, or None."""
+        notes = []
+        while self.inbox:  # one by one: another thread may be adding one
+            notes.append(self.inbox.pop(0))
+        for c in self.changes:
+            c["seen"] = c["seen"] or c["note"] in notes
+        return "; ".join(notes) or None
+
+    def brief(self) -> str:
+        """Every change so far, for the AI: it gets the whole list each time, so an earlier one isn't forgotten."""
+        told = [f"{n}. \"{c['note']}\" ({KINDS[c['kind']]})" for n, c in enumerate(self.changes, 1)]
+        return f"The user's changes so far, oldest first; a later one wins: {' '.join(told)}" if told else ""
 
     @property
     def last_step(self) -> str:
@@ -179,10 +195,11 @@ class Runner:
             self._pump()
         return True
 
-    def redirect(self, task_id: int, note: str) -> bool:
+    def redirect(self, task_id: int, note: str, kind: str = "change") -> bool:
         t = self.get(task_id)
         if not (t and t.active):
             return False
+        t.changes.append({"kind": kind, "note": note, "seen": False})
         t.inbox.append(note)
         return True
 

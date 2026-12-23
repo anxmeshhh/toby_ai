@@ -48,6 +48,8 @@ MOVE = re.compile(rf"(?:do|run|start|put|move) (?P<a>{REF}|\d+) (?:(?P<how>befor
 # "task 2: note". Speech-to-text may drop the punctuation, so "task 2 don't…" works too.
 NOTE = re.compile(rf"(?:for )?(?:(?P<a>{REF})\s*[:,;–—-]\s*|(?P<b>{NUM}) (?=(?:don't|do not|just|only|instead|skip)\b))(?P<note>.+)",
                   re.S)
+DROP = re.compile(r"(?:(?:oh|no|wait|sorry|actually|and),? )*(?:skip|leave out|drop|don't|do not|never mind|no need|without|not )\b")
+ADD = re.compile(r"(?:(?:oh|wait|and),? )*(?:also|plus|add|include|as well)\b|.*\b(?:too|as well)$", re.S)
 MEDIA = re.compile(r"\b(?:music|songs?|tracks?|playlist|video|sound|audio|volume)\b")
 KINDS = {"abort": "cancel", "stop": "cancel", "hold": "pause", "unpause": "resume", "continue": "resume",
          "continue with": "resume", "carry on with": "resume"}
@@ -162,12 +164,21 @@ def _act(kind: str, found: list[Task], runner: Runner, note: str | Task) -> str:
         return f"{_label(started).capitalize()}, has already started, so I left the order as it was."
     if kind == "redirect":
         t = found[0]
-        return f"Okay, changing {_label(t)}." if runner.redirect(t.id, note) else f"Task {t.id} isn't running."
+        return f"Okay, changing {_label(t)}." if runner.redirect(t.id, note, _kind(note)) else f"Task {t.id} isn't running."
     done = [t for t in found if not (kind == "pause" and _paused(t)) and getattr(runner, kind)(t.id)]
     if not done:
         return {"pause": "That's already paused.", "resume": "That isn't paused."}.get(kind, "That isn't running.")
     word = {"cancel": "Cancelled", "pause": "Paused", "resume": "Carrying on with"}[kind]
     return f"{word} {'; '.join(_label(t) for t in done)}."
+
+
+def _kind(note: str) -> str:
+    """Does this change add something, drop something, or put one thing in place of another?"""
+    t = normalize(note).replace("’", "'")
+    if ADD.match(t):
+        return "add"
+    # "don't answer them, just summarise" and "skip the PDF, send a link instead" say what to do instead
+    return "drop" if DROP.match(t) and not re.search(r"\binstead\b|,? (?:just|but|only) ", t) else "change"
 
 
 def status(live: list[Task]) -> str:

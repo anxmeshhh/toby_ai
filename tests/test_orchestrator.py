@@ -100,6 +100,16 @@ def test_redirect_keeps_the_note_as_written(runner, text, note):
     assert runner.get(1).inbox == [note]
 
 
+@pytest.mark.parametrize("note, kind", [
+    ("also CC Sam", "add"), ("CC Sam too", "add"), ("add a table", "add"), ("And also Kim.", "add"),
+    ("skip the PDF", "drop"), ("actually, don't send it", "drop"), ("leave out the prices", "drop"),
+    ("make it blue", "change"), ("skip the PDF, send a link instead", "change"), ("use the May one", "change"),
+    ("don't answer them, just summarise", "change"), ("actually send it to Kim", "change")])
+def test_a_change_adds_drops_or_corrects(runner, note, kind):
+    route(f"task 1: {note}", runner)
+    assert [(c["kind"], c["seen"]) for c in runner.get(1).changes] == [(kind, False)]
+
+
 def test_a_command_as_the_note_is_the_command(runner):
     assert route("task 2: stop", runner)[0] == "cancel"
     assert runner.get(2).cancelled.is_set() and not runner.get(2).inbox
