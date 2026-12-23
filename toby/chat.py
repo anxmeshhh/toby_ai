@@ -16,6 +16,8 @@ it, it doesn't start another one that day.
 "Just between us" goes off the record until you say "back on the record": Toby uses no memories, offers to
 remember nothing, does no jobs and writes nothing down. The words still go to Groq for an answer; Toby says so.
 
+"Why did you say that?" names what led to it, without the AI.
+
 The conversation itself is only kept in memory, until the chat ends. If you mention something worth
 keeping, Toby asks first: "Shall I remember that: …?" Yes / No / Never.
 """
@@ -87,12 +89,13 @@ _talk: Talk | None = None
 _idle = 0.0  # at the last look
 _moment: tuple[str, float, float] | None = None  # ("job" or "back", when, seconds the job took or you had worked)
 _meeting: tuple[str, dt.datetime] | None = None  # the last one that ended: (title, when)
+_because = ""  # what led to the last thing Toby said
 _since = _left = 0.0  # you've been at the PC since then, and until then
 
 
 def reset() -> None:
-    global _talk, _idle, _moment, _since, _left, _meeting
-    _talk, _idle, _moment, _since, _left, _meeting = None, 0.0, None, 0.0, 0.0, None
+    global _talk, _idle, _moment, _since, _left, _meeting, _because
+    _talk, _idle, _moment, _since, _left, _meeting, _because = None, 0.0, None, 0.0, 0.0, None, ""
 
 
 def talking() -> Talk | None:
@@ -148,6 +151,22 @@ def may_open(cfg: dict) -> bool:
     a_day, apart = LEVELS.get(cfg.get("chattiness"), LEVELS["off"])
     state = _state() if a_day else {}
     return bool(a_day) and state["opened"] < a_day and time.time() - state.get("last", 0) >= apart and not quiet_now(cfg)
+
+
+WHY = re.compile(r"(?:toby )?(?:why did you (?:say|ask|bring up|mention)(?: me)?(?: that| this)?|what made you (?:say|ask)(?: that| this)?"
+                 r"|where did (?:that|this) come from)")
+BECAUSE = {"curious": "nothing special: it was a quiet moment, and I was curious. No memory was involved.",
+           "break": "you came back after a long stretch of work. I only looked at when you last touched the keyboard or mouse.",
+           "long job": "the job you gave me took a while, and it had just finished.",
+           "meeting": "your calendar said that meeting had just ended.",
+           "your day": "you asked me to remember it, and the day in it is today."}
+
+
+def why(t: str) -> str | None:
+    """"Why did you say that?" (normalized text). None: something else, or Toby doesn't know what you mean."""
+    if not WHY.fullmatch(t.replace("’", "'")) or not _because:
+        return None
+    return f"Because {_because}"
 
 
 def job_done(took: float, cfg: dict) -> None:
@@ -237,11 +256,11 @@ def best_reason(moment: str, seconds: float, cfg: dict) -> tuple[str, str] | Non
 
 
 def _open(reason: tuple[str, str], cfg: dict) -> None:
-    global _talk
+    global _talk, _because
     kind, text = reason
     # until: it's for this moment only, never held for a later one
     if buddy.notify(text, "chat", until=time.time() + 1):
-        _talk = Talk(True, [{"who": "toby", "said": text}])
+        _talk, _because = Talk(True, [{"who": "toby", "said": text}]), BECAUSE[kind]
         state = _state()
         _save({**state, "opened": state["opened"] + 1, "last": time.time(), "kind": kind})
 
@@ -271,6 +290,12 @@ def leave(t: str) -> str | None:
     if re.search("lunch|dinner|breakfast", m["how"]):
         return "Enjoy."
     return None if "night" in m["how"] else "Bye." if "bye" in m["how"] else "Okay."  # good night has its own answer
+
+
+def said_something_else() -> None:
+    """Toby answered something new, so "why did you say that?" isn't about the opener any more."""
+    global _because
+    _because = ""
 
 
 def reply(text: str, brain) -> str | None:

@@ -154,6 +154,10 @@ class Assistant:
         talk = self.small_talk(t)
         if talk:
             return talk
+        because = chat.why(t)
+        if because:
+            return because
+        chat.said_something_else()
         rewound = rewind.handle(t, self.cfg)  # first: "forget rewind" isn't about a remembered fact
         if rewound:
             return rewound

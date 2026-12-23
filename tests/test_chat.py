@@ -147,7 +147,9 @@ def test_waits_for_a_pause_right_after_the_job(cfg, desk, shown):
 @pytest.mark.parametrize("level, a_day", [("sometimes", 1), ("chatty", 3)])
 def test_how_often(cfg, desk, shown, level, a_day, monkeypatch):
     cfg["chattiness"], cfg["nudge_budget"] = level, 10
-    monkeypatch.setattr(chat, "reasons", lambda *a: [(90, str(uuid.uuid4()), [str(uuid.uuid4())])])
+    monkeypatch.setattr(chat, "reasons", lambda *a: [(90, chat.CURIOUS[0], [str(uuid.uuid4())])])
+    monkeypatch.setattr(chat, "SAME_AGAIN", 0)
+    monkeypatch.setitem(chat.BECAUSE, chat.CURIOUS[0], "test")
     for _ in range(18):  # a job every half hour, 12:00 to 21:00
         job(cfg, desk)
         chat.close()
@@ -692,3 +694,21 @@ def test_the_words_leave_the_screen_when_its_over(hud_ov, desk, ai):  # noqa: F8
         o.hud._frame()
         assert "zebra" not in page_text(o.hud)
     assert "zebra" not in texts(o) and "zebra" not in str(o.hud.activity)
+
+
+# ---- "why did you say that?" ---------------------------------------------------------------------------
+
+def test_why_an_opener(cfg, desk, shown, assistant):
+    job(cfg, desk, took=300)
+    for ask in ("Why did you say that?", "why did you ask me that", "What made you ask that?"):
+        assert assistant.handle(ask) == ("Because the job you gave me took a while, and it had just finished.", True)
+    assistant.handle("open spotify")
+    assert chat.why("why did you say that") is None  # that wasn't the last thing any more
+
+
+def test_every_reason_can_be_explained(desk, monkeypatch):
+    memory.remember("my exam is on 5 March")
+    monkeypatch.setattr(chat.memory, "facts", lambda: [{"fact": "x", "on": "2030-03-05", "added": "2030-03-01"}])
+    chat._meeting = "Budget", NOON
+    kinds = {kind for moment in ("back", "job") for _, kind, _ in chat.reasons(moment, 1e6)}
+    assert kinds == set(chat.BECAUSE)
