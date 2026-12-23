@@ -74,6 +74,8 @@ class Task:
     plan: object = None  # plans.Plan, once you were shown its steps
     secret: str = ""  # off the record: your real words, then the answer until it's shown; text and reply don't say
     work: Callable | None = None  # does this instead of the runner's own work: a rule's steps (automations.py)
+    # what beta's 6d features keep on a task
+    allowed: set[str] = field(default_factory=set)  # skills you OK'd for the rest of this task (details.py)
 
     def __post_init__(self):
         self.resume.set()

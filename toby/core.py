@@ -24,7 +24,23 @@ import subprocess
 import threading
 import time
 
-from . import buddy, chat, config, leaving, memory, plans, recipes, rewind, setups, steps, tasks, tools, verify, wrap
+from . import (
+    buddy,
+    chat,
+    config,
+    details,
+    leaving,
+    memory,
+    plans,
+    recipes,
+    rewind,
+    setups,
+    steps,
+    tasks,
+    tools,
+    verify,
+    wrap,
+)
 from .brain import Brain, BrainError
 
 log = logging.getLogger("toby")
@@ -339,8 +355,8 @@ class Assistant:
         approved: you already said yes to exactly this, in a plan."""
         if self._off(name):
             return self._off(name)
-        if not approved and tools.needs_ok(name, args, self.cfg):
-            task = tasks.current()
+        task = tasks.current()
+        if not approved and tools.needs_ok(name, args, self.cfg) and not details.covered(task, name, args):
             if task:
                 task.asking = (name, args)
             warning = " I can't undo this." if plans.final(name, args) else ""
@@ -373,6 +389,7 @@ class Assistant:
         if task and task.cancelled.is_set():
             return "error: the user cancelled this task. Stop, and just say it was cancelled."
         if note:
+            task.allowed.clear()  # an OK for the rest was for the task as it was
             if task.plan:
                 task.plan.each = True  # you said yes to the old plan, not to the changed one
             return (f"{tasks.CHANGED}: \"{note}\". "

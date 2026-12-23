@@ -55,3 +55,16 @@ def rows(name: str, args: dict) -> list[tuple[str, str]]:
         said = tools.TOOLS[name]["describe"](args).lower()
         out = [(label, value) for label, value in out if value.lower() not in said]
     return out
+
+
+# ---- an OK for the rest of the task ----------------------------------------------------------
+
+def rest_ok(name: str, args: dict) -> bool:
+    """Whether you may say yes to all steps like this one in the task: only when it's low-risk, and
+    not when it picks its window as it runs, because then only the question shows where it goes."""
+    return name in tools.TOOLS and tools.risk_of(name, args) == "write" and not tools.TOOLS[name].get("prepare")
+
+
+def covered(task, name: str, args: dict) -> bool:
+    """You already OK'd this kind of step for the rest of this task. A riskier call of the same skill still asks."""
+    return bool(task) and name in task.allowed and rest_ok(name, args)

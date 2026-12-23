@@ -6,7 +6,7 @@ import json
 
 import pytest
 
-from toby import connectors, details, tools, winapi
+from toby import connectors, details, tasks, tools, winapi
 from toby.connectors import gmail
 
 LONG = "Hello Sam,\n\n" + "word " * 60 + "\nPlease pay ₹12,500 or $150.50 by Friday."
@@ -56,3 +56,45 @@ def test_amounts(text, amount):
 def test_every_skill_can_be_shown():
     for name in tools.TOOLS:
         assert isinstance(details.rows(name, {}), list)
+
+
+# ---- an OK for the rest of the task ----------------------------------------------------------
+
+@pytest.fixture
+def task(monkeypatch, tmp_path):
+    t = tasks.Task(1, "x", status="running", started=1.0)
+    monkeypatch.setattr(tasks._local, "task", t, raising=False)
+    monkeypatch.setattr(tools, "known_folder", lambda name: tmp_path)
+    return t
+
+
+def doc(assistant, action, name):
+    return assistant.run_tool("desktop_doc", {"action": action, "name": name, "text": "hi"})
+
+
+def test_ok_for_the_rest_covers_only_the_same_low_risk_step(task, assistant, events):
+    doc(assistant, "create", "a")
+    assert events.kinds().count("confirm") == 1
+    task.allowed.add("desktop_doc")  # what the "for this task" button does
+    doc(assistant, "create", "b")
+    doc(assistant, "append", "a")
+    assert events.kinds().count("confirm") == 1
+    doc(assistant, "replace", "a")  # loses the old text: always asks
+    assert events.kinds().count("confirm") == 2
+    assistant.run_tool("close_app", {"name": "spotify"})  # another kind of step
+    assert events.kinds().count("confirm") == 3
+
+
+def test_changing_the_task_takes_the_ok_back(task, assistant, events):
+    task.allowed.add("desktop_doc")
+    task.inbox.append("don't touch my files")
+    assert doc(assistant, "create", "a").startswith(tasks.CHANGED) and not task.allowed
+    doc(assistant, "create", "a")
+    assert "confirm" in events.kinds()
+
+
+def test_what_can_be_okd_for_the_rest(mail):
+    assert details.rest_ok("gmail_draft", {"to": "a@b.c"}) and details.rest_ok("close_app", {})
+    for name, args in (("gmail_send", {}), ("run_command", {}), ("power", {"action": "restart"}), ("open_app", {}),
+                       ("type_into", {"window": "Word", "text": "x"}), ("plan", {}), ("", {})):
+        assert not details.rest_ok(name, args)
