@@ -28,6 +28,7 @@ import copy
 import datetime as dt
 import json
 import os
+import time
 from pathlib import Path
 
 import psutil
@@ -173,6 +174,8 @@ def cached_json(path: Path) -> dict:
     try:
         stat = path.stat()
         version = stat.st_mtime_ns, stat.st_size
+        if time.time_ns() - stat.st_mtime_ns < 100_000_000:  # just written: a second change could look the same
+            version = object()
         if _cache.get(path, (None,))[0] != version:
             data = json.loads(path.read_text("utf-8"))
             _cache[path] = version, data if isinstance(data, dict) else {}
