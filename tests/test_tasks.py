@@ -196,6 +196,38 @@ def test_the_ai_gets_every_change_each_time(assistant, pc):
     assert all(c["seen"] for c in task.changes) and not pc.launched
 
 
+def late_change(answers, note="also CC Sam"):
+    """A task that you change while it writes its answer. Returns it, and what the AI was asked after that."""
+    asked, done = [], []
+
+    def work(text):
+        r.redirect(1, note, "add")
+        return "Sent to Kim.", True
+
+    r = tasks.Runner(work, done.append, again=lambda text: (asked.append(text), answers.pop(0))[1])
+    r.submit("mail Kim")
+    assert wait(lambda: done)
+    return done[0], asked
+
+
+def test_a_change_during_the_last_answer_is_not_lost():
+    task, asked = late_change([("Sent to Kim, and Sam too.", True)])
+    assert (task.status, task.reply) == ("done", "Sent to Kim, and Sam too.")
+    assert len(asked) == 1 and "Sent to Kim." in asked[0] and "also CC Sam" in asked[0]
+    assert task.changes[0]["seen"]
+
+
+def test_a_late_change_that_fails_still_says_what_was_done():
+    task, _ = late_change([("I can't reach Groq.", False)])
+    assert task.status == "failed" and task.reply.startswith("Sent to Kim.") and "can't reach Groq" in task.reply
+
+
+def test_go_on_is_never_taken_for_a_command(assistant, monkeypatch):
+    monkeypatch.setattr(assistant.brain, "ask", lambda text: "asked the AI")
+    before = assistant.last_request
+    assert assistant.go_on("open notepad") == ("asked the AI", True) and assistant.last_request == before
+
+
 def test_network_errors_are_retried_but_never_for_steps_that_ask(assistant, monkeypatch):
     from toby import core
     monkeypatch.setattr(core.time, "sleep", lambda s: None)

@@ -116,6 +116,15 @@ class Assistant:
         memory.remember_chat(text, reply)
         return reply, True
 
+    def go_on(self, text: str) -> tuple[str, bool]:
+        """More of a request that was just answered. Straight to the AI: these aren't your words, so they are
+        never a command, a recipe or a memory."""
+        try:
+            self._did.steps = []
+            return self.brain.ask(text), True
+        except BrainError as exc:
+            return str(exc), False
+
     # ---- recipes: jobs that worked before ------------------------------------------
 
     def _ai_step(self, name: str, args: dict) -> str:

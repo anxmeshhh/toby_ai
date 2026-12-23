@@ -187,7 +187,8 @@ class Overlay:
         self.confirm_waiting: list[dict] = []  # Allow/Deny questions not answered yet (first one is on screen)
         self.decisions: list[dict] = config.decisions()  # answered ones
         self.related: list[list[tuple[str, str, str]]] = []  # recall results per request, read by the HUD
-        self.runner = tasks.Runner(lambda text: self.assistant.handle(text), lambda t: self._post("task_done", t))
+        self.runner = tasks.Runner(lambda text: self.assistant.handle(text), lambda t: self._post("task_done", t),
+                                   again=lambda text: self.assistant.go_on(text))
         self.confirm_lock = threading.Lock()  # Allow/Deny prompts from different tasks take turns
         self.dictating = False  # you're talking to another app: Toby neither speaks nor listens for its name
         self.dictation_opened = False  # the bar came up only to show that Toby is listening

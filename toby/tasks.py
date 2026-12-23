@@ -139,10 +139,11 @@ class Task:
 
 class Runner:
     """work(text) -> (reply, ok) does a request; on_done(task) is called (from the
-    worker thread) when a task finishes, fails or is cancelled."""
+    worker thread) when a task finishes, fails or is cancelled. again(text) -> (reply, ok)
+    goes on with a request you changed while its answer was being written."""
 
-    def __init__(self, work, on_done):
-        self.work, self.on_done = work, on_done
+    def __init__(self, work, on_done, again=None):
+        self.work, self.on_done, self.again = work, on_done, again or work
         self.tasks: list[Task] = []
         self.lock = threading.Lock()
         self.ids = itertools.count(1)
@@ -196,11 +197,12 @@ class Runner:
         return True
 
     def redirect(self, task_id: int, note: str, kind: str = "change") -> bool:
-        t = self.get(task_id)
-        if not (t and t.active):
-            return False
-        t.changes.append({"kind": kind, "note": note, "seen": False})
-        t.inbox.append(note)
+        with self.lock:  # so it can't slip in just after the task's last look at its inbox
+            t = self.get(task_id)
+            if not (t and t.active):
+                return False
+            t.changes.append({"kind": kind, "note": note, "seen": False})
+            t.inbox.append(note)
         return True
 
     def prioritise(self, task_id: int, priority: int) -> bool:
@@ -248,18 +250,32 @@ class Runner:
         _local.task = task
         try:
             reply, ok = (task.work or self.work)(task.secret or task.text)
+            while ok and not self._finish(task, reply):  # you changed it while the answer was being written
+                more, ok = self.again(f"{task.text}\n(You just did this and answered: \"{reply[:500]}\". "
+                                      f"But meanwhile the user changed it. {task.brief()} Do only what the changes "
+                                      "still need, repeat nothing that's done, then answer for the whole request.)")
+                reply = more if ok else f"{reply}\nThat was before your last change. I couldn't do the change: {more}"
         except Exception:
             log.exception("task %s failed", task.id)
             reply, ok = "Something broke on my side. Run  toby logs  in a terminal to see why.", False
         finally:
             _local.task = None
-        if task.secret:
-            task.secret, reply = reply, reply and task.text
-        task.reply, task.ok = reply, ok
-        task.status = "cancelled" if task.cancelled.is_set() else "done" if ok else "failed"
-        task.finished = time.time()
+        if task.active:
+            self._finish(task, reply, ok=False)
         self.on_done(task)
         self._pump()
+
+    def _finish(self, task: Task, reply: str, ok: bool = True) -> bool:
+        """The task is over; False (and it isn't) if it worked but a change came in that nobody has read."""
+        with self.lock:
+            if ok and not task.cancelled.is_set() and not task.work and not task.secret and task.take():
+                return False
+            if task.secret:
+                task.secret, reply = reply, reply and task.text
+            task.reply, task.ok = reply, ok
+            task.finished = time.time()
+            task.status = "cancelled" if task.cancelled.is_set() else "done" if ok else "failed"
+        return True
 
 
 # ---- watches: things to keep an eye on -------------------------------------------------
