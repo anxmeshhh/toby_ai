@@ -59,3 +59,25 @@ def look(runner) -> Report | None:
     since, _since = _since, 0.0
     lines = happened(since, runner)
     return Report(since, now, lines) if lines else None
+
+
+KIND = "while you were away"  # what Never turns off, and what /settings calls it
+MOST = 4  # things in the message
+report: Report | None = None  # the last one, for the card on Home
+
+
+def words(r: Report) -> str:
+    minutes = round((r.back - r.since) / 60)
+    gone = f"{minutes} minutes" if minutes < 90 else f"{minutes / 60:.0f} hours"
+    some = "; ".join(f"{kind}: {what}" for kind, what in r.lines[:MOST])
+    more = f"; and {len(r.lines) - MOST} more" if len(r.lines) > MOST else ""
+    return f"While you were away ({gone}): {some}{more}."
+
+
+def tick(runner, cfg: dict) -> None:
+    """Every second, from the bar."""
+    global report
+    new = look(runner)
+    if new and KIND not in cfg.get("nudge_never", []):
+        report = new
+        buddy.notify(words(new), KIND, until=new.back + 3600)  # an hour later it's old news

@@ -39,6 +39,7 @@ from ctypes import wintypes
 from . import (
     ahead,
     automations,
+    away,
     buddy,
     bug,
     chat,
@@ -1604,6 +1605,7 @@ class Overlay:
                 rewind.tick(self.cfg)
                 chat.tick(self.cfg, bool(self.runner.active()))
                 living.tick(self.cfg)
+                away.tick(self.runner, self.cfg)
                 if wrap.due(self.cfg):
                     threading.Thread(target=wrap.deliver, args=(self.cfg, wrap.still_open(self.runner)), daemon=True,
                                      name="toby-wrap").start()

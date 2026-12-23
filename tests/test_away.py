@@ -51,3 +51,50 @@ def test_what_happened_is_told_once(you, monkeypatch):
                             ("Done, but not confirmed", "save a draft"), ("Updated", "bills.md")]
     assert 1490 < report.back - report.since < 1510
     assert you.look() is None
+
+
+# ---- the message ---------------------------------------------------------------------------------------
+
+@pytest.fixture
+def back(you, cfg, monkeypatch):
+    """back(tasks...) you were away for 25 minutes while these finished; returns what Toby says."""
+    said = []
+    monkeypatch.setattr(away, "report", None)
+    buddy.start(said.append, cfg)
+
+    def run(*done):
+        said.clear()
+        buddy.replied()  # the last one is off the screen
+        you.tasks = list(done)
+        for you.idle in (1500, 0):
+            away.tick(NS(tasks=you.tasks), cfg)
+        return [m.text for m in said]
+
+    run.said = said
+    return run
+
+
+def test_one_short_message(back):
+    assert back(task("sort my bills")) == ["While you were away (25 minutes): Done: sort my bills."]
+    many = back(*[task(f"job {n}") for n in range(6)])
+    assert many[0].endswith("Done: job 3; and 2 more.") and len(many) == 1
+    assert away.report and len(away.report.lines) == 6
+
+
+def test_nothing_happened_nothing_said(back):
+    assert back() == [] and away.report is None
+
+
+def test_never_means_never(back, cfg):
+    back(task("one"))
+    buddy.answer(back.said[0], never=True)
+    away.report = None
+    assert back(task("two")) == [] and away.report is None and cfg["nudge_never"] == [away.KIND]
+
+
+def test_it_waits_while_you_share_your_screen(back, monkeypatch):
+    monkeypatch.setattr(buddy, "sharing_screen", lambda: True)
+    assert back(task("one")) == []
+    monkeypatch.setattr(buddy, "sharing_screen", lambda: False)
+    buddy.pump()
+    assert len(back.said) == 1
