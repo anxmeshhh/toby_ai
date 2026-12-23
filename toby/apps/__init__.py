@@ -21,7 +21,7 @@ log = logging.getLogger("toby.apps")
 
 class Messenger(NamedTuple):
     name: str  # as in tools.MESSENGERS, and in the Start menu
-    web: str  # used when the app isn't installed
+    web: str  # used when the app isn't installed; "" if there is no website
     search: re.Pattern  # what it calls its search box
     keys: tuple[str, ...] = ()  # what opens the search box, if it isn't always there
 
@@ -146,6 +146,8 @@ def _window(app: Messenger) -> winapi.Window:
     if installed:
         tools.launch(*installed[1:])
     else:
+        if not app.web:
+            raise ToolError(f"{app.name} isn't installed")
         webbrowser.open(app.web)
     win = _until(look, 20)
     if not win:
@@ -232,9 +234,9 @@ def open_chat(app: Messenger, person: str) -> tuple[winapi.Window, str]:
                         "Ask the user to open it and say \"reply …\"")
 
 
-from . import discord, teams, whatsapp  # noqa: E402  (last: they use Messenger)
+from . import discord, signal, teams, telegram, whatsapp  # noqa: E402  (last: they use Messenger)
 
-APPS = {m.name: m for m in (whatsapp.APP, teams.APP, discord.APP)}
+APPS = {m.name: m for m in (whatsapp.APP, telegram.APP, teams.APP, discord.APP, signal.APP)}
 
 
 # ---- the skill -----------------------------------------------------------------------

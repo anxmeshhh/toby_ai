@@ -265,6 +265,8 @@ def test_the_ai_cannot_choose_the_window(toby, phone, desk):  # noqa: F811
 OTHERS = {  # app: (its program, its title before and after the chat opens, the message box)
     "Teams": ("ms-teams.exe", "Calendar | Microsoft Teams", "Chat | Mom | Microsoft Teams", "Type a message"),
     "Discord": ("Discord.exe", "Friends - Discord", "@Mom - Discord", "Message @Mom"),
+    "Telegram": ("Telegram.exe", "Telegram", "Mom", "Write a message..."),
+    "Signal": ("Signal.exe", "Signal", "Signal", "Message"),
 }
 
 
@@ -295,6 +297,13 @@ def test_a_search_box_that_needs_a_key(phone, desk, monkeypatch):  # noqa: F811
 
 @pytest.mark.parametrize("app, name, found", [
     ("Teams", "Search (Ctrl+E)", True), ("Teams", "Search for people, messages, files and more", True),
-    ("Teams", "Type a message", False), ("Discord", "Quick switcher", True), ("Discord", "Search general", False)])
+    ("Teams", "Type a message", False), ("Discord", "Quick switcher", True), ("Discord", "Search general", False),
+    ("Telegram", "Search", True), ("Signal", "Search", True), ("Signal", "Search in chat Mom", False)])
 def test_what_each_app_calls_its_search_box(app, name, found):
     assert bool(apps.APPS[app].search.match(name)) == found
+
+
+def test_an_app_without_a_website_must_be_installed(desk, pc):  # noqa: F811
+    with pytest.raises(tools.ToolError, match="Signal isn't installed"):
+        apps.open_chat(apps.APPS["Signal"], "Mom")
+    assert not pc.browser
