@@ -18,7 +18,7 @@ import logging
 import re
 import textwrap
 
-from . import buddy, tasks, tools
+from . import buddy, chat, tasks, tools
 
 log = logging.getLogger("toby.wrap")
 DEFAULT = "18:00"
@@ -100,6 +100,8 @@ def lines(cfg: dict, left: list[str]) -> str:
 def deliver(cfg: dict, left: list[str]) -> None:
     """Reads the calendar, so never on the UI thread."""
     buddy.notify(lines(cfg, left), "wrap", asked=True)
+    if cfg.get("day_chat"):
+        chat.end_of_day()
 
 
 def understand(t: str) -> tuple[str, str] | None:

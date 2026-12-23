@@ -18,6 +18,8 @@ remember nothing, does no jobs and writes nothing down. The words still go to Gr
 
 "Why did you say that?" names what led to it, without the AI.
 
+With "End-of-day chat" on in /settings, the day wrap ends with "How did it go? What's first tomorrow?"
+
 The conversation itself is only kept in memory, until the chat ends. If you mention something worth
 keeping, Toby asks first: "Shall I remember that: …?" Yes / No / Never.
 """
@@ -322,6 +324,19 @@ def answered(request: str, said: str) -> None:
     """The AI answered a normal request: work out which memories it was given only if you ask."""
     global _because
     _because = request, said
+
+
+END_OF_DAY = "How did it go today? And what's first tomorrow?"
+
+
+def end_of_day() -> None:
+    """You asked for this one in /settings, so it isn't a suggestion. Just once, and no answer is fine."""
+    global _talk, _because
+    if off_record():
+        return
+    _talk = Talk(False, [{"who": "toby", "said": END_OF_DAY}])
+    _because = "you turned on the end-of-day chat in /settings."
+    buddy.notify(END_OF_DAY, "day chat", asked=True)
 
 
 def said_something_else() -> None:

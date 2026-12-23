@@ -13,7 +13,7 @@ from types import SimpleNamespace
 import pytest
 from test_overlay import hud_ov, ov, stub_window_manager, submit, texts, wait_until  # noqa: F401  (ov, hud_ov: fixtures)
 
-from toby import buddy, chat, config, memory, orchestrator, winapi
+from toby import buddy, chat, config, memory, orchestrator, winapi, wrap
 from toby.brain import memory_block
 from toby.overlay import find_related
 from toby.tasks import Runner
@@ -787,3 +787,30 @@ def test_no_question_after_an_opener_with_one(cfg, desk, shown, assistant, ai):
     job(cfg, desk)
     ai.says("Glad to hear it. What's next?")
     assert "?" in shown[0].text and assistant.handle("pretty good")[0] == "Glad to hear it."
+
+
+# ---- end of day ----------------------------------------------------------------------------------------------
+
+def test_end_of_day_chat_is_off_until_you_turn_it_on(ov, desk):  # noqa: F811
+    seen = []
+    buddy.start(seen.append, ov.cfg)
+    wrap.deliver(ov.cfg, [])
+    assert [m.kind for m in seen] == ["wrap"] and not chat.talking()
+    ov._show_settings()
+    ov._toggle_day_chat()
+    assert config.load()["day_chat"] and config.load()["day_wrap"] == "18:00"
+    wrap.deliver(ov.cfg, [])
+    assert [m.kind for m in seen][-2:] == ["wrap", "day chat"] and chat.talking()
+    ov._toggle_day_chat()
+    assert not config.load()["day_chat"] and config.load()["day_wrap"] == "18:00"
+
+
+def test_leaving_the_end_of_day_chat_is_just_okay(cfg, desk, shown):
+    chat.end_of_day()
+    assert orchestrator.route("not now", Runner(None, None)) == ("chat", "Okay.")
+
+
+def test_the_end_of_day_does_not_break_off_the_record(cfg, desk, shown):
+    chat.record("just between us")
+    chat.end_of_day()
+    assert chat.off_record() and shown == []

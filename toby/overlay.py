@@ -741,6 +741,11 @@ class Overlay:
             value(r, kind.replace("_", " "))
             button(r, "Allow again", lambda k=kind: self._allow_nudge(k))
 
+        r = row("End-of-day chat")
+        on = bool(cfg.get("day_chat"))
+        button(r, "on" if on else "off", self._toggle_day_chat, OK if on else DIM)
+        value(r, "after the day wrap: how did it go, and what's first tomorrow?", FAINT)
+
         r = row("Chat")
         level = cfg.get("chattiness", "off")
         button(r, level.title(), self._cycle_chat, DIM if level == "off" else OK)
@@ -893,6 +898,12 @@ class Overlay:
 
     def _change_nudges(self, step: int) -> None:
         self.cfg["nudge_budget"] = max(0, min(10, self.cfg.get("nudge_budget", 3) + step))
+        self._save_settings()
+
+    def _toggle_day_chat(self) -> None:
+        self.cfg["day_chat"] = not self.cfg.get("day_chat")
+        if self.cfg["day_chat"] and not self.cfg.get("day_wrap"):  # it comes after the wrap, so it needs one
+            wrap.set_time(self.cfg, wrap.DEFAULT)
         self._save_settings()
 
     def _cycle_chat(self) -> None:
