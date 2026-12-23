@@ -1027,6 +1027,10 @@ class Overlay:
             self._on_reply(steered, True)
             return
         self._set_bug("thinking")
+        if chat.off_record():
+            self.runner.submit(chat.HIDDEN, spoken, secret=text)
+            self._status("Thinking…")
+            return
         self.runner.submit(text, spoken)
         # the thread gets only the inbox, never self: Tk dies if a background thread drops the last reference to a window
         threading.Thread(target=find_related, args=(text, self.inbox), daemon=True, name="toby-recall").start()
@@ -1213,7 +1217,8 @@ class Overlay:
                 self._status(READY_SUBTITLE)
                 self._set_bug("idle")
             return
-        self._on_reply(buddy.finished(task), task.ok)
+        self._on_reply(task.secret or buddy.finished(task), task.ok)
+        task.secret = ""
         self._offer_tip(task)
         self._buddy_break()
         if task.steps:

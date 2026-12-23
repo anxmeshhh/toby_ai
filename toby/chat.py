@@ -13,6 +13,9 @@ While a chat is open, what you type goes to the AI without any skills, so a chat
 PC by itself. If you ask for something to be done, that's a normal request, and the chat is over.
 "Not now", "having lunch" or "back to work" ends it at once: no question, no guilt. If Toby had started
 it, it doesn't start another one that day.
+"Just between us" goes off the record until you say "back on the record": Toby uses no memories, offers to
+remember nothing, does no jobs and writes nothing down. The words still go to Groq for an answer; Toby says so.
+
 The conversation itself is only kept in memory, until the chat ends. If you mention something worth
 keeping, Toby asks first: "Shall I remember that: …?" Yes / No / Never.
 """
@@ -53,6 +56,12 @@ _BYE = (r"not (?:now|today)|(?:maybe )?(?:later|another time)|no,? (?:thanks|tha
         r"|leave me alone|be quiet|shush|good ?night")
 OUT = re.compile(rf"(?:(?:sorry|ok|okay|thanks|well|no),? )*(?P<how>{_BYE})(?:,? (?:now|right now|toby|thanks|sorry|then|please|for now))*")
 
+_POLITE = r"(?:,? (?:please|toby|now|ok|okay))*"
+OFF_RECORD = re.compile(r"(?:(?:ok|okay),? )?(?:(?:let'?s|can we|please) )?(?:(?:keep|go|stay|talk|chat|this is|this stays|keep this|have a chat) )?"
+                        rf"(?:just )?(?:between (?:us|you and me)|off the record){_POLITE}")
+ON_RECORD = re.compile(rf"(?:(?:ok|okay|let'?s|we'?re|i'?m|go|you'?re),? )*(?:back )?on the record(?: again)?{_POLITE}")
+HIDDEN = "(off the record)"  # what the task list shows instead of your words
+
 PROMPT = """You are Toby, an assistant on the user's Windows PC, having a casual chat with them between work. You get JSON: the time, their name, memories, and the chat so far, oldest first. Answer their last line in one or two short spoken sentences: warm, plain, no emoji, no markdown.
 memories: what you know about them. Use one only if it fits, as a friend would; don't list them.
 Reply with only JSON: {"say": "your answer", "request": false, "remember": ""}
@@ -69,6 +78,7 @@ class Talk:
     offer: str = ""  # something to remember, until Toby asked
     words: str = ""  # what you said just before it
     offered: set[str] = field(default_factory=set)
+    private: bool = False  # off the record
 
 
 _lock = threading.RLock()
@@ -88,7 +98,27 @@ def reset() -> None:
 def talking() -> Talk | None:
     """The chat that's open now."""
     talk = _talk
-    return talk if talk and time.time() - talk.last < OVER else None
+    # off the record never ends by itself: you'd think it's still on while Toby writes things down again
+    return talk if talk and (talk.private or time.time() - talk.last < OVER) else None
+
+
+def off_record() -> bool:
+    return bool(_talk and _talk.private)
+
+
+def record(t: str) -> str | None:
+    """"Just between us" and "back on the record" (normalized text). None: something else."""
+    global _talk
+    t = t.replace("’", "'")
+    if OFF_RECORD.fullmatch(t):
+        _talk = Talk(False, private=True)
+        buddy.replied()
+        return ("Off the record. Until you say \"back on the record\", I save nothing, use nothing I remember and do no jobs. "
+                "Your words still go to Groq, so I can answer.")
+    if off_record() and ON_RECORD.fullmatch(t):
+        close()
+        return "We're back on the record. What you said is gone."
+    return None
 
 
 def close() -> None:
@@ -236,6 +266,8 @@ def leave(t: str) -> str | None:
     buddy.replied()
     if talk.mine:
         buddy.quiet_today("chat")
+    if talk.private:
+        return "Okay. We're back on the record, and what you said is gone."
     if re.search("lunch|dinner|breakfast", m["how"]):
         return "Enjoy."
     return None if "night" in m["how"] else "Bye." if "bye" in m["how"] else "Okay."  # good night has its own answer
@@ -252,14 +284,16 @@ def reply(text: str, brain) -> str | None:
         talk.last = time.time()
         lines = [*talk.lines, {"who": "user", "said": text}]
         brain.check_budget()
-        answer = _read(brain.aside(PROMPT, _about(lines, brain.cfg), max_tokens=800).message.content or "")
+        answer = _read(brain.aside(PROMPT, _about(lines, brain.cfg, talk.private), max_tokens=800).message.content or "")
         if _talk is not talk:
             return ""
+        if answer.get("request") is True and talk.private:
+            return "I do no jobs off the record, because those go in my log. Say \"back on the record\" first."
         if answer.get("request") is True:
             close()
             return None
         talk.lines, talk.last = [*lines, {"who": "toby", "said": answer["say"]}][-KEEP_LINES:], time.time()
-        fact = " ".join(str(answer.get("remember") or "").split())[:200]
+        fact = "" if talk.private else " ".join(str(answer.get("remember") or "").split())[:200]
         talk.offer, talk.words = "" if fact.lower() in talk.offered else fact, text
         return answer["say"]
 
@@ -283,7 +317,9 @@ def offer() -> None:
     buddy.notify(f"Shall I remember that: {fact}", "remember", button=("Yes", yes), talk=True, until=time.time() + 60)
 
 
-def _about(lines: list[dict], cfg: dict) -> dict:
+def _about(lines: list[dict], cfg: dict, private: bool) -> dict:
+    if private:
+        return {"now": f"{dt.datetime.now():%A %H:%M}", "chat": lines}
     boxes = memory.boxes(" ".join(line["said"] for line in lines if line["who"] == "user"), chat=True)
     known = memory.for_prompt(boxes).splitlines()
     more = [f"- {it['text'][:300]}" for it in memory.related(lines[-1]["said"], only=boxes)]

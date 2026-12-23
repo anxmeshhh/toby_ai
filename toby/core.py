@@ -80,6 +80,12 @@ class Assistant:
 
     def handle(self, text: str) -> tuple[str, bool]:
         """Returns (reply, ok). ok is False when something went wrong."""
+        mine = tasks.current()
+        if chat.off_record() or mine and mine.secret:  # no jobs, no commands, nothing kept
+            try:
+                return chat.reply(text, self.brain) or "", True
+            except BrainError as exc:
+                return str(exc), False
         repeat = bool(REPEAT.fullmatch(normalize(text)))
         if repeat:
             if not self.last_request:

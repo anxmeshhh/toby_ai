@@ -626,3 +626,53 @@ def test_on_its_day_toby_asks_once(cfg, desk, shown, assistant):
     desk.later(3 * 3600)
     job(cfg, desk, took=5)
     assert len(shown) == 1 or "exam" not in shown[1].text
+
+
+# ---- off the record ------------------------------------------------------------------------------------
+
+def say(o, text):
+    submit(o, text)
+    assert wait_until(o, lambda: not o.runner.active() and not o.busy and o.typing is None)
+
+
+@pytest.mark.parametrize("said, off", [
+    ("just between us", True), ("Let's keep this between us", True), ("off the record please", True),
+    ("can we talk off the record?", True), ("Toby, this is off the record", True),
+    ("the deal between us and them", False), ("find my notes on the record", False)])
+def test_going_off_the_record(desk, said, off):
+    kind, reply = orchestrator.route(said, Runner(None, None))
+    assert chat.off_record() is off and (kind == "private" and "Groq" in reply if off else reply is None)
+
+
+def test_nothing_said_off_the_record_is_kept(ov, desk, ai, pc):  # noqa: F811
+    memory.remember("you are allergic to nuts")
+    before = {p: p.read_bytes() for p in config.HOME.rglob("*") if p.is_file()}
+    say(ov, "just between us")
+    ai.says("That sounds hard.", remember="You want to quit your job.")
+    say(ov, "I want to quit my xylophone job")
+    assert "memories" not in ai.seen[0] and "name" not in ai.seen[0] and "That sounds hard." in texts(ov)
+    assert not buddy.current()  # no "shall I remember that?"
+    ai.says("", request=True)
+    say(ov, "open spotify and mail my xylophone teacher")
+    assert "no jobs off the record" in texts(ov) and not pc.launched
+    assert "xylophone" not in str([vars(t) for t in ov.runner.tasks]) and ov.assistant.last_request == ""
+    after = {p: p.read_bytes() for p in config.HOME.rglob("*") if p.is_file()}
+    assert not any(b"xylophone" in data or b"quit" in data for data in after.values()) and before.keys() <= after.keys()
+    desk.later(5 * 3600)
+    assert chat.off_record()  # it never ends by itself
+    say(ov, "back on the record")
+    assert not chat.off_record() and not chat.talking()
+
+
+def test_words_still_on_their_way_when_it_ends_stay_private(desk, assistant, monkeypatch):
+    chat.record("just between us")
+    task = SimpleNamespace(secret="my secret", text=chat.HIDDEN)
+    monkeypatch.setattr("toby.tasks.current", lambda: task)
+    chat.record("back on the record")
+    assert assistant.handle("my secret") == ("", True)  # not a normal request: the AI isn't asked, nothing is saved
+    assert assistant.last_request == ""
+
+
+def test_bye_ends_it_too(desk):
+    chat.record("just between us")
+    assert orchestrator.route("bye", Runner(None, None))[0] == "private" and not chat.off_record()

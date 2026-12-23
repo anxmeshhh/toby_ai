@@ -7,6 +7,7 @@
     "what did you do today?"              → a summary of the action log
     "do task 3 first"                     → priority
     "not now", "back to work"             → out of a casual chat (chat.py)
+    "just between us"                    → off the record, until "back on the record" (chat.py)
     "undo that"                           → undo Toby's last change (the bar does it: it may take a moment)
     anything else                         → a new task
 
@@ -52,9 +53,12 @@ def route(text: str, runner: Runner) -> tuple[str, str | None]:
     Those two have no reply yet (None)."""
     t = normalize(text).replace("’", "'")
     live = [x for x in runner.active() if not x.cancelled.is_set()]
-    said = chat.answer(t) or chat.leave(t)
+    private = chat.off_record()
+    said = chat.record(t) or chat.answer(t) or chat.leave(t)
     if said:
-        return "chat", said
+        return "private" if private or chat.off_record() else "chat", said
+    if private:  # nothing else is a command now
+        return "new", None
     if STATUS.fullmatch(t):
         return "status", status(live)
     if TODAY.fullmatch(t):
