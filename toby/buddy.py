@@ -31,7 +31,7 @@ from collections import Counter
 from dataclasses import dataclass
 from pathlib import Path
 
-from . import config, tasks, winapi
+from . import config, tasks, verify, winapi
 
 log = logging.getLogger("toby.buddy")
 ACTIONS_FILE = config.HOME / "actions.json"  # everything Toby did, newest last
@@ -298,7 +298,7 @@ def goodbye() -> list[str]:
 # Tools that leave a way back through can_undo(). Sensitive steps that aren't here say so when Toby asks.
 CAN_UNDO = {"desktop_doc", "window_control", "clipboard", "calendar_add", "set_timer", "notes", "memory",
             "window_setup", "rewrite_selection", "automation", "focus", "tidy_folder", "pc_setting",
-            "clips", "convert_file"}
+            "clips", "convert_file", "living_doc"}
 _actions: list[dict] | None = None  # the log, read from disk once
 # shortcut: the ways back live in memory (they can hold a document's old text), so they are gone when Toby stops
 _undos: dict[str, tuple] = {}  # this session's changes, oldest first: id → (how to undo it or None, when, what)
@@ -481,7 +481,8 @@ def name() -> str:
 
 
 def finished(task) -> str:
-    """A finished task's answer. After a long one, Toby first says that it's done."""
+    """A finished task's answer, with what a second look showed. After a long one, Toby first says that it's done."""
+    answer = f"{task.reply} {verify.words(task)}".rstrip()
     if not task.ok or time.time() - task.started < LONG_TASK:
-        return task.reply
-    return f"That's done{name()}. {task.reply}"
+        return answer
+    return f"That's done{name()}. {answer}"

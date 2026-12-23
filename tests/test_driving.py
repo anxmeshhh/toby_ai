@@ -428,6 +428,7 @@ def test_your_turn_waits_for_go_on(monkeypatch):
     job = Handed()
     assert told == ["Your turn: it asks for your password. Do that part yourself, and say \"go on\" when you're done."]
     assert job.task.status == "paused" and driving.now().yours == "it asks for your password"
+    assert job.task.waiting_since  # your time, not Toby's (limits.py)
     with driving.hands("another job") as other:  # the keyboard is free meanwhile
         assert driving.now() is other
     assert not driving.stop(by_key=True)  # your Esc and hotkey are your own now
@@ -435,6 +436,7 @@ def test_your_turn_waits_for_go_on(monkeypatch):
     assert driving.go_on("Okay, go on.")
     job.thread.join(5)
     assert job.said == ["went on"] and job.task.status == "running" and not driving.go_on("go on")
+    assert not job.task.waiting_since and job.task.waited > 0
 
 
 def test_stop_and_cancel_end_your_turn():

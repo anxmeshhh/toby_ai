@@ -11,7 +11,7 @@ import os
 import re
 from pathlib import Path
 
-from . import buddy, knowledge, semantic, tidy, tools
+from . import buddy, knowledge, semantic, tidy, tools, verify
 from .tools import ToolError
 
 READABLE = {*knowledge.TEXT_SUFFIXES, ".json", ".log"}
@@ -151,6 +151,7 @@ def convert_file(file: str, to: str, path: Path | None = None, target: Path | No
         target.unlink()
 
     buddy.can_undo(back)
+    verify.later(lambda: target.stat().st_size > 0)
     cut = f", from the first {PDF_PAGES} pages" if to == "txt" and _pages(path) > PDF_PAGES else ""
     frame = ". Only the first frame of a moving picture is kept" if path.suffix.lower() == ".gif" else ""
     return f"made {target}{cut}; the original is untouched{frame}"

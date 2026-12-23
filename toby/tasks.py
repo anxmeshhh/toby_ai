@@ -34,7 +34,7 @@ import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
 
-from . import winapi
+from . import limits, winapi
 
 log = logging.getLogger("toby.tasks")
 
@@ -67,7 +67,7 @@ class Task:
     text: str
     spoken: bool = False
     status: str = "queued"  # queued, running, waiting, paused, done, failed, cancelled
-    steps: list[list] = field(default_factory=list)  # [description, ok: True/False/None while running]
+    steps: list[list] = field(default_factory=list)  # [description, ok: True/False/None while running, why not, checked]: see steps.py
     reply: str = ""
     ok: bool = True
     created: float = field(default_factory=time.time)
@@ -87,6 +87,13 @@ class Task:
     plan: object = None  # plans.Plan, once you were shown its steps
     secret: str = ""  # off the record: your real words, then the answer until it's shown; text and reply don't say
     work: Callable | None = None  # does this instead of the runner's own work: a rule's steps (automations.py)
+    # what beta's 6d features keep on a task
+    allowed: set[str] = field(default_factory=set)  # skills you OK'd for the rest of this task (details.py)
+    tokens: int = 0  # AI usage so far
+    waited: float = 0.0  # seconds spent paused or waiting for your OK: that's not Toby's time (limits.py)
+    waiting_since: float = 0.0  # 0 = not waiting now
+    max_seconds: float = 0.0  # "give up after 10 minutes"; 0 = no limit
+    max_tokens: int = 0
 
     def __post_init__(self):
         self.resume.set()
@@ -126,8 +133,12 @@ class Task:
             notes.append(self.inbox.pop(0))
         for c in self.changes:
             c["seen"] = c["seen"] or c["note"] in notes
-        if notes and self.plan:
-            self.plan.each = True  # you said yes to the old plan, not to the changed one
+        for note in notes:
+            limits.take(self, note)  # "task 2: give up after 10 minutes"
+        if notes:
+            self.allowed.clear()  # an OK for the rest was for the task as it was
+            if self.plan:
+                self.plan.each = True  # you said yes to the old plan, not to the changed one
         return "; ".join(notes) or None
 
     def brief(self) -> str:

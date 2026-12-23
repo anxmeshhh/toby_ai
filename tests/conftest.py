@@ -47,6 +47,7 @@ keyring.set_keyring(FakeKeyring())
 
 from toby import (  # noqa: E402  (must come after TOBY_HOME and the keyring are set)
     automations,
+    away,
     buddy,
     chat,
     config,
@@ -128,6 +129,8 @@ def pc(monkeypatch):
     monkeypatch.setattr(winapi, "last_window", 0)
     monkeypatch.setattr(winapi, "front_window", lambda: None)  # nobody at the keyboard, nothing open
     monkeypatch.setattr(winapi, "idle_seconds", lambda: 999.0)
+    monkeypatch.setattr(away, "_since", 0.0)
+    monkeypatch.setattr(away, "report", None)
     monkeypatch.setattr(winapi, "escape_pressed", lambda: False)
     monkeypatch.setattr(winapi, "window_names", lambda: [])
     buddy.start(None)
