@@ -1,0 +1,50 @@
+"""Helpers that look ahead for you. Each is off until you turn it on in /settings.
+
+One background thread runs them. A helper is a function look(cfg) that finds something worth saying
+and passes it to buddy.notify. Its setting is 0 (off), or the time you turned it on.
+"""
+
+from __future__ import annotations
+
+import logging
+import threading
+import time
+
+from . import handoff, meetings, promises, reminders
+
+log = logging.getLogger("toby.ahead")
+
+# setting: (look, seconds between looks, its name in /settings, what it does)
+HELPERS = {"meeting_prep": (meetings.look, 60, "Meeting prep", "a silent card before each calendar meeting"),
+           "promises": (promises.look, 60, "Promises", "checks mail you send; likely promises go to Groq"),
+           "handoff": (handoff.look, 60, "From phone", "mail yourself a request and I do it here")}
+
+
+def tick(cfg: dict, due: dict[str, float]) -> None:
+    """Say reminders that are due, then run every helper that is on and due. due: when each may look next."""
+    reminders.tick()
+    for key, (look, every, _, _) in HELPERS.items():
+        if not cfg.get(key) or time.time() < due.get(key, 0):
+            continue
+        due[key] = time.time() + every
+        try:
+            look(cfg)
+        except Exception as exc:  # offline, or a sign-in that ended: try again next time
+            log.info("%s: %s: %s", key, type(exc).__name__, exc)
+
+
+def start(cfg: dict, submit) -> None:
+    """cfg is the bar's own settings, so a switch in /settings counts right away.
+    submit(text) runs a note from your phone as your request."""
+    handoff.submit = submit
+
+    def loop():
+        due: dict[str, float] = {}
+        while True:
+            try:
+                tick(cfg, due)
+            except Exception:
+                log.exception("looking ahead failed")
+            time.sleep(5)
+
+    threading.Thread(target=loop, daemon=True, name="toby-ahead").start()

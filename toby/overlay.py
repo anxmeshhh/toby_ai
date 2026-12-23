@@ -35,6 +35,7 @@ import tkinter.font as tkfont
 from ctypes import wintypes
 
 from . import (
+    ahead,
     buddy,
     bug,
     config,
@@ -761,6 +762,20 @@ class Overlay:
         value(r, "for Meet and Teams, not Discord" if shielded else
               "Toby hides nothing while you share", FAINT)
 
+        for key, (_, _, label, about) in ahead.HELPERS.items():
+            r = row(label)
+            button(r, "On" if cfg.get(key) else "Off", lambda k=key: self._toggle_helper(k))
+            value(r, about, FAINT)
+        if cfg.get("handoff"):
+            r = row("")
+            value(r, "with a subject that starts with", FAINT)
+            tag = tk.Entry(r, bg="#161b22", fg=FG, insertbackground=ACCENT, relief="flat", bd=0,
+                           font=(FONT, 11), width=10, highlightthickness=0)
+            tag.insert(0, cfg.get("handoff_tag", ""))
+            tag.pack(side="left", ipady=self._s(2), ipadx=self._s(4))
+            tag.bind("<Return>", lambda e: (self._set_tag(tag.get()), "break")[1])
+            tag.bind("<FocusOut>", lambda e: self._set_tag(tag.get(), redraw=False))
+
         r = row("Hotkey")
         button(r, "‹", lambda: self._cycle_hotkey(-1))
         value(r, self.cfg.get("hotkey", "ctrl+space"))
@@ -892,6 +907,18 @@ class Overlay:
     def _toggle_shield(self) -> None:
         self.cfg["screen_shield"] = not self.cfg.get("screen_shield", True)
         self._save_settings()
+
+    def _toggle_helper(self, key: str) -> None:
+        self.cfg[key] = 0 if self.cfg.get(key) else time.time()
+        self._save_settings()
+
+    def _set_tag(self, tag: str, redraw: bool = True) -> None:
+        tag = tag.strip()
+        if not any(c.isalnum() for c in tag):  # it needs a word to search for
+            tag = config.DEFAULTS["handoff_tag"]
+        if tag != self.cfg.get("handoff_tag"):
+            self.cfg["handoff_tag"] = tag
+            self._save_settings(redraw)
 
     def _toggle_voice_input(self) -> None:
         self.cfg["voice_input"] = not self.cfg.get("voice_input", True)
@@ -1160,6 +1187,9 @@ class Overlay:
                 and semantic.available() and len(semantic.index("documents")):
             buddy.tip("search", "Can't remember a file's name? Tell me what it's about, like "
                                 "\"find my notes about taxes\".")
+        elif name.startswith("calendar_") and self.result_times[-1] > task.started and not self.cfg.get("meeting_prep"):
+            buddy.tip("meeting_prep", "I can show you a quiet card before each meeting: who's coming, your last mails "
+                                      "with them and related files. Turn on Meeting prep in /settings.")
         elif not self.cfg.get("day_wrap") and time.localtime().tm_hour >= 16 and len(buddy.done_today()) >= 3:
             buddy.tip("wrap", "Want three lines at the end of each day: what got done, what's still open, and "
                               "tomorrow's first thing? Say \"wrap up my day at 6 pm\".")
@@ -1209,18 +1239,31 @@ class Overlay:
         self._feed_open()
         self._line(message.text, FG, icon="◆", icon_color=ACCENT)
         if message.asked:
-            self.speak(message.text)
+            if not message.quiet:
+                self.speak(message.text)
         else:
             row = tk.Frame(self.feed, bg=BG)
             row.pack(fill="x", anchor="w", padx=(self._s(22), 0), pady=(self._s(2), self._s(4)))
-            for label, never in (("Not now", False), ("Never", True)):
-                Chip(row, label, lambda n=never: self._answer_nudge(message, n), bg=BG, fill=SURFACE,
+            answers = [("Not now", lambda: self._answer_nudge(message, False)),
+                       ("Never", lambda: self._answer_nudge(message, True))]
+            if message.button:
+                answers.insert(0, (message.button[0], lambda: self._accept_nudge(message)))
+            for label, press in answers:
+                Chip(row, label, press, bg=BG, fill=SURFACE,
                      hover=SURFACE_HOVER, fg=DIM, font=(FONT, 10), height=self._s(26),
                      padx=self._s(12)).pack(side="left", padx=(0, self._s(8)))
             self.nudge_row = row
             self._resize()
         self.activity += 1
         self._schedule_collapse()
+
+    def _on_handoff(self, text: str) -> None:
+        """A note you sent from your phone: the same as typing it here."""
+        if self.quitting:
+            return
+        if not self.visible and not self.hud_open():
+            self.show(focus=False)
+        self._submit(text)
 
     def _undo(self, action_id: str = "") -> None:
         """Undo that change, or the last one, on a worker thread: it may need the network."""
@@ -1230,11 +1273,22 @@ class Overlay:
 
     def _answer_nudge(self, message: buddy.Message, never: bool) -> None:
         buddy.answer(message, never)
+        self._close_nudge("Okay, never again. You can change that in /settings." if never else "Okay, not today.")
+
+    def _accept_nudge(self, message: buddy.Message) -> None:
+        try:
+            said = buddy.accept(message)
+        except OSError:
+            log.exception("couldn't do what was offered")
+            said = "That didn't work. Run  toby logs  to see why."
+        if said:
+            self._close_nudge(said)
+
+    def _close_nudge(self, said: str) -> None:
         if self.nudge_row and self.nudge_row.winfo_exists():
             for child in self.nudge_row.winfo_children():
                 child.destroy()
-            tk.Label(self.nudge_row, text="Okay, never again. You can change that in /settings." if never else
-                     "Okay, not today.", fg=DIM, bg=BG, font=(FONT, 10, "italic")).pack(side="left")
+            tk.Label(self.nudge_row, text=said, fg=DIM, bg=BG, font=(FONT, 10, "italic")).pack(side="left")
         self.activity += 1
         self._schedule_collapse()
 
@@ -1559,6 +1613,7 @@ class Overlay:
         tools.notify = self.notify
         inbox = self.inbox  # only the inbox: worker threads must never hold a window
         buddy.start(lambda message: inbox.put(("buddy", message)), self.cfg)
+        ahead.start(self.cfg, lambda text: inbox.put(("handoff", text)))
         threading.Thread(target=self._start_voice, daemon=True, name="toby-voice-init").start()
         threading.Thread(target=tools.app_index, daemon=True, name="toby-apps").start()
         threading.Thread(target=lambda: (semantic.warm_up(), knowledge.refresh_in_background()), daemon=True,

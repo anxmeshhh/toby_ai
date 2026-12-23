@@ -81,8 +81,9 @@ def _parts(payload: dict) -> list[dict]:
     return [payload] + [p for part in payload.get("parts", []) for p in _parts(part)]
 
 
-def _body(payload: dict) -> str:
-    """The mail's text: its plain version, or its HTML version without the tags."""
+def _body(payload: dict, links: bool = False) -> str:
+    """The mail's text: its plain version, or its HTML version without the tags.
+    links: keep the long ones too."""
     for kind in ("text/plain", "text/html"):
         texts = []
         for p in _parts(payload):
@@ -96,7 +97,8 @@ def _body(payload: dict) -> str:
             parser.close()
             text = "".join(parser.out)
         if text.strip():
-            text = re.sub(r"https?://\S{80,}", "(long link)", text)  # tracking links would crowd out the words
+            if not links:  # tracking links would crowd out the words
+                text = re.sub(r"https?://\S{80,}", "(long link)", text)
             return re.sub(r"\s*\n\s*", "\n", re.sub(r"[^\S\n]+", " ", text)).strip()
     return "(no text)"
 
@@ -108,6 +110,14 @@ def gmail_read(id: str) -> str:
     return (f"From: {h.get('from', '')}\nTo: {h.get('to', '')}\nDate: {h.get('date', '')}\n"
             f"Subject: {h.get('subject', '')}\n" + (f"Attachments: {', '.join(files)}\n" if files else "")
             + "\n" + _body(payload))
+
+
+def message(id: str) -> dict:
+    """One mail in pieces, for Toby's own checks. "when" is when Gmail got it."""
+    m = google.api("gmail", "GET", f"{API}messages/{quote(id, safe='')}", {"format": "full"})
+    h = _headers(m)
+    return {"from": h.get("from", ""), "to": h.get("to", ""), "subject": h.get("subject", ""),
+            "labels": m.get("labelIds", []), "when": int(m["internalDate"]) / 1000, "text": _body(m.get("payload", {}), links=True)}
 
 
 def _addresses(*fields: str) -> list[str]:
