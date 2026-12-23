@@ -1247,6 +1247,9 @@ class Overlay:
             self._line(text, DIM, icon="›", icon_color=ACCENT)
         if self.voice:
             self.voice.stop()
+        if driving.go_on(text):
+            self._on_reply("Okay. I'll look at the screen again and go on.", True)
+            return
         private = chat.off_record()
         kind, steered = orchestrator.route(text, self.runner)
         if private and self.history[-1:] == [text]:  # not in what the up arrow brings back
@@ -1904,7 +1907,7 @@ class Overlay:
         Either way Toby stops talking the moment the key goes down; then a tap does nothing more.
         While Toby is typing or clicking, the key only stops that."""
         hushed = self.hush()
-        if driving.stop():
+        if driving.stop(by_key=True):
             return
         winapi.note_front()  # before Toby comes to the front: "make this polite" means the app you're in
         if not self.cfg.get("voice_input", True):

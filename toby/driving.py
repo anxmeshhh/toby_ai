@@ -11,17 +11,21 @@ try again another way, and it stops the jobs that were waiting for their turn. W
 keyboard, Esc in any app and Toby's hotkey both call it.
 
 check() also waits while you use the mouse or keyboard yourself, and goes on when you've stopped.
+
+At a login, a CAPTCHA or a code, a skill calls your_turn(why): the task pauses, the keyboard is yours, and
+"go on" carries on. After that the skill must look at the screen again, because everything may have changed.
 """
 
 from __future__ import annotations
 
 import contextlib
 import logging
+import re
 import threading
 import time
 from dataclasses import dataclass, field
 
-from . import tasks, winapi
+from . import buddy, tasks, winapi
 
 log = logging.getLogger("toby.driving")
 
@@ -29,6 +33,9 @@ LOOK = 0.02  # seconds between looks at Esc
 QUIET, PATIENCE = 1.5, 60  # seconds without you touching anything before Toby goes on; and how long it waits for that
 OWN = 0.15  # seconds; input this soon after Toby's own key press is that key press
 SHOW_AFTER = 0.3  # seconds; quicker jobs would only make the sign on screen flicker
+
+GO_ON = re.compile(r"(?:(?:ok|okay|yes|now)[, ]+)?(?:(?:you can )?(?:go on|carry on|go ahead|continue|resume)(?: now)?|(?:i'?m |all )?done"
+                   r"|(?:it'?s )?your turn)(?:,? (?:toby|please))*")
 
 lock = threading.RLock()  # the keyboard and the clipboard: one user at a time
 
@@ -39,6 +46,7 @@ class Drive:
     task: tasks.Task | None
     since: float = 0.0  # when it got its turn; 0 = still waiting for it
     yours: str = ""  # why it's holding still for you now; "" = Toby is driving
+    handed: bool = False  # you have to do something first, and then say "go on"
     holds: int = 0  # how often it held still: you may have moved the cursor meanwhile
     quiet_from: float = 0.0  # what you did before this doesn't count
     stopped: threading.Event = field(default_factory=threading.Event)
@@ -50,8 +58,9 @@ _mine = threading.local()  # .drive: the one this thread is in
 
 
 def now() -> Drive | None:
-    """The job that has the keyboard right now."""
-    return next((d for d in list(_drives) if d.since), None)
+    """The job that has the keyboard right now, else one that waits for you to do something."""
+    started = [d for d in list(_drives) if d.since]
+    return next((d for d in started if not d.handed), started[0] if started else None)
 
 
 def shown() -> Drive | None:
@@ -84,8 +93,7 @@ def hands(what: str):
 
 def _watch_escape(drive: Drive) -> None:
     while not drive.over.wait(LOOK):
-        if winapi.escape_pressed():
-            stop()
+        if winapi.escape_pressed() and stop(by_key=True):
             return
 
 
@@ -122,6 +130,41 @@ def _hold_still(drive: Drive, done: str) -> None:
     drive.quiet_from = time.time()
 
 
+def your_turn(why: str, done: str) -> None:
+    """Hand the keyboard to you, and wait until you say "go on". why: "it asks for your password".
+    Look at the screen again after this: nothing is sure to be as it was."""
+    from .tools import ToolError
+
+    drive, task = getattr(_mine, "drive", None), tasks.current()
+    if not drive or not task:  # nothing that could be paused
+        raise ToolError(f"{why}, so I {done}. Ask the user to do that part, and to ask again after it")
+    drive.yours, drive.handed, task.status = why, True, "paused"
+    task.resume.clear()
+    buddy.notify(f"Your turn: {why}. Do that part yourself, and say \"go on\" when you're done.", "your turn",
+                 asked=True, urgent=True)
+    free = threading.Condition(lock)
+    try:
+        while not task.resume.is_set() and not drive.stopped.is_set():
+            free.wait(0.1)  # other jobs may use the keyboard meanwhile
+    finally:
+        drive.yours, drive.handed = "", False
+        task.resume.set()
+        task.status = "running"
+    drive.holds += 1
+    drive.quiet_from = time.time()
+    check(done)
+
+
+def go_on(said: str = "") -> bool:
+    """You did your part (said: your words, if you said it). False: nothing was waiting for that."""
+    waiting = [d for d in list(_drives) if d.handed]
+    if not waiting or said and not GO_ON.fullmatch(said.lower().replace("’", "'").strip(" .!")):
+        return False
+    for drive in waiting:
+        drive.task.resume.set()
+    return True
+
+
 def note(how: str) -> None:
     """For a tool: a few words to show behind its step, like "with the keyboard"."""
     _mine.note = how
@@ -133,9 +176,11 @@ def take_note() -> str:
     return how
 
 
-def stop() -> bool:
-    """Any thread: no more typing or clicking, by the job that's at it and those waiting. False: there was none."""
-    stopping = list(_drives)
+def stop(by_key: bool = False) -> bool:
+    """Any thread: no more typing or clicking, by the job that's at it and those waiting. False: there was none.
+    by_key: Esc or the hotkey. Not while it's your turn, because then your keys are your own."""
+    drive = now()
+    stopping = [] if by_key and drive and drive.handed else list(_drives)
     for drive in stopping:
         drive.stopped.set()
         if drive.task:

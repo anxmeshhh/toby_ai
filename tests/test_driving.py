@@ -6,7 +6,7 @@ import time
 import pytest
 from test_buddy import hud_ov  # noqa: F401
 from test_hands import CHAT, NOTES, desk, toby  # noqa: F401  (the pretend desktop)
-from test_overlay import ov, pump, texts  # noqa: F401
+from test_overlay import ov, pump, submit, texts  # noqa: F401
 
 from toby import driving, overlay, tasks, tools, uia, winapi
 
@@ -397,3 +397,71 @@ def test_its_own_keys_are_not_yours(monkeypatch):
         monkeypatch.setattr(winapi, "last_sent", time.time())
         driving.check("typed nothing")
         assert not drive.holds
+
+
+class Handed:
+    """A job on its own thread that hands over to you once."""
+
+    def __init__(self):
+        self.said, self.task = [], tasks.Task(7, "sign me up")
+        self.thread = threading.Thread(target=self.run, daemon=True)
+        self.thread.start()
+        end = time.time() + 5
+        while not (driving.now() and driving.now().handed):
+            assert time.time() < end
+            time.sleep(0.01)
+
+    def run(self):
+        tasks._local.task = self.task
+        try:
+            with driving.hands("signing up"), driving.hands("a step in it"):
+                driving.your_turn("it asks for your password", "typed nothing")
+                self.said.append("went on")
+        except tools.ToolError as exc:
+            self.said.append(str(exc))
+
+
+def test_your_turn_waits_for_go_on(monkeypatch):
+    told = []
+    monkeypatch.setattr(driving.buddy, "notify", lambda text, kind, **how: told.append(text))
+    job = Handed()
+    assert told == ["Your turn: it asks for your password. Do that part yourself, and say \"go on\" when you're done."]
+    assert job.task.status == "paused" and driving.now().yours == "it asks for your password"
+    with driving.hands("another job") as other:  # the keyboard is free meanwhile
+        assert driving.now() is other
+    assert not driving.stop(by_key=True)  # your Esc and hotkey are your own now
+    assert not driving.go_on("what's the time")
+    assert driving.go_on("Okay, go on.")
+    job.thread.join(5)
+    assert job.said == ["went on"] and job.task.status == "running" and not driving.go_on("go on")
+
+
+def test_stop_and_cancel_end_your_turn():
+    job = Handed()
+    driving.stop()
+    job.thread.join(5)
+    assert job.said == ["you stopped me; I typed nothing"]
+    job = Handed()
+    job.task.cancelled.set()  # as Runner.cancel does
+    job.task.resume.set()
+    job.thread.join(5)
+    assert job.said == ["cancelled; I typed nothing"] and driving.now() is None
+
+
+def test_without_a_task_it_just_says_so():
+    with driving.hands("undoing"), pytest.raises(tools.ToolError, match="it asks for a code, so I changed nothing"):
+        driving.your_turn("it asks for a code", "changed nothing")
+
+
+@pytest.mark.parametrize("said, yes", [("go on", True), ("I'm done", True), ("continue please", True), ("Your turn, Toby", True),
+                                       ("go on youtube", False), ("continue the report", False), ("are you done", False)])
+def test_what_counts_as_go_on(said, yes):
+    assert bool(driving.GO_ON.fullmatch(said.lower())) is yes
+
+
+def test_go_on_in_the_bar(ov):  # noqa: F811
+    job = Handed()
+    submit(ov, "go on")
+    job.thread.join(5)
+    assert job.said == ["went on"] and not ov.runner.tasks
+    assert ov.spoken == ["Okay. I'll look at the screen again and go on."]
