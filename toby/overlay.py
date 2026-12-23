@@ -728,6 +728,15 @@ class Overlay:
             r = row(label)
             button(r, "On" if cfg.get(key) else "Off", lambda k=key: self._toggle_helper(k))
             value(r, about, FAINT)
+        if cfg.get("handoff"):
+            r = row("")
+            value(r, "with a subject that starts with", FAINT)
+            tag = tk.Entry(r, bg="#161b22", fg=FG, insertbackground=ACCENT, relief="flat", bd=0,
+                           font=(FONT, 11), width=10, highlightthickness=0)
+            tag.insert(0, cfg.get("handoff_tag", ""))
+            tag.pack(side="left", ipady=self._s(2), ipadx=self._s(4))
+            tag.bind("<Return>", lambda e: (self._set_tag(tag.get()), "break")[1])
+            tag.bind("<FocusOut>", lambda e: self._set_tag(tag.get(), redraw=False))
 
         r = row("Hotkey")
         button(r, "‹", lambda: self._cycle_hotkey(-1))
@@ -843,6 +852,14 @@ class Overlay:
     def _toggle_helper(self, key: str) -> None:
         self.cfg[key] = 0 if self.cfg.get(key) else time.time()
         self._save_settings()
+
+    def _set_tag(self, tag: str, redraw: bool = True) -> None:
+        tag = tag.strip()
+        if not any(c.isalnum() for c in tag):  # it needs a word to search for
+            tag = config.DEFAULTS["handoff_tag"]
+        if tag != self.cfg.get("handoff_tag"):
+            self.cfg["handoff_tag"] = tag
+            self._save_settings(redraw)
 
     def _toggle_voice_input(self) -> None:
         self.cfg["voice_input"] = not self.cfg.get("voice_input", True)
@@ -1177,6 +1194,14 @@ class Overlay:
             self._resize()
         self.activity += 1
         self._schedule_collapse()
+
+    def _on_handoff(self, text: str) -> None:
+        """A note you sent from your phone: the same as typing it here."""
+        if self.quitting:
+            return
+        if not self.visible and not self.hud_open():
+            self.show(focus=False)
+        self._submit(text)
 
     def _undo(self, action_id: str = "") -> None:
         """Undo that change, or the last one, on a worker thread: it may need the network."""
@@ -1515,7 +1540,7 @@ class Overlay:
         tools.notify = self.notify
         inbox = self.inbox  # only the inbox: worker threads must never hold a window
         buddy.start(lambda message: inbox.put(("buddy", message)), self.cfg)
-        ahead.start(self.cfg)
+        ahead.start(self.cfg, lambda text: inbox.put(("handoff", text)))
         threading.Thread(target=self._start_voice, daemon=True, name="toby-voice-init").start()
         threading.Thread(target=tools.app_index, daemon=True, name="toby-apps").start()
         threading.Thread(target=lambda: (semantic.warm_up(), knowledge.refresh_in_background()), daemon=True,

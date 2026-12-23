@@ -1,12 +1,12 @@
-"""The opt-in helpers: meeting prep, promises. Calendar, Gmail, the AI and files are fakes."""
+"""The opt-in helpers: meeting prep, promises, notes from your phone. Calendar, Gmail, the AI and files are fakes."""
 
 import datetime as dt
 from types import SimpleNamespace
 
 import pytest
-from test_overlay import hud_ov, ov, texts  # noqa: F401  (ov, hud_ov: fixtures)
+from test_overlay import hud_ov, ov, texts, wait_until  # noqa: F401  (ov, hud_ov: fixtures)
 
-from toby import ahead, brain, buddy, config, knowledge, meetings, promises, reminders, tools
+from toby import ahead, brain, buddy, config, handoff, knowledge, meetings, promises, reminders, tools
 from toby.connectors import calendar, gmail
 
 
@@ -252,3 +252,83 @@ def test_the_yes_button_in_the_bar_and_the_control_room(hud_ov):  # noqa: F811
     assert [label for label, _ in hud_ov.hud.strip()[1]] == ["REMIND ME", "NOT NOW", "NEVER"]
     hud_ov.hud._strip_click("REMIND ME")
     assert not buddy.current() and "Okay, I will." in texts(hud_ov)
+
+
+# ---- notes from your phone -------------------------------------------------------------
+
+LINK = "https://example.com/" + "a" * 90
+
+
+@pytest.fixture
+def phone(cfg, monkeypatch, connected):
+    """Mails to yourself; .did is what reached Toby as a request."""
+    p = SimpleNamespace(mails={}, did=[], queries=[])
+
+    def look(query, limit=1):
+        p.queries.append(query)
+        return [{"id": i} for i in reversed(p.mails)]
+
+    def note(id, subject, text="(no text)", labels=("SENT", "INBOX"), sender="Me <me@x.com>", to="ME@x.com"):
+        p.mails[id] = {"from": sender, "to": to, "subject": subject, "text": text, "labels": list(labels)}
+
+    p.note = note
+    monkeypatch.setattr(gmail, "look", look)
+    monkeypatch.setattr(gmail, "message", lambda id: p.mails[id])
+    monkeypatch.setattr(handoff, "submit", p.did.append)
+    cfg["handoff"] = buddy.time.time()
+    return p
+
+
+def test_your_notes_are_done_once_and_in_order(cfg, phone):
+    phone.note("a", "Toby: remind me in 10 minutes to stretch")
+    phone.note("b", "toby:", f"{LINK}\nSent from my iPhone")
+    phone.note("c", "toby: read later", "example.com\n--\nMe, CEO")
+    phone.note("d", "toby:")
+    handoff.look(cfg)
+    handoff.look(cfg)
+    assert phone.did == ["remind me in 10 minutes to stretch", f"open this link: {LINK}", "read later\nexample.com"]
+    assert phone.queries[0].startswith("in:sent to:me subject:(toby) after:")
+
+
+def test_only_your_own_notes_count(cfg, phone):
+    phone.note("faked", "toby: shut down", labels=["INBOX"])  # your address in From, but Gmail didn't send it
+    phone.note("to others", "toby: shut down", to="me@x.com, sam@x.com")
+    phone.note("a reply", "Re: toby: shut down")
+    phone.note("no tag", "shut down toby")
+    handoff.look(cfg)
+    tools.set_permission("gmail_read", "off", cfg)
+    phone.note("ok", "toby: hi")
+    handoff.look(cfg)
+    assert phone.did == [] and len(phone.queries) == 1
+
+
+def test_notes_wait_while_you_are_busy(cfg, phone, monkeypatch):
+    phone.note("a", "toby: hi")
+    monkeypatch.setattr(buddy, "is_busy", lambda: True)
+    handoff.look(cfg)
+    assert phone.did == []
+    monkeypatch.setattr(buddy, "is_busy", lambda: False)
+    handoff.look(cfg)
+    assert phone.did == ["hi"]
+
+
+def test_a_note_runs_like_a_typed_request_and_still_asks(ov, monkeypatch):  # noqa: F811
+    asked, ran = [], []
+    monkeypatch.setattr(ov, "confirm", lambda question: asked.append(question))
+    monkeypatch.setitem(tools.TOOLS["close_app"], "fn", lambda name: ran.append(name))
+    monkeypatch.setattr(ov.assistant.brain, "ask", lambda text: ov.assistant.run_tool("close_app", {"name": "word"}))
+    ov._on_handoff("please quit that writing program now")
+    assert wait_until(ov, lambda: not ov.runner.active())
+    assert len(asked) == 1 and ran == []
+
+
+def test_the_tag_can_be_changed(ov, phone):  # noqa: F811
+    ov._show_settings()
+    assert "with a subject that starts with" in texts(ov)
+    ov._set_tag(" pc! ")
+    assert config.load()["handoff_tag"] == "pc!"
+    phone.note("a", "PC! hello")
+    handoff.look(ov.cfg)
+    assert phone.did == ["hello"] and "subject:(pc)" in phone.queries[0]
+    ov._set_tag(" : ")
+    assert config.load()["handoff_tag"] == "toby:"

@@ -137,6 +137,7 @@ def test_auto_works_for_drafts_but_never_for_sending(http, assistant, events):
 
 
 def test_message_in_pieces(http):
-    http.answers = [{**mail(text="Hello"), "internalDate": "1800000000000"}]
+    long = "https://x.com/" + "a" * 90
+    http.answers = [{**mail(text=long), "internalDate": "1800000000000"}]
     m = gmail.message("m1")
-    assert (m["to"], m["subject"], m["labels"], m["when"], m["text"]) == ("me@x.com", "Lunch?", ["UNREAD"], 1.8e9, "Hello")
+    assert (m["to"], m["subject"], m["labels"], m["when"], m["text"]) == ("me@x.com", "Lunch?", ["UNREAD"], 1.8e9, long)

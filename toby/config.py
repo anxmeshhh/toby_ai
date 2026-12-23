@@ -12,6 +12,7 @@ Everything lives in %USERPROFILE%\\.toby (outside the repo, so your API key is n
   notes.md     notes you ask Toby to take
   actions.json everything Toby did, when, and who allowed it
   buddy.json   suggestions made today, and the ones you answered Not now
+  handoff.json ids of the notes from your phone that are done
   reminders.json, promises.json  reminders you said yes to, and promises Toby may still offer one for
 """
 
@@ -56,6 +57,8 @@ DEFAULTS = {
     "nudge_never": [],  # kinds of suggestion you answered Never
     "meeting_prep": 0,  # a card before each meeting: 0 = off, else when you turned it on
     "promises": 0,  # offer reminders for promises in mail you send: 0 = off, else when you turned it on
+    "handoff": 0,  # do what you mail yourself from your phone: 0 = off, else when you turned it on
+    "handoff_tag": "toby:",  # how the subject of such a mail starts
     "screen_shield": True,  # cover private things on the HUD, and stay silent, while you share your screen
     "voice_input": True,  # hold the hotkey to talk (Groq Whisper)
     "stt_model": "whisper-large-v3-turbo",

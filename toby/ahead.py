@@ -10,13 +10,14 @@ import logging
 import threading
 import time
 
-from . import meetings, promises, reminders
+from . import handoff, meetings, promises, reminders
 
 log = logging.getLogger("toby.ahead")
 
 # setting: (look, seconds between looks, its name in /settings, what it does)
 HELPERS = {"meeting_prep": (meetings.look, 60, "Meeting prep", "a silent card before each calendar meeting"),
-           "promises": (promises.look, 60, "Promises", "checks mail you send; likely promises go to Groq")}
+           "promises": (promises.look, 60, "Promises", "checks mail you send; likely promises go to Groq"),
+           "handoff": (handoff.look, 60, "From phone", "mail yourself a request and I do it here")}
 
 
 def tick(cfg: dict, due: dict[str, float]) -> None:
@@ -32,8 +33,11 @@ def tick(cfg: dict, due: dict[str, float]) -> None:
             log.info("%s: %s: %s", key, type(exc).__name__, exc)
 
 
-def start(cfg: dict) -> None:
-    """cfg is the bar's own settings, so a switch in /settings counts right away."""
+def start(cfg: dict, submit) -> None:
+    """cfg is the bar's own settings, so a switch in /settings counts right away.
+    submit(text) runs a note from your phone as your request."""
+    handoff.submit = submit
+
     def loop():
         due: dict[str, float] = {}
         while True:
