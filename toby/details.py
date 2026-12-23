@@ -68,3 +68,15 @@ def rest_ok(name: str, args: dict) -> bool:
 def covered(task, name: str, args: dict) -> bool:
     """You already OK'd this kind of step for the rest of this task. A riskier call of the same skill still asks."""
     return bool(task) and name in task.allowed and rest_ok(name, args)
+
+
+# ---- for the screen: a question that is waiting (overlay.confirm) ------------------------------
+
+def of(entry: dict) -> list[tuple[str, str]]:
+    """The details of a waiting question; [] for a plan, which lists its own steps."""
+    name = entry.get("tool", "")
+    return rows(name, entry.get("args") or {}) if name in tools.TOOLS and name != "plan" else []
+
+
+def may_ok_rest(entry: dict | None) -> bool:
+    return bool(entry and entry.get("of") and rest_ok(entry["tool"], entry["args"]))

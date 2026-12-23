@@ -44,6 +44,7 @@ from . import (
     chat,
     clips,
     config,
+    details,
     dictate,
     ears,
     knowledge,
@@ -1288,7 +1289,7 @@ class Overlay:
             return bool(task and (task.cancelled.is_set() or task.inbox))
 
         entry = {"asked": time.time(), "question": question, "tool": tool, "args": args,
-                 "task": task.text if task else "", "shown": False}
+                 "task": task.text if task else "", "shown": False, "of": task}
         self.confirm_waiting.append(entry)
         try:
             with self.confirm_lock:  # one question on screen at a time
@@ -1297,7 +1298,7 @@ class Overlay:
                 entry["shown"] = True
                 done, box = threading.Event(), {"ok": entry.get("early", False)}
                 if "early" not in entry and not steered():  # answered from the queue before its turn: no need to ask
-                    self._post("confirm", question, done, box)
+                    self._post("confirm", question, done, box, entry)
                     while not done.wait(0.1):
                         if steered():
                             self._post("withdraw", done)
@@ -1308,7 +1309,7 @@ class Overlay:
         finally:
             self.confirm_waiting.remove(entry)
         entry.update(answered=time.time(), ok=box["ok"])
-        del entry["shown"]
+        del entry["shown"], entry["of"]
         entry["args"] = {k: str(v)[:200] for k, v in args.items()}
         self.decisions.append(entry)
         config.add_decision(entry)
@@ -1362,16 +1363,20 @@ class Overlay:
         if not any(x["running"] for x in self.actions.values()):
             self._set_bug("thinking" if self.thinking_since else "idle")
 
-    def _on_confirm(self, question: str, done: threading.Event, box: dict) -> None:
+    def _on_confirm(self, question: str, done: threading.Event, box: dict, entry: dict | None = None) -> None:
         if not self.visible:
             self.show()
         self._feed_open()
         self._line(question, FG, icon="?", icon_color=WARN)
+        self._details(entry or {})
         buttons = tk.Frame(self.feed, bg=BG)
         buttons.pack(fill="x", anchor="w", padx=(self._s(22), 0), pady=(self._s(2), self._s(4)))
-        for label, fg, fill, hover, value in (("Allow  ⏎", OK, "#15261c", "#1c3426", True),
-                                              ("Deny  esc", ERR, "#2a1818", "#3a1f1f", False)):
-            Chip(buttons, label, lambda v=value: self._answer_confirm(v), bg=BG, fill=fill, hover=hover, fg=fg,
+        choices = [("Allow  ⏎", OK, "#15261c", "#1c3426", lambda: self._answer_confirm(True)),
+                   ("Deny  esc", ERR, "#2a1818", "#3a1f1f", lambda: self._answer_confirm(False))]
+        if details.may_ok_rest(entry):
+            choices.insert(1, ("Allow for this task", OK, SURFACE, SURFACE_HOVER, lambda: self.allow_rest(entry)))
+        for label, fg, fill, hover, answer in choices:
+            Chip(buttons, label, answer, bg=BG, fill=fill, hover=hover, fg=fg,
                  font=(FONT, 10), height=self._s(28), padx=self._s(14)).pack(side="left", padx=(0, self._s(8)))
         self.pending_confirm = (done, box, buttons)
         self.confirm_question = question  # shown by the HUD's Approve/Deny
@@ -1380,6 +1385,35 @@ class Overlay:
         self.speak("I need your go-ahead for that.")
         self._resize()
         self._focus()
+
+    def _details(self, entry: dict) -> None:
+        """The card under the question: exactly what will happen, complete."""
+        rows = details.of(entry)
+        if not rows:
+            return
+        card = tk.Frame(self.feed, bg=SURFACE)
+        card.pack(fill="x", anchor="w", padx=(self._s(22), 0), pady=(self._s(2), self._s(4)))
+        card.columnconfigure(1, weight=1)
+        for n, (label, value) in enumerate(rows):
+            tk.Label(card, text=label, fg=DIM, bg=SURFACE, font=(FONT, 9), anchor="nw").grid(
+                row=n, column=0, sticky="nw", padx=self._s(8), pady=self._s(2))
+            text = tk.Text(card, wrap="word", bg=SURFACE, fg=WARN if label == "Amount" else FG, font=(FONT, 10), bd=0,
+                           highlightthickness=0, width=1, height=1, cursor="arrow")
+            text.insert("1.0", value)
+            text.grid(row=n, column=1, sticky="ew", padx=(0, self._s(8)), pady=self._s(2))
+            self.root.update_idletasks()  # the width is needed to know how many lines it takes
+            lines = text.count("1.0", "end", "displaylines")
+            lines = lines[0] if isinstance(lines, tuple) else lines or 1
+            text.configure(height=min(lines, 10), state="disabled")
+            if lines > 10:
+                tk.Label(card, text=f"{lines} lines: scroll here to read all of it", fg=DIM, bg=SURFACE, font=(FONT, 8)).grid(
+                    row=n, column=0, sticky="sw", padx=self._s(8))
+
+    def allow_rest(self, entry: dict) -> None:
+        """Yes to this step, and to more like it in the same task."""
+        if entry.get("shown") and details.may_ok_rest(entry):
+            entry["of"].allowed.add(entry["tool"])
+            self._answer_confirm(True)
 
     def _on_withdraw(self, done: threading.Event) -> None:
         if self.pending_confirm and self.pending_confirm[0] is done:

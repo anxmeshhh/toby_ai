@@ -3,10 +3,13 @@
 # ruff: noqa: F811  (pytest fixtures are used by name)
 
 import json
+import threading
+import tkinter as tk
 
 import pytest
+from test_overlay import hud_ov, ov, wait_until  # noqa: F401  (fixtures)
 
-from toby import connectors, details, tasks, tools, winapi
+from toby import config, connectors, details, tasks, tools, winapi
 from toby.connectors import gmail
 
 LONG = "Hello Sam,\n\n" + "word " * 60 + "\nPlease pay ₹12,500 or $150.50 by Friday."
@@ -98,3 +101,59 @@ def test_what_can_be_okd_for_the_rest(mail):
     for name, args in (("gmail_send", {}), ("run_command", {}), ("power", {"action": "restart"}), ("open_app", {}),
                        ("type_into", {"window": "Word", "text": "x"}), ("plan", {}), ("", {})):
         assert not details.rest_ok(name, args)
+
+
+# ---- the card in the bar ------------------------------------------------------------------------
+
+@pytest.fixture
+def asked(ov, monkeypatch, mail):
+    """asked(tool, args): Toby asks for it inside a task; returns the task and where the answer lands."""
+    def ask(name, args):
+        t = tasks.Task(7, "x", status="running", started=1.0, asking=(name, args))
+        ov.runner.tasks.append(t)
+        got = []
+
+        def work():
+            tasks._local.task = t
+            got.append(ov.confirm("Toby wants to: do it. Allow?"))
+
+        threading.Thread(target=work, daemon=True).start()
+        assert wait_until(ov, lambda: ov.pending_confirm)
+        return t, got
+
+    return ask
+
+
+def written(widget):
+    """Everything on the bar, also in text boxes."""
+    here = widget.get("1.0", "end").rstrip("\n") if isinstance(widget, tk.Text) else ""
+    return [here] * bool(here) + [w for child in widget.winfo_children() for w in written(child)]
+
+
+def chips(ov):
+    return [c.itemcget(i, "text") for w in ov.pending_confirm[2].winfo_children() for c in [w] for i in c.find_all()
+            if c.type(i) == "text"]
+
+
+def test_the_card_shows_all_of_it(ov, asked):
+    _, got = asked("gmail_send", {"to": "sam@x.com", "subject": "Rent", "body": LONG})
+    shown = written(ov.feed)
+    assert LONG in shown and "sam@x.com" in shown and "₹12,500, $150.50" in shown and "Send" in shown
+    assert not any("this task" in c for c in chips(ov))  # can't be undone: never for the rest
+    ov._on_escape()
+    assert wait_until(ov, lambda: got == [False])
+
+
+def test_allow_for_this_task(ov, asked):
+    t, got = asked("desktop_doc", {"action": "create", "name": "a", "text": "hi"})
+    assert "Allow for this task" in chips(ov)
+    ov.allow_rest(ov.confirm_waiting[0])
+    assert wait_until(ov, lambda: got == [True]) and t.allowed == {"desktop_doc"}
+    saved = config.decisions()[-1]
+    assert saved["ok"] and "of" not in saved and saved["tool"] == "desktop_doc"
+
+
+def test_a_plain_yes_is_only_for_this_step(ov, asked):
+    t, got = asked("desktop_doc", {"action": "create", "name": "a", "text": "hi"})
+    ov._answer_confirm(True)
+    assert wait_until(ov, lambda: got == [True]) and not t.allowed
