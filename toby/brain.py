@@ -218,6 +218,7 @@ class Brain:
     def _send(self, messages: list[dict], only: str = "", **options):
         """One request, with the backup model, waiting and error messages. Returns Groq's choice.
         only: the one model that can do this, so there is no backup."""
+        limits.check(tasks.current())
         model = only or self.current_model()
         switched, waited, retried = bool(only), False, False
         while True:

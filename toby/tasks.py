@@ -78,6 +78,8 @@ class Task:
     allowed: set[str] = field(default_factory=set)  # skills you OK'd for the rest of this task (details.py)
     tokens: int = 0  # AI usage so far
     waited: float = 0.0  # seconds spent paused or waiting for your OK: that's not Toby's time (limits.py)
+    max_seconds: float = 0.0  # "give up after 10 minutes"; 0 = no limit
+    max_tokens: int = 0
 
     def __post_init__(self):
         self.resume.set()

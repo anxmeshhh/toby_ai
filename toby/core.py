@@ -114,6 +114,9 @@ class Assistant:
             text = self.last_request
         else:
             self.last_request = text
+        text = limits.take(mine, text)
+        if not text:
+            return self._limit_the_other(mine), True
         try:
             local = self.quick_intent(text)
             if local:
@@ -127,13 +130,22 @@ class Assistant:
                 return learned, True
             self._did.steps = []
             reply = self.brain.ask(left or text)
-        except BrainError as exc:
+        except (BrainError, limits.GaveUp) as exc:
             return str(exc), False
         if not left:
             recipes.learn(text, self._did.steps)
         chat.answered(text, reply)
         memory.remember_chat(text, reply)
         return reply, True
+
+    def _limit_the_other(self, mine: tasks.Task) -> str:
+        """You said only "give up after 10 minutes": that's about the task that is going."""
+        runner = getattr(self.events, "runner", None)
+        others = [t for t in runner.active() if t is not mine] if runner else []
+        if len(others) != 1:
+            return "Which task? Say it like \"task 2: give up after 10 minutes\"." if others else "Nothing else is running."
+        limits.move(mine, others[0])
+        return f"Okay, task {others[0].id} gets {limits.words(others[0])}."
 
     # ---- recipes: jobs that worked before ------------------------------------------
 
@@ -394,6 +406,7 @@ class Assistant:
         if task and task.cancelled.is_set():
             return "error: the user cancelled this task. Stop, and just say it was cancelled."
         if note:
+            limits.take(task, note)  # "task 2: give up after 10 minutes"
             task.allowed.clear()  # an OK for the rest was for the task as it was
             if task.plan:
                 task.plan.each = True  # you said yes to the old plan, not to the changed one
@@ -408,6 +421,7 @@ class Assistant:
         steered = self._steered(name, task)
         if steered:
             return steered
+        limits.check(task)
         spec = tools.TOOLS.get(name)
         if not spec:
             return f"error: there is no tool called {name}"
