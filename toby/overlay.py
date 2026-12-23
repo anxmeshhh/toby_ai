@@ -47,6 +47,7 @@ from . import (
     details,
     dictate,
     ears,
+    history,
     knowledge,
     kokoro,
     living,
@@ -1445,6 +1446,10 @@ class Overlay:
         self.related.append(found)
 
     def _on_task_done(self, task: tasks.Task) -> None:
+        try:
+            history.remember(task)
+        except OSError:  # a full disk mustn't cost you the answer
+            log.warning("couldn't save the task history", exc_info=True)
         if task.status == "cancelled" or task.work or not task.reply:  # no reply: you left the chat meanwhile
             self.busy = bool(self.runner.active())
             if task.status == "cancelled":
