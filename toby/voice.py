@@ -24,6 +24,25 @@ def speakable(text: str) -> str:
     return re.sub(r"\s+", " ", text).strip()
 
 
+# "e.g. this", "Dr. Rao" and "J. Smith" go on; so does anything where a small letter follows
+SENTENCE_END = re.compile(r"(?<!\b\w[.])(?<!\b(?:Mr|Dr|Ms|vs|No|St)[.])(?<!\b(?:Mrs|etc)[.])"
+                          r"(?<=[.!?…।])[\"'”’)\]]*\s+(?![a-z])")
+
+
+def sentences(text: str) -> list[str]:
+    """An answer in pieces to say one after the other, so the first can start before the rest is ready."""
+    out: list[str] = []
+    for line in text.splitlines():
+        start = 0
+        line = speakable(line)
+        for m in [*SENTENCE_END.finditer(line), None]:
+            piece = line[start:m.end() if m else None].strip()
+            start = m.end() if m else start
+            if re.search(r"\w", piece):
+                out.append(piece)
+    return out
+
+
 class Voice:
     def __init__(self, enabled: bool = True, voice_name: str = "", rate: int = 1):
         self.enabled = enabled
@@ -42,8 +61,10 @@ class Voice:
     # -- public ---------------------------------------------------------------------
 
     def say(self, text: str) -> None:
-        if self.enabled and self.ok and text:
-            self._queue.put((self._turn, speakable(text)))
+        if self.enabled and self.ok:
+            turn = self._turn
+            for sentence in sentences(text):
+                self._queue.put((turn, sentence))
 
     def stop(self) -> None:
         """Cut off whatever is being said now, and drop anything queued."""
