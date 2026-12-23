@@ -1,9 +1,12 @@
 """Living summaries: Toby's part of a document, and yours around it."""
 
+# ruff: noqa: F811  (pytest fixtures are used by name)
+
 import time
 from types import SimpleNamespace as NS
 
 import pytest
+from test_overlay import hud_ov, ov  # noqa: F401  (fixtures)
 
 from toby import buddy, config, living, tools
 from toby.tools import ToolError
@@ -268,3 +271,31 @@ def test_stopping_it_during_an_update(due, monkeypatch, mine):
     living._store({**living.items()[0], "next": 0})
     living.refresh(living.items()[0])
     assert living.items() == []
+
+
+# ---- the Tasks page ---------------------------------------------------------------------------------------
+
+def test_the_cards_on_the_tasks_page(hud_ov, due, ai, monkeypatch):
+    h = hud_ov.hud
+    h.set_page("tasks")
+    id = living.items()[0]["id"]
+    clicks = {}
+    monkeypatch.setattr(h, "_bind_once", lambda tag, act: clicks.__setitem__(tag, act))
+
+    def seen():
+        clicks.clear()
+        h._frame()
+        return [h.c.itemcget(i, "text") for i in h.c.find_all() if h.c.type(i) == "text"]
+
+    assert any(t.startswith("bills.md") for t in seen()) and any(t.startswith("updated 0s ago") for t in seen())
+    clicks[f"living_UPDATE NOW:{id}"]()
+    living.tick(hud_ov.cfg)
+    assert len(ai.asked) == 2  # written again although nothing changed
+    seen()
+    clicks[f"living_PAUSE:{id}"]()
+    assert any(t.startswith("paused") for t in seen()) and living.items()[0]["paused"]
+    clicks[f"living_RESUME:{id}"]()
+    seen()
+    clicks[f"living_x:{id}"]()
+    assert not living.items() and not any(t.startswith("bills.md") for t in seen())
+    assert buddy.undo()[1] and len(living.items()) == 1

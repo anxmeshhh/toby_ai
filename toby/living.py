@@ -187,6 +187,11 @@ def remove(id: str) -> None:
         _save([i for i in items() if i["id"] != id])
 
 
+def put_back(item: dict) -> None:
+    with _lock:
+        _save([*(i for i in items() if i["id"] != item["id"]), item])
+
+
 def path_of(item: dict) -> Path:
     return tools._doc_path(item["name"])
 
@@ -274,7 +279,7 @@ def living_doc(action: str, source: str = "", what: str = "", name: str = "", wi
     was = dict(item)
     if action == "stop":
         remove(item["id"])
-        buddy.can_undo(lambda: _save([*items(), was]))
+        buddy.can_undo(lambda: put_back(was))
         return f"I won't update {item['name']} any more; the document stays"
     pause(item) if action == "pause" else resume(item)
     buddy.can_undo(lambda: _store(was))
@@ -322,3 +327,8 @@ def refresh(item: dict) -> None:
             now_paused = next((i["paused"] for i in items() if i["id"] == item["id"]), False)
             _store({**item, "paused": item["paused"] or now_paused})  # you may have paused it meanwhile
         _working.release()
+
+
+def hurry(item: dict) -> None:
+    """UPDATE NOW: the next tick writes it again, even if nothing changed."""
+    _store({**item, "next": 0, "looks": ""})

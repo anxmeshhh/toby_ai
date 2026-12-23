@@ -37,6 +37,7 @@ from . import (
     coding,
     config,
     details,
+    living,
     recipes,
     semantic,
     setups,
@@ -788,15 +789,17 @@ def live_tasks(h, t) -> None:
 
     x1, y1, x2, y2 = B["board"]
     h._badge(B["board"], f"{len(groups[1][1])} RUNNING", H.ACCENT)
+    kept = living.items()
     for (label, items), (c0, c1) in zip(groups, cols(x1 + 14, x2 - 14, (0.2,) * 5, 14)):
         h._text(c0 + 4, y1 + 54, H.spaced(label), 7, H.DIM, font=h.font)
-        h._text(c1 - 4, y1 + 54, str(len(items)), 8, H.DIM, "ne", font=h.mono)
+        kept_here = kept if label == "WATCHING" else []
+        h._text(c1 - 4, y1 + 54, str(len(items) + len(kept_here)), 8, H.DIM, "ne", font=h.mono)
         h.c.create_line(c0, y1 + 72, c1, y1 + 72, fill=H.LINE, tags="live")
         y = y1 + 82
-        if not items:
+        if not items and not kept_here:
             h._text(c0 + 4, y + 4, "Nothing here.", 9, H.DIM)
         if label == "WATCHING":
-            _watch_cards(h, items, c0, y, c1, y2 - 30)
+            _living_cards(h, kept, c0, _watch_cards(h, items, c0, y, c1, y2 - 30), c1, y2 - 30)
             continue
         for n, task in enumerate(items):
             needs = task.status == "waiting"
@@ -838,8 +841,8 @@ def live_tasks(h, t) -> None:
             y += ch + 10
 
 
-def _watch_cards(h, watches, x1, y, x2, bottom) -> None:
-    """What Toby is quietly keeping an eye on; × stops it."""
+def _watch_cards(h, watches, x1, y, x2, bottom) -> float:
+    """What Toby is quietly keeping an eye on; × stops it. Returns where the next card can go."""
     for n, w in enumerate(watches):
         if y + 50 > bottom:
             h._text(x1 + 4, y + 4, f"{len(watches) - n} more", 8, H.DIM)
@@ -851,6 +854,35 @@ def _watch_cards(h, watches, x1, y, x2, bottom) -> None:
         h._text(x2 - 14, y + 8, "×", 11, H.DIM, "ne", tag=("live", tag))
         h._bind_once(tag, lambda i=w.id: tasks.watches.cancel(i))
         y += 60
+    return y
+
+
+def _living_cards(h, kept, x1, y, x2, bottom) -> None:
+    """The documents Toby keeps up to date."""
+    def stop(item):
+        living.remove(item["id"])
+        buddy.record(f"no longer updating {item['name']}", lambda: living.put_back(item), tool="living_doc")
+
+    for n, item in enumerate(kept):
+        if y + 70 > bottom:
+            h._text(x1 + 4, y + 4, f"{len(kept) - n} more", 8, H.DIM)
+            break
+        state = f"updated {H.ago(time.time() - item['last'])} ago" if item["last"] else "not updated yet"
+        state = f"paused · {item['note'] or state}" if item["paused"] else f"trying again · {item['note']}" if item["note"] else state
+        h.c.create_rectangle(x1, y, x2, y + 70, fill=H.SURFACE, width=0, tags="live")
+        h._text(x1 + 12, y + 8, h.fit(f"{item['name']}  ·  {living.about(item)}", 11, x2 - x1 - 40), 11,
+                H.DIM if item["paused"] else H.TEXT)
+        h._text(x1 + 12, y + 28, h.fit(state, 8, x2 - x1 - 24, h.mono), 8, H.AMBER if item["note"] else H.DIM, font=h.mono)
+        left = x1 + 12
+        for label, act in (("RESUME", living.resume) if item["paused"] else ("UPDATE NOW", living.hurry),
+                           *([] if item["paused"] else [("PAUSE", living.pause)])):
+            tag = f"living_{label}:{item['id']}"
+            left = h.c.bbox(h._text(left, y + 50, H.spaced(label), 7, H.ACCENT, font=h.font, tag=("live", tag)))[2] + 16
+            h._bind_once(tag, lambda act=act, item=item: act(item))
+        tag = f"living_x:{item['id']}"
+        h._text(x2 - 14, y + 8, "×", 11, H.DIM, "ne", tag=("live", tag))
+        h._bind_once(tag, lambda item=item: stop(item))
+        y += 80
 
 
 # ------------------------------------------------------------------ schedule ---------
