@@ -30,7 +30,7 @@ from pathlib import Path
 
 import psutil
 
-from . import buddy, config, tasks, uia, winapi
+from . import buddy, config, driving, tasks, uia, winapi
 
 NO_WINDOW = subprocess.CREATE_NO_WINDOW
 
@@ -461,7 +461,7 @@ def window_control(action: str, name: str) -> str:
 TERMINALS = {"windowsterminal.exe", "openconsole.exe", "conhost.exe", "cmd.exe", "powershell.exe", "pwsh.exe",
              "wsl.exe", "bash.exe", "mintty.exe", "alacritty.exe", "wezterm-gui.exe"}
 CONSOLE_CLASSES = {"ConsoleWindowClass", "CASCADIA_HOSTING_WINDOW_CLASS"}
-_hands = threading.RLock()  # tasks run side by side, but there is one keyboard and one clipboard
+_hands = driving.lock  # tasks run side by side, but there is one keyboard and one clipboard
 SHOWN_IN_FULL = 600  # longest text an approval can show you completely
 
 
@@ -488,6 +488,7 @@ def _letters(title: str) -> str:
 
 def bring_to_front(win: winapi.Window) -> None:
     """Make `win` the window that gets the typing, or stop."""
+    driving.check("typed nothing")
     if not is_terminal(win) and _letters(winapi.title(win.hwnd)) != _letters(win.title):
         raise ToolError(f"'{win.title}' isn't open there any more, so I typed nothing")  # e.g. another tab
     winapi.check_can_type(win.hwnd)
@@ -501,9 +502,7 @@ def bring_to_front(win: winapi.Window) -> None:
 
 
 def _still_in_front(win: winapi.Window, done: str) -> None:
-    task = tasks.current()
-    if task and task.cancelled.is_set():
-        raise ToolError(f"cancelled; I {done}")
+    driving.check(done)
     if winapi.front() != win.hwnd:
         raise ToolError(f"'{win.title}' isn't the window in front, so I {done}")
 
@@ -511,7 +510,7 @@ def _still_in_front(win: winapi.Window, done: str) -> None:
 def type_text(win: winapi.Window, text: str, send: tuple[str, ...] = ()) -> None:
     """Type into `win` and nowhere else, then press the `send` keys. Checks the window again
     before every few characters and before sending."""
-    with _hands:
+    with driving.hands(f"typing into {_app_name(win)}"):
         bring_to_front(win)
         for i, line in enumerate(text.split("\n")):
             if i:
@@ -574,7 +573,7 @@ def current_window() -> winapi.Window:
 @contextlib.contextmanager
 def _borrowed_clipboard():
     """Use the clipboard, then put back what the user had copied."""
-    with _hands:
+    with driving.hands("using the text you selected"):
         saved = winapi.save_clipboard()
         try:
             yield
@@ -607,7 +606,7 @@ def _undo_rewrite(win: winapi.Window, original: str, new: str) -> None:
     def still_there() -> bool:
         return flat(new) in flat(uia.read(win.hwnd))
 
-    with _hands:
+    with driving.hands(f"undoing in {_app_name(win)}"):
         if still_there():
             bring_to_front(win)
             winapi.press("ctrl", "z")
@@ -753,7 +752,7 @@ def reply_here(text: str, chat: str = "", send: bool = True, win: winapi.Window 
             raise ToolError(f"another chat is open now, so I {problem}")
         return box
 
-    with _hands:
+    with driving.hands(f"replying in {app}"):
         bring_to_front(win)
         box = same_chat("typed nothing")
         if box.text != draft:
