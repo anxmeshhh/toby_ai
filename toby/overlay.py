@@ -190,6 +190,8 @@ class Overlay:
         self.related: list[list[tuple[str, str, str]]] = []  # recall results per request, read by the HUD
         self.runner = tasks.Runner(lambda text: self.assistant.handle(text), lambda t: self._post("task_done", t))
         self.confirm_lock = threading.Lock()  # Allow/Deny prompts from different tasks take turns
+        self.driving: driving.Drive | None = None  # the job shown in the "Toby is driving" row
+        self.driving_opened = False  # the bar came up only for that
         self.dictating = False  # you're talking to another app: Toby neither speaks nor listens for its name
         self.dictation_opened = False  # the bar came up only to show that Toby is listening
         self.talk_source = ""  # "hold" (hotkey held), "click" (mic button) or "wake" ("Hey Jarvis")
@@ -246,6 +248,8 @@ class Overlay:
         self.gear.bind("<Enter>", lambda e: self.gear.configure(fg=FG))
         self.gear.bind("<Leave>", lambda e: self.gear.configure(fg=FAINT))
         self.gear.bind("<Button-1>", lambda e: self._show_settings())
+
+        self.drive_row = tk.Frame(self.shell, bg=BG)  # only there while Toby types or clicks
 
         # -- input field ---------------------------------------------------------------
         self.input = InputBox(self.shell, bg=BG, fill=SURFACE, outline=LINE, focus_outline="#2f5d70", fg=FG,
@@ -387,13 +391,16 @@ class Overlay:
             self.hud.win.lift()
             self.hud.focus()
             return
+        self._appear()
+        if focus:
+            self._focus()
+
+    def _appear(self) -> None:
         self.visible = True
         self.root.deiconify()
         self.root.lift()
         self.root.attributes("-topmost", True)
         self._fade(0.97)
-        if focus:
-            self._focus()
 
     def _focus(self, _ev=None) -> None:
         """Make the bar the active window so typing goes into it.
@@ -494,7 +501,33 @@ class Overlay:
                     a["icon"].configure(text=frame)
         if self.recorder.recording and self.recorder.seconds >= ears.MAX_SECONDS:
             self._on_talk_stop()
+        self._show_driving()
         self.root.after(40, self._tick)
+
+    def _show_driving(self) -> None:
+        """Who has your keyboard, with a STOP button. The bar comes up for it, without taking the keyboard."""
+        drive = driving.shown()
+        if drive is self.driving:
+            return
+        self.driving = drive
+        for child in self.drive_row.winfo_children():
+            child.destroy()
+        if drive:
+            Chip(self.drive_row, "STOP  esc", driving.stop, bg=BG, fill="#2a1818", hover="#3a1f1f", fg=ERR,
+                 font=(FONT, 10), height=self._s(28), padx=self._s(14)).pack(side="right")
+            tk.Label(self.drive_row, text="●  Toby is driving", fg=ACCENT, bg=BG, font=(FONT_SEMIBOLD, 10)).pack(side="left")
+            tk.Label(self.drive_row, text=drive.what, fg=DIM, bg=BG, font=(FONT, 10), anchor="w").pack(
+                side="left", padx=(self._s(8), 0))
+            self.drive_row.pack(fill="x", padx=self._s(PAD), pady=(self._s(12), 0), after=self.header)
+            if not self.visible and not (self.hud_open() and self.hud.mini):  # the app covers a full-screen HUD
+                self.driving_opened = True
+                self._appear()
+        else:
+            self.drive_row.pack_forget()
+            if self.driving_opened and not self.pending_confirm:
+                self.hide()
+            self.driving_opened = False
+        self._resize()
 
     # ================================================================ feed ============
 

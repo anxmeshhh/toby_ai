@@ -24,6 +24,7 @@ from . import tasks, winapi
 log = logging.getLogger("toby.driving")
 
 LOOK = 0.02  # seconds between looks at Esc
+SHOW_AFTER = 0.3  # seconds; quicker jobs would only make the sign on screen flicker
 
 lock = threading.RLock()  # the keyboard and the clipboard: one user at a time
 
@@ -44,6 +45,12 @@ _mine = threading.local()  # .drive: the one this thread is in
 def now() -> Drive | None:
     """The job that has the keyboard right now."""
     return next((d for d in list(_drives) if d.since), None)
+
+
+def shown() -> Drive | None:
+    """The job to show on screen as "Toby is driving"."""
+    drive = now()
+    return drive if drive and time.time() - drive.since >= SHOW_AFTER else None
 
 
 @contextlib.contextmanager

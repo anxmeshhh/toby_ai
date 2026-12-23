@@ -4,7 +4,9 @@ import threading
 import time
 
 import pytest
+from test_buddy import hud_ov  # noqa: F401
 from test_hands import CHAT, NOTES, desk, toby  # noqa: F401  (the pretend desktop)
+from test_overlay import ov, wait_until  # noqa: F401
 
 from toby import driving, overlay, tasks, tools, winapi
 
@@ -83,3 +85,60 @@ def test_the_hotkey_only_stops_it(monkeypatch):
         assert drive.stopped.is_set() and not did
     overlay.Overlay._hotkey_pressed(bar)
     assert did == ["toggle"]
+
+
+@pytest.fixture
+def quiet_bar(monkeypatch):
+    """Records when the bar would come up or go away, instead of doing it."""
+    did = []
+
+    def appear(self):
+        self.visible = True
+        did.append("up")
+
+    monkeypatch.setattr(overlay.Overlay, "_appear", appear)
+    monkeypatch.setattr(overlay.Overlay, "hide", lambda self: (setattr(self, "visible", False), did.append("down")))
+    monkeypatch.setattr(driving, "SHOW_AFTER", 0.0)
+    return did
+
+
+def labels(row):
+    return [w.cget("text") for w in row.winfo_children() if w.winfo_class() == "Label"]
+
+
+def test_the_bar_says_that_toby_is_driving_and_can_stop_it(ov, quiet_bar):  # noqa: F811
+    ov.visible = False
+    with driving.hands("typing into Notepad") as drive:
+        ov._show_driving()
+        assert labels(ov.drive_row) == ["●  Toby is driving", "typing into Notepad"] and quiet_bar == ["up"]
+        stop = next(w for w in ov.drive_row.winfo_children() if isinstance(w, overlay.Chip))
+        assert stop.bind("<Button-1>")
+        driving.stop()
+        assert drive.stopped.is_set()
+    ov._show_driving()
+    assert not ov.drive_row.winfo_children() and quiet_bar == ["up", "down"]
+
+
+def test_a_quick_job_does_not_flicker(ov, quiet_bar, monkeypatch):  # noqa: F811
+    monkeypatch.setattr(driving, "SHOW_AFTER", 60)
+    with driving.hands("typing"):
+        ov._show_driving()
+    assert not quiet_bar
+
+
+def test_a_bar_that_was_open_stays_open(ov, quiet_bar):  # noqa: F811
+    with driving.hands("typing"):
+        ov._show_driving()
+    ov._show_driving()
+    assert not quiet_bar
+
+
+def test_the_hud_shows_it_too_and_its_stop_works(hud_ov, quiet_bar):  # noqa: F811
+    hud_ov.visible = False
+    with driving.hands("typing into Notepad") as drive:
+        assert hud_ov.hud.strip()[0] == "Toby is driving: typing into Notepad (Esc stops it)"
+        hud_ov._show_driving()
+        assert quiet_bar == ["up"]  # the app covers a full-screen HUD, so its STOP can't be clicked
+        hud_ov.hud._strip_click("STOP")
+        assert drive.stopped.is_set()
+    assert hud_ov.hud.strip() is None
