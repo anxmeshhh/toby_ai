@@ -814,3 +814,46 @@ def test_the_end_of_day_does_not_break_off_the_record(cfg, desk, shown):
     chat.record("just between us")
     chat.end_of_day()
     assert chat.off_record() and shown == []
+
+
+@pytest.fixture
+def planned(cfg, desk, shown, assistant, ai):
+    """At 18:00 you told Toby what comes first tomorrow."""
+    cfg["day_chat"], cfg["chattiness"] = True, "off"
+    desk.now = NOON.replace(hour=18)
+    chat.end_of_day()
+    ai.says("Sounds like a full day.", tomorrow="call the bank.")
+    said, _ = assistant.handle("busy. tomorrow I'll call the bank first")
+    assert said == "Sounds like a full day. I'll bring this up tomorrow: call the bank." and ai.seen[0]["day_over"] is True
+    chat.close()
+    shown.clear()
+    return shown
+
+
+def test_your_plan_comes_back_once_the_next_morning(cfg, desk, planned):
+    chat.tick(cfg, False)
+    desk.now = NOON.replace(hour=7) + dt.timedelta(days=1)
+    chat.tick(cfg, False)
+    assert planned == []  # quiet hours
+    desk.now = desk.now.replace(hour=9)
+    desk.idle = 999
+    chat.tick(cfg, False)
+    assert planned == []  # nobody there
+    desk.idle = 5
+    for _ in range(5):
+        chat.tick(cfg, False)
+    assert [m.text for m in planned] == ["Yesterday you said you'd start today with this: call the bank."]
+    assert "bank" not in chat.CHAT_FILE.read_text("utf-8")
+
+
+@pytest.mark.parametrize("days, on", [(2, True), (1, False)])
+def test_an_old_plan_is_forgotten(cfg, desk, planned, days, on):
+    cfg["day_chat"] = on
+    desk.now += dt.timedelta(days=days)
+    chat.tick(cfg, False)
+    assert planned == [] and "bank" not in chat.CHAT_FILE.read_text("utf-8")
+
+
+def test_a_normal_chat_keeps_no_plan(desk, assistant, ai):
+    ai.says("Good luck.", tomorrow="call the bank")
+    assert assistant.handle("let's chat")[0] == "Good luck." and not chat.CHAT_FILE.exists()
