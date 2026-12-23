@@ -34,6 +34,7 @@ import time
 
 from . import automations, buddy, coding, config, recipes, semantic, setups, tasks, tools
 from . import hud as H
+from .apps import ready
 
 GROQ_FREE_DAILY = 200_000  # Groq's free tier for gpt-oss-120b, tokens per day
 
@@ -273,8 +274,21 @@ def _setups(h, box) -> None:
 
 
 def _recipes(h, box) -> None:
-    """Jobs Toby can now do without the AI: how often each worked, and Delete."""
+    """Jobs Toby can do without the AI: the ones it learned (how often each worked, and Delete), and the
+    ready-made ones, one chip per app; a click puts an example in the box for you to finish."""
     x1, y1, x2, y2 = box
+    x = x1 + 18
+    y = first = y1 + 48
+    for r in [r for r in ready.READY if r.example]:
+        tag = f"ready_{r.app.replace(' ', '_')}"
+        right = chip(h, x, y, r.app.upper(), tag=("live", "ready", tag))
+        if right > x2 - 12:  # a new line
+            h.c.move(tag, x1 + 18 - x, 24)
+            right, y = right + x1 + 18 - x, y + 24
+        h._bind_once(tag, lambda e=r.example: type_for_you(h, e))
+        x = right + 6
+    h.c.move("ready", 0, y2 - 18 - y)  # at the bottom; what it learned gets the room above
+    y2 -= y - first + 30
     have = recipes.saved()
     h._badge(box, f"{len(have)} RECIPES", H.ACCENT)
     if not have:
@@ -356,6 +370,7 @@ WHY = {"automation": "This runs by itself from now on. You can pause or delete i
        "tell_claude": "Claude Code can change files and run commands. Read the whole message.",
        "reply_here": "A sent message can't be taken back. Check who it goes to and every word.",
        "click_button": "I press this button and no other. What it does is up to the app, so check its name.",
+       "message_contact": "A sent message can't be taken back. Check the name and every word.",
        "type_into": "I type exactly this, only into that window. Enter usually sends it, and that can't be undone.",
        "desktop_doc": "This replaces all of its text. You can undo it while I'm awake, but check the name first.",
        "power": "This can't be undone from here, so I always ask first.",

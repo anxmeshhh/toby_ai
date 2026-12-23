@@ -25,6 +25,7 @@ import threading
 import time
 
 from . import buddy, chat, config, driving, leaving, memory, plans, recipes, rewind, setups, tasks, tools, wrap
+from .apps import ready
 from .brain import Brain, BrainError
 
 log = logging.getLogger("toby")
@@ -135,9 +136,9 @@ class Assistant:
     def _from_recipe(self, text: str, repeat: bool) -> tuple[str, str]:
         """(reply, "") if a recipe did the whole job, else ("", what to ask the AI instead, if some of it is done)."""
         found = recipes.find(text, repeat)
-        if not found:
+        key, recipe = found or ("", ready.find(text, self.cfg))  # yours first, then the ready-made ones
+        if not recipe:
             return "", ""
-        key, recipe = found
         done = []
         for name, args in recipe["steps"]:
             what = tools.TOOLS[name]["describe"](args)
@@ -150,9 +151,12 @@ class Assistant:
                 if result.startswith("error"):
                     recipes.count(key, False)
                 note = [f"already done, don't repeat: {'; '.join(done)}"] if done else []
-                note += [result if result.startswith(tasks.CHANGED) else f"this didn't work just now: {what}"]
+                note += [result if result.startswith(tasks.CHANGED) else f"this didn't work just now: {what}"
+                         + ("" if key else f" ({result.removeprefix('error: ')})")]
                 return "", f"{text}\n({'. '.join(note)})"
             done.append(what)
+        if not key:
+            return recipe["done"], ""
         recipes.count(key, True)
         return f"Done, the same way as last time: {', then '.join(done)}.", ""
 

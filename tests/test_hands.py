@@ -381,6 +381,22 @@ def test_knows_the_app_and_the_open_chat(title, box, app, to):
         assert tools._open_chat(app, win, tools.uia.Box(box, "", None)) == to
 
 
+@pytest.mark.parametrize("title, exe, box, head, app, to", [
+    ("@Mom - Discord", "Discord.exe", "Message @Mom", "", "Discord", "Mom"),
+    ("#general | My Server - Discord", "Discord.exe", "Message #general", "", "Discord", "#general"),
+    ("Friends - Discord", "Discord.exe", "Message", "", "Discord", ""),
+    ("Discord | @Mom - Google Chrome", "chrome.exe", "Message @Mom", "", "Discord", "Mom"),
+    ("Mom – (3)", "Telegram.exe", "Write a message...", "Mom", "Telegram", "Mom"),
+    ("Telegram Web - Google Chrome", "chrome.exe", "Message", "Mom", "Telegram", "Mom"),
+    ("Signal (2)", "Signal.exe", "Message", "Signal", "Signal", ""),
+    ("Signal", "Signal.exe", "Message", "Mom", "Signal", "Mom"),
+])
+def test_knows_the_open_chat_in_other_messengers(monkeypatch, title, exe, box, head, app, to):
+    monkeypatch.setattr(tools.uia, "heading", lambda hwnd, box: head)
+    win = winapi.Window(1, title, exe)
+    assert tools._messenger(win) == app and tools._open_chat(app, win, tools.uia.Box(box, "", None)) == to
+
+
 def test_mail_is_sent_with_ctrl_enter(toby, desk, chat):
     desk.titles[CHAT] = "Lunch - me@x.com - Gmail - Google Chrome"
     chat.boxes = [tools.uia.Box("Message Body", "", None)]
