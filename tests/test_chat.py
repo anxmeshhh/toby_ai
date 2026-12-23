@@ -2,12 +2,15 @@
 
 import datetime as dt
 import json
+import threading
+import time
 from types import SimpleNamespace
 
 import pytest
 from test_overlay import hud_ov, ov, stub_window_manager, submit, texts, wait_until  # noqa: F401  (ov, hud_ov: fixtures)
 
-from toby import buddy, chat, config, winapi
+from toby import buddy, chat, config, orchestrator, winapi
+from toby.tasks import Runner
 
 NOON = dt.datetime(2030, 3, 5, 12, 0)
 
@@ -36,7 +39,8 @@ def desk(monkeypatch):
     for module in (chat, buddy):
         monkeypatch.setattr(module.dt, "datetime", Clock)
         monkeypatch.setattr(module.dt, "date", Day)
-        monkeypatch.setattr(module.time, "time", lambda: desk.now.timestamp())
+        # only for this module: with the whole program's clock stopped, a wait would never end
+        monkeypatch.setattr(module, "time", SimpleNamespace(time=lambda: desk.now.timestamp(), monotonic=time.monotonic))
     monkeypatch.setattr(winapi, "idle_seconds", lambda: desk.idle)
     monkeypatch.setattr(winapi, "front_window", lambda: winapi.Front(1, desk.front, False))
     monkeypatch.setattr(buddy, "sharing_screen", lambda: desk.sharing)
@@ -225,3 +229,42 @@ def test_not_now_button_ends_it_and_settings(ov, desk, ai):  # noqa: F811
     ov._cycle_chat()
     ov._cycle_chat()
     assert ov.cfg["chattiness"] == "off"
+
+
+# ---- easy outs -----------------------------------------------------------------------------------
+
+@pytest.mark.parametrize("said, answer", [
+    ("not now", "Okay."), ("Sorry, not now!", "Okay."), ("having lunch now", "Enjoy."), ("I'm having lunch", "Enjoy."),
+    ("back to work", "Okay."), ("ok, I have to get back to work", "Okay."), ("gotta go", "Okay."), ("bye toby", "Bye."),
+    ("stop", "Okay."), ("I’m busy", "Okay."), ("no thanks", "Okay."), ("maybe later", "Okay.")])
+def test_easy_outs_end_it_at_once(cfg, desk, shown, said, answer):
+    job(cfg, desk)
+    assert orchestrator.route(said, Runner(None, None)) == ("chat", answer)
+    assert not chat.talking() and not buddy.current()
+
+
+@pytest.mark.parametrize("said", ["not now", "stop", "I'm busy painting", "later I went home", "work was fine",
+                                  "I stopped by the shop"])
+def test_only_an_out_is_an_out(desk, said):
+    assert chat.leave(said) is None  # no chat open
+    if said not in ("not now", "stop"):
+        chat.start("let's chat")
+        assert orchestrator.route(said, Runner(None, None)) == ("new", None) and chat.talking()
+
+
+def test_good_night_keeps_its_own_answer(desk, assistant):
+    chat.start("let's chat")
+    assert orchestrator.route("good night", Runner(None, None)) == ("new", None)
+    assert not chat.talking() and assistant.handle("good night")[0].startswith("Good night")
+
+
+def test_an_answer_after_you_left_is_not_shown(ov, desk, ai):  # noqa: F811
+    release = threading.Event()
+    ai.answers.append(lambda: release.wait(5) and '{"say": "TOO LATE"}')
+    submit(ov, "let's chat")
+    assert wait_until(ov, lambda: ai.seen)
+    submit(ov, "not now")
+    assert not chat.talking()
+    release.set()
+    assert wait_until(ov, lambda: not ov.runner.active() and not ov.busy and ov.typing is None)
+    assert "Okay." in texts(ov) and "TOO LATE" not in texts(ov) and "TOO LATE" not in ov.spoken

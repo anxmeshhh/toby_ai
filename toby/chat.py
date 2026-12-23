@@ -8,6 +8,7 @@
 
 While a chat is open, what you type goes to the AI without any skills, so a chat can't do anything on the
 PC by itself. If you ask for something to be done, that's a normal request, and the chat is over.
+"Not now", "having lunch" or "back to work" ends it at once: no question, no guilt.
 The conversation itself is only kept in memory, until the chat ends.
 """
 
@@ -35,6 +36,13 @@ KEEP_LINES = 12
 
 START = re.compile(r"(?:let'?s|can we|i want to|wanna) (?:just )?(?:chat|talk)(?: a bit| for a bit)?|(?:chat|talk) (?:with|to) me"
                    r"|i'?m (?:so )?bored")
+
+_BYE = (r"not (?:now|today)|(?:maybe )?(?:later|another time)|no,? (?:thanks|thank you)|(?:i'?m )?(?:busy|in a meeting|off|done)"
+        r"|(?:i'?m )?(?:having|getting|off to|going to|time for) (?:my )?(?:lunch|dinner|breakfast|a break|bed)|lunch(?: time)?"
+        r"|(?:i (?:have|need|got) to |i'?ve got to |gotta |got to |let me )?(?:get |go )?back to work|(?:i (?:have|need) to |i'?ve got to |gotta |got to )(?:go|work|run)"
+        r"|bye(?:[- ]bye)?|goodbye|see you(?: later)?|talk (?:to you )?later|that'?s (?:enough|all)|enough|stop(?: talking| chatting| it)?"
+        r"|leave me alone|be quiet|shush|good ?night")
+OUT = re.compile(rf"(?:(?:sorry|ok|okay|thanks|well|no),? )*(?P<how>{_BYE})(?:,? (?:now|right now|toby|thanks|sorry|then|please|for now))*")
 
 PROMPT = """You are Toby, an assistant on the user's Windows PC, having a casual chat with them between work. You get JSON: the time, their name and the chat so far, oldest first. Answer their last line in one or two short spoken sentences: warm, plain, no emoji, no markdown.
 Reply with only JSON: {"say": "your answer", "request": false}
@@ -145,6 +153,18 @@ def start(t: str) -> bool:
         return False
     _talk = Talk(False)
     return True
+
+
+def leave(t: str) -> str | None:
+    """You want out of the chat (normalized text): it's over, and this is all Toby says. None: you don't."""
+    talk, m = talking(), OUT.fullmatch(t.replace("’", "'"))
+    if not talk or not m:
+        return None
+    close()
+    buddy.replied()
+    if re.search("lunch|dinner|breakfast", m["how"]):
+        return "Enjoy."
+    return None if "night" in m["how"] else "Bye." if "bye" in m["how"] else "Okay."  # good night has its own answer
 
 
 def reply(text: str, brain) -> str | None:

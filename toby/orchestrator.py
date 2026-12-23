@@ -6,6 +6,7 @@
     "task 2: don't answer them"           → redirect: the note reaches the AI at its next step
     "what did you do today?"              → a summary of the action log
     "do task 3 first"                     → priority
+    "not now", "back to work"             → out of a casual chat (chat.py)
     "undo that"                           → undo Toby's last change (the bar does it: it may take a moment)
     anything else                         → a new task
 
@@ -18,7 +19,7 @@ from __future__ import annotations
 import re
 import textwrap
 
-from . import buddy
+from . import buddy, chat
 from .core import normalize
 from .tasks import Runner, Task
 
@@ -51,6 +52,9 @@ def route(text: str, runner: Runner) -> tuple[str, str | None]:
     Those two have no reply yet (None)."""
     t = normalize(text).replace("’", "'")
     live = [x for x in runner.active() if not x.cancelled.is_set()]
+    left = chat.leave(t)
+    if left:
+        return "chat", left
     if STATUS.fullmatch(t):
         return "status", status(live)
     if TODAY.fullmatch(t):
