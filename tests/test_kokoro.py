@@ -10,7 +10,7 @@ from types import SimpleNamespace as NS
 
 import numpy as np
 import pytest
-from test_overlay import ov, wait_until  # noqa: F401  (fixtures)
+from test_overlay import ov, texts  # noqa: F401  (fixtures)
 
 from toby import kokoro, overlay, voice
 
@@ -144,11 +144,15 @@ def model(monkeypatch):
     monkeypatch.setitem(sys.modules, "sounddevice", speaker)
     monkeypatch.setitem(sys.modules, "onnxruntime", NS(SessionOptions=NS, InferenceSession=lambda *a, **k: NS(run=run)))
     monkeypatch.setitem(sys.modules, "misaki", NS(en=NS(G2P=Words)))
+    kokoro._model.cache_clear()
+    kokoro._words.cache_clear()
     kokoro.folder().mkdir(parents=True, exist_ok=True)
     (kokoro.folder() / "words.safetensors").write_bytes(_words_file())
     with (kokoro.folder() / "voices.npz").open("wb") as f:
         np.savez(f, af_heart=np.arange(510, dtype="f4").reshape(510, 1, 1).repeat(256, 2))
-    return NS(runs=runs, speaker=speaker)
+    yield NS(runs=runs, speaker=speaker)
+    kokoro._model.cache_clear()
+    kokoro._words.cache_clear()
 
 
 def test_a_sentence_becomes_sound(model):
@@ -248,3 +252,34 @@ def test_the_greeting_waits_for_the_voice(ov):  # noqa: F811
     assert len(ov.spoken) == 1
     assert "for now" in ov.voice_status["text"].cget("text")
     ov.voice = None
+
+
+# ---- choosing a voice ------------------------------------------------------------------
+
+
+@pytest.fixture
+def picker(ov, monkeypatch):  # noqa: F811
+    monkeypatch.setattr(kokoro, "available", lambda: True)
+    monkeypatch.setattr(ov, "_start_voice", lambda: None)
+    ov.cfg["voice"] = True
+    ov._show_settings()
+    return ov
+
+
+def test_natural_or_windows_and_female_or_male(picker, monkeypatch):
+    assert picker.cfg["natural_voice"] == "af_heart" and "Heart" in texts(picker)
+    picker._toggle_kind()
+    assert picker.cfg["natural_voice"] == "am_michael" and "Michael" in texts(picker)
+    picker._toggle_engine()
+    assert picker.cfg["voice_engine"] == "windows" and "Michael" not in texts(picker)
+    monkeypatch.setattr(kokoro, "available", lambda: False)
+    picker.cfg["voice_engine"] = "natural"
+    assert not picker._natural()  # without the packages you pick a Windows voice, as before
+
+
+def test_the_arrows_stay_with_female_or_male(picker):
+    seen = []
+    for _ in range(4):
+        picker._cycle_voice(1)
+        seen.append(picker.cfg["natural_voice"])
+    assert seen == ["af_bella", "bf_emma", "af_heart", "af_bella"]

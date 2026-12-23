@@ -701,6 +701,10 @@ class Overlay:
         r = row("Voice")
         button(r, "on" if cfg["voice"] else "off", self._toggle_voice, OK if cfg["voice"] else DIM)
         if cfg["voice"]:
+            if kokoro.available():
+                button(r, cfg["voice_engine"], self._toggle_engine)
+            if self._natural():
+                button(r, kokoro.kind(cfg["natural_voice"]), self._toggle_kind)
             button(r, "‹", lambda: self._cycle_voice(-1))
             value(r, self._voice_label())
             button(r, "›", lambda: self._cycle_voice(1))
@@ -855,7 +859,23 @@ class Overlay:
                 self._voices = []
         return self._voices
 
+    def _natural(self) -> bool:
+        return self.cfg["voice_engine"] == "natural" and kokoro.available()
+
+    def _toggle_engine(self) -> None:
+        self.cfg["voice_engine"] = "windows" if self.cfg["voice_engine"] == "natural" else "natural"
+        self._apply_voice()
+        self._save_settings()
+
+    def _toggle_kind(self) -> None:
+        now = kokoro.kind(self.cfg["natural_voice"])
+        self.cfg["natural_voice"] = next(v for v in kokoro.VOICES if kokoro.kind(v) != now)
+        self._apply_voice()
+        self._save_settings()
+
     def _voice_label(self) -> str:
+        if self._natural():
+            return kokoro.VOICES.get(self.cfg["natural_voice"], self.cfg["natural_voice"])
         name = self.cfg["voice_name"] or (self.voice.label if self.voice else "") or "Windows default"
         return name.replace("Microsoft ", "").replace(" Desktop", "")
 
@@ -873,6 +893,13 @@ class Overlay:
         self._save_settings()
 
     def _cycle_voice(self, step: int) -> None:
+        if self._natural():
+            now = self.cfg["natural_voice"]
+            same = [v for v in kokoro.VOICES if kokoro.kind(v) == kokoro.kind(now)]
+            self.cfg["natural_voice"] = same[(same.index(now) + step if now in same else 0) % len(same)]
+            self._apply_voice()
+            self._save_settings()
+            return
         names = self._voice_names()
         if not names:
             return

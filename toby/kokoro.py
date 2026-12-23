@@ -10,6 +10,7 @@ Everything here is optional: without the packages or the files, Toby keeps the W
 
 from __future__ import annotations
 
+import functools
 import hashlib
 import importlib.util
 import json
@@ -36,6 +37,9 @@ FILES = {  # name: (address, size, sha256)
                    "bca610b8308e8d99f32e6fe4197e7ec01679264efed0cac9140fe9c29f1fbf7d"),
     "words.safetensors": (_WORDS, 3011692, "dc4a02e62d4fcb4bb4097ecf00db89b8e1a12a549a52ab6adfbba220b80a55c5"),
 }
+# the best-sounding ones; the second letter says female or male
+VOICES = {"af_heart": "Heart", "af_bella": "Bella", "bf_emma": "Emma (British)",
+          "am_michael": "Michael", "am_fenrir": "Fenrir", "am_puck": "Puck", "bm_george": "George (British)"}
 _fetching = threading.Lock()
 
 # Kokoro's numbers for sounds (its config.json)
@@ -177,6 +181,28 @@ class Speller:
         return self._line(k + ".out_proj", a / a.sum(-1, keepdims=True) @ self._line(k + ".v_proj", y))
 
 
+@functools.lru_cache(1)
+def _model():
+    """Kept in memory, so trying another voice doesn't load it all again."""
+    import onnxruntime
+
+    options = onnxruntime.SessionOptions()
+    options.intra_op_num_threads = 4  # as fast as it needs to be, without taking over the PC
+    return onnxruntime.InferenceSession(str(folder() / "kokoro.onnx"), options, providers=["CPUExecutionProvider"])
+
+
+@functools.lru_cache(2)
+def _words(british: bool):
+    from misaki import en
+
+    spell = Speller((folder() / "words.safetensors").read_bytes())
+    return en.G2P(trf=False, british=british, unk="", fallback=lambda token: (spell(token.text) or None, 2))
+
+
+def kind(voice: str) -> str:
+    return "male" if voice[1:2] == "m" else "female"
+
+
 # ---- the engine (see voice.py for what an engine does) -----------------------------------
 
 
@@ -185,18 +211,10 @@ class Natural:
 
     def __init__(self, name: str):
         import numpy as np
-        import onnxruntime
         import sounddevice
-        from misaki import en
 
         self.np, self.sd = np, sounddevice
-        spell = Speller((folder() / "words.safetensors").read_bytes())
-        self.words = en.G2P(trf=False, british=name.startswith("b"), unk="",
-                            fallback=lambda token: (spell(token.text) or None, 2))
-        options = onnxruntime.SessionOptions()
-        options.intra_op_num_threads = 4  # as fast as it needs to be, without taking over the PC
-        self.model = onnxruntime.InferenceSession(str(folder() / "kokoro.onnx"), options,
-                                                  providers=["CPUExecutionProvider"])
+        self.words, self.model = _words(name.startswith("b")), _model()
         with np.load(folder() / "voices.npz") as styles:
             self.style = styles[name]
         self.voices = [name]
