@@ -58,7 +58,7 @@ def greeting(cfg: dict) -> str:
 REPEAT = re.compile(r"(do )?(that|it) again|again|repeat( that| it)?|one more time|same again")
 
 
-MEMORY_IN_CHAT = re.compile(r"^remember that\b|\b(?:know|remember) about me$")
+MEMORY_IN_CHAT = re.compile(r"^remember that\b|^fix memory \d|\b(?:know|remember) about me$")
 
 
 def normalize(text: str) -> str:
@@ -254,6 +254,19 @@ class Assistant:
                 return f"I already know {fact}."
             buddy.record(f"remembering {fact}", lambda: memory.forget(told, exact=True), tool="memory")
             return "Got it, I'll remember that."
+        m = re.fullmatch(r"fix memory (\d+): (.+)", t, re.I)  # what FIX on the MEMORY page fills in
+        if m:
+            blocked = self._blocked("memory", {"action": "remember", "fact": m[2]},
+                                    approved=tools.permission("memory", self.cfg) == "auto")
+            if blocked:
+                return self._said(blocked)
+            number, changed = int(m[1]), memory.change(int(m[1]), m[2])
+            if not changed:
+                return f"I didn't change memory {number}: it's gone, or I already know that."
+            old, new = changed
+            buddy.record("fixing a memory", lambda: memory.change(
+                next((i for i, f in enumerate(memory.facts(), 1) if f["fact"] == new), 0), old), tool="memory")
+            return f"Fixed. I now remember: {new}."
         m = re.fullmatch(r"(?:please )?forget (?:about |that )?(.+)", t, re.I)
         if m and m.group(1).lower() not in ("it", "that", "everything"):
             blocked = self._blocked("memory", {"action": "forget"})

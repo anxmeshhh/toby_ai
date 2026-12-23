@@ -14,7 +14,7 @@
     CONNECTIONS  your accounts: connected or not, what Toby may do there, Connect / Disconnect
     LOG        today in one paragraph, and everything Toby did: when, for what, who allowed it,
                UNDO while that's possible; Export
-    MEMORY     what Toby learned about you: when, and what you said; DELETE with UNDO
+    MEMORY     what Toby learned about you: when, and what you said; FIX, and DELETE with UNDO
 
 Each page has `static_<page>(h, box)` (panels, drawn once) and `live_<page>(h, t)`
 (everything that changes, drawn every frame). `h` is the Hud; colors are read from
@@ -231,6 +231,15 @@ def _links(h, x2, y, links) -> float:
     return x2
 
 
+def type_for_you(h, text: str) -> None:
+    """Put a half-finished command in Toby's own box, on the overview, for you to complete."""
+    h.set_page("overview")
+    if h.entry:
+        h.entry.delete(0, "end")
+        h.entry.insert(0, text)
+        h.entry.focus_set()
+
+
 def _setups(h, box) -> None:
     """The window setups you saved: bring back, rename, delete."""
     x1, y1, x2, y2 = box
@@ -239,13 +248,6 @@ def _setups(h, box) -> None:
     if not have:
         lines(h, x1 + 18, y1 + 48, "Say \"save this as study mode\" and I'll remember which windows are open and "
               "where. \"Study mode\" brings them back.", 9, H.DIM, x2 - x1 - 36)
-
-    def rename(name):  # the new name is typed in Toby's own box, on the overview
-        h.set_page("overview")
-        if h.entry:
-            h.entry.delete(0, "end")
-            h.entry.insert(0, f"rename {name} to ")
-            h.entry.focus_set()
 
     def delete(name):
         what = setups.delete(name)
@@ -260,7 +262,7 @@ def _setups(h, box) -> None:
         tag = key.encode().hex()  # Tk reads signs like & and ! in a tag as "and" and "not"
         left = _links(h, x2 - 18, y + 2, [
             (f"setdel_{tag}", "DELETE", lambda n=name: delete(n)),
-            (f"setren_{tag}", "RENAME", lambda n=name: rename(n)),
+            (f"setren_{tag}", "RENAME", lambda n=name: type_for_you(h, f"rename {n} to ")),
             (f"setrun_{tag}", "BRING BACK", lambda k=key: h.ov and h.ov._submit(f"bring back the {k} setup"))])
         item = h._text(x1 + 18, y, h.fit(name, 10, (left - x1) * 0.45), 10, H.TEXT)
         after = h.c.bbox(item)[2] + 12
@@ -1148,11 +1150,18 @@ def _facts(h, box) -> None:
         if gone:  # the log is on disk too, so it doesn't repeat what you deleted
             buddy.record("deleting a memory", lambda: memory.put_back(gone), tool="memory")
 
+    def fix(fact):
+        number = next((i for i, f in enumerate(memory.facts(), 1) if f["fact"] == fact), 0)
+        if number:
+            type_for_you(h, f"fix memory {number}: {fact}")
+
     room = max(1, int((y2 - y1 - 56) // 40))
     # shortcut: shows as many as fit, newest first; "forget …" and memory.json reach the rest
     for i, f in enumerate(reversed(have[-room:])):
         y, fact = y1 + 48 + i * 40, f["fact"]
-        left = _links(h, x2 - 18, y + 2, [(f"memdel_{fact.encode().hex()}", "DELETE", lambda w=fact: delete(w))])
+        tag = fact.encode().hex()
+        left = _links(h, x2 - 18, y + 2, [(f"memdel_{tag}", "DELETE", lambda w=fact: delete(w)),
+                                          (f"memfix_{tag}", "FIX", lambda w=fact: fix(w))])
         h._text(x1 + 18, y, h.fit(fact, 10, left - x1 - 30), 10, H.TEXT)
         source = f"{f.get('added', '')}   you said: {f['said']}" if f.get("said") else f.get("added", "")
         h._text(x1 + 18, y + 18, h.fit(source, 8, x2 - x1 - 36), 8, H.DIM)

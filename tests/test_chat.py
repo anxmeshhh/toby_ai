@@ -409,3 +409,27 @@ def test_a_hundred_long_facts_still_fit(hud_ov):  # noqa: F811
     h._frame()
     x1, _y1, x2, y2 = h.c.bbox("live")
     assert x2 <= h.size[0] and y2 <= h.size[1] and "fact 99" in page_text(h)
+
+
+def test_fix_a_memory_from_the_page(hud_ov, monkeypatch):  # noqa: F811
+    h, clicks = hud_ov.hud, {}
+    monkeypatch.setattr(h, "_bind_once", clicks.setdefault)
+    memory.remember("your exam is on friday", said="my exam is on friday")
+    memory.remember("you like tea")
+    h.set_page("memory")
+    h._frame()
+    clicks["memfix_" + "your exam is on friday".encode().hex()]()
+    assert h.page == "overview" and h.entry.get() == "fix memory 1: your exam is on friday"
+    before = memory.facts()
+    said, ok = hud_ov.assistant.handle("fix memory 1: your exam is on Monday")
+    assert ok and "Monday" in said
+    assert [f["fact"] for f in memory.facts()] == ["your exam is on Monday", "you like tea"]
+    assert memory.facts()[0]["added"] == before[0]["added"]
+    assert buddy.undo()[1] and memory.facts() == before
+
+
+@pytest.mark.parametrize("said", ["fix memory 9: something", "fix memory 0: something", "fix memory 1: You like tea"])
+def test_a_fix_that_cannot_be_done_changes_nothing(assistant, said):
+    memory.remember("you like tea")
+    before = memory.facts()
+    assert "didn't change" in assistant.handle(said)[0] and memory.facts() == before

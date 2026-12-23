@@ -68,6 +68,20 @@ def delete(fact: str) -> list[dict]:
     return gone
 
 
+def change(number: int, new: str) -> tuple[str, str] | None:
+    """Correct fact `number` (1 = oldest, as on the MEMORY page). Returns (old, new), or None if that can't be done."""
+    items, new = facts(), " ".join(new.split()).strip(" .")
+    if not new or not 1 <= number <= len(items) or any(f["fact"].lower() == new.lower() for f in items):
+        return None
+    old = items[number - 1]["fact"]
+    items[number - 1]["fact"] = new
+    _save(items)
+    if semantic.available():
+        semantic.index("memory").remove(lambda it: not (it.get("kind") == "fact" and it["text"] == old))
+    _index_add([new], [{"kind": "fact", "added": items[number - 1].get("added", "")}])
+    return old, new
+
+
 def put_back(gone: list[dict]) -> None:
     """Undo a delete: the facts come back with their date and your words, where they were by date."""
     items = facts()
