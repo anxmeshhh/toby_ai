@@ -1,0 +1,25 @@
+"""What each task has done so far, step by step, so a problem can't hide in a long list.
+
+A step is a list on its task: [what, ok, why]. ok is None while it runs; why says what went wrong.
+The bar adds the steps that run (overlay.action_start and action_end), and core adds the ones that never could.
+"""
+
+from __future__ import annotations
+
+SAID_NO = "you said no"
+
+
+def never_ran(task, what: str, why: str) -> None:
+    """A step that was refused, or couldn't start."""
+    if task:
+        task.steps.append([what, False, why])
+
+
+def why(step: list) -> str:
+    return step[2] if len(step) > 2 else ""
+
+
+def problems(task) -> list[list]:
+    """Steps that didn't work, unless the same step worked later or you didn't want it."""
+    return [s for i, s in enumerate(task.steps) if s[1] is False and why(s) != SAID_NO
+            and not any(later[0] == s[0] and later[1] for later in task.steps[i + 1:])]

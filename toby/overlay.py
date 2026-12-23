@@ -1277,7 +1277,7 @@ class Overlay:
     def action_end(self, aid: int, ok: bool, note: str) -> None:
         task = tasks.current()
         if task and task.steps:
-            task.steps[-1][1] = ok
+            task.steps[-1][1:] = [ok, note]
         self._post("action_end", aid, ok, note)
 
     def confirm(self, question: str) -> bool:

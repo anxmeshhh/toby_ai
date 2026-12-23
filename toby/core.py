@@ -24,7 +24,7 @@ import subprocess
 import threading
 import time
 
-from . import buddy, chat, config, leaving, memory, plans, recipes, rewind, setups, tasks, tools, wrap
+from . import buddy, chat, config, leaving, memory, plans, recipes, rewind, setups, steps, tasks, tools, wrap
 from .brain import Brain, BrainError
 
 log = logging.getLogger("toby")
@@ -459,12 +459,15 @@ class Assistant:
             try:
                 args = spec["prepare"](args)
             except Exception as exc:  # e.g. no such window: nothing was asked or done yet
+                steps.never_ran(task, spec["describe"](args), friendly(exc))
                 return f"error: {friendly(exc)}"
         desc = spec["describe"](args)
         changes, asks = tools.risk_of(name, args) != "read", tools.needs_ok(name, args, self.cfg)
         once = changes or asks
         blocked = self._blocked(name, args, approved)
         if blocked:
+            if blocked.startswith("error: the user declined"):
+                steps.never_ran(task, desc, steps.SAID_NO)
             return blocked
 
         action = self.events.action_start(desc)
