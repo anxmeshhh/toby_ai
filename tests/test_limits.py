@@ -29,6 +29,7 @@ def clock(monkeypatch):
 def test_only_tobys_own_time_counts(task, clock, assistant, events, monkeypatch):
     def slowly(question):
         clock[0] += 500  # you were getting coffee
+        assert limits.worked(task) == pytest.approx(20)  # the card's clock stands still too
         return True
 
     monkeypatch.setattr(events, "confirm", slowly)

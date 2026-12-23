@@ -33,12 +33,13 @@ class GaveUp(Exception):
 @contextlib.contextmanager
 def your_turn(task):
     """Around everything that waits for you."""
-    began = time.time()
+    if task:
+        task.waiting_since = time.time()
     try:
         yield
     finally:
         if task:
-            task.waited += time.time() - began
+            task.waited, task.waiting_since = task.waited + time.time() - task.waiting_since, 0.0
 
 
 def count(task, tokens: int) -> None:
@@ -50,7 +51,7 @@ def worked(task) -> float:
     """Seconds Toby has spent on it."""
     if not task.started:
         return 0.0
-    return max(0.0, (task.finished or time.time()) - task.started - task.waited)
+    return max(0.0, (task.finished or task.waiting_since or time.time()) - task.started - task.waited)
 
 
 def _number(text: str) -> float:
