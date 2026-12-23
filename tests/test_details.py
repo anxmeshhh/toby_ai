@@ -9,7 +9,7 @@ import tkinter as tk
 import pytest
 from test_overlay import hud_ov, ov, wait_until  # noqa: F401  (fixtures)
 
-from toby import config, connectors, details, tasks, tools, winapi
+from toby import config, connectors, details, hud, hud_pages, shield, tasks, tools, winapi
 from toby.connectors import gmail
 
 LONG = "Hello Sam,\n\n" + "word " * 60 + "\nPlease pay ₹12,500 or $150.50 by Friday."
@@ -157,3 +157,69 @@ def test_a_plain_yes_is_only_for_this_step(ov, asked):
     t, got = asked("desktop_doc", {"action": "create", "name": "a", "text": "hi"})
     ov._answer_confirm(True)
     assert wait_until(ov, lambda: got == [True]) and not t.allowed
+
+
+# ---- the big screen --------------------------------------------------------------------------------
+
+def on_screen(h):
+    h._frame()
+    return [h.c.itemcget(i, "text") for i in h.c.find_all() if h.c.type(i) == "text"]
+
+
+def test_no_blind_yes_to_what_cannot_be_undone(hud_ov, asked):
+    _, got = asked("gmail_send", {"to": "sam@x.com", "subject": "Rent", "body": "Hello Sam,\nPlease pay ₹12,500 or $150.50."})
+    h = hud_ov.hud
+    seen = on_screen(h)
+    assert hud.spaced("REVIEW") in seen and hud.spaced("APPROVE") not in seen
+    h.approve()  # Enter, before you could read it: shows it instead
+    assert h.page == "approvals" and hud_ov.pending_confirm and not got
+    seen = on_screen(h)
+    assert "sam@x.com" in seen and "₹12,500, $150.50" in seen and "Hello Sam," in seen
+    h.approve()
+    assert wait_until(hud_ov, lambda: got == [True])
+
+
+def test_a_long_text_comes_in_parts(hud_ov, asked):
+    body = "\n".join(f"line {n}" for n in range(150))
+    _, got = asked("gmail_send", {"to": "sam@x.com", "subject": "x", "body": body})
+    h = hud_ov.hud
+    h.set_page("approvals")
+    seen, parts = [], 0
+    while hud_ov.pending_confirm and parts < 50:
+        page = on_screen(h)
+        seen += page
+        parts += 1
+        h.approve()
+    assert parts > 2 and all(f"line {n}" in seen for n in range(150))
+    assert wait_until(hud_ov, lambda: got == [True])
+
+
+def test_low_risk_steps_keep_the_quick_yes(hud_ov, asked):
+    t, got = asked("desktop_doc", {"action": "create", "name": "a", "text": LONG})
+    h = hud_ov.hud
+    assert hud.spaced("APPROVE") in on_screen(h)
+    h.set_page("approvals")
+    assert hud.spaced("FOR THIS TASK") in on_screen(h)
+    h.approve()
+    assert wait_until(hud_ov, lambda: got == [True]) and not t.allowed
+
+
+def test_never_a_yes_while_the_screen_is_shared(hud_ov, asked, monkeypatch):
+    _, got = asked("close_app", {"name": "spotify"})
+    monkeypatch.setattr(shield, "on", lambda cfg: True)
+    hud_ov.hud.approve()
+    assert hud_ov.pending_confirm and not got
+
+
+def test_wrapping_loses_nothing(hud_ov):
+    text = "a  b " + "x" * 300 + " end"
+    lines = hud_pages.wrapped(hud_ov.hud, text, 10, 200)
+    assert len(lines) > 3 and "".join(lines).replace(" ", "") == text.replace(" ", "")
+    assert all(hud_ov.hud.measure(line, 10) <= 200 for line in lines)
+
+
+def test_which_questions_need_a_look():
+    ask = {"tool": "power", "args": {"action": "shutdown"}, "question": "Toby wants to: shutdown. I can't undo this. Allow?"}
+    assert not details.must_read(ask)  # the question says it all
+    assert details.must_read({"tool": "run_command", "args": {"command": "del x"}, "question": "Toby wants to: run X"})
+    assert not details.must_read({"question": "Allow?"})

@@ -39,7 +39,7 @@ from tkinter import font as tkfont
 
 import psutil
 
-from . import __version__, buddy, config, focus, shield, steps, tasks, tools, web
+from . import __version__, buddy, config, details, focus, shield, steps, tasks, tools, web
 
 BG, GRID, PANEL, LINE = "#05080c", "#0c1820", "#0a1219", "#1d3a48"
 SURFACE = "#0f1e28"  # the running task, the input, highlighted rows
@@ -325,7 +325,7 @@ class Hud:
         self.win.attributes("-fullscreen", True)
         self.win.bind("<Escape>", self._on_escape)
         self.win.bind("<Control-m>", lambda e: self.toggle_mini())
-        self.win.bind("<Return>", lambda e: self.ov and self.ov.pending_confirm and self.ov._answer_confirm(True))
+        self.win.bind("<Return>", lambda e: self.approve())
         for n in range(1, len(PAGE_KEYS) + 1):
             self.win.bind(f"<Control-Key-{n}>", lambda e, n=n: self.set_page(PAGE_KEYS[n - 1]))
         self.win.protocol("WM_DELETE_WINDOW", self.close)
@@ -352,6 +352,9 @@ class Hud:
         self.cpu_hist: deque[float] = deque([0.0] * 90, maxlen=90)
         self.token_hist: deque[int] = deque(maxlen=90)
         self.cards: dict[str, Card] = {}
+        self.read: dict | None = None  # the question whose details you had on screen, to the end
+        self.ask_part = 0  # which part of long details the Approvals page shows
+        self.ask_lines: tuple = (None, 0, [])  # (question, width, its details in lines)
         self.activity: deque[tuple[float, str, str, str, str]] = deque(maxlen=40)  # (when, tag, text, color, link)
         self.task_seen: dict[int, str] = {}
         self.bound: set[str] = set()
@@ -602,8 +605,7 @@ class Hud:
         ov = self.ov
         text = self.entry.get().strip()
         if ov.pending_confirm and not text:
-            if not shield.on(self.cfg):  # never a yes to a question that's covered
-                ov._answer_confirm(True)
+            self.approve()
             return "break"
         if text:
             self.entry.delete(0, "end")
@@ -611,6 +613,29 @@ class Hud:
             ov.entry.insert(0, text)
             ov._on_enter()
         return "break"
+
+    def approve(self) -> None:
+        """Yes to the question on screen, once you could read all of it."""
+        ov = self.ov
+        if not (ov and ov.pending_confirm) or shield.on(self.cfg):  # never a yes to a question that's covered
+            return
+        entry = next((e for e in ov.confirm_waiting if e.get("shown")), None)
+        if entry and self.unread(entry):
+            self.review()
+        else:
+            ov._answer_confirm(True)
+
+    def unread(self, entry: dict) -> bool:
+        return self.read is not entry and details.must_read(entry)
+
+    def review(self) -> None:
+        """Show the details: the Approvals page, or the next part when you're on it."""
+        if self.page == "approvals" and not self.mini:
+            self.ask_part += 1
+            return
+        if self.mini:
+            self.toggle_mini()
+        self.set_page("approvals")
 
     def _on_escape(self, _ev=None) -> str:
         if self.ov and (self.ov.pending_confirm or self.ov.recorder.recording):
@@ -1010,7 +1035,8 @@ class Hud:
             self.c.create_rectangle(8, y - 2, w - 8, y + 58, fill=blend(PANEL, AMBER, 0.08), outline=AMBER,
                                     tags="live")
             self._text(18, y + 6, self.fit(question, 10, w - 36), 10, AMBER)
-            hud_pages.button(self, w - 18, y + 40, "APPROVE", lambda: ov._answer_confirm(True), width=90)
+            hud_pages.button(self, w - 18, y + 40, "REVIEW" if shown and self.unread(shown) else "APPROVE", self.approve,
+                             width=90)
             hud_pages.button(self, w - 116, y + 40, "DENY", lambda: ov._answer_confirm(False), primary=False,
                              width=70)
             self._text(18, y + 40, "Enter / Esc", 8, DIM, "w")
@@ -1415,7 +1441,7 @@ class Hud:
                     self.c.create_polygon(right - 90, ry + 7, right - 6, ry + 7, right, ry + 13, right, ry + 31,
                                           right - 90, ry + 31, fill=fill, outline=ACCENT if ok else LINE,
                                           tags=("live", tag))
-                    self._text(right - 45, ry + 19, spaced(label), 8, fg, "center", font=self.font,
+                    self._text(right - 45, ry + 19, spaced("REVIEW" if ok and self.unread(e) else label), 8, fg, "center", font=self.font,
                                tag=("live", tag))
                     self._bind_once(tag, lambda i=i, ok=ok: self._answer_row(i, ok))
             if plan:
@@ -1450,6 +1476,9 @@ class Hud:
         if i >= len(rows) or not self.ov:
             return
         entry, ry, text = rows[i]
+        if ok and self.unread(entry):
+            self.review()
+            return
         x1, _, x2, _ = self._layout(*self.size[:2])["bottom"]
         self.fx.append(("gone", text, (x1 + 12, ry, x2 - 18, ry + 38), ok, time.time()))
         self.ov.answer_entry(entry, ok)

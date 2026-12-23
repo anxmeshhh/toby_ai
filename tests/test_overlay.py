@@ -770,7 +770,7 @@ def test_approvals_page_queues_and_records_decisions(hud_ov, monkeypatch):
     h.set_page("approvals")
     h._frame()
     shown = [h.c.itemcget(i, "text") for i in h.c.find_all() if h.c.type(i) == "text"]
-    assert "Run X" in shown and "$ Remove-Item junk" in shown
+    assert "Run X" in shown and "Remove-Item junk" in shown
     approve = [t for t in h.bound if t.startswith("btn_APPROVE")]
     assert approve  # a live Approve button
     hud_ov._answer_confirm(True)

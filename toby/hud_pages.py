@@ -28,11 +28,24 @@ from __future__ import annotations
 import calendar
 import datetime as dt
 import hashlib
-import json
 import threading
 import time
 
-from . import automations, buddy, coding, config, recipes, semantic, setups, steps, tasks, tools, verify
+from . import (
+    automations,
+    buddy,
+    coding,
+    config,
+    details,
+    recipes,
+    semantic,
+    setups,
+    shield,
+    steps,
+    tasks,
+    tools,
+    verify,
+)
 from . import hud as H
 
 GROQ_FREE_DAILY = 200_000  # Groq's free tier for gpt-oss-120b, tokens per day
@@ -502,6 +515,55 @@ def step_list(h, task, x1, y, x2) -> None:
         y += 16
 
 
+def wrapped(h, text: str, size: int, width: float) -> list[str]:
+    """The text in lines that fit, with nothing left out, not even a word longer than a line."""
+    out, line = [], None
+    for word in text.split(" "):
+        longer = word if line is None else f"{line} {word}"
+        if h.measure(longer, size) <= width:
+            line = longer
+            continue
+        if line is not None:
+            out.append(line)
+        while len(word) > 1 and h.measure(word, size) > width:
+            n = next(n for n in range(len(word) - 1, 0, -1) if n == 1 or h.measure(word[:n], size) <= width)
+            out.append(word[:n])
+            word = word[n:]
+        line = word
+    return out + [line or ""]
+
+
+NOTE = 56  # the height of "Toby says" under the details
+
+
+def _exactly(h, entry, x1, y, x2, bottom) -> float:
+    """The details of a question, all of them; long ones come in parts. Returns where it ends."""
+    if h.ask_lines[0] is not entry or h.ask_lines[1] != x2 - x1:  # measuring is slow, so once per question
+        found = [(label if not n else "", line, H.AMBER if label == "Amount" else H.TEXT)
+                 for label, value in details.of(entry) for n, line in enumerate(
+                     piece for part in value.split("\n") for piece in wrapped(h, part, 10, x2 - x1 - 116))]
+        h.ask_lines, h.ask_part = (entry, x2 - x1, found), 0
+    found = h.ask_lines[2]
+    if not found:
+        return y
+    fits = int((bottom - y - 34) // 18)
+    if len(found) > fits:  # Toby's own note makes room
+        fits = max(3, int((bottom + NOTE - y - 34) // 18))
+    parts = (len(found) + fits - 1) // fits
+    h.ask_part %= parts
+    here = found[h.ask_part * fits:(h.ask_part + 1) * fits]
+    end = y + 18 * len(here) + 16 + 16 * (parts > 1)
+    h.c.create_rectangle(x1, y, x2, end, fill=H.BG, outline=H.LINE, tags="live")
+    for n, (label, line, color) in enumerate(here):
+        h._text(x1 + 10, y + 8 + 18 * n, h.fit(label, 8, 80), 8, H.DIM)
+        h._text(x1 + 96, y + 8 + 18 * n, line, 10, color)
+    if parts > 1:
+        h._text(x2 - 10, end - 6, f"part {h.ask_part + 1} of {parts}", 8, H.AMBER, "se", font=h.mono)
+    if h.ask_part == parts - 1 and not shield.on(h.cfg):
+        h.read = entry
+    return end + 14
+
+
 def ask_each(h) -> None:
     """Say yes to the job, but keep the question before every risky step."""
     entry = next((e for e in (h.ov.confirm_waiting if h.ov else []) if e.get("shown")), {})
@@ -559,19 +621,19 @@ def live_approvals(h, t) -> None:
             h._text(x1 + 18, y2 - 66, "Your OK covers only what's listed. Anything else asks again.", 8, H.DIM)
             button(h, x1 + 18 + 330, y2 - 30, "ASK EACH", lambda: ask_each(h), primary=False)
         else:
-            bottom = lines(h, x1 + 18, y1 + 80, h.scramble("ask", question_text(shown)), 17, H.TITLE, x2 - x1 - 36,
-                           font=h.body)
-            args = shown.get("args") or {}
-            code = args.get("command") or args.get("path") or args.get("action") or json.dumps(args)[:120]
-            y = bottom + 12
-            h.c.create_rectangle(x1 + 18, y, x2 - 18, y + 40, fill=H.BG, outline=H.LINE, tags="live")
-            h._text(x1 + 30, y + 20, h.fit(f"$ {code}", 10, x2 - x1 - 60, h.mono), 10, H.TEXT, "w", font=h.mono)
-            y += 54
-            h._text(x1 + 18, y, H.spaced("TOBY SAYS"), 7, H.ACCENT, font=h.font)
-            lines(h, x1 + 18, y + 16, WHY.get(tool, "I ask before anything risky."), 10, H.TEXT, x2 - x1 - 36)
-        button(h, x1 + 18 + 110, y2 - 30, "APPROVE", lambda: ov._answer_confirm(True))
+            asked = question_text(shown)
+            if details.of(shown):  # everything is in the list below, so the headline may be short
+                asked = h.fit(asked, 17, (x2 - x1 - 36) * 1.7, h.body)
+            bottom = lines(h, x1 + 18, y1 + 80, h.scramble("ask", asked), 17, H.TITLE, x2 - x1 - 36, font=h.body)
+            y = _exactly(h, shown, x1 + 18, bottom + 12, x2 - 18, y2 - 66 - NOTE)
+            if y <= y2 - 48 - NOTE:
+                h._text(x1 + 18, y, H.spaced("TOBY SAYS"), 7, H.ACCENT, font=h.font)
+                lines(h, x1 + 18, y + 16, WHY.get(tool, "I ask before anything risky."), 10, H.TEXT, x2 - x1 - 36)
+        button(h, x1 + 18 + 110, y2 - 30, "READ ON" if h.unread(shown) else "APPROVE", h.approve)
         button(h, x1 + 18 + 220, y2 - 30, "DENY", lambda: ov._answer_confirm(False), primary=False)
-        if not plan:
+        if details.may_ok_rest(shown):
+            button(h, x1 + 18 + 366, y2 - 30, "FOR THIS TASK", lambda: ov.allow_rest(shown), primary=False, width=140)
+        elif not plan:
             h._text(x2 - 18, y2 - 30, "Enter approves, Esc denies", 8, H.DIM, "e")
 
     x1, y1, x2, y2 = B["decisions"]
