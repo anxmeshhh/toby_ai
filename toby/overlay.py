@@ -189,9 +189,10 @@ class Overlay:
         self.confirm_waiting: list[dict] = []  # Allow/Deny questions not answered yet (first one is on screen)
         self.decisions: list[dict] = config.decisions()  # answered ones
         self.related: list[list[tuple[str, str, str]]] = []  # recall results per request, read by the HUD
-        self.runner = tasks.Runner(lambda text: self.assistant.handle(text), lambda t: self._post("task_done", t))
+        self.runner = tasks.Runner(lambda text: self.assistant.handle(text), lambda t: self._post("task_done", t),
+                                   again=lambda text: self.assistant.go_on(text))
         self.confirm_lock = threading.Lock()  # Allow/Deny prompts from different tasks take turns
-        self.driving: driving.Drive | showme.Recording | None = None  # what the "Toby is driving" row shows now
+        self.driving: tuple | None = None  # what the "Toby is driving" row shows: (the job or recording, why it's your turn)
         self.shown_steps: showme.Recording | None = None  # what you're showing Toby, or just showed it
         self.driving_opened = False  # the bar came up only for that
         self.dictating = False  # you're talking to another app: Toby neither speaks nor listens for its name
@@ -518,24 +519,30 @@ class Overlay:
             done, self.shown_steps = self.shown_steps, None
             buddy.notify(showme.summary(done), "show_me", asked=True, urgent=True, quiet=True)
         self.shown_steps = rec
-        drive = job or rec
-        step = (job.step or job.what) if job else showme.progress(rec) if rec else ""
-        if drive is self.driving:
+        drive, yours = job or rec, job.yours if job else ""
+        step = yours or job.step or job.what if job else showme.progress(rec) if rec else ""
+        sign = (drive, yours) if drive else None
+        if sign == self.driving:
             if drive and self.drive_step.cget("text") != step:
                 self.drive_step.configure(text=step)
             return
-        self.driving = drive
+        self.driving = sign
         for child in self.drive_row.winfo_children():
             child.destroy()
         if drive:
-            Chip(self.drive_row, "STOP  esc" if job else "STOP", driving.stop if job else showme.stop, bg=BG, fill="#2a1818", hover="#3a1f1f", fg=ERR,
-                 font=(FONT, 10), height=self._s(28), padx=self._s(14)).pack(side="right")
-            tk.Label(self.drive_row, text="●  Toby is driving" if job else "●  Recording steps", fg=ACCENT if job else ERR, bg=BG, font=(FONT_SEMIBOLD, 10)).pack(side="left")
-            self.drive_step = tk.Label(self.drive_row, text=step, fg=DIM, bg=BG, font=(FONT, 10),
-                                       anchor="w")
+            handed = bool(job and job.handed)
+            chip = {"bg": BG, "font": (FONT, 10), "height": self._s(28), "padx": self._s(14)}
+            Chip(self.drive_row, "STOP  esc" if job and not handed else "STOP", driving.stop if job else showme.stop,
+                 fill="#2a1818", hover="#3a1f1f", fg=ERR, **chip).pack(side="right")
+            if handed:
+                Chip(self.drive_row, "GO ON", driving.go_on, fill="#15261c", hover="#1c3426", fg=OK, **chip).pack(
+                    side="right", padx=(0, self._s(8)))
+            who, color = ("Recording steps", ERR) if not job else ("You're driving", WARN) if yours else ("Toby is driving", ACCENT)
+            tk.Label(self.drive_row, text=f"●  {who}", fg=color, bg=BG, font=(FONT_SEMIBOLD, 10)).pack(side="left")
+            self.drive_step = tk.Label(self.drive_row, text=step, fg=DIM, bg=BG, font=(FONT, 10), anchor="w")
             self.drive_step.pack(side="left", padx=(self._s(8), 0))
             self.drive_row.pack(fill="x", padx=self._s(PAD), pady=(self._s(12), 0), after=self.header)
-            if not self.visible and not (self.hud_open() and self.hud.mini):  # the app covers a full-screen HUD
+            if not self.visible and not self.driving_opened and not (self.hud_open() and self.hud.mini):  # the app covers a full-screen HUD
                 self.driving_opened = True
                 self._appear()
         else:
@@ -1290,6 +1297,9 @@ class Overlay:
             self._line(text, DIM, icon="›", icon_color=ACCENT)
         if self.voice:
             self.voice.stop()
+        if driving.go_on(text):
+            self._on_reply("Okay. I'll look at the screen again and go on.", True)
+            return
         private = chat.off_record()
         kind, steered = orchestrator.route(text, self.runner)
         if private and self.history[-1:] == [text]:  # not in what the up arrow brings back
@@ -1297,8 +1307,8 @@ class Overlay:
             self.history_pos = len(self.history)
         if kind == "private":  # it starts or ends: what was said isn't left on the screen
             self._feed_clear()
-        if kind == "undo":
-            self._undo()
+        if kind.startswith("undo") and steered is None:
+            self._undo(kind[5:])
             return
         if steered is not None:  # about a task that's already going: answered here, no new task
             self._on_reply(steered, True)
@@ -1356,6 +1366,9 @@ class Overlay:
         if task and task.steps:
             task.steps[-1][1] = ok
         self._post("action_end", aid, ok, note)
+
+    def step_undo(self, aid: int, action_id: str) -> None:
+        self._post("step_undo", aid, action_id)
 
     def confirm(self, question: str) -> bool:
         task = tasks.current()
@@ -1440,6 +1453,24 @@ class Overlay:
         self.turn_ok = self.turn_ok and ok
         if not any(x["running"] for x in self.actions.values()):
             self._set_bug("thinking" if self.thinking_since else "idle")
+
+    def _on_step_undo(self, aid: int, action_id: str) -> None:
+        """UNDO behind a step in another app, or that there's no way back. action_id: '' = none."""
+        a = self.actions.get(aid)
+        if not a:
+            return
+        link = tk.Label(a["text"].master, text="UNDO" if action_id else "can't undo", fg=ACCENT if action_id else FAINT,
+                        bg=BG, font=(FONT, 9))
+        a["text"].configure(wraplength=self.wrap - self._s(22 + 80))  # room for it
+        link.pack(side="left", padx=(self._s(10), 0))
+        if action_id:
+            link.configure(cursor="hand2")
+            link.bind("<Button-1>", lambda e: self._undo_step(link, action_id))
+        self._resize()
+
+    def _undo_step(self, link: tk.Label, action_id: str) -> None:
+        link.destroy()  # once is enough
+        self._undo(action_id)
 
     def _on_confirm(self, question: str, done: threading.Event, box: dict) -> None:
         if not self.visible:
@@ -1606,9 +1637,14 @@ class Overlay:
 
     def _undo(self, action_id: str = "") -> None:
         """Undo that change, or the last one, on a worker thread: it may need the network."""
-        inbox = self.inbox
-        threading.Thread(target=lambda: inbox.put(("reply", *buddy.undo(action_id))), daemon=True,
+        inbox, action_id = self.inbox, action_id or buddy.last_change()
+        threading.Thread(target=lambda: inbox.put(("undone", action_id, *buddy.undo(action_id))), daemon=True,
                          name="toby-undo").start()
+
+    def _on_undone(self, action_id: str, said: str, ok: bool) -> None:
+        if said.startswith("Undone: "):
+            orchestrator.undone(action_id, said.removeprefix("Undone: ").rstrip("."), self.runner)
+        self._on_reply(said, ok)
 
     def _answer_nudge(self, message: buddy.Message, never: bool) -> None:
         buddy.answer(message, never)
@@ -1947,7 +1983,7 @@ class Overlay:
         Either way Toby stops talking the moment the key goes down; then a tap does nothing more.
         While Toby is typing or clicking, the key only stops that."""
         hushed = self.hush()
-        if driving.stop():
+        if driving.stop(by_key=True):
             return
         winapi.note_front()  # before Toby comes to the front: "make this polite" means the app you're in
         if not self.cfg.get("voice_input", True):

@@ -124,6 +124,7 @@ def pc(monkeypatch):
     monkeypatch.setattr(leaving, "_folder", lambda: config.HOME)  # not the real Downloads folder
     monkeypatch.setattr(uia, "_automation", None)  # and no test can read a real window
     monkeypatch.setattr(uia, "cursor", lambda: None)
+    monkeypatch.setattr(uia, "needs_you", lambda hwnd: "")
     monkeypatch.setattr(winapi, "note_front", lambda: None)
     monkeypatch.setattr(winapi, "last_window", 0)
     monkeypatch.setattr(winapi, "front_window", lambda: None)  # nobody at the keyboard, nothing open

@@ -117,6 +117,15 @@ class Assistant:
         memory.remember_chat(text, reply)
         return reply, True
 
+    def go_on(self, text: str) -> tuple[str, bool]:
+        """More of a request that was just answered. Straight to the AI: these aren't your words, so they are
+        never a command, a recipe or a memory."""
+        try:
+            self._did.steps = []
+            return self.brain.ask(text), True
+        except BrainError as exc:
+            return str(exc), False
+
     # ---- recipes: jobs that worked before ------------------------------------------
 
     def _ai_step(self, name: str, args: dict) -> str:
@@ -380,11 +389,9 @@ class Assistant:
         if task and task.cancelled.is_set():
             return "error: the user cancelled this task. Stop, and just say it was cancelled."
         if note:
-            if task.plan:
-                task.plan.each = True  # you said yes to the old plan, not to the changed one
             return (f"{tasks.CHANGED}: \"{note}\". "
-                    f"{name} was not run. Follow the user's change: skip what they no longer want "
-                    "and keep what you already have.")
+                    f"{name} was not run. {task.brief()} Go on with the original request as changed: keep what "
+                    "is already done, and skip what they no longer want.")
         return None
 
     def run_tool(self, name: str, args: dict) -> str:
@@ -478,6 +485,7 @@ class Assistant:
         ok = False
         buddy.take_undo()  # nothing left over from an earlier step
         driving.take_note()
+        driving.used()
         try:
             for attempt in range(RETRIES + 1):
                 try:
@@ -504,9 +512,12 @@ class Assistant:
         finally:
             undo = buddy.take_undo() if ok else None
             if ok or changes:  # a change that failed may have half happened, so it's logged too
-                buddy.record(desc, undo, tool=name, changed=changes or bool(undo),
+                logged = buddy.record(desc, undo, tool=name, changed=changes or bool(undo),
                              allowed="you" if asks else "auto" if changes else "", ok=ok)
         self.events.action_end(action, True, driving.take_note())
+        offer = getattr(self.events, "step_undo", None)
+        if offer and driving.used() and changes:
+            offer(action, logged if undo else "")
         report = getattr(self.events, "result", None)  # the HUD turns results into cards
         if report:
             report(name, args, result)

@@ -2,6 +2,7 @@
 
 import inspect
 import json
+import time
 
 import pytest
 from test_brain import FakeGroq, answer, tool_call
@@ -172,6 +173,25 @@ def test_skills_turned_off_cannot_come_in_through_a_plan(did, task, assistant, e
 
 def groq_batch(*calls):
     return answer(calls=[tool_call(n, json.dumps(a), cid=str(i)) for i, (n, a) in enumerate(calls)])
+
+
+def test_a_change_during_the_last_answer_ends_the_ok(did, assistant, events, monkeypatch):
+    """The AI answered before doing the whole plan, and your change sends it back to work."""
+    done = []
+
+    def work(text):
+        assistant.run_tool("plan", {"steps": JOB})
+        events.allow = False  # yes to the plan, no to anything asked after that
+        runner.redirect(1, "also CC Kim", "add")
+        return "I'll send it.", True
+
+    monkeypatch.setattr(assistant.brain, "ask", lambda text: assistant.run_tool("gmail_send", dict(MAIL)))
+    runner = tasks.Runner(work, done.append, again=assistant.go_on)
+    runner.submit("send my notes to sam")
+    end = time.time() + 5
+    while not done and time.time() < end:
+        time.sleep(0.01)
+    assert "declined" in done[0].reply and len(asked(events)) == 2 and did == []
 
 
 @pytest.mark.parametrize("allow, count", [(True, 2), (False, 0)])

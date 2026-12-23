@@ -188,6 +188,16 @@ def test_stop_ends_the_search_too(phone, monkeypatch):
     assert phone.pressed == []
 
 
+@pytest.mark.parametrize("late", [False, True])
+def test_a_login_is_your_turn(phone, desk, monkeypatch, late):  # noqa: F811
+    """late: the login shows only after Toby looked for the search box in vain."""
+    phone.box, turns, looks = False, [], iter(["", "it asks for your password"])
+    monkeypatch.setattr(uia, "needs_you", lambda hwnd: "" if phone.box else
+                        next(looks, "") if late else "it asks for your password")
+    monkeypatch.setattr(driving, "your_turn", lambda why, done: turns.append((why, done)) or setattr(phone, "box", True))
+    assert open_chat("Mom")[1] == "Mom" and turns == [("WhatsApp: it asks for your password", "wrote nothing")]
+
+
 def test_presses_go_on_when_a_part_cannot_do_it(monkeypatch):
     class Part:
         def __init__(self, *can):

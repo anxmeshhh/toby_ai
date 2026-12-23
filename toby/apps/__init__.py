@@ -195,6 +195,9 @@ def _search(app: Messenger, win: winapi.Window) -> uia.Box:
             break
         tools.type_text(win, "", app.keys)
         box = _until(look, 3)
+    if not box:  # an app that was still starting may show its login only now
+        tools.your_window_first(win, "wrote nothing")
+        box = _until(look, 3)
     if not box:
         raise ToolError(f"I can't find the search box in {app.name}. If it's asking you to log in, do that first, "
                         "then ask again")
@@ -209,6 +212,7 @@ def open_chat(app: Messenger, person: str) -> tuple[winapi.Window, str]:
         raise ToolError("who is it for?")
     with driving.hands(f"finding {person} in {app.name}"):
         win = _window(app)
+        tools.your_window_first(win, "wrote nothing")
         box = _search(app, win)
         tools.bring_to_front(win)
         if not uia.focus(box):

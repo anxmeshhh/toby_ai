@@ -45,7 +45,7 @@ class Stopped:
 
 @pytest.fixture
 def box(monkeypatch):
-    now = {"box": uia.Field("Text editor", None, False, False, BOX)}
+    now = {"box": uia.Field("Text editor", None, False, False, rect=BOX)}
     monkeypatch.setattr(uia, "cursor", lambda: now["box"])
     return now
 
@@ -59,8 +59,8 @@ def test_the_box_is_outlined_before_typing(desk, pointed, box):  # noqa: F811
 @pytest.mark.parametrize("meanwhile, says", [
     (lambda d, box: driving.stop(), "you stopped me; I typed nothing"),
     (lambda d, box: setattr(d, "front", CHAT), "isn't the window in front"),
-    (lambda d, box: box.update(box=uia.Field("Search", "", False, False, BOX)), "cursor moved"),
-    (lambda d, box: box.update(box=uia.Field("Text editor", None, True, False, BOX)), "password box")])
+    (lambda d, box: box.update(box=uia.Field("Search", "", False, False, rect=BOX)), "cursor moved"),
+    (lambda d, box: box.update(box=uia.Field("Text editor", None, True, False, rect=BOX)), "password box")])
 def test_nothing_is_typed_if_you_step_in(desk, pointed, box, meanwhile, says):  # noqa: F811
     pointed.then = lambda: meanwhile(desk, box)
     with pytest.raises(tools.ToolError, match=says):

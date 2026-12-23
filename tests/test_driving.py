@@ -6,9 +6,9 @@ import time
 import pytest
 from test_buddy import hud_ov  # noqa: F401
 from test_hands import CHAT, NOTES, desk, toby  # noqa: F401  (the pretend desktop)
-from test_overlay import ov, pump, texts  # noqa: F401
+from test_overlay import ov, pump, submit, texts  # noqa: F401
 
-from toby import driving, overlay, tasks, tools, uia, winapi
+from toby import buddy, driving, overlay, tasks, tools, uia, winapi
 
 
 @pytest.fixture
@@ -250,6 +250,7 @@ class Buttons:
         monkeypatch.setattr(uia, "controls", lambda hwnds, name="": [
             uia.Control(n, "Button", (0, i * 20, 50, i * 20 + 10), n) for i, n in enumerate(self.names) if name in uia.same_name(n)])
         monkeypatch.setattr(uia, "press", self.press)
+        monkeypatch.setattr(uia, "kind_of_press", lambda control: "pressed")
 
     def press(self, control):
         self.on_press()
@@ -337,3 +338,291 @@ def test_no_key_goes_to_another_window(toby, desk, monkeypatch):  # noqa: F811
     monkeypatch.setattr(uia, "focus", lambda control: setattr(desk, "front", CHAT) or True)
     assert "I didn't press “Bold”" in toby.run_tool("click_button", {"button": "bold"})
     assert not any(desk.got.values())
+
+
+# ---- your turn (E4) ----------------------------------------------------------------
+
+@pytest.fixture
+def you(monkeypatch):
+    """you.did(): you just touched the mouse. After `busy` more looks you've been still long enough."""
+    class You:
+        busy = 0
+
+        def did(self, busy=3):
+            self.busy = busy
+
+        def idle(self):
+            self.busy = max(0, self.busy - 1)
+            return -driving.OWN - 1 if self.busy else 999.0  # "in the future": certainly after Toby's own keys
+
+    y = You()
+    monkeypatch.setattr(winapi, "idle_seconds", y.idle)
+    return y
+
+
+def test_waits_while_you_use_the_mouse(toby, desk, you):  # noqa: F811
+    seen = []
+    desk.on_type = lambda: (seen.append(driving.now().holds), you.did() if len(seen) == 1 else None)
+    assert toby.run_tool("type_into", {"window": "notepad", "text": "a" * 60}) == "Typed into Notepad."
+    assert seen == [0, 1, 1] and desk.got[NOTES] == "a" * 60
+
+
+def test_stops_typing_when_you_moved_to_another_box(toby, desk, you, monkeypatch):  # noqa: F811
+    at = {"name": "Message"}
+    monkeypatch.setattr(uia, "cursor", lambda: uia.Field(at["name"], None, False, False))
+
+    def click_elsewhere():
+        at["name"] = "Search"
+        you.did()
+
+    desk.on_type = click_elsewhere
+    assert "another box, so I stopped typing" in toby.run_tool("type_into", {"window": "notepad", "text": "a" * 60})
+    assert desk.got[NOTES] == "a" * 20
+
+
+def test_does_not_wait_for_ever(you, monkeypatch):
+    monkeypatch.setattr(driving, "PATIENCE", 0)
+    with driving.hands("typing") as drive:
+        you.did(10_000)
+        with pytest.raises(tools.ToolError, match="using the PC yourself, so I typed nothing"):
+            driving.check("typed nothing")
+        assert not drive.yours
+        driving.stop()
+        with pytest.raises(tools.ToolError, match="you stopped me"):
+            driving.check("typed nothing")
+
+
+def test_its_own_keys_are_not_yours(monkeypatch):
+    monkeypatch.setattr(winapi, "idle_seconds", lambda: 0.0)
+    with driving.hands("typing") as drive:
+        monkeypatch.setattr(winapi, "last_sent", time.time())
+        driving.check("typed nothing")
+        assert not drive.holds
+
+
+class Handed:
+    """A job on its own thread that hands over to you once."""
+
+    def __init__(self):
+        self.said, self.task = [], tasks.Task(7, "sign me up")
+        self.thread = threading.Thread(target=self.run, daemon=True)
+        self.thread.start()
+        end = time.time() + 5
+        while not (driving.now() and driving.now().handed):
+            assert time.time() < end
+            time.sleep(0.01)
+
+    def run(self):
+        tasks._local.task = self.task
+        try:
+            with driving.hands("signing up"), driving.hands("a step in it"):
+                driving.your_turn("it asks for your password", "typed nothing")
+                self.said.append("went on")
+        except tools.ToolError as exc:
+            self.said.append(str(exc))
+
+
+def test_your_turn_waits_for_go_on(monkeypatch):
+    told = []
+    monkeypatch.setattr(driving.buddy, "notify", lambda text, kind, **how: told.append(text))
+    job = Handed()
+    assert told == ["Your turn: it asks for your password. Do that part yourself, and say \"go on\" when you're done."]
+    assert job.task.status == "paused" and driving.now().yours == "it asks for your password"
+    with driving.hands("another job") as other:  # the keyboard is free meanwhile
+        assert driving.now() is other
+    assert not driving.stop(by_key=True)  # your Esc and hotkey are your own now
+    assert not driving.go_on("what's the time")
+    assert driving.go_on("Okay, go on.")
+    job.thread.join(5)
+    assert job.said == ["went on"] and job.task.status == "running" and not driving.go_on("go on")
+
+
+def test_stop_and_cancel_end_your_turn():
+    job = Handed()
+    driving.stop()
+    job.thread.join(5)
+    assert job.said == ["you stopped me; I typed nothing"]
+    job = Handed()
+    job.task.cancelled.set()  # as Runner.cancel does
+    job.task.resume.set()
+    job.thread.join(5)
+    assert job.said == ["cancelled; I typed nothing"] and driving.now() is None
+
+
+def test_without_a_task_it_just_says_so():
+    with driving.hands("undoing"), pytest.raises(tools.ToolError, match="it asks for a code, so I changed nothing"):
+        driving.your_turn("it asks for a code", "changed nothing")
+
+
+@pytest.mark.parametrize("said, yes", [("go on", True), ("I'm done", True), ("continue please", True), ("Your turn, Toby", True),
+                                       ("go on youtube", False), ("continue the report", False), ("are you done", False)])
+def test_what_counts_as_go_on(said, yes):
+    assert bool(driving.GO_ON.fullmatch(said.lower())) is yes
+
+
+def test_go_on_in_the_bar(ov):  # noqa: F811
+    job = Handed()
+    submit(ov, "go on")
+    job.thread.join(5)
+    assert job.said == ["went on"] and not ov.runner.tasks
+    assert ov.spoken == ["Okay. I'll look at the screen again and go on."]
+
+
+@pytest.fixture
+def login(monkeypatch):
+    """The window asks for a password until you did your part. Records each handoff."""
+    page, turns = {"why": "it asks for your password"}, []
+
+    def your_turn(why, done):
+        turns.append((why, done))
+        page["why"] = page.get("after", "")
+
+    monkeypatch.setattr(uia, "needs_you", lambda hwnd: page["why"])
+    monkeypatch.setattr(driving, "your_turn", your_turn)
+    return page, turns
+
+
+def test_hands_over_at_a_login_and_then_goes_on(toby, desk, login, monkeypatch):  # noqa: F811
+    page, turns = login
+    assert toby.run_tool("type_into", {"window": "notepad", "text": "hi"}) == "Typed into Notepad."
+    assert turns == [("Notepad: it asks for your password", "typed nothing")] and desk.got[NOTES] == "hi"
+    page["why"], page["after"] = "it asks for your password", "it asks for a code that only you have"
+    b = Buttons(monkeypatch, "Next")
+    toby.run_tool("click_button", {"button": "next"})  # still there after the second time: it's your call
+    assert [why for why, _ in turns[1:]] == ["Notepad: it asks for your password", "Notepad: it asks for a code that only you have"]
+    assert b.pressed == ["Next"]
+
+
+def test_another_page_after_your_turn_is_looked_at_again(toby, desk, login, monkeypatch):  # noqa: F811
+    monkeypatch.setattr(driving, "your_turn", lambda why, done: desk.titles.update({NOTES: "Inbox - Mail"}))
+    assert "isn't open there any more, so I typed nothing" in toby.run_tool("type_into", {"window": "notepad", "text": "hi"})
+    assert not desk.got[NOTES]
+
+
+def test_the_bar_and_hud_say_that_you_are_driving(hud_ov, quiet_bar):  # noqa: F811
+    job = Handed()
+    hud_ov._show_driving()
+    assert labels(hud_ov.drive_row) == ["●  You're driving", "it asks for your password"]
+    assert sum(isinstance(w, overlay.Chip) for w in hud_ov.drive_row.winfo_children()) == 2  # GO ON and STOP
+    text, buttons = hud_ov.hud.strip()
+    assert text == "You're driving: it asks for your password" and [b for b, _ in buttons] == ["GO ON", "STOP"]
+    hud_ov.hud._strip_click("GO ON")
+    job.thread.join(5)
+    assert job.said == ["went on"]
+
+
+def test_the_sign_changes_while_you_use_the_mouse(ov, quiet_bar):  # noqa: F811
+    with driving.hands("typing into Notepad") as drive:
+        ov._show_driving()
+        drive.yours = "I'll go on when you stop"
+        ov._show_driving()
+        assert labels(ov.drive_row) == ["●  You're driving", "I'll go on when you stop"]
+        drive.yours = ""
+        ov._show_driving()
+        assert labels(ov.drive_row) == ["●  Toby is driving", "typing into Notepad"]
+
+
+# ---- undo (E10) --------------------------------------------------------------------
+
+@pytest.fixture
+def plain_box(desk, monkeypatch):  # noqa: F811
+    """A box whose text can be put back. Returns what put_text() was asked to do; .problem makes it fail."""
+    class Asked(list):
+        problem = ""
+
+    asked = Asked()
+    monkeypatch.setattr(uia, "cursor", lambda: uia.Field("Notes", "old " + desk.got[NOTES], False, False, (42, 7)))
+    monkeypatch.setattr(uia, "put_text", lambda *args: asked.append(args) or asked.problem)
+    return asked
+
+
+def test_typed_text_can_be_undone(toby, desk, plain_box):  # noqa: F811
+    toby.run_tool("type_into", {"window": "notepad", "text": "hello"})
+    said, ok = buddy.undo()
+    assert ok and said.startswith("Undone: typing “hello”") and plain_box == [(NOTES, (42, 7), "old hello", "old ")]
+    toby.run_tool("type_into", {"window": "notepad", "text": "more"})
+    plain_box.problem = "the text there has changed since, so I left it alone"
+    said, ok = buddy.undo()
+    assert not ok and "changed since" in said
+
+
+def test_sent_text_and_unknown_boxes_cannot_be_undone(toby, desk, plain_box, monkeypatch):  # noqa: F811
+    toby.run_tool("type_into", {"window": "notepad", "text": "hello", "press_enter": True})
+    assert "can't undo the last change" in buddy.undo()[0]
+    monkeypatch.setattr(uia, "cursor", lambda: None)
+    toby.run_tool("type_into", {"window": "notepad", "text": "hello"})
+    assert "can't undo the last change" in buddy.undo()[0] and not plain_box
+
+
+def test_a_tick_box_can_be_undone_but_a_button_or_menu_item_not(toby, desk, monkeypatch):  # noqa: F811
+    Buttons(monkeypatch, "Bold", "Export", "File", File=["Dark mode"])
+    looks, backs = {"n": 0}, []
+
+    def state(control, did, hwnds):
+        looks["n"] += 1
+        return (control, looks["n"] % 2) if control.name in ("Bold", "Dark mode") else None
+
+    monkeypatch.setattr(uia, "state", state)
+    monkeypatch.setattr(uia, "press_back", lambda hwnds, *how: backs.append(how) or "")
+    toby.run_tool("click_button", {"button": "bold"})
+    assert buddy.undo() == ("Undone: clicking “Bold” in “ideas.txt - Notepad”.", True)
+    (did, before, after), = backs
+    assert did == "pressed" and before[1] != after[1]
+    for button in ("export", "File > Dark mode"):
+        toby.run_tool("click_button", {"button": button})
+        assert "can't undo the last change" in buddy.undo()[0]
+    assert len(backs) == 1
+
+
+def test_the_step_offers_undo_or_says_it_cannot(ov, desk, plain_box, monkeypatch):  # noqa: F811
+    monkeypatch.setattr(ov, "confirm", lambda question: True)
+    run = ov.assistant.run_tool
+    run("type_into", {"window": "notepad", "text": "hello"})
+    pump(ov)
+    row = ov.actions[1]["text"].master
+    link = next(w for w in row.winfo_children() if w.cget("text") == "UNDO")
+    assert link.bind("<Button-1>")
+    undone = []
+    monkeypatch.setattr(ov, "_undo", undone.append)
+    ov._undo_step(link, "the id")
+    assert undone == ["the id"] and "UNDO" not in texts(ov)
+    run("type_into", {"window": "notepad", "text": "hello", "press_enter": True})
+    pump(ov)
+    assert "can't undo" in texts(ov)
+    run("set_timer", {"minutes": 5, "label": "tea"})  # nothing to do with another app
+    pump(ov)
+    buddy.undo()  # the timer
+    assert texts(ov).count("undo") == 1 and "UNDO" not in texts(ov)
+
+
+def test_a_change_during_your_turn_comes_before_the_next_press():
+    job = Handed()
+    job.task.inbox.append("use my work account instead")
+    driving.go_on()
+    job.thread.join(5)
+    assert job.said == ["the user changed the task meanwhile, so I typed nothing"]
+    assert job.task.take() == "use my work account instead"
+
+
+def test_your_turn_lets_the_next_task_start(monkeypatch):
+    monkeypatch.setattr(tasks, "MAX_PARALLEL", 1)
+    ran = threading.Event()
+
+    def work(text):
+        if text == "next":
+            ran.set()
+            return "done", True
+        with driving.hands("signing up"):
+            driving.your_turn("it asks for your password", "typed nothing")
+        return "signed up", True
+
+    runner = tasks.Runner(work, lambda task: None)
+    first = runner.submit("sign me up")
+    runner.submit("next")
+    assert ran.wait(5) and first.status == "paused"
+    assert runner.resume(first.id)  # "resume it" works as well as "go on"
+    end = time.time() + 5
+    while first.active:
+        assert time.time() < end
+        time.sleep(0.01)
+    assert first.reply == "signed up"

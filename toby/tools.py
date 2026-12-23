@@ -501,6 +501,16 @@ def bring_to_front(win: winapi.Window) -> None:
     raise ToolError("a Ctrl, Shift, Alt or Windows key is being held down, so I typed nothing")
 
 
+def your_window_first(win: winapi.Window, done: str) -> None:
+    """Bring `win` to the front. If it shows a login, a CAPTCHA or a code, hand over, then look again."""
+    bring_to_front(win)
+    asked: set[str] = set()
+    while not is_terminal(win) and (why := uia.needs_you(win.hwnd)) and why not in asked:
+        asked.add(why)  # you said "go on" and it's still there: then it's no reason to ask again
+        driving.your_turn(f"{_app_name(win)}: {why}", done)
+        bring_to_front(win)
+
+
 def _still_in_front(win: winapi.Window, done: str) -> None:
     driving.check(done)
     if winapi.front() != win.hwnd:
@@ -557,10 +567,26 @@ def _sent(box: str, text: str) -> bool | None:
 NOT_SEEN = "I typed it, but can't see it in the box, so I didn't send it"
 
 
+def _offer_untype(win: winapi.Window, before: uia.Field) -> None:
+    """Undo for what was just typed, if the app lets a box's text be put back."""
+    now = uia.cursor()
+    if not (before.id and before.text is not None and now and now.id == before.id and now.text != before.text):
+        return
+
+    def back() -> None:
+        with driving.hands(f"undoing in {_app_name(win)}"):
+            driving.check("changed nothing")
+            problem = uia.put_text(win.hwnd, before.id, now.text, before.text)
+            if problem:
+                raise ToolError(problem)
+
+    buddy.can_undo(back)
+
+
 def type_text(win: winapi.Window, text: str, send: tuple[str, ...] = ()) -> bool | None:
     """Type into `win` and nowhere else, then press the `send` keys. Checks the window again
     before every few characters and before sending. Returns whether it's really there, or sent; None: can't tell."""
-    with driving.hands(f"typing into {_app_name(win)}"):
+    with driving.hands(f"typing into {_app_name(win)}") as drive:
         bring_to_front(win)
         before = _check_box(win) if text else None  # a shortcut alone, like Ctrl+K, needs no box
         if before and driving.point(before.rect, f"typing into “{before.name[:40]}”" if before.name else ""):
@@ -568,12 +594,22 @@ def type_text(win: winapi.Window, text: str, send: tuple[str, ...] = ()) -> bool
             name, before = before.name, _check_box(win)
             if not before or before.name != name:
                 raise ToolError("the cursor moved to another place, so I typed nothing")
+        holds = drive.holds
+
+        def same_box() -> None:
+            nonlocal holds
+            _still_in_front(win, "stopped typing part-way")
+            if drive.holds != holds:  # you did something meanwhile, maybe in another box
+                holds, box = drive.holds, uia.cursor()
+                if before and (not box or box.name != before.name):
+                    raise ToolError("you moved the cursor to another box, so I stopped typing part-way")
+
         for i, line in enumerate(text.split("\n")):
             if i:
-                _still_in_front(win, "stopped typing part-way")
+                same_box()
                 winapi.press("shift", "enter")  # a new line; Enter alone would send it in a chat
             for start in range(0, len(line), 20):
-                _still_in_front(win, "stopped typing part-way")
+                same_box()
                 winapi.type_chars(line[start:start + 20])
                 time.sleep(0.01)
         seen = _arrived(before, text)
@@ -584,6 +620,8 @@ def type_text(win: winapi.Window, text: str, send: tuple[str, ...] = ()) -> bool
             _still_in_front(win, "typed it but didn't send it")
             winapi.press(*send)
             seen = _sent(before.name, text) if before else None
+        elif seen:
+            _offer_untype(win, before)
         return seen
 
 
@@ -613,7 +651,9 @@ def _typing_line(a: dict) -> str:
       confirm=_typing_is_risky, describe=_typing_line, risk="write", prepare=_prepare_typing)
 def type_into(window: str, text: str, press_enter: bool = False, win: winapi.Window | None = None) -> str:
     win = win or find_window(window)
-    type_text(win, text, ("enter",) if press_enter else ())
+    with driving.hands(f"typing into {_app_name(win)}"):
+        your_window_first(win, "typed nothing")
+        type_text(win, text, ("enter",) if press_enter else ())
     return f"{'Sent in' if press_enter else 'Typed into'} {_app_name(win)}."
 
 
@@ -681,7 +721,7 @@ def click_button(button: str, window: str = "", win: winapi.Window | None = None
         win, path = ready["win"], ready["path"]
     done: list[str] = []
     with driving.hands(f"clicking in {_app_name(win)}"):
-        bring_to_front(win)
+        your_window_first(win, "pressed nothing")
         for name in path:
             so_far = f"pressed only “{' › '.join(done)}”" if done else "pressed nothing"
             control = find_button(win, name, wait=2 if done else 0)
@@ -690,24 +730,46 @@ def click_button(button: str, window: str = "", win: winapi.Window | None = None
             driving.check(so_far)
             if winapi.front() not in winapi.family(win.hwnd):
                 raise ToolError(f"'{win.title}' isn't the window in front, so I {so_far}")
-            press_button(win, control)
+            press_button(win, control, undo=len(path) == 1)  # an item in a menu is gone when the menu closes
             done.append(control.name)
     return f"Clicked “{' › '.join(done)}” in {_app_name(win)}."
 
 
-def press_button(win: winapi.Window, control: uia.Control) -> str:
-    """Press what find_button() found. Only inside driving.hands(), right after driving.check()."""
+def _offer_unpress(win: winapi.Window, did: str, before: tuple | None, control: uia.Control) -> None:
+    """Undo for a tick box, tab or opened menu. What any other button did, only the app knows."""
+    if not before:
+        return
+    time.sleep(0.2)  # let the app show it
+    after = uia.state(control, did, winapi.family(win.hwnd))
+    if not after or (after[0].id, after[1]) == (before[0].id, before[1]):  # nothing changed that I can see
+        return
+
+    def back() -> None:
+        with driving.hands(f"undoing in {_app_name(win)}"):
+            driving.check("changed nothing")
+            problem = uia.press_back(winapi.family(win.hwnd), did, before, after)
+            if problem:
+                raise ToolError(problem)
+
+    buddy.can_undo(back)
+
+
+def press_button(win: winapi.Window, control: uia.Control, undo: bool = False) -> str:
+    """Press what find_button() found. Only inside driving.hands(), right after driving.check().
+    undo: offer to undo it, if it's a tick box, a tab or a menu."""
     if driving.point(control.rect, f"pressing “{control.name[:40]}”"):
         driving.check(f"didn't press “{control.name}”")
         if winapi.front() not in winapi.family(win.hwnd):
             raise ToolError(f"'{win.title}' isn't the window in front any more, so I didn't press “{control.name}”")
     try:
+        before = uia.state(control, uia.kind_of_press(control), winapi.family(win.hwnd)) if undo else None
         did = uia.press(control)
     except Exception as exc:  # the app was asked already, so trying again could press it twice
         raise ToolError(f"{_app_name(win)} didn't answer when I pressed “{control.name}”, so it may or may not have "
                         "worked. Ask the user to look; don't press it again") from exc
     driving.note("with the app's own button")
     if did:
+        _offer_unpress(win, did, before, control)
         return did
     # the app has no way for it, so do what you'd do without a mouse: go to it and press a key
     if not uia.focus(control):
@@ -948,6 +1010,7 @@ def reply_here(text: str, chat: str = "", send: bool = True, win: winapi.Window 
             same_chat("typed it but didn't send it")
             _still_in_front(win, "typed it but didn't send it")
             winapi.press(*MESSENGERS[app][1])
+            buddy.take_undo()  # sent: taking it out of the box is no undo any more
             _sent(box.name, text)
     return f"{'Sent to' if send else 'Drafted for'} {to or chat} in {app}{'' if send else ', not sent'}."
 
