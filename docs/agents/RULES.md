@@ -37,6 +37,19 @@ The orchestrator (the main Claude session) coordinates and the owner (anxmeshhh)
   only when the plan says so (gamma: `keyring`), added to pyproject.toml.
 - New logic gets a test. Tests never touch the network or real accounts.
 
+## Safety nets
+- **The commit guard** runs by itself on every `git commit` that includes a `.py` or `.toml`
+  file. It takes a private copy of exactly what you staged and runs ruff and all the tests on
+  it (2-3 minutes, so give the command a long timeout). If anything fails, there is no commit:
+  fix the cause and commit again.
+- Commits without a `.py` or `.toml` file, such as docs, skip it.
+- Never use `--no-verify`: that switches the guard off.
+- The guard is a git hook (`.git/hooks/pre-commit` in the main folder, shared by all
+  worktrees). It isn't part of the repo, so a fresh clone doesn't have it.
+- **GitHub's `tests` workflow is paused** while the Actions minutes are used up, so the guard
+  is the only automatic check. Don't wait for a green tick on a PR. When there are minutes
+  again: `gh workflow enable tests -R anxmeshhh/toby_ai`, then delete this point.
+
 ## Checkpoints (commit + push after each issue)
 1. `ruff check .` then `python -m pytest -q -p no:cacheprovider` (always `python -m`,
    so your worktree's code is tested, not the main folder's). The last line must say
