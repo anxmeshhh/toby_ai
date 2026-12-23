@@ -19,7 +19,7 @@ from rich.padding import Padding
 from rich.prompt import Confirm, Prompt
 from rich.text import Text
 
-from . import config, ui
+from . import config, kokoro, ui
 
 STEPS = ("Welcome", "Your name", "AI brain", "Voice", "Startup", "Ready")
 GROQ_KEYS_URL = "https://console.groq.com/keys"
@@ -129,9 +129,17 @@ def step_voice(cfg: dict) -> None:
     _say(Text.assemble(("You can talk to me: ", "grey70"), ("hold Ctrl+Space, speak, let go", "white"),
                        (". The mic is only on while you hold the key,\nand the recording goes to Groq to "
                         "become text (it needs the AI key).", "grey70")), "")
-    _say("I always reply in text. I can also say my replies out loud with a Windows voice.", "")
+    _say("I always reply in text. I can also say my replies out loud.", "")
     cfg["voice"] = _yes("Speak replies out loud?", cfg["voice"])
     if not cfg["voice"]:
+        return
+    if kokoro.chosen(cfg):
+        now = kokoro.kind(cfg["natural_voice"])
+        pick = _ask("Voice, female or male", choices=["female", "male"], default=now)
+        if pick != now:
+            cfg["natural_voice"] = next(v for v in kokoro.VOICES if kokoro.kind(v) == pick)
+        _say("" if kokoro.downloaded() else "I'll download my voice once, about 124 MB, when I wake up. "
+             "Until then I use a Windows voice.", "Hear it, or pick another one, in /settings.", "")
         return
     with ui.console.status("  loading voices…", spinner="dots"):
         probe = Voice(True)
@@ -171,8 +179,7 @@ def step_ready(cfg: dict, autostart: bool, offer_start: bool = True) -> bool:
     rows = [
         ("Name", cfg.get("user_name") or "not set"),
         ("AI brain", f"Groq · {cfg['model']}" if config.api_key(cfg) else "not connected · simple commands only"),
-        ("Voice", (cfg["voice_name"].replace("Microsoft ", "").replace(" Desktop", "") or "Windows default")
-         if cfg["voice"] else "off (text only)"),
+        ("Voice", (kokoro.label(cfg) or "Windows default") if cfg["voice"] else "off (text only)"),
         ("Startup", "with Windows" if autostart else "only when you run toby start"),
         ("Daily AI limit", f"{cfg['daily_token_budget']:,} tokens"),
     ]

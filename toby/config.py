@@ -51,8 +51,12 @@ DEFAULTS = {
     "groq_api_key": "",
     "model": "openai/gpt-oss-120b",
     "voice": True,
+    "voice_engine": "natural",  # "natural" (Kokoro, see kokoro.py), "groq" (orpheus.py) or "windows"
+    "natural_voice": "af_heart",  # which natural voice
+    "groq_voice": "hannah",  # which of Groq's expressive voices
     "voice_name": "",  # part of an installed voice's name, e.g. "Zira"; empty = Windows default
     "voice_rate": 1,  # -10 (slow) .. 10 (fast)
+    "quiet_hours": "22:00",  # from then until 7:00 Toby speaks quieter and slower; "" = off
     "user_name": "",
     # Groq's free tier allows ~200K tokens/day on gpt-oss-120b; stay safely under it.
     "daily_token_budget": 150_000,
@@ -76,6 +80,9 @@ DEFAULTS = {
     "clipboard_history": False,  # remember copied text for a week, encrypted (clips.py)
     "dictation": False,  # hold Ctrl+Alt+D in any app, talk, and the words are typed there
     "voice_input": True,  # hold the hotkey to talk (Groq Whisper)
+    "end_of_turn": True,  # after a click on the mic, send by itself when you've finished (turn.py)
+    "wake_word": False,  # keep the mic open and wait for "Hey Jarvis" (wake.py)
+    "stt_offline": False,  # understand speech on this PC (moonshine.py) instead of with Groq Whisper
     "stt_model": "whisper-large-v3-turbo",
     "daily_audio_minutes": 30,  # voice-input limit per day (Groq free tier allows far more)
 }
@@ -171,14 +178,15 @@ _cache: dict[Path, tuple] = {}
 def cached_json(path: Path) -> dict:
     """A JSON object from disk, read again only when the file changed: the HUD asks for every frame.
     {} when there is none, or it's damaged."""
+    # Windows' file clock is coarse: two quick changes of the same length look like one. So a file
+    # that changed less than a second ago is read again each time.
     try:
         stat = path.stat()
         version = stat.st_mtime_ns, stat.st_size
-        if time.time_ns() - stat.st_mtime_ns < 100_000_000:  # just written: a second change could look the same
-            version = object()
         if _cache.get(path, (None,))[0] != version:
+            settled = time.time_ns() - stat.st_mtime_ns > 1_000_000_000
             data = json.loads(path.read_text("utf-8"))
-            _cache[path] = version, data if isinstance(data, dict) else {}
+            _cache[path] = version if settled else None, data if isinstance(data, dict) else {}
     except (OSError, ValueError):
         return {}
     return copy.deepcopy(_cache[path][1])

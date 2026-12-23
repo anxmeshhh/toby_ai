@@ -20,7 +20,7 @@ from pathlib import Path
 
 import psutil
 
-from . import __version__, config, ui
+from . import __version__, config, kokoro, ui
 
 DETACHED_PROCESS = 0x00000008
 CREATE_NEW_PROCESS_GROUP = 0x00000200
@@ -166,7 +166,7 @@ def cmd_status(_args) -> int:
     else:
         scene = ui.Scene("sleeping", "asleep · toby start wakes it up")
     scene.line(f"brain     {cfg['model']} · key {'set' if config.api_key(cfg) else 'missing (toby setup)'}", "grey70")
-    scene.line(f"voice     {'on' if cfg['voice'] else 'off'}" + (f" · {cfg['voice_name']}" if cfg["voice_name"] else ""),
+    scene.line(f"voice     {'on' if cfg['voice'] else 'off'}" + (f" · {kokoro.label(cfg)}" if kokoro.label(cfg) else ""),
                "grey70")
     scene.line(f"autostart {'on' if _startup_file().exists() else 'off'}", "grey70")
     scene.line(f"tokens    {u['tokens']:,} / {cfg['daily_token_budget']:,} today", "grey70")

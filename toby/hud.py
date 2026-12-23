@@ -613,6 +613,8 @@ class Hud:
     def _on_escape(self, _ev=None) -> str:
         if self.ov and (self.ov.pending_confirm or self.ov.recorder.recording):
             self.ov._on_escape()  # say no / stop listening
+        elif self.ov and self.ov.hush():
+            pass  # the first Esc only silences Toby
         else:
             self.close()
         return "break"
@@ -1082,7 +1084,11 @@ class Hud:
         now = dt.datetime.now()
         mid = (fy1 + L["head"]) / 2
         self._text(fx2 - 28, mid - 9, now.strftime("%H:%M:%S"), 16, TITLE, "e", font=self.mono)
-        self._text(fx2 - 28, mid + 13, spaced(now.strftime("%a %d %b %Y").upper()), 7, DIM, "e", font=self.font)
+        date = spaced(now.strftime("%a %d %b %Y").upper())
+        self._text(fx2 - 28, mid + 13, date, 7, DIM, "e", font=self.font)
+        if self.ov and self.ov.wake:  # the mic is open: always say so
+            self._text(fx2 - 44 - self.measure(date, 7, self.font), mid + 13, f"● LISTENING FOR “{self.ov.wake.phrase.upper()}”",
+                       7, ACCENT, "e", font=self.font)
         all_tasks = list(self.ov.runner.tasks) if self.ov else []
         running = [x for x in all_tasks if x.status == "running"]
         waiting = [x for x in all_tasks if x.status == "waiting"]
