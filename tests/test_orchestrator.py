@@ -64,6 +64,22 @@ def test_stop_everything(runner, idle):
     assert route("cancel all tasks", idle) == ("cancel", "Nothing running right now.")
 
 
+@pytest.mark.parametrize("text, held", [
+    ("pause everything except the mail one", [2, 3]), ("hold all but task 2", [1, 3]),
+    ("pause all my tasks except for 1 and 3 please", [2])])
+def test_everything_except(runner, text, held):
+    assert route(text, runner)[0] == "pause"
+    assert [t.id for t in runner.tasks if not t.resume.is_set()] == held
+
+
+def test_everything_except_never_guesses(runner):
+    assert route("cancel everything except the banana one", runner)[0] == "ask"
+    assert route("stop everything except the music", runner) == ("new", None)
+    assert route("cancel all but task 9", runner)[1].startswith("Task 9 isn't running")
+    assert not any(t.cancelled.is_set() for t in runner.tasks)
+    assert route("pause all but 1, 2 and 3", runner)[1] == "There's nothing else to pause."
+
+
 def test_pause_and_resume(runner):
     assert route("pause task 3", runner)[1].startswith("Paused task 3")
     assert runner.get(3).status == "paused"

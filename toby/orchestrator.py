@@ -2,6 +2,7 @@
 
     "what are you working on?"            → status, read from the task table
     "cancel task 2" / "stop everything"   → cancel
+    "pause everything except task 2"      → the same, for all but those
     "pause 3" / "resume the mail one"     → pause, resume
     "task 2: don't answer them"           → redirect: the note reaches the AI at its next step
     "what did you do today?"              → a summary of the action log
@@ -37,6 +38,7 @@ TODAY = re.compile(r"what (?:did|have) you (?:do|done|been doing|been up to)(?: 
 UNDO = re.compile(r"(?:(?:oops|no|wait),? )?(?:undo(?: (?:that|it|this|the last (?:thing|one|change|action)"
                   r"|what you (?:just )?did))?|take that back|put (?:that|it) back)(?:,? please)?")
 ALL = r"everything|all|(?:all|both)(?: of)? (?:them|(?:the |my |your )?tasks)|both"
+EXCEPT = re.compile(rf"(?:{ALL})(?:,? (?:except|but|other than|apart from)(?: for)? (?P<keep>.+))?")
 VERB = re.compile(r"(cancel|stop|abort|pause|hold|resume|unpause|continue(?: with)?|carry on with)(?: (.+?))??"
                   r"(?:,? (?:please|now|right now|for now))?")
 FIRST = re.compile(rf"(?:do|run|start) (?P<a>{REF}|\d+) (?:first|next)|(?P<b>{REF}) (?:is (?:more )?(?:urgent|important)|first)"
@@ -98,9 +100,17 @@ def _steer(kind: str, ref: str, live: list[Task], runner: Runner, note: str | Ta
     """note: what changes, or the task to go before or after."""
     # "resume it" can only mean a paused task, "pause it" only one that isn't
     fits = [t for t in live if kind not in ("pause", "resume") or _paused(t) == (kind == "resume")]
-    if re.fullmatch(ALL, ref):
+    every = EXCEPT.fullmatch(ref)
+    if every:
         if not live:
             return kind, "Nothing running right now."
+        for part in re.split(r",? and |, ", every["keep"]) if every["keep"] else ():
+            keep = _find("ask", part, live, live)
+            if not isinstance(keep, list):  # not sure what to spare: change nothing
+                return keep
+            fits = [t for t in fits if t is not keep[0]]
+        if every["keep"] and not fits:
+            return kind, "There's nothing else to " + kind + "."
         return kind, _act(kind, fits, runner, note)
     found = _find(kind, ref, live, fits)
     return (kind, _act(kind, found, runner, note)) if isinstance(found, list) else found
