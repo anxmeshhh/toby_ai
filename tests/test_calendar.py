@@ -111,11 +111,11 @@ def test_add_all_day_and_bad_dates(http, assistant):
 def test_everything_connected_still_fits_the_ai_request(http, vault):
     from toby.connectors import gmail
 
-    alone = len(json.dumps([s["schema"] for n, s in tools.TOOLS.items() if not n.startswith("calendar_")])) / 4
     vault["toby", "gmail"] = json.dumps({"refresh_token": "r", "scopes": list(gmail.CONNECTOR.scopes)})
     connectors.refresh()
-    total = len(json.dumps([s["schema"] for s in tools.TOOLS.values()])) / 4
-    assert total - alone < 700  # Gmail and Calendar together; every AI request carries this
+    assert {"gmail_send", "calendar_add"} <= tools.TOOLS.keys()
+    for request in ("add an event to my calendar", "send an email from my gmail"):
+        assert sum(map(tools._tokens, tools.relevant({}, request))) <= tools.REQUEST_TOKENS
 
 
 def test_undo_deletes_the_event_it_added(http, assistant, monkeypatch):
