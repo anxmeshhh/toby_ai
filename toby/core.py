@@ -29,6 +29,7 @@ from . import (
     chat,
     config,
     details,
+    history,
     leaving,
     limits,
     living,
@@ -113,7 +114,13 @@ class Assistant:
                 return "There's nothing to repeat yet.", True
             text = self.last_request
         else:
+            past = history.asked_again(normalize(text), getattr(self.events, "runner", None))
+            if past:
+                change = text.strip().rstrip(".!?")[-len(past[1]):] if past[1] else ""  # as you wrote it: "June"
+                text, repeat = past[0] + (f" (this time: {change})" if change else ""), not change
             self.last_request = text
+        if mine:
+            mine.text = text  # the job itself, not "do that again": for the Tasks page and the next "again"
         text = limits.take(mine, text)
         if not text:
             return self._limit_the_other(mine), True
