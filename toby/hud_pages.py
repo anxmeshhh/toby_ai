@@ -34,9 +34,11 @@ import time
 from . import (
     automations,
     buddy,
+    chat,
     coding,
     config,
     details,
+    history,
     limits,
     living,
     recipes,
@@ -804,7 +806,7 @@ def live_tasks(h, t) -> None:
         h._text(c1 - 4, y1 + 54, str(len(items) + len(kept_here)), 8, H.DIM, "ne", font=h.mono)
         h.c.create_line(c0, y1 + 72, c1, y1 + 72, fill=H.LINE, tags="live")
         y = y1 + 82
-        if not items and not kept_here:
+        if not items and not kept_here and not (label == "DONE" and history.past()):
             h._text(c0 + 4, y + 4, "Nothing here.", 9, H.DIM)
         if label == "WATCHING":
             _living_cards(h, kept, c0, _watch_cards(h, items, c0, y, c1, y2 - 30), c1, y2 - 30)
@@ -816,7 +818,8 @@ def live_tasks(h, t) -> None:
             rows, more = card_steps(task)
             sh = 16 * (len(rows) + bool(more)) + 6 if rows else 0
             badge = "" if task.active else "NOT CONFIRMED" if verify.unsure(task) else "CHECKED" * bool(verify.confirmed(task))
-            ch = (86 if needs else 66) + ph + sh + 26 * bool(badge)
+            again = task.status in ("done", "failed") and not task.work and task.text != chat.HIDDEN
+            ch = (86 if needs else 66) + ph + sh + 26 * bool(badge or again)
             if y + ch > y2 - 30:
                 h._text(c0 + 4, y + 4, f"{len(items) - n} more", 8, H.DIM)
                 break
@@ -838,6 +841,8 @@ def live_tasks(h, t) -> None:
             if plan:
                 plan_list(h, plan, c0 + 12, y + (88 if needs else 58), c1 - 12, y + ch - sh - 6, size=8)
             step_list(h, task, c0 + 12, y + (88 if needs else 58) + ph, c1 - 12)
+            if again:
+                _again(h, c1 - 12, y + ch - 22, f"t{task.id}", task.text)
             if badge:
                 chip(h, c0 + 12, y + ch - 18, badge, H.MINT if badge == "CHECKED" else H.AMBER)
             if task.status == "running":  # a light runs along the card's foot while it works
@@ -850,6 +855,34 @@ def live_tasks(h, t) -> None:
                 h._text(c1 - 14, y + 8, "×", 11, H.DIM, "ne", tag=("live", tag))
                 h._bind_once(tag, lambda key=f"task:{task.id}": h.close_card(key))
             y += ch + 10
+        else:
+            if label == "DONE":
+                here = {x.text.lower() for x in all_tasks}
+                _past_cards(h, [e for e in history.past() if e["text"].lower() not in here], c0, y, c1, y2 - 30)
+
+
+def _again(h, x2, y, key, text) -> None:
+    _links(h, x2, y, [(f"change_{key}", "CHANGE", lambda: type_for_you(h, text)),
+                      (f"rerun_{key}", "RE-RUN", lambda: h.ov._submit(text))])
+
+
+def _past_cards(h, jobs, x1, y, x2, bottom) -> None:
+    """Finished jobs from before this start; × takes one out of the list."""
+    for job in jobs:
+        if y + 62 > bottom:
+            break
+        h.c.create_rectangle(x1, y, x2, y + 62, outline=H.LINE, tags="live")
+        h._text(x1 + 12, y + 8, h.fit(job["text"], 10, x2 - x1 - 40), 10, H.DIM)
+        when = dt.datetime.fromtimestamp(job["when"])
+        used = f" · {k(job['tokens'])} tokens" if job["tokens"] else ""
+        didnt = " · didn't work" if job["status"] == "failed" else ""
+        h._text(x1 + 12, y + 26, h.fit(f"{when:%d %b %H:%M} · {H.ago(job['seconds'])}{used}{didnt}", 8, x2 - x1 - 24, h.mono), 8,
+                H.RED if didnt else H.DIM, font=h.mono)
+        _again(h, x2 - 12, y + 43, job["id"], job["text"])
+        tag = f"x_past:{job['id']}"
+        h._text(x2 - 14, y + 6, "×", 11, H.DIM, "ne", tag=("live", tag))
+        h._bind_once(tag, lambda job=job: history.forget(job["id"]))
+        y += 70
 
 
 def _watch_cards(h, watches, x1, y, x2, bottom) -> float:

@@ -88,3 +88,35 @@ def test_it_runs_the_old_request(before, assistant, monkeypatch):
     assert asked == ["Make the May report from my notes"] == [mine.text]
     assistant.handle("do the report one again but for June")
     assert asked[-1] == "Make the May report from my notes (this time: for June)"
+
+
+# ---- the Tasks page ------------------------------------------------------------------------------------------
+
+def test_after_a_restart_only_the_old_jobs_are_there(hud_ov):
+    history.remember(job("sort my bills"))
+    h = hud_ov.hud
+    h.set_page("tasks")
+    h._frame()
+    seen = [h.c.itemcget(i, "text") for i in h.c.find_all() if h.c.type(i) == "text"]
+    assert "sort my bills" in seen and seen.count("Nothing here.") == 4  # the other four columns
+
+
+def test_rerun_change_and_forget_on_the_tasks_page(hud_ov, monkeypatch):
+    history.remember(job("sort my bills", status="failed"))
+    hud_ov.runner.tasks += [job("open spotify"), tasks.Task(2, chat.HIDDEN, status="done"),
+                            tasks.Task(3, "Rule: x", status="done", work=print)]
+    history.remember(hud_ov.runner.tasks[0])
+    h, clicks, sent = hud_ov.hud, {}, []
+    h.set_page("tasks")
+    monkeypatch.setattr(h, "_bind_once", lambda tag, act: clicks.__setitem__(tag, act))
+    monkeypatch.setattr(hud_ov, "_submit", sent.append)
+    h._frame()
+    old = next(e["id"] for e in history.past() if e["text"] == "sort my bills")
+    assert {t for t in clicks if t.startswith("rerun_")} == {"rerun_t1", f"rerun_{old}"}  # each job once; no private ones
+    clicks["rerun_t1"]()
+    clicks[f"rerun_{old}"]()
+    assert sent == ["open spotify", "sort my bills"]
+    clicks[f"change_{old}"]()
+    assert h.entry.get() == "sort my bills" and h.page == "overview" and len(sent) == 2
+    clicks[f"x_past:{old}"]()
+    assert [e["text"] for e in history.past()] == ["open spotify"]
