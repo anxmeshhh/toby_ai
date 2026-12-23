@@ -39,6 +39,7 @@ from . import (
     recipes,
     rewind,
     setups,
+    showme,
     steps,
     tasks,
     tools,
@@ -212,6 +213,9 @@ class Assistant:
         because = chat.why(t)
         if because:
             return because
+        steps = showme.understand(text)
+        if steps:
+            return steps
         chat.said_something_else()
         rewound = rewind.handle(t, self.cfg)  # first: "forget rewind" isn't about a remembered fact
         if rewound:

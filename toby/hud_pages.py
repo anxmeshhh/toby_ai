@@ -308,6 +308,10 @@ def _recipes(h, box) -> None:
     y2 -= y - first + 30
     have = recipes.saved()
     h._badge(box, f"{len(have)} RECIPES", H.ACCENT)
+    if h.cfg.get("show_me") and h.ov:
+        left = _links(h, x2 - 18, y1 + 50, [("show_me", "SHOW ME", h.ov.show_me)])
+        h._text(x1 + 18, y1 + 48, h.fit("Do a job once, and I'll note the buttons you click.", 9, left - x1 - 24), 9, H.DIM)
+        y1 += 24
     if not have:
         lines(h, x1 + 18, y1 + 48, "When a job with a few steps works, I remember the steps. Next time it's faster, "
               "and needs no AI.", 9, H.DIM, x2 - x1 - 36)
@@ -318,7 +322,7 @@ def _recipes(h, box) -> None:
             break
         left = _links(h, x2 - 18, y + 2, [(f"recdel_{key.encode().hex()}", "DELETE", lambda k=key: recipes.delete(k))])
         off = recipes.retired(r)
-        note = h._text(left, y + 1, "retired" if off else f"worked {r['worked']} of {r['worked'] + r['failed']}", 8,
+        note = h._text(left, y + 1, "retired" if off else "new" if not r["worked"] + r["failed"] else f"worked {r['worked']} of {r['worked'] + r['failed']}", 8,
                        H.DIM, "ne", font=h.mono)
         h._text(x1 + 18, y, h.fit(r["text"], 10, h.c.bbox(note)[0] - x1 - 30), 10, H.DIM if off else H.TEXT)
 

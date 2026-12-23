@@ -589,6 +589,11 @@ def type_text(win: winapi.Window, text: str, send: tuple[str, ...] = ()) -> bool
     with driving.hands(f"typing into {_app_name(win)}") as drive:
         bring_to_front(win)
         before = _check_box(win) if text else None  # a shortcut alone, like Ctrl+K, needs no box
+        if before and driving.point(before.rect, f"typing into “{before.name[:40]}”" if before.name else ""):
+            _still_in_front(win, "typed nothing")
+            name, before = before.name, _check_box(win)
+            if not before or before.name != name:
+                raise ToolError("the cursor moved to another place, so I typed nothing")
         holds = drive.holds
 
         def same_box() -> None:
@@ -697,7 +702,10 @@ def _prepare_click(a: dict) -> dict:
     path = _button_path(a["button"])
     if not path:
         raise ToolError("which button?")
-    return {**a, "win": win, "path": [find_button(win, path[0]).name, *path[1:]]}
+    first = find_button(win, path[0], 5 if a.get("shown") else 0).name
+    if a.get("shown") and uia.same_name(first) != uia.same_name(path[0]):
+        raise ToolError(f"there is “{first}”, not the “{path[0]}” the user showed me, so I pressed nothing")
+    return {**a, "win": win, "path": [first, *path[1:]]}
 
 
 @tool("Press a button, menu, tab, link or tick box in an open app, by its name: 'click Export', 'File > Save as'.",
@@ -706,7 +714,8 @@ def _prepare_click(a: dict) -> dict:
       confirm=_button_risk, risk="write", prepare=_prepare_click,
       describe=lambda a: f"clicking “{' › '.join(a.get('path') or _button_path(a.get('button', '')))}” in "
       f"“{a['win'].title if a.get('win') else a.get('window') or 'this app'}”")
-def click_button(button: str, window: str = "", win: winapi.Window | None = None, path: list | None = None) -> str:
+def click_button(button: str, window: str = "", win: winapi.Window | None = None, path: list | None = None,
+                 shown: bool = False) -> str:  # shown: a step of showme.py, so exactly that button; it may take a moment
     if not win:
         ready = _prepare_click({"button": button, "window": window})
         win, path = ready["win"], ready["path"]
@@ -748,6 +757,10 @@ def _offer_unpress(win: winapi.Window, did: str, before: tuple | None, control: 
 def press_button(win: winapi.Window, control: uia.Control, undo: bool = False) -> str:
     """Press what find_button() found. Only inside driving.hands(), right after driving.check().
     undo: offer to undo it, if it's a tick box, a tab or a menu."""
+    if driving.point(control.rect, f"pressing “{control.name[:40]}”"):
+        driving.check(f"didn't press “{control.name}”")
+        if winapi.front() not in winapi.family(win.hwnd):
+            raise ToolError(f"'{win.title}' isn't the window in front any more, so I didn't press “{control.name}”")
     try:
         before = uia.state(control, uia.kind_of_press(control), winapi.family(win.hwnd)) if undo else None
         did = uia.press(control)

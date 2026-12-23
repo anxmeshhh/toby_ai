@@ -60,6 +60,7 @@ from . import (
     rewind,
     semantic,
     shield,
+    showme,
     tasks,
     tools,
     turn,
@@ -70,7 +71,7 @@ from . import (
 )
 from .core import Assistant, greeting
 from .voice import QUIET_END, QUIET_START, Voice, gentle, late
-from .widgets import Chip, InputBox
+from .widgets import Chip, InputBox, Outline
 
 log = logging.getLogger("toby")
 
@@ -195,7 +196,8 @@ class Overlay:
         self.runner = tasks.Runner(lambda text: self.assistant.handle(text), lambda t: self._post("task_done", t),
                                    again=lambda text: self.assistant.go_on(text))
         self.confirm_lock = threading.Lock()  # Allow/Deny prompts from different tasks take turns
-        self.driving: tuple | None = None  # what the "Toby is driving" row shows: (the job, why it's your turn)
+        self.driving: tuple | None = None  # what the "Toby is driving" row shows: (the job or recording, why it's your turn)
+        self.shown_steps: showme.Recording | None = None  # what you're showing Toby, or just showed it
         self.driving_opened = False  # the bar came up only for that
         self.dictating = False  # you're talking to another app: Toby neither speaks nor listens for its name
         self.dictation_opened = False  # the bar came up only to show that Toby is listening
@@ -214,6 +216,8 @@ class Overlay:
         self.root = root = tk.Tk()
         root.withdraw()
         root.title("Toby")
+        self.outline = Outline(root, ACCENT)  # around what Toby is about to use
+        driving.show_first = bool(cfg.get("show_first", True))
         root.overrideredirect(True)  # no title bar, no taskbar button
         root.attributes("-topmost", True)
         root.attributes("-alpha", 0.0)
@@ -510,25 +514,37 @@ class Overlay:
         self.root.after(40, self._tick)
 
     def _show_driving(self) -> None:
-        """Who has your keyboard, with a STOP button. The bar comes up for it, without taking the keyboard."""
-        drive = driving.shown()
-        sign = (drive, drive.yours) if drive else None
+        """Who has your keyboard, or that your clicks are noted, with a STOP button. The bar comes up for it,
+        without taking the keyboard."""
+        at_work = driving.now()
+        self.outline.show(at_work.aim if at_work else None)
+        job, rec = driving.shown(), showme.recording()
+        if self.shown_steps and not rec:
+            done, self.shown_steps = self.shown_steps, None
+            buddy.notify(showme.summary(done), "show_me", asked=True, urgent=True, quiet=True)
+        self.shown_steps = rec
+        drive, yours = job or rec, job.yours if job else ""
+        step = yours or job.step or job.what if job else showme.progress(rec) if rec else ""
+        sign = (drive, yours) if drive else None
         if sign == self.driving:
+            if drive and self.drive_step.cget("text") != step:
+                self.drive_step.configure(text=step)
             return
         self.driving = sign
         for child in self.drive_row.winfo_children():
             child.destroy()
         if drive:
+            handed = bool(job and job.handed)
             chip = {"bg": BG, "font": (FONT, 10), "height": self._s(28), "padx": self._s(14)}
-            Chip(self.drive_row, "STOP" if drive.handed else "STOP  esc", driving.stop, fill="#2a1818", hover="#3a1f1f",
-                 fg=ERR, **chip).pack(side="right")
-            if drive.handed:
+            Chip(self.drive_row, "STOP  esc" if job and not handed else "STOP", driving.stop if job else showme.stop,
+                 fill="#2a1818", hover="#3a1f1f", fg=ERR, **chip).pack(side="right")
+            if handed:
                 Chip(self.drive_row, "GO ON", driving.go_on, fill="#15261c", hover="#1c3426", fg=OK, **chip).pack(
                     side="right", padx=(0, self._s(8)))
-            tk.Label(self.drive_row, text="●  You're driving" if drive.yours else "●  Toby is driving",
-                     fg=WARN if drive.yours else ACCENT, bg=BG, font=(FONT_SEMIBOLD, 10)).pack(side="left")
-            tk.Label(self.drive_row, text=drive.yours or drive.what, fg=DIM, bg=BG, font=(FONT, 10), anchor="w").pack(
-                side="left", padx=(self._s(8), 0))
+            who, color = ("Recording steps", ERR) if not job else ("You're driving", WARN) if yours else ("Toby is driving", ACCENT)
+            tk.Label(self.drive_row, text=f"●  {who}", fg=color, bg=BG, font=(FONT_SEMIBOLD, 10)).pack(side="left")
+            self.drive_step = tk.Label(self.drive_row, text=step, fg=DIM, bg=BG, font=(FONT, 10), anchor="w")
+            self.drive_step.pack(side="left", padx=(self._s(8), 0))
             self.drive_row.pack(fill="x", padx=self._s(PAD), pady=(self._s(12), 0), after=self.header)
             if not self.visible and not self.driving_opened and not (self.hud_open() and self.hud.mini):  # the app covers a full-screen HUD
                 self.driving_opened = True
@@ -539,6 +555,12 @@ class Overlay:
                 self.hide()
             self.driving_opened = False
         self._resize()
+
+    def show_me(self) -> None:
+        """The SHOW ME button: note your clicks from now on, and get out of their way."""
+        self.shown_steps = showme.start(self.cfg)
+        if self.hud_open() and not self.hud.mini:
+            self.hud.toggle_mini(focus=False)
 
     # ================================================================ feed ============
 
@@ -900,6 +922,18 @@ class Overlay:
         value(r, "for Meet and Teams, not Discord" if shielded else
               "Toby hides nothing while you share", FAINT)
 
+        r = row("Show me once")
+        teach = cfg.get("show_me", False)
+        button(r, "On" if teach else "Off", self._toggle_show_me, OK if teach else DIM)
+        value(r, "SHOW ME on the Skills page notes the buttons you click, never what you type" if teach else
+              "do a job once, and Toby notes the buttons, to repeat it later", FAINT)
+
+        r = row("Show me first")
+        shows = cfg.get("show_first", True)
+        button(r, "On" if shows else "Off", self._toggle_show_first, OK if shows else DIM)
+        value(r, "outlines a button or box before Toby uses it, so you can stop it" if shows else
+              "Toby presses and types right away; Esc still stops it", FAINT)
+
         for key, (_, _, label, about) in ahead.HELPERS.items():
             r = row(label)
             button(r, "On" if cfg.get(key) else "Off", lambda k=key: self._toggle_helper(k))
@@ -1105,6 +1139,15 @@ class Overlay:
 
     def _toggle_shield(self) -> None:
         self.cfg["screen_shield"] = not self.cfg.get("screen_shield", True)
+        self._save_settings()
+
+    def _toggle_show_me(self) -> None:
+        self.cfg["show_me"] = not self.cfg.get("show_me", False)
+        showme.stop()
+        self._save_settings()
+
+    def _toggle_show_first(self) -> None:
+        self.cfg["show_first"] = driving.show_first = not self.cfg.get("show_first", True)
         self._save_settings()
 
     def _toggle_helper(self, key: str) -> None:

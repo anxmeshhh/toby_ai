@@ -176,8 +176,7 @@ def controls(hwnds: list[int], name: str = "") -> list[Control]:
                 element = elements.GetElement(i)
                 kind, called = kinds.get(element.CurrentControlType), " ".join((element.CurrentName or "").split())
                 if kind and called and element.CurrentIsEnabled:
-                    r = element.CurrentBoundingRectangle
-                    found.append(Control(called, kind, (r.left, r.top, r.right, r.bottom), element,
+                    found.append(Control(called, kind, rect_of(element), element,
                                          tuple(element.GetRuntimeId() or ())))
                     if not name and len(found) >= MOST_NAMES:
                         return found
@@ -288,22 +287,28 @@ class Field(NamedTuple):
     password: bool
     locked: bool  # it can't be typed in, like a web page itself: there, letters are shortcuts
     id: tuple = ()  # to find it again with put_text(); () when the app wouldn't let its text be replaced
+    rect: tuple[int, int, int, int] | None = None  # left, top, right, bottom on the screen
+
+
+def rect_of(element) -> tuple[int, int, int, int]:
+    r = element.CurrentBoundingRectangle
+    return r.left, r.top, r.right, r.bottom
 
 
 def _field(names, element) -> Field:
-    name = (element.CurrentName or "").strip()
+    name, rect = (element.CurrentName or "").strip(), rect_of(element)
     if element.CurrentIsPassword:
-        return Field(name, None, True, False)
+        return Field(name, None, True, False, (), rect)
     value = element.GetCurrentPattern(names.UIA_ValuePatternId)
     if value:
         value = value.QueryInterface(names.IUIAutomationValuePattern)
         locked = bool(value.CurrentIsReadOnly)
         # a plain box only: replacing the text of a whole document would lose its layout
         plain = not locked and element.CurrentControlType == names.UIA_EditControlTypeId
-        return Field(name, value.CurrentValue or "", False, locked, tuple(element.GetRuntimeId()) if plain else ())
+        return Field(name, value.CurrentValue or "", False, locked, tuple(element.GetRuntimeId()) if plain else (), rect)
     pattern = element.GetCurrentPattern(names.UIA_TextPatternId)
     text = pattern.QueryInterface(names.IUIAutomationTextPattern).DocumentRange.GetText(MAX_CHARS) if pattern else None
-    return Field(name, text, False, False)
+    return Field(name, text, False, False, (), rect)
 
 
 def cursor() -> Field | None:

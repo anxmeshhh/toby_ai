@@ -83,6 +83,7 @@ for _lib, _name, _result, _args in (
     (user32, "SetWindowPlacement", wintypes.BOOL, [wintypes.HWND, ctypes.POINTER(Placement)]),
     (user32, "GetWindowRect", wintypes.BOOL, [wintypes.HWND, ctypes.POINTER(wintypes.RECT)]),
     (user32, "GetWindowLongW", wintypes.LONG, [wintypes.HWND, ctypes.c_int]),
+    (user32, "SetWindowLongW", wintypes.LONG, [wintypes.HWND, ctypes.c_int, wintypes.LONG]),
     (user32, "GetLastInputInfo", wintypes.BOOL, [ctypes.POINTER(LastInput)]),
     (user32, "OpenClipboard", wintypes.BOOL, [wintypes.HWND]),
     (user32, "CloseClipboard", wintypes.BOOL, []),
@@ -285,6 +286,13 @@ def modifier_held() -> bool:
 def escape_pressed() -> bool:
     """Whether Esc is down, or was tapped since the last look, in any app."""
     return bool(user32.GetAsyncKeyState(0x1B) & 0x8001)
+
+
+def click_through(hwnd: int) -> None:
+    """Make one of Toby's own windows only something to look at: clicks go to what's under it, and it
+    never gets the keyboard."""
+    look_only = 0x20 | 0x80 | 0x80000 | 0x08000000  # WS_EX_TRANSPARENT, TOOLWINDOW, LAYERED, NOACTIVATE
+    user32.SetWindowLongW(hwnd, -20, user32.GetWindowLongW(hwnd, -20) | look_only)  # -20 = GWL_EXSTYLE
 
 
 def mouse_down() -> tuple[int, int] | None:

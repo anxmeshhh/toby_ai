@@ -10,6 +10,8 @@ from __future__ import annotations
 import tkinter as tk
 import tkinter.font as tkfont
 
+from . import winapi
+
 
 def round_rect(canvas: tk.Canvas, x1, y1, x2, y2, r, **kw):
     pts = [x1 + r, y1, x2 - r, y1, x2, y1, x2, y1 + r, x2, y2 - r, x2, y2,
@@ -31,6 +33,41 @@ class Chip(tk.Canvas):
         self.bind("<Enter>", lambda e: self.itemconfigure(self.shape, fill=self.hover))
         self.bind("<Leave>", lambda e: self.itemconfigure(self.shape, fill=self.fill))
         self.bind("<Button-1>", lambda e: command())
+
+
+class Outline:
+    """A frame around something in another app. Only to look at: clicks go through it, and it never takes
+    the keyboard."""
+
+    HOLE = "#010203"  # this color is see-through
+    GAP, LINE = 4, 3
+
+    def __init__(self, root: tk.Tk, color: str):
+        self.root, self.color = root, color
+        self.win: tk.Toplevel | None = None
+        self.rect = None
+
+    def show(self, rect: tuple[int, int, int, int] | None) -> None:
+        """Around this part of the screen (left, top, right, bottom), or None: nowhere."""
+        if rect == self.rect:
+            return
+        self.rect = rect
+        if not rect:
+            self.win.withdraw()
+            return
+        if not self.win:
+            self.win = tk.Toplevel(self.root, bg=self.HOLE, highlightthickness=self.LINE,
+                                   highlightbackground=self.color, highlightcolor=self.color)
+            self.win.withdraw()
+            self.win.overrideredirect(True)
+            self.win.attributes("-topmost", True, "-transparentcolor", self.HOLE)
+            self.win.update_idletasks()
+            winapi.click_through(int(self.win.frame(), 16))
+        left, top, right, bottom = rect
+        edge = self.GAP + self.LINE
+        # "+-5" is 5 pixels left of the main screen; "-5" would count from its right side
+        self.win.geometry(f"{right - left + 2 * edge}x{bottom - top + 2 * edge}+{left - edge}+{top - edge}")
+        self.win.deiconify()
 
 
 class InputBox(tk.Canvas):

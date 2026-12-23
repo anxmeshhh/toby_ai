@@ -103,6 +103,25 @@ def _found(result: str) -> list[str]:
     return [line for line in lines if re.match(r"[a-zA-Z]:\\", line)]
 
 
+def keep(name: str, steps: list[list]) -> bool:
+    """Save steps you showed Toby (showme.py), to run when you say `name`. False: not a usable name."""
+    key = _key(name)
+    if not key or len(name) > 80:
+        return False
+    with _lock:
+        old = saved().get(key)
+        _save({**saved(), key: {"text": name, "steps": steps, "worked": 0, "failed": 0, "last": time.time(), "shown": True}})
+    buddy.record(f"saving the steps for '{name}'", lambda: _put_back(key, old), tool="recipes")
+    return True
+
+
+def _put_back(key: str, old: dict | None) -> None:
+    with _lock:
+        data = saved()
+        data.pop(key, None)
+        _save({**data, key: old} if old else data)
+
+
 def learn(text: str, trace: list[tuple[str, dict, str]]) -> None:
     """The AI just finished this request, with these (tool, arguments, result) steps."""
     key = _key(text)
@@ -112,6 +131,8 @@ def learn(text: str, trace: list[tuple[str, dict, str]]) -> None:
     with _lock:
         data = saved()
         old = data.get(key)
+        if old and old.get("shown"):  # you showed how; only you change that
+            return
         if old and steps == old["steps"]:
             old["last"] = time.time()
         elif steps:
@@ -131,7 +152,7 @@ def find(text: str, repeat: bool = False) -> tuple[str, dict] | None:
     recipe = saved().get(key)
     if not recipe or retired(recipe) or any(name not in tools.TOOLS for name, _ in recipe["steps"]):
         return None
-    if not repeat and time.time() - recipe["last"] < AGAIN:
+    if not repeat and not recipe.get("shown") and time.time() - recipe["last"] < AGAIN:
         return None
     return key, recipe
 

@@ -32,10 +32,13 @@ log = logging.getLogger("toby.driving")
 LOOK = 0.02  # seconds between looks at Esc
 QUIET, PATIENCE = 1.5, 60  # seconds without you touching anything before Toby goes on; and how long it waits for that
 OWN = 0.15  # seconds; input this soon after Toby's own key press is that key press
+POINT = 0.7  # seconds a button or box is outlined before Toby uses it: time to say stop
 SHOW_AFTER = 0.3  # seconds; quicker jobs would only make the sign on screen flicker
 
 GO_ON = re.compile(r"(?:(?:ok|okay|yes|now)[, ]+)?(?:(?:you can )?(?:go on|carry on|go ahead|continue|resume)(?: now)?|(?:i'?m |all )?done"
                    r"|(?:it'?s )?your turn)(?:,? (?:toby|please))*")
+
+show_first = False  # the bar turns this on when it's there to draw the outline, and you want it
 
 lock = threading.RLock()  # the keyboard and the clipboard: one user at a time
 
@@ -51,6 +54,8 @@ class Drive:
     quiet_from: float = 0.0  # what you did before this doesn't count
     stopped: threading.Event = field(default_factory=threading.Event)
     over: threading.Event = field(default_factory=threading.Event)
+    step: str = ""  # the part it's at: "pressing “Export”"
+    aim: tuple[int, int, int, int] | None = None  # what to outline now: left, top, right, bottom on the screen
 
 
 _drives: list[Drive] = []
@@ -168,6 +173,22 @@ def go_on(said: str = "") -> bool:
         return False
     for drive in waiting:
         drive.task.resume.set()
+    return True
+
+
+def point(rect: tuple[int, int, int, int] | None, step: str) -> bool:
+    """Say what's next ("pressing “Export”"), outline it, and give the user a moment to say stop.
+    True: that took time, so check() and look at the window again."""
+    drive = getattr(_mine, "drive", None)
+    if drive:
+        drive.step = step
+    if not (show_first and drive and rect and rect[2] > rect[0] and rect[3] > rect[1]):
+        return False
+    drive.aim = rect
+    try:
+        drive.stopped.wait(POINT)
+    finally:
+        drive.aim = None
     return True
 
 
