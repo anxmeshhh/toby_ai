@@ -72,6 +72,13 @@ def test_usage_warns_near_budget(cfg):
     assert doctor.check_usage(cfg).status == "warn"
 
 
+def test_natural_voice(cfg, monkeypatch):
+    monkeypatch.setattr(doctor.kokoro, "available", lambda: True)
+    assert "downloads at the next start" in doctor.check_voice(cfg).detail
+    monkeypatch.setattr(doctor.kokoro, "downloaded", lambda: True)
+    assert doctor.check_voice(cfg).detail == "natural voice (Kokoro)"
+
+
 def test_voice_and_mic_off(cfg):
     cfg["voice"] = False
     cfg["voice_input"] = False

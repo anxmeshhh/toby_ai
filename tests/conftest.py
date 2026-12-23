@@ -51,6 +51,7 @@ from toby import (  # noqa: E402  (must come after TOBY_HOME and the keyring are
     config,
     connectors,
     focus,
+    kokoro,
     leaving,
     rewind,
     setups,
@@ -141,6 +142,7 @@ def vault(monkeypatch):
 
     monkeypatch.setattr(oauth, "urlopen", no_network)
     monkeypatch.setattr(watching, "urlopen", no_network)
+    monkeypatch.setattr(kokoro, "available", lambda: False)  # never load or download the voice model
     FakeKeyring.saved.clear()
     google._access.clear()
     yield FakeKeyring.saved

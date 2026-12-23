@@ -16,7 +16,7 @@ from dataclasses import dataclass
 from importlib import metadata
 from pathlib import Path
 
-from . import config
+from . import config, kokoro
 
 PACKAGES = ("rich", "groq", "psutil", "comtypes", "sounddevice", "keyring")
 
@@ -111,6 +111,8 @@ def check_usage(cfg) -> Result:
 def check_voice(cfg) -> Result:
     if not cfg.get("voice", True):
         return Result("off", "spoken replies are off")
+    if cfg.get("voice_engine") == "natural" and kokoro.available():
+        return Result("ok", "natural voice (Kokoro)" + ("" if kokoro.downloaded() else ", downloads at the next start"))
     try:
         import comtypes
         import comtypes.client

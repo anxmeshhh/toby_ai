@@ -42,6 +42,7 @@ from . import (
     config,
     ears,
     knowledge,
+    kokoro,
     memory,
     orchestrator,
     rewind,
@@ -153,6 +154,7 @@ class Overlay:
         self.cfg = cfg
         self.inbox: queue.Queue = queue.Queue()
         self.voice: Voice | None = None
+        self.hello_due = False  # the greeting waits for the voice to load
         self.muted = False
         self.busy = False
         self.visible = True
@@ -1359,16 +1361,26 @@ class Overlay:
 
     def _on_voice_ready(self, voice: Voice) -> None:
         # Settings may have changed while this voice was starting: keep only the newest.
-        if not self.cfg["voice"] or voice.wanted != (self.cfg["voice_name"], self.cfg["voice_rate"]):
+        if not self.cfg["voice"] or voice.wanted != self._wanted_voice():
             voice.close()
             return
         if self.voice:
             self.voice.close()
         self.voice = voice
         self._update_voice_status()
+        if self.hello_due and not self.activity:  # not once you've started on something
+            self.speak(greeting(self.cfg))
+        self.hello_due = False
+
+    def _on_voice_kept(self) -> None:
+        self._update_voice_status()
 
     def _on_voice_failed(self) -> None:
         self._set_status(self.voice_status, WARN, "Voice unavailable")
+
+    def _on_voice_progress(self, percent: int) -> None:
+        if self.cfg["voice"]:
+            self._set_status(self.voice_status, OK, f"Getting my natural voice, {percent}%")
 
     def _update_voice_status(self) -> None:
         if not self.cfg["voice"]:
@@ -1376,7 +1388,8 @@ class Overlay:
         elif self.muted:
             self._set_status(self.voice_status, WARN, "Muted")
         elif self.voice:
-            self._set_status(self.voice_status, OK, "Voice on")
+            stand_in = self.cfg["voice_engine"] == "natural" and self.voice.label != "Kokoro"
+            self._set_status(self.voice_status, OK, "Voice on (Windows voice for now)" if stand_in else "Voice on")
         else:
             self._set_status(self.voice_status, FAINT, "Voice starting…")
 
@@ -1526,17 +1539,36 @@ class Overlay:
             voice.stop()
         return talking
 
+    def _wanted_voice(self) -> tuple:
+        return tuple(self.cfg[k] for k in ("voice_engine", "natural_voice", "voice_name", "voice_rate"))
+
     def _start_voice(self) -> None:
         if not self.cfg["voice"]:
             return
-        wanted = (self.cfg["voice_name"], self.cfg["voice_rate"])  # read before the slow start-up
-        v = Voice(True, *wanted)
-        v.wanted = wanted
-        if v.ok:
-            self._post("voice_ready", v)
-        else:
-            log.warning("voice unavailable: %s", v.error)
+        wanted = engine, natural, name, rate = self._wanted_voice()  # read before the slow start-up
+
+        def start(*args, **options) -> bool:
+            v = Voice(True, *args, **options)
+            v.wanted = wanted
+            if v.ok:
+                self._post("voice_ready", v)
+            else:
+                log.warning("voice unavailable: %s", v.error)
+            return v.ok
+
+        use_natural = engine == "natural" and kokoro.available()
+        if use_natural and kokoro.downloaded() and start(natural, rate, engine=kokoro.Natural):
+            return
+        if not start(name, rate):  # the Windows voice, also while the natural one is on its way
             self._post("voice_failed")
+        if use_natural and not kokoro.downloaded():
+            try:
+                kokoro.download(lambda percent: self._post("voice_progress", percent))
+            except OSError as exc:
+                log.warning("couldn't get the natural voice: %s", exc)
+                self._post("voice_kept")
+            else:
+                start(natural, rate, engine=kokoro.Natural)
 
     # ================================================================ hotkey ==========
 
@@ -1631,6 +1663,7 @@ class Overlay:
         def hello_now():
             self._set_bug("happy", 1.4)
             self._status(READY_SUBTITLE)
+            self.hello_due = self.voice is None
             self.speak(greeting(self.cfg))
 
         self.root.after(700, lambda: self._set_bug("idle"))

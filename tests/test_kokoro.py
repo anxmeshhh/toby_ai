@@ -1,0 +1,250 @@
+"""The natural voice, with a pretend model, speaker and internet: nothing is downloaded or played."""
+
+import hashlib
+import io
+import json
+import struct
+import sys
+import time
+from types import SimpleNamespace as NS
+
+import numpy as np
+import pytest
+from test_overlay import ov, wait_until  # noqa: F401  (fixtures)
+
+from toby import kokoro, overlay, voice
+
+
+@pytest.mark.parametrize("text, said", [
+    ("See you at 5:30, not 5:05 or 17:00.", "See you at 5 30, not 5 oh 5 or 17."),
+    ("I saved notes.md.", "I saved notes dot md."),
+    ("Version 1.5, e.g. at 5 p.m.", "Version 1.5, e.g. at 5 p.m."),
+])
+def test_times_and_file_names(text, said):
+    assert kokoro.readable(text) == said
+
+
+# ---- the download --------------------------------------------------------------------
+
+
+@pytest.fixture
+def web(monkeypatch):
+    """Three small files on a pretend internet. Returns the addresses that were asked for."""
+    asked, content = [], {f"https://x/{n}": n.encode() * 50 for n in kokoro.FILES}
+    monkeypatch.setattr(kokoro, "FILES", {
+        n: (f"https://x/{n}", len(content[f"https://x/{n}"]),
+            hashlib.sha256(content[f"https://x/{n}"]).hexdigest()) for n in kokoro.FILES})
+
+    def urlopen(url, timeout=None):
+        asked.append(url)
+        return io.BytesIO(content[url])
+
+    monkeypatch.setattr(kokoro, "urlopen", urlopen)
+    monkeypatch.setattr(kokoro.shutil, "disk_usage", lambda path: NS(free=10 * kokoro.SPARE))
+    return NS(asked=asked, content=content)
+
+
+def test_the_model_downloads_once_and_shows_progress(web):
+    seen = []
+    assert not kokoro.downloaded()
+    kokoro.download(seen.append)
+    assert kokoro.downloaded() and len(web.asked) == 3
+    assert seen == sorted(seen) and seen[-1] == 99
+    kokoro.download()
+    assert len(web.asked) == 3
+
+
+def test_a_damaged_file_is_not_kept(web):
+    web.content["https://x/voices.npz"] = b"something else"
+    with pytest.raises(OSError):
+        kokoro.download()
+    assert sorted(p.name for p in kokoro.folder().iterdir()) == ["kokoro.onnx"]
+
+
+def test_nothing_is_downloaded_onto_a_full_disk(web, monkeypatch):
+    monkeypatch.setattr(kokoro.shutil, "disk_usage", lambda path: NS(free=kokoro.SPARE))
+    with pytest.raises(OSError):
+        kokoro.download()
+    assert web.asked == []
+
+
+# ---- unknown words -------------------------------------------------------------------
+
+
+def _words_file(**bias) -> bytes:
+    """A speller of the right shape that knows nothing, except which sound it likes best."""
+    d, shapes = 4, {"shared.weight": (63, 4)}
+    for side in ("encoder", "decoder"):
+        k = f"{side}.layers.0."
+        shapes |= {f"{side}.embed_positions.weight": (66, d), k + "fc1.weight": (8, d), k + "fc1.bias": (8,),
+                   k + "fc2.weight": (d, 8), k + "fc2.bias": (d,)}
+        shapes |= {f"{k}self_attn.{p}_proj.{w}": s for p in ("q", "k", "v", "out")
+                   for w, s in (("weight", (d, d)), ("bias", (d,)))}
+        shapes |= {f"{n}.{w}": (d,) for w in ("weight", "bias")
+                   for n in (side + ".layernorm_embedding", k + "self_attn_layer_norm", k + "final_layer_norm")}
+    k = "decoder.layers.0.encoder_attn"
+    shapes |= {f"{k}.{p}_proj.{w}": s for p in ("q", "k", "v", "out") for w, s in (("weight", (d, d)), ("bias", (d,)))}
+    shapes |= {f"{k}_layer_norm.{w}": (d,) for w in ("weight", "bias")}
+    arrays = {n: np.zeros(s, "<f4") for n, s in shapes.items()} | {"final_logits_bias": np.zeros((1, 63), "<f4")}
+    for sound, liking in bias.items():
+        arrays["final_logits_bias"][0, int(sound[1:])] = liking
+    head, body = {"__metadata__": {}}, b""
+    for name, a in arrays.items():
+        head[f"model.{name}" if name != "final_logits_bias" else name] = {
+            "dtype": "F32", "shape": list(a.shape), "data_offsets": [len(body), len(body) + a.nbytes]}
+        body += a.tobytes()
+    head = json.dumps(head).encode()
+    return struct.pack("<Q", len(head)) + head + body
+
+
+def test_the_speller_always_ends():
+    assert kokoro.Speller(_words_file(s2=1))("Priya") == ""  # says it's done right away
+    assert kokoro.Speller(_words_file(s10=1))("Priya") == "d" * 59  # never says so
+    assert kokoro.Speller(_words_file(s10=1))("काम") == ""  # letters it can't read
+
+
+# ---- speaking ------------------------------------------------------------------------
+
+
+class Speaker:
+    PortAudioError = OSError
+
+    def __init__(self):
+        self.played, self.active = [], False
+
+    def play(self, audio, rate):
+        self.played.append((len(audio), round(float(audio.max()), 2)))
+        self.active = True
+
+    def stop(self):
+        self.active = False
+
+    def get_stream(self):
+        if not self.played:
+            raise RuntimeError("play() has to be called first")
+        return self
+
+
+@pytest.fixture
+def model(monkeypatch):
+    """A pretend Kokoro: one sound is 0.1 s long. Sentences are their own sounds."""
+    runs, speaker = [], Speaker()
+
+    def run(_, feed):
+        runs.append(feed)
+        return [np.r_[np.zeros(kokoro.RATE), np.ones(2400 * (feed["tokens"].shape[1] - 2), "f4")]]
+
+    class Words:
+        def __init__(self, **options):
+            pass
+
+        def __call__(self, text):
+            return text, []
+
+    monkeypatch.setitem(sys.modules, "sounddevice", speaker)
+    monkeypatch.setitem(sys.modules, "onnxruntime", NS(SessionOptions=NS, InferenceSession=lambda *a, **k: NS(run=run)))
+    monkeypatch.setitem(sys.modules, "misaki", NS(en=NS(G2P=Words)))
+    kokoro.folder().mkdir(parents=True, exist_ok=True)
+    (kokoro.folder() / "words.safetensors").write_bytes(_words_file())
+    with (kokoro.folder() / "voices.npz").open("wb") as f:
+        np.savez(f, af_heart=np.arange(510, dtype="f4").reshape(510, 1, 1).repeat(256, 2))
+    return NS(runs=runs, speaker=speaker)
+
+
+def test_a_sentence_becomes_sound(model):
+    engine = kokoro.Natural("af_heart")
+    engine.say("hi, tom", rate=1, volume=60, going=lambda: True)
+    feed = model.runs[0]
+    assert feed["tokens"].tolist() == [[0, *(kokoro.SOUNDS[c] for c in "hi, tom"), 0]]
+    assert feed["style"][0, 0] == 6 and feed["speed"][0] == 1  # the style for 7 sounds
+    assert model.speaker.played == [(2400 * 7 + kokoro.RATE // 20, 0.6)]  # without the silence in front
+    assert engine.playing()
+    engine.cut()
+    assert not engine.playing()
+
+
+def test_a_long_sentence_starts_at_its_first_comma(model):
+    long = "the three latest mails are from Sam about the budget, from Ann about lunch, and from the bank about your account"
+    assert kokoro.parts(long) == [long[:53], long[54:]]
+    assert kokoro.parts("Hi there, your download is done.") == ["Hi there, your download is done."]
+    engine, at_once = kokoro.Natural("af_heart"), lambda: not model.speaker.played
+    engine.say(long, 1, 100, at_once)  # told to stop after the first part
+    assert len(model.runs) == 1 and len(model.speaker.played) == 1
+
+
+def test_what_it_cannot_say_is_skipped(model):
+    kokoro.Natural("af_heart").say("काम!", 1, 100, lambda: True)
+    assert model.runs == [] and model.speaker.played == []
+
+
+def test_the_next_sentence_is_ready_before_the_first_one_ends(model):
+    v = voice.Voice(True, "af_heart", 1, engine=kokoro.Natural)
+    assert v.ok
+    v.say("One. Two. Three.")
+    end = time.time() + 3
+    while len(model.runs) < 2 and time.time() < end:
+        time.sleep(0.01)
+    assert len(model.runs) == 2 and len(model.speaker.played) == 1 and v.talking()
+    v.stop()
+    assert not v.talking() and not model.speaker.active
+    time.sleep(0.1)
+    assert len(model.speaker.played) == 1 and not v.talking()  # the rest is never heard
+    v.close()
+
+
+# ---- which voice, when ----------------------------------------------------------------
+
+
+class FakeVoice:
+    broken = ()
+
+    def __init__(self, enabled, name, rate, engine=voice.Sapi):
+        self.label = "Kokoro" if engine is kokoro.Natural else "Zira"
+        self.ok, self.error = self.label not in self.broken, "broken"
+
+
+@pytest.fixture
+def start(ov, web, monkeypatch):  # noqa: F811
+    """Start the voice; returns what the bar was told."""
+    monkeypatch.setattr(overlay, "Voice", FakeVoice)
+    monkeypatch.setattr(kokoro, "available", lambda: True)
+    monkeypatch.setattr(ov, "_post", lambda kind, *data: told.append(data[0].label if kind == "voice_ready" else kind))
+    told = []
+
+    def _start():
+        told.clear()
+        ov._start_voice()
+        return list(dict.fromkeys(told))
+
+    return _start
+
+
+def test_windows_speaks_until_the_natural_voice_is_here(start, web):
+    assert start() == ["Zira", "voice_progress", "Kokoro"]
+    assert start() == ["Kokoro"] and len(web.asked) == 3
+
+
+def test_the_windows_voice_is_the_fallback(ov, start, web, monkeypatch):  # noqa: F811
+    web.content["https://x/kokoro.onnx"] = b""
+    assert start() == ["Zira", "voice_kept"]
+    web.content["https://x/kokoro.onnx"] = b"kokoro.onnx" * 50
+    monkeypatch.setattr(FakeVoice, "broken", ("Kokoro",))
+    assert start() == ["Zira", "voice_progress"]
+    assert start() == ["Zira"]
+    monkeypatch.setattr(kokoro, "available", lambda: False)
+    assert start() == ["Zira"]
+
+
+def test_choosing_windows_downloads_nothing(ov, start, web):  # noqa: F811
+    ov.cfg["voice_engine"] = "windows"
+    assert start() == ["Zira"] and web.asked == []
+
+
+def test_the_greeting_waits_for_the_voice(ov):  # noqa: F811
+    ready = NS(wanted=ov._wanted_voice(), label="Zira", close=lambda: None, talking=lambda: False)
+    ov.hello_due = True
+    ov._on_voice_ready(ready)
+    ov._on_voice_ready(ready)
+    assert len(ov.spoken) == 1
+    assert "for now" in ov.voice_status["text"].cget("text")
+    ov.voice = None

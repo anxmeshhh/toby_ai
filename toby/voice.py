@@ -1,16 +1,20 @@
-"""Toby's voice: the built-in Windows speech engine (SAPI), offline.
+"""Toby's voice: what to say, when to stop. The sound itself comes from an engine:
+the built-in Windows speech (SAPI, below) or the natural voice (kokoro.py). Both work offline.
 
 Speech runs on its own background thread so Toby can keep typing while it talks.
 SAPI is a COM object, and COM objects must be used from the thread that made them,
-so the worker thread creates the voice and the rest of Toby only puts text on a queue.
+so the worker thread creates the engine and the rest of Toby only puts text on a queue.
 """
 
 from __future__ import annotations
 
+import logging
 import queue
 import re
 import threading
 import time
+
+log = logging.getLogger("toby")
 
 SVSF_ASYNC = 1
 SVSF_PURGE = 2
@@ -57,41 +61,80 @@ def late(cfg: dict) -> bool:
     return at <= now < QUIET_END if at < QUIET_END else now >= at or now < QUIET_END
 
 
+class Sapi:
+    """The Windows engine. Every engine has the same few parts: `label`, `voices`, `say()`
+    (returns when it's ready for the next sentence, or as soon as going() is False),
+    `playing()` (still busy after say() returned?) and `cut()` (silence now, from any thread)."""
+
+    def __init__(self, name: str):
+        import comtypes
+        import comtypes.client
+
+        comtypes.CoInitialize()
+        self.sp = comtypes.client.CreateObject("SAPI.SpVoice")
+        self.voices = []
+        tokens = self.sp.GetVoices()
+        for i in range(tokens.Count):
+            desc = tokens.Item(i).GetDescription()
+            self.voices.append(desc)
+            if name and name.lower() in desc.lower():
+                self.sp.Voice = tokens.Item(i)
+        self.label = self.sp.Voice.GetDescription().split(" - ")[0]
+
+    def say(self, text: str, rate: int, volume: int, going) -> None:
+        self.sp.Rate = max(-10, min(10, rate))
+        self.sp.Volume = volume
+        self.sp.Speak(text, SVSF_ASYNC | SVSF_IS_NOT_XML)
+        while not self.sp.WaitUntilDone(80):
+            if not going():
+                self.sp.Speak("", SVSF_ASYNC | SVSF_PURGE)
+                break
+
+    def playing(self) -> bool:
+        return False
+
+    def cut(self) -> None:
+        pass  # say() notices by itself
+
+
 class Voice:
-    def __init__(self, enabled: bool = True, voice_name: str = "", rate: int = 1):
+    def __init__(self, enabled: bool = True, voice_name: str = "", rate: int = 1, engine=Sapi):
         self.enabled = enabled
         self.ok = False
         self.label = ""
         self.error = ""
         self._name = voice_name
         self._rate = rate
+        self._make_engine, self._engine = engine, None
         self._queue: queue.Queue[tuple[int, str, int, int] | None] = queue.Queue()
         self._turn = 0  # stop() moves this on; anything from an earlier turn is dropped
-        self._busy = threading.Event()
+        self._left = 0  # sentences of this turn that aren't done yet
+        self._lock = threading.Lock()  # guards the two above
         self._ready = threading.Event()
         threading.Thread(target=self._worker, daemon=True, name="toby-voice").start()
-        self._ready.wait(8)
+        self._ready.wait(8 if engine is Sapi else 90)  # a model takes a moment to load from a slow disk
 
     # -- public ---------------------------------------------------------------------
 
     def say(self, text: str, slower: int = 0, volume: int = 100) -> None:
         """`slower` is in steps of the speed setting; `volume` is 0 to 100."""
         if self.enabled and self.ok:
-            turn = self._turn
-            for sentence in sentences(text):
-                self._queue.put((turn, sentence, slower, volume))
+            pieces = sentences(text)
+            with self._lock:
+                self._left += len(pieces)
+                for sentence in pieces:
+                    self._queue.put((self._turn, sentence, slower, volume))
 
     def stop(self) -> None:
         """Cut off whatever is being said now, and drop anything queued."""
-        while not self._queue.empty():
-            try:
-                self._queue.get_nowait()
-            except queue.Empty:
-                break
-        self._turn += 1
+        with self._lock:
+            self._turn += 1  # the worker skips what is still in the queue
+            self._left = 0
+        if self._engine:
+            self._engine.cut()
 
     def talking(self) -> bool:
-        return self._busy.is_set() or not self._queue.empty()
+        return self._left > 0 or bool(self._engine and self._engine.playing())
 
     def wait(self, timeout: float = 6.0) -> None:
         """Block until Toby finishes speaking (used before shutting down)."""
@@ -105,49 +148,28 @@ class Voice:
         self._queue.put(None)
 
     def voices(self) -> list[str]:
-        return list(self._all_voices)
+        return list(self._engine.voices) if self._engine else []
 
     # -- worker thread --------------------------------------------------------------
 
     def _worker(self) -> None:
-        self._all_voices: list[str] = []
         try:
-            import comtypes
-            import comtypes.client
-
-            comtypes.CoInitialize()
-            sp = comtypes.client.CreateObject("SAPI.SpVoice")
-            tokens = sp.GetVoices()
-            for i in range(tokens.Count):
-                desc = tokens.Item(i).GetDescription()
-                self._all_voices.append(desc)
-                if self._name and self._name.lower() in desc.lower():
-                    sp.Voice = tokens.Item(i)
-            self.label = sp.Voice.GetDescription().split(" - ")[0]
+            self._engine = self._make_engine(self._name)
+            self.label = self._engine.label
             self.ok = True
-        except Exception as exc:  # no SAPI, broken COM, etc. Toby still works as text.
+        except Exception as exc:  # no SAPI, broken files, etc. Toby still works as text.
             self.error = str(exc) or exc.__class__.__name__
-            self._ready.set()
             return
-        self._ready.set()
+        finally:
+            self._ready.set()
 
-        while True:
-            item = self._queue.get()
-            if item is None:
-                break
+        while (item := self._queue.get()) is not None:
             turn, text, slower, volume = item
-            if turn != self._turn:
-                continue
-            self._busy.set()
-            try:
-                sp.Rate = max(-10, min(10, int(self._rate) - slower))
-                sp.Volume = volume
-                sp.Speak(text, SVSF_ASYNC | SVSF_IS_NOT_XML)
-                while not sp.WaitUntilDone(80):
-                    if turn != self._turn:
-                        sp.Speak("", SVSF_ASYNC | SVSF_PURGE)
-                        break
-            except Exception:
-                pass
-            finally:
-                self._busy.clear()
+            if turn == self._turn:
+                try:
+                    self._engine.say(text, int(self._rate) - slower, volume, lambda turn=turn: turn == self._turn)
+                except Exception:
+                    log.exception("couldn't say a sentence")
+                with self._lock:
+                    if turn == self._turn:
+                        self._left -= 1

@@ -1,0 +1,239 @@
+"""Toby's natural voice: the Kokoro model, on this PC and offline.
+
+    model   Kokoro-82M (Apache-2.0), about 124 MB, downloaded once into ~/.toby/voice
+    words   misaki (Apache-2.0) turns text into sounds; a tiny model spells out names it doesn't know
+    sound   sounddevice, while the next sentence is already being made
+
+kokoro-onnx isn't used on purpose: it needs phonemizer, which is GPL.
+Everything here is optional: without the packages or the files, Toby keeps the Windows voice.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import importlib.util
+import json
+import math
+import re
+import shutil
+import struct
+import threading
+import time
+import unicodedata
+from urllib.request import urlopen
+
+from . import config
+
+RATE = 24000
+SPARE = 500_000_000  # leave at least this much room on the disk
+_KOKORO = "https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0/"
+_WORDS = ("https://huggingface.co/KittenML/kitten-tts-2-mini/resolve/8e89ae2a718ee4bb893c67d67657e520e6112faf/"
+          "g2p/g2p_bart_en_us/model.safetensors")
+FILES = {  # name: (address, size, sha256)
+    "kokoro.onnx": (_KOKORO + "kokoro-v1.0.int8.onnx", 92361271,
+                    "6e742170d309016e5891a994e1ce1559c702a2ccd0075e67ef7157974f6406cb"),
+    "voices.npz": (_KOKORO + "voices-v1.0.bin", 28214398,
+                   "bca610b8308e8d99f32e6fe4197e7ec01679264efed0cac9140fe9c29f1fbf7d"),
+    "words.safetensors": (_WORDS, 3011692, "dc4a02e62d4fcb4bb4097ecf00db89b8e1a12a549a52ab6adfbba220b80a55c5"),
+}
+_fetching = threading.Lock()
+
+# Kokoro's numbers for sounds (its config.json)
+SOUNDS = {
+    ";": 1, ":": 2, ",": 3, ".": 4, "!": 5, "?": 6, "—": 9, "…": 10, '"': 11, "(": 12, ")": 13, "“": 14, "”":
+    15, " ": 16, "\u0303": 17, "ʣ": 18, "ʥ": 19, "ʦ": 20, "ʨ": 21, "ᵝ": 22, "ꭧ": 23, "A": 24, "I": 25, "O": 31,
+    "Q": 33, "S": 35, "T": 36, "W": 39, "Y": 41, "ᵊ": 42, "a": 43, "b": 44, "c": 45, "d": 46, "e": 47, "f": 48,
+    "h": 50, "i": 51, "j": 52, "k": 53, "l": 54, "m": 55, "n": 56, "o": 57, "p": 58, "q": 59, "r": 60, "s": 61,
+    "t": 62, "u": 63, "v": 64, "w": 65, "x": 66, "y": 67, "z": 68, "ɑ": 69, "ɐ": 70, "ɒ": 71, "æ": 72, "β": 75,
+    "ɔ": 76, "ɕ": 77, "ç": 78, "ɖ": 80, "ð": 81, "ʤ": 82, "ə": 83, "ɚ": 85, "ɛ": 86, "ɜ": 87, "ɟ": 90, "ɡ": 92,
+    "ɥ": 99, "ɨ": 101, "ɪ": 102, "ʝ": 103, "ɯ": 110, "ɰ": 111, "ŋ": 112, "ɳ": 113, "ɲ": 114, "ɴ": 115, "ø": 116,
+    "ɸ": 118, "θ": 119, "œ": 120, "ɹ": 123, "ɾ": 125, "ɻ": 126, "ʁ": 128, "ɽ": 129, "ʂ": 130, "ʃ": 131, "ʈ":
+    132, "ʧ": 133, "ʊ": 135, "ʋ": 136, "ʌ": 138, "ɣ": 139, "ɤ": 140, "χ": 142, "ʎ": 143, "ʒ": 147, "ʔ": 148,
+    "ˈ": 156, "ˌ": 157, "ː": 158, "ʰ": 162, "ʲ": 164, "↓": 169, "→": 171, "↗": 172, "↘": 173, "ᵻ": 177,
+}
+
+
+# ---- the files -----------------------------------------------------------------------
+
+
+def folder():
+    return config.HOME / "voice"
+
+
+def available() -> bool:
+    """Are the Python packages there? (misaki would try to pip install a missing language model by itself.)"""
+    return all(importlib.util.find_spec(m) for m in ("onnxruntime", "misaki", "num2words", "en_core_web_sm"))
+
+
+def downloaded() -> bool:
+    return all((folder() / name).is_file() for name in FILES)
+
+
+def download(progress=lambda percent: None) -> None:
+    """Get what's missing, once. Raises OSError if it can't."""
+    with _fetching:
+        missing = {n: f for n, f in FILES.items() if not (folder() / n).is_file()}
+        total, done, told = sum(size for _, size, _ in missing.values()), 0, -1
+        folder().mkdir(parents=True, exist_ok=True)
+        if missing and shutil.disk_usage(folder()).free < total + SPARE:
+            raise OSError("not enough free disk space for the natural voice")
+        for name, (url, _, sha) in missing.items():
+            part, seen = folder() / (name + ".part"), hashlib.sha256()
+            try:
+                with urlopen(url, timeout=30) as resp, part.open("wb") as out:
+                    while block := resp.read(1 << 18):
+                        out.write(block)
+                        seen.update(block)
+                        done += len(block)
+                        percent = min(99, done * 100 // total)
+                        if percent != told:
+                            told = percent
+                            progress(percent)
+                if seen.hexdigest() != sha:
+                    raise OSError(f"{name} didn't arrive in one piece")
+                part.replace(folder() / name)
+            finally:
+                part.unlink(missing_ok=True)
+
+
+# ---- text to sounds --------------------------------------------------------------------
+
+
+def _clock(m: re.Match) -> str:
+    hour, minute = m[1], m[2]
+    return hour if minute == "00" else f"{hour} oh {minute[1]}" if minute[0] == "0" else f"{hour} {minute}"
+
+
+def readable(text: str) -> str:
+    """Times and file names the way people say them: "5 30", "notes dot md"."""
+    text = re.sub(r"\b(\d{1,2}):([0-5]\d)\b", _clock, text)
+    return re.sub(r"(?<=\w{2})\.(?=[A-Za-z]\w)", " dot ", text)
+
+
+def parts(sentence: str) -> list[str]:
+    """A long sentence split at its first good comma, so the start is ready sooner."""
+    comma = re.search(r"(?<=.{24}[,;:]) ", sentence) if len(sentence) > 80 else None
+    return [sentence[:comma.start()], sentence[comma.end():]] if comma else [sentence]
+
+
+class Speller:
+    """How an unknown word probably sounds: a one-layer BART, run with numpy."""
+
+    LETTERS = "____AIOWYbdfhijklmnpstuvwz'-.BCDEFGHJKLMNPQRSTUVXZacegoqrxy"
+    SOUNDS = "____AIOWYbdfhijklmnpstuvwzæðŋɑɔəɛɜɡɪɹɾʃʊʌʒʔʤʧˈˌθᵊᵻ"  # the first four are start, end and such
+    LONGEST = 60
+
+    def __init__(self, data: bytes):
+        import numpy as np
+
+        self.np, self.known = np, {}
+        size = struct.unpack("<Q", data[:8])[0]
+        head = json.loads(data[8:8 + size])
+        self.w = {name.removeprefix("model."): np.frombuffer(
+                      data, "<f4", math.prod(at["shape"]), 8 + size + at["data_offsets"][0]).reshape(at["shape"])
+                  for name, at in head.items() if name != "__metadata__"}
+        self.gelu = np.vectorize(lambda x: x * 0.5 * (1 + math.erf(x / math.sqrt(2))))
+
+    def __call__(self, word: str) -> str:
+        if word not in self.known:
+            plain = unicodedata.normalize("NFKD", word)
+            letters = [self.LETTERS.index(c, 4) for c in plain if c in self.LETTERS[4:]][:self.LONGEST]
+            self.known[word] = self._spell(letters) if letters else ""
+        return self.known[word]
+
+    def _spell(self, letters: list[int]) -> str:
+        read = self._layer("encoder", [1, *letters, 2])
+        out = [1]
+        while len(out) < self.LONGEST:
+            last = self._layer("decoder", out, read)[-1]
+            sound = int((self.w["shared.weight"] @ last + self.w["final_logits_bias"][0]).argmax())
+            if sound == 2:
+                break
+            out.append(sound)
+        return "".join(self.SOUNDS[s] for s in out if s > 3).replace("ɾ", "T").replace("ʔ", "t")
+
+    def _layer(self, side: str, ids: list[int], read=None):
+        k = side + ".layers.0."
+        x = self.w["shared.weight"][ids] + self.w[side + ".embed_positions.weight"][2:2 + len(ids)]
+        x = self._norm(side + ".layernorm_embedding", x)
+        x = self._norm(k + "self_attn_layer_norm", x + self._attend(k + "self_attn", x, x, read is not None))
+        if read is not None:
+            x = self._norm(k + "encoder_attn_layer_norm", x + self._attend(k + "encoder_attn", x, read))
+        return self._norm(k + "final_layer_norm", x + self._line(k + "fc2", self.gelu(self._line(k + "fc1", x))))
+
+    def _line(self, k, x):
+        return x @ self.w[k + ".weight"].T + self.w[k + ".bias"]
+
+    def _norm(self, k, x):
+        x = (x - x.mean(-1, keepdims=True)) / self.np.sqrt(x.var(-1, keepdims=True) + 1e-5)
+        return x * self.w[k + ".weight"] + self.w[k + ".bias"]
+
+    def _attend(self, k, x, y, only_before=False):
+        np = self.np
+        a = self._line(k + ".q_proj", x) @ self._line(k + ".k_proj", y).T / math.sqrt(x.shape[-1])
+        if only_before:
+            a = a + np.triu(np.full(a.shape, -1e9), 1)
+        a = np.exp(a - a.max(-1, keepdims=True))
+        return self._line(k + ".out_proj", a / a.sum(-1, keepdims=True) @ self._line(k + ".v_proj", y))
+
+
+# ---- the engine (see voice.py for what an engine does) -----------------------------------
+
+
+class Natural:
+    label = "Kokoro"
+
+    def __init__(self, name: str):
+        import numpy as np
+        import onnxruntime
+        import sounddevice
+        from misaki import en
+
+        self.np, self.sd = np, sounddevice
+        spell = Speller((folder() / "words.safetensors").read_bytes())
+        self.words = en.G2P(trf=False, british=name.startswith("b"), unk="",
+                            fallback=lambda token: (spell(token.text) or None, 2))
+        options = onnxruntime.SessionOptions()
+        options.intra_op_num_threads = 4  # as fast as it needs to be, without taking over the PC
+        self.model = onnxruntime.InferenceSession(str(folder() / "kokoro.onnx"), options,
+                                                  providers=["CPUExecutionProvider"])
+        with np.load(folder() / "voices.npz") as styles:
+            self.style = styles[name]
+        self.voices = [name]
+        self.lock = threading.Lock()  # stop() comes from another thread
+
+    def make(self, text: str, rate: int):
+        """The sound of one sentence, or None if there's nothing in it Kokoro can say."""
+        np = self.np
+        sounds = [SOUNDS[c] for c in self.words(readable(text))[0] if c in SOUNDS]
+        pieces = [sounds[i:i + 500] for i in range(0, len(sounds), 500)]  # shortcut: may cut a word, only in 500+ sounds
+        speed = max(0.5, min(2.0, 1.08 ** (rate - 1)))
+        out = [self.model.run(None, {"tokens": np.array([[0, *p, 0]]), "style": self.style[len(p) - 1],
+                                     "speed": np.array([speed], "f4")})[0].ravel()
+               for p in pieces if any(s > 16 for s in p)]  # more than punctuation
+        if not out:
+            return None
+        audio = np.concatenate(out)
+        return audio[max(0, int((abs(audio) > 0.01).argmax()) - RATE // 20):]  # skip the silence it starts with
+
+    def say(self, text: str, rate: int, volume: int, going) -> None:
+        """Makes the sentence while the one before still plays, then starts it and returns."""
+        for part in parts(text):
+            audio = self.make(part, rate) if going() else None
+            while going() and self.playing():
+                time.sleep(0.02)
+            with self.lock:
+                if audio is not None and going():
+                    self.sd.play(audio * (volume / 100), RATE)
+
+    def playing(self) -> bool:
+        try:
+            return self.sd.get_stream().active
+        except RuntimeError:  # nothing was ever played
+            return False
+        except self.sd.PortAudioError:  # just closed
+            return False
+
+    def cut(self) -> None:
+        with self.lock:
+            self.sd.stop()
