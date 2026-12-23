@@ -188,6 +188,7 @@ class Overlay:
         self.related: list[list[tuple[str, str, str]]] = []  # recall results per request, read by the HUD
         self.runner = tasks.Runner(lambda text: self.assistant.handle(text), lambda t: self._post("task_done", t))
         self.confirm_lock = threading.Lock()  # Allow/Deny prompts from different tasks take turns
+        self.dictating = False  # you're talking to another app: Toby neither speaks nor listens for its name
         self.dictation_opened = False  # the bar came up only to show that Toby is listening
         self.talk_source = ""  # "hold" (hotkey held), "click" (mic button) or "wake" ("Hey Jarvis")
         self.wake: wake.Listener | None = None
@@ -1096,7 +1097,7 @@ class Overlay:
             if not turn.ready():
                 turn.fetch()
             listener = wake.Listener(lambda: self._post("wake"),
-                                     deaf=lambda: self.recorder.recording or bool(self.voice and self.voice.talking()))
+                                     deaf=lambda: self.recorder.recording or self.dictating or bool(self.voice and self.voice.talking()))
         except Exception:
             log.exception("couldn't listen for the wake phrase")
             self._post("wake_failed")
@@ -1729,9 +1730,11 @@ class Overlay:
 
     def _on_dictation(self, state: str, text: str) -> None:
         """How a dictation into another app is going. Never takes the keyboard."""
+        self.dictating = state == "listening"
+        if state == "pressed":
+            self.hush()
+            return
         if state == "listening":
-            if self.voice:
-                self.voice.stop()
             self.dictation_opened = not self.visible and not self.hud_open()
             if self.dictation_opened:
                 self.show(focus=False)
@@ -1754,7 +1757,7 @@ class Overlay:
 
     def speak(self, text: str, sorry: bool = False) -> None:
         """`sorry`: something went wrong, so say it gently."""
-        if self.recorder.recording:  # never talk over you; the text is on screen
+        if self.recorder.recording or self.dictating:  # never talk over you; the text is on screen
             return
         if self.voice and not self.muted and not shield.silent(self.cfg):
             quiet = late(self.cfg)

@@ -1,7 +1,7 @@
 """Dictate anywhere: hold Ctrl+Alt+D, talk, let go, and the words appear at your cursor.
 
 Off until you turn it on in /settings. The mic is open only while you hold the key. The sound goes to
-Groq Whisper, and nobody rewrites the words. Toby types them only into the window you were in when
+Groq Whisper, or stays on this PC if you chose that in /settings, and nobody rewrites the words. Toby types them only into the window you were in when
 you pressed the key, and never presses Enter.
 """
 
@@ -24,7 +24,8 @@ _thread_id = 0  # of the thread that owns the key; 0 = off
 
 def once(cfg: dict, tell, is_down, recorder: ears.Recorder | None = None) -> None:
     """One dictation, from key down to typed text. tell(state, text) shows how it's going:
-    "listening", "writing", "done" or "problem"."""
+    "pressed", "listening", "writing", "done" or "problem"."""
+    tell("pressed", "")  # Toby stops talking right away, like with the talk key
     heard = ""
     recorder = recorder or ears.Recorder()
     try:

@@ -6,6 +6,7 @@ from test_overlay import ov, texts  # noqa: F401  (ov: a fixture)
 from toby import config, dictate, ears, tools, winapi
 
 DOC = winapi.Window(7, "Letter - Word", "WINWORD.EXE")
+TRANSCRIBE = ears.transcribe
 
 
 class Mic:
@@ -47,7 +48,7 @@ def desk(monkeypatch):
 def test_your_words_are_typed_where_you_were_without_enter(cfg, desk):
     mic = desk.talk(cfg)
     assert desk.typed == [(DOC, "Dear Sam, see you at 6.", ())]
-    assert mic.log == ["on", "off"] and [s for s, _ in desk.told] == ["listening", "writing", "done"]
+    assert mic.log == ["on", "off"] and [s for s, _ in desk.told] == ["pressed", "listening", "writing", "done"]
 
 
 def test_moving_to_another_window_shows_the_words_instead(cfg, desk, monkeypatch):
@@ -74,6 +75,42 @@ def test_silence_and_a_missing_microphone_are_explained(cfg, desk):
     assert desk.told[-1] == ("problem", "I didn't catch that.")
     assert desk.talk(cfg, Mic(broken=True)).log == ["off"]
     assert desk.told[-1] == ("problem", "I can't use a microphone.") and desk.typed == []
+
+
+def test_it_follows_the_offline_setting(cfg, desk, monkeypatch):
+    monkeypatch.setattr(ears, "transcribe", TRANSCRIBE)  # the real one, with a fake model and no way to Groq
+    monkeypatch.setattr(ears, "_offline", lambda wav: "said on this PC")
+    monkeypatch.setattr(config, "api_key", lambda cfg: pytest.fail("it went to Groq"))
+    mic = Mic()
+    mic.stop = lambda: ears.to_wav(bytes(2 * ears.RATE))
+    keys = iter([True, False])
+    dictate.once({**cfg, "stt_offline": True}, lambda *a: None, lambda: next(keys, False), mic)
+    assert [text for _, text, _ in desk.typed] == ["said on this PC"]
+
+
+def test_toby_is_quiet_and_deaf_to_its_name_meanwhile(ov):  # noqa: F811
+    class Talking:
+        said, stopped = [], 0
+
+        def talking(self):
+            return not self.stopped
+
+        def stop(self):
+            self.stopped += 1
+
+        def say(self, text, **kw):
+            self.said.append(text)
+
+    ov.voice, ov.muted = Talking(), False
+    speak = type(ov).speak  # the fixture replaces ov.speak
+    ov._on_dictation("pressed", "")
+    assert ov.voice.stopped == 1 and not ov.dictating
+    ov._on_dictation("listening", "")
+    speak(ov, "your timer is up")
+    assert ov.dictating and ov.voice.said == []
+    ov._on_dictation("writing", "")
+    speak(ov, "your timer is up")
+    assert not ov.dictating and ov.voice.said == ["your timer is up"]
 
 
 def test_the_switch_and_what_the_bar_shows(ov, monkeypatch):  # noqa: F811
