@@ -110,6 +110,14 @@ def gmail_read(id: str) -> str:
             + "\n" + _body(payload))
 
 
+def message(id: str) -> dict:
+    """One mail in pieces, for Toby's own checks. "when" is when Gmail got it."""
+    m = google.api("gmail", "GET", f"{API}messages/{quote(id, safe='')}", {"format": "full"})
+    h = _headers(m)
+    return {"from": h.get("from", ""), "to": h.get("to", ""), "subject": h.get("subject", ""),
+            "labels": m.get("labelIds", []), "when": int(m["internalDate"]) / 1000, "text": _body(m.get("payload", {}))}
+
+
 def _addresses(*fields: str) -> list[str]:
     return [address for _, address in getaddresses([f for f in fields if f])]
 

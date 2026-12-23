@@ -10,16 +10,18 @@ import logging
 import threading
 import time
 
-from . import meetings
+from . import meetings, promises, reminders
 
 log = logging.getLogger("toby.ahead")
 
 # setting: (look, seconds between looks, its name in /settings, what it does)
-HELPERS = {"meeting_prep": (meetings.look, 60, "Meeting prep", "a silent card before each calendar meeting")}
+HELPERS = {"meeting_prep": (meetings.look, 60, "Meeting prep", "a silent card before each calendar meeting"),
+           "promises": (promises.look, 60, "Promises", "checks mail you send; likely promises go to Groq")}
 
 
 def tick(cfg: dict, due: dict[str, float]) -> None:
-    """Run every helper that is on and due. due: when each may look next."""
+    """Say reminders that are due, then run every helper that is on and due. due: when each may look next."""
+    reminders.tick()
     for key, (look, every, _, _) in HELPERS.items():
         if not cfg.get(key) or time.time() < due.get(key, 0):
             continue
@@ -35,7 +37,10 @@ def start(cfg: dict) -> None:
     def loop():
         due: dict[str, float] = {}
         while True:
-            tick(cfg, due)
+            try:
+                tick(cfg, due)
+            except Exception:
+                log.exception("looking ahead failed")
             time.sleep(5)
 
     threading.Thread(target=loop, daemon=True, name="toby-ahead").start()

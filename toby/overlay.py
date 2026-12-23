@@ -1165,8 +1165,12 @@ class Overlay:
         else:
             row = tk.Frame(self.feed, bg=BG)
             row.pack(fill="x", anchor="w", padx=(self._s(22), 0), pady=(self._s(2), self._s(4)))
-            for label, never in (("Not now", False), ("Never", True)):
-                Chip(row, label, lambda n=never: self._answer_nudge(message, n), bg=BG, fill=SURFACE,
+            answers = [("Not now", lambda: self._answer_nudge(message, False)),
+                       ("Never", lambda: self._answer_nudge(message, True))]
+            if message.button:
+                answers.insert(0, (message.button[0], lambda: self._accept_nudge(message)))
+            for label, press in answers:
+                Chip(row, label, press, bg=BG, fill=SURFACE,
                      hover=SURFACE_HOVER, fg=DIM, font=(FONT, 10), height=self._s(26),
                      padx=self._s(12)).pack(side="left", padx=(0, self._s(8)))
             self.nudge_row = row
@@ -1182,11 +1186,22 @@ class Overlay:
 
     def _answer_nudge(self, message: buddy.Message, never: bool) -> None:
         buddy.answer(message, never)
+        self._close_nudge("Okay, never again. You can change that in /settings." if never else "Okay, not today.")
+
+    def _accept_nudge(self, message: buddy.Message) -> None:
+        try:
+            said = buddy.accept(message)
+        except OSError:
+            log.exception("couldn't do what was offered")
+            said = "That didn't work. Run  toby logs  to see why."
+        if said:
+            self._close_nudge(said)
+
+    def _close_nudge(self, said: str) -> None:
         if self.nudge_row and self.nudge_row.winfo_exists():
             for child in self.nudge_row.winfo_children():
                 child.destroy()
-            tk.Label(self.nudge_row, text="Okay, never again. You can change that in /settings." if never else
-                     "Okay, not today.", fg=DIM, bg=BG, font=(FONT, 10, "italic")).pack(side="left")
+            tk.Label(self.nudge_row, text=said, fg=DIM, bg=BG, font=(FONT, 10, "italic")).pack(side="left")
         self.activity += 1
         self._schedule_collapse()
 

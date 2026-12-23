@@ -1,12 +1,12 @@
-"""The opt-in helpers: meeting prep. Calendar, Gmail and files are fakes."""
+"""The opt-in helpers: meeting prep, promises. Calendar, Gmail, the AI and files are fakes."""
 
 import datetime as dt
 from types import SimpleNamespace
 
 import pytest
-from test_overlay import ov, texts  # noqa: F401  (ov: a fixture)
+from test_overlay import hud_ov, ov, texts  # noqa: F401  (ov, hud_ov: fixtures)
 
-from toby import ahead, buddy, config, knowledge, meetings, tools
+from toby import ahead, brain, buddy, config, knowledge, meetings, promises, reminders, tools
 from toby.connectors import calendar, gmail
 
 
@@ -140,3 +140,115 @@ def test_it_is_offered_after_a_calendar_question(ov, monkeypatch):  # noqa: F811
     ov.cfg["meeting_prep"] = 1
     ov._offer_tip(task)
     assert tips == ["meeting_prep"]
+
+
+# ---- promises and reminders ----------------------------------------------------------
+
+@pytest.fixture
+def outbox(cfg, monkeypatch, connected):
+    """Mails you sent, by id, and what the AI finds in them; .asked records what went to the AI."""
+    box = SimpleNamespace(mails={}, finds="[]", asked=[], queries=[])
+
+    def look(query, limit=1):
+        box.queries.append(query)
+        return [{"id": i} for i in reversed(box.mails)]  # newest first, like Gmail
+
+    def aside(self, system, data, max_tokens):
+        box.asked.append(data)
+        return SimpleNamespace(message=SimpleNamespace(content=box.finds))
+
+    monkeypatch.setattr(gmail, "look", look)
+    monkeypatch.setattr(gmail, "message", lambda id: {"to": "Sam <sam@x.com>", "when": 1_800_000_000.0,
+                                                      "text": box.mails[id]})
+    monkeypatch.setattr(brain.Brain, "aside", aside)
+    monkeypatch.setattr(promises, "_next_mail", 0.0)
+    cfg["promises"] = buddy.time.time()
+    return box
+
+
+def test_a_promise_is_offered_once_and_becomes_a_reminder(cfg, shown, outbox, monkeypatch):
+    outbox.mails = {"a": "Hi Sam,\nI'll send the report by Friday.\nOn Mon, Sam wrote:\nI'll sue you", "b": "Thanks!"}
+    outbox.finds = 'Sure: [{"what": "send the report", "due": ""}, {"what": 3}, "x"]'
+    promises.look(cfg)
+    assert [d["text"] for d in outbox.asked] == ["Hi Sam,\nI'll send the report by Friday."]  # no quote, no "Thanks!"
+    assert outbox.queries[0].startswith("in:sent -to:me after:")
+    [offer] = shown
+    assert offer.text.startswith("You promised Sam: send the report. Shall I remind you ") and not offer.asked
+    assert buddy.accept(offer).startswith("Okay, I'll remind you") and buddy.accept(offer) == ""
+    monkeypatch.setattr(promises, "_next_mail", 0.0)
+    promises.look(cfg)
+    assert len(shown) == 1 and len(outbox.asked) == 1
+
+    ahead.tick({}, {})
+    assert len(shown) == 1  # not due yet
+    [saved] = reminders._load()
+    reminders._save([{**saved, "at": 1.0}])
+    ahead.tick({}, {})  # said even with every helper off, and only once
+    ahead.tick({}, {})
+    assert [m.text for m in shown[1:]] == ["Reminder: send the report (you promised Sam)"] and shown[1].asked
+
+
+def test_a_reminder_can_be_undone(shown):
+    reminders.add(dt.datetime.now() + dt.timedelta(days=2), "send it")
+    assert reminders._load() and buddy.undo()[1] and reminders._load() == []
+
+
+def test_offers_wait_for_a_good_moment_and_never_stops_reading_mail(cfg, shown, outbox, monkeypatch):
+    busy = [True]
+    monkeypatch.setattr(buddy, "is_busy", lambda: busy[0])
+    outbox.mails, outbox.finds = {"a": "I will do it"}, '[{"what": "do it", "due": ""}]'
+    promises.look(cfg)
+    assert shown == []
+    busy[0] = False
+    promises.look(cfg)
+    assert len(shown) == 1
+    buddy.answer(shown[0], never=True)
+    outbox.mails["b"] = "I will do that too"
+    monkeypatch.setattr(promises, "_next_mail", 0.0)
+    promises.look(cfg)
+    assert len(outbox.asked) == 1 and len(shown) == 1
+
+
+def test_no_mail_is_read_without_permission_or_tokens(cfg, shown, outbox, monkeypatch):
+    outbox.mails = {"a": "I will do it"}
+    tools.set_permission("gmail_read", "ask", cfg)
+    promises.look(cfg)
+    assert outbox.queries == []
+    tools.set_permission("gmail_read", "auto", cfg)
+    monkeypatch.setattr(promises, "_next_mail", 0.0)
+    cfg["daily_token_budget"] = 0
+    promises.look(cfg)
+    assert outbox.asked == []
+
+
+def test_a_mail_is_tried_again_when_the_ai_fails(cfg, shown, outbox, monkeypatch):
+    def down(*a, **k):
+        raise brain.BrainError("busy")
+
+    works = brain.Brain.aside
+    monkeypatch.setattr(brain.Brain, "aside", down)
+    outbox.mails, outbox.finds = {"a": "I will do it"}, '[{"what": "do it"}]'
+    with pytest.raises(brain.BrainError):
+        promises.look(cfg)
+    monkeypatch.setattr(brain.Brain, "aside", works)
+    monkeypatch.setattr(promises, "_next_mail", 0.0)
+    promises.look(cfg)
+    assert len(shown) == 1
+
+
+@pytest.mark.parametrize("due, at", [
+    ("", "2026-12-24T09:00"), ("someday", "2026-12-24T09:00"), ("2026-12-25", "2026-12-25T09:00"),
+    ("2026-12-23", "2026-12-23T15:00"), ("2026-12-22", None), ("2026-12-23T17:00", "2026-12-23T16:00"),
+    ("2026-12-23T14:30", None)])
+def test_when_to_remind(due, at):
+    now = dt.datetime(2026, 12, 23, 14)
+    assert promises.remind_at(due, now) == (dt.datetime.fromisoformat(at) if at else None)
+
+
+def test_the_yes_button_in_the_bar_and_the_control_room(hud_ov):  # noqa: F811
+    buddy.start(hud_ov._on_buddy, hud_ov.cfg)
+    buddy.notify("Remind you?", "promise", button=("Remind me", lambda: "Okay, I will."))
+    assert len(hud_ov.nudge_row.winfo_children()) == 3
+    assert [label for label, _ in hud_ov.hud.strip()[1]] == ["REMIND ME", "NOT NOW", "NEVER"]
+    hud_ov.hud._strip_click("REMIND ME")
+    assert not buddy.current() and "Okay, I will." in texts(hud_ov)

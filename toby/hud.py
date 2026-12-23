@@ -1017,8 +1017,9 @@ class Hud:
             return "Shield on: you're sharing your screen", [("SHOW ANYWAY", shield.show_anyway)]
         nudge = buddy.current() if self.ov else None
         if nudge:
-            return nudge.text, [("NOT NOW", lambda: self.ov._answer_nudge(nudge, False)),
-                                ("NEVER", lambda: self.ov._answer_nudge(nudge, True))]
+            yes = [(nudge.button[0].upper(), lambda: self.ov._accept_nudge(nudge))] if nudge.button else []
+            return nudge.text, yes + [("NOT NOW", lambda: self.ov._answer_nudge(nudge, False)),
+                                      ("NEVER", lambda: self.ov._answer_nudge(nudge, True))]
         change = buddy.just_changed() if self.ov else None
         if change:
             action_id, what = change
