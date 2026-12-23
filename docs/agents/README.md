@@ -59,7 +59,7 @@ phase, with the owner (anxmeshhh) in charge of what gets merged.
 | branch | a copy on a separate table | `phase-6b/desktop` |
 | commit | a photo with a note | one per checkpoint, e.g. "Closes #9" |
 | pull request (PR) | "can I add this to the castle?" | one per phase (#30, #31, #32) |
-| issue | a sticky note with one job | #2 … #71 |
+| issue | a sticky note with one job | #2 … #100 |
 | milestone | a chapter in a storybook | "Phase 6b: desktop agent + tool registry v2" |
 | label | a coloured sticker | `area:desktop`, `area:connectors` |
 | GitHub Actions | a robot that runs the tests on every PR | ✅ or ❌; stops after 15 minutes |
@@ -86,8 +86,17 @@ So far, and what's next:
 | #73 | gamma | B5 part 2: phone handoff, promises, meeting prep | 9 |
 | #69 | beta | B5 part 1: Claude Code, coding agents, automations, focus | 10 |
 
-Small README updates by alpha come in between. **Next:** 6e WhatsApp by contact (#35), then
-6d watch and steer (#16 to #18), then Phase 7 platforms. The orchestrator hands these out.
+Small README updates by alpha come in between.
+
+What's next (the orchestrator hands these out):
+
+| Agent | Phase | When |
+|---|---|---|
+| beta | V Toby's voice (#75 to #83) | now |
+| gamma | H handy helpers (#94 to #100) | now, next to V |
+| alpha (laylatechie) | C Toby starts the chat (#84 to #93), README updates | after the new voice engine (#76) |
+
+After that: 6e WhatsApp by contact (#35), 6d watch and steer (#16 to #18), Phase 7 platforms.
 
 ## GitHub badges
 
