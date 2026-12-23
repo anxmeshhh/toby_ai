@@ -496,3 +496,26 @@ def test_another_page_after_your_turn_is_looked_at_again(toby, desk, login, monk
     monkeypatch.setattr(driving, "your_turn", lambda why, done: desk.titles.update({NOTES: "Inbox - Mail"}))
     assert "isn't open there any more, so I typed nothing" in toby.run_tool("type_into", {"window": "notepad", "text": "hi"})
     assert not desk.got[NOTES]
+
+
+def test_the_bar_and_hud_say_that_you_are_driving(hud_ov, quiet_bar):  # noqa: F811
+    job = Handed()
+    hud_ov._show_driving()
+    assert labels(hud_ov.drive_row) == ["●  You're driving", "it asks for your password"]
+    assert sum(isinstance(w, overlay.Chip) for w in hud_ov.drive_row.winfo_children()) == 2  # GO ON and STOP
+    text, buttons = hud_ov.hud.strip()
+    assert text == "You're driving: it asks for your password" and [b for b, _ in buttons] == ["GO ON", "STOP"]
+    hud_ov.hud._strip_click("GO ON")
+    job.thread.join(5)
+    assert job.said == ["went on"]
+
+
+def test_the_sign_changes_while_you_use_the_mouse(ov, quiet_bar):  # noqa: F811
+    with driving.hands("typing into Notepad") as drive:
+        ov._show_driving()
+        drive.yours = "I'll go on when you stop"
+        ov._show_driving()
+        assert labels(ov.drive_row) == ["●  You're driving", "I'll go on when you stop"]
+        drive.yours = ""
+        ov._show_driving()
+        assert labels(ov.drive_row) == ["●  Toby is driving", "typing into Notepad"]

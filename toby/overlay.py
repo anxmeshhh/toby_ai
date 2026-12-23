@@ -190,7 +190,7 @@ class Overlay:
         self.related: list[list[tuple[str, str, str]]] = []  # recall results per request, read by the HUD
         self.runner = tasks.Runner(lambda text: self.assistant.handle(text), lambda t: self._post("task_done", t))
         self.confirm_lock = threading.Lock()  # Allow/Deny prompts from different tasks take turns
-        self.driving: driving.Drive | None = None  # the job shown in the "Toby is driving" row
+        self.driving: tuple | None = None  # what the "Toby is driving" row shows: (the job, why it's your turn)
         self.driving_opened = False  # the bar came up only for that
         self.dictating = False  # you're talking to another app: Toby neither speaks nor listens for its name
         self.dictation_opened = False  # the bar came up only to show that Toby is listening
@@ -507,19 +507,25 @@ class Overlay:
     def _show_driving(self) -> None:
         """Who has your keyboard, with a STOP button. The bar comes up for it, without taking the keyboard."""
         drive = driving.shown()
-        if drive is self.driving:
+        sign = (drive, drive.yours) if drive else None
+        if sign == self.driving:
             return
-        self.driving = drive
+        self.driving = sign
         for child in self.drive_row.winfo_children():
             child.destroy()
         if drive:
-            Chip(self.drive_row, "STOP  esc", driving.stop, bg=BG, fill="#2a1818", hover="#3a1f1f", fg=ERR,
-                 font=(FONT, 10), height=self._s(28), padx=self._s(14)).pack(side="right")
-            tk.Label(self.drive_row, text="●  Toby is driving", fg=ACCENT, bg=BG, font=(FONT_SEMIBOLD, 10)).pack(side="left")
-            tk.Label(self.drive_row, text=drive.what, fg=DIM, bg=BG, font=(FONT, 10), anchor="w").pack(
+            chip = {"bg": BG, "font": (FONT, 10), "height": self._s(28), "padx": self._s(14)}
+            Chip(self.drive_row, "STOP" if drive.handed else "STOP  esc", driving.stop, fill="#2a1818", hover="#3a1f1f",
+                 fg=ERR, **chip).pack(side="right")
+            if drive.handed:
+                Chip(self.drive_row, "GO ON", driving.go_on, fill="#15261c", hover="#1c3426", fg=OK, **chip).pack(
+                    side="right", padx=(0, self._s(8)))
+            tk.Label(self.drive_row, text="●  You're driving" if drive.yours else "●  Toby is driving",
+                     fg=WARN if drive.yours else ACCENT, bg=BG, font=(FONT_SEMIBOLD, 10)).pack(side="left")
+            tk.Label(self.drive_row, text=drive.yours or drive.what, fg=DIM, bg=BG, font=(FONT, 10), anchor="w").pack(
                 side="left", padx=(self._s(8), 0))
             self.drive_row.pack(fill="x", padx=self._s(PAD), pady=(self._s(12), 0), after=self.header)
-            if not self.visible and not (self.hud_open() and self.hud.mini):  # the app covers a full-screen HUD
+            if not self.visible and not self.driving_opened and not (self.hud_open() and self.hud.mini):  # the app covers a full-screen HUD
                 self.driving_opened = True
                 self._appear()
         else:

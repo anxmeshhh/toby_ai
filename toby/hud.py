@@ -1036,6 +1036,10 @@ class Hud:
         """What Toby offers right now without being asked: (text, [(button, action)])."""
         drive = driving.shown()
         if drive:
+            if drive.handed:
+                return f"You're driving: {drive.yours}", [("GO ON", driving.go_on), ("STOP", driving.stop)]
+            if drive.yours:
+                return f"You're driving: {drive.yours}", [("STOP", driving.stop)]
             return f"Toby is driving: {drive.what} (Esc stops it)", [("STOP", driving.stop)]
         if shield.on(self.cfg):
             return "Shield on: you're sharing your screen", [("SHOW ANYWAY", shield.show_anyway)]
