@@ -578,6 +578,7 @@ def _borrowed_clipboard():
             yield
         finally:
             winapi.put_clipboard(saved)
+            clips.skip()
 
 
 def copy_selection(win: winapi.Window) -> str:
@@ -957,6 +958,7 @@ def clipboard(action: str, text: str = "") -> str:
             if winapi.get_clipboard().replace("\r\n", "\n") != text.replace("\r\n", "\n"):
                 raise ToolError("you copied something else since, so I left it alone")
             winapi.set_clipboard(before)
+            clips.skip()
 
         if before:  # an image or files can't be put back
             buddy.can_undo(back)
@@ -1305,4 +1307,4 @@ from . import coding, connectors  # noqa: E402, F401  (last: they use the names 
 
 TOOLS.update(connectors.tools())
 
-from . import automations, focus, pc_settings, plans, tidy, watching, web  # noqa: E402, F401  (each adds its own tool)
+from . import automations, clips, focus, pc_settings, plans, tidy, watching, web  # noqa: E402, F401  (each adds its own tool)

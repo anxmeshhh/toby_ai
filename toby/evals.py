@@ -48,11 +48,13 @@ CASES: list[tuple[str, dict, str]] = [
     ("what's the latest stable version of Python? look it up", {"web_answer": {"question": "python"}}, "9.9"),
     ("clean up my downloads folder", {"tidy_folder": {}}, ""),
     ("switch to dark mode", {"pc_setting": {"setting": "dark_mode", "change": "on"}}, ""),
+    ("find the address I copied this morning", {"clips": {"action": "find"}}, "baker"),
     ("what's 15% of 240?", {}, "36"),
     ("who made you and what can you do, in one sentence?", {}, ""),
 ]
 
 FAKE_RESULTS = {
+    "clips": "4. Mon 21 Dec 09:12, in WhatsApp: 12 Baker Street, London",
     "web_answer": "The latest stable version is 9.9.\n\nSources (already on the user's screen):\n"
                   "- Download Python | https://www.python.org/downloads/",
     "read_window": "Window: PS C:\\work\nModuleNotFoundError: No module named 'requests'",

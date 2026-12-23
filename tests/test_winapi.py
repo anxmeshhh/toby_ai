@@ -336,3 +336,21 @@ def test_a_layout_goes_out_and_back(monkeypatch, shown, state, rect):
     winapi.arrange(7, state, rect)
     r = put[0].rcNormalPosition
     assert put[0].showCmd == winapi.STATES[state] and [r.left, r.top, r.right, r.bottom] == rect
+
+
+def test_text_marked_private_is_not_read(clip, monkeypatch):
+    fake = clip()
+    formats = {"CanIncludeInClipboardHistory": 1001, "ExcludeClipboardContentFromMonitorProcessing": 1002,
+               "Clipboard Viewer Ignore": 1003}
+    fake.RegisterClipboardFormatW = formats.__getitem__
+    fake.IsClipboardFormatAvailable = lambda kind: kind in fake.kinds
+    fake.GetClipboardOwner = lambda: None
+    fake.GetWindowThreadProcessId = lambda hwnd, pid: 0
+    text = (winapi.CF_UNICODETEXT, "hi\0".encode("utf-16-le"))
+    winapi.put_clipboard([text])
+    assert winapi.copied() == ("hi", "", False)
+    winapi.put_clipboard([text, (1001, b"\1\0\0\0")])
+    assert winapi.copied() == ("hi", "", False)
+    for mark in ((1001, b"\0\0\0\0"), (1002, b"x"), (1003, b"x")):
+        winapi.put_clipboard([text, mark])
+        assert winapi.copied() == ("", "", True) and not fake.is_open

@@ -40,6 +40,7 @@ from . import (
     automations,
     buddy,
     bug,
+    clips,
     config,
     dictate,
     ears,
@@ -771,6 +772,14 @@ class Overlay:
             value(r, "Chrome and Edge pages too, maybe also private ones" if pages else
                   "Chrome and Edge pages aren't kept", WARN if pages else FAINT)
 
+        r = row("Copied text")
+        keeping = cfg.get("clipboard_history")
+        button(r, "On" if keeping else "Off", self._toggle_clips, OK if keeping else DIM)
+        if keeping:
+            button(r, "Clear now", self._clear_clips)
+        value(r, "kept here for 7 days, encrypted; off wipes it" if keeping else
+              "remember what you copy, so you can ask for it later", FAINT)
+
         r = row("Screen shield")
         shielded = self.cfg.get("screen_shield", True)
         button(r, "On" if shielded else "Off", self._toggle_shield)
@@ -940,6 +949,14 @@ class Overlay:
         if tag != self.cfg.get("handoff_tag"):
             self.cfg["handoff_tag"] = tag
             self._save_settings(redraw)
+
+    def _toggle_clips(self) -> None:
+        clips.turn(not self.cfg.get("clipboard_history"), self.cfg)
+        self._save_settings()
+
+    def _clear_clips(self) -> None:
+        clips.wipe()
+        self._line("Cleared. I've forgotten what you copied.", DIM, icon="◆", icon_color=ACCENT)
 
     def _toggle_dictation(self) -> None:
         self.cfg["dictation"] = not self.cfg.get("dictation")
@@ -1684,6 +1701,7 @@ class Overlay:
         inbox = self.inbox  # only the inbox: worker threads must never hold a window
         buddy.start(lambda message: inbox.put(("buddy", message)), self.cfg)
         automations.start(lambda rule: inbox.put(("automation", rule)))
+        clips.start(self.cfg)
         ahead.start(self.cfg, lambda text: inbox.put(("handoff", text)))
         threading.Thread(target=self._start_voice, daemon=True, name="toby-voice-init").start()
         threading.Thread(target=tools.app_index, daemon=True, name="toby-apps").start()

@@ -90,6 +90,9 @@ for _lib, _name, _result, _args in (
                                                 *[ctypes.c_int] * 4, wintypes.HWND, wintypes.HMENU,
                                                 wintypes.HINSTANCE, wintypes.LPVOID]),
     (user32, "DestroyWindow", wintypes.BOOL, [wintypes.HWND]),
+    (user32, "RegisterClipboardFormatW", wintypes.UINT, [wintypes.LPCWSTR]),
+    (user32, "IsClipboardFormatAvailable", wintypes.BOOL, [wintypes.UINT]),
+    (user32, "GetClipboardOwner", wintypes.HWND, []),
     (user32, "SystemParametersInfoW", wintypes.BOOL, [wintypes.UINT, wintypes.UINT, ctypes.c_void_p, wintypes.UINT]),
     (user32, "SendMessageTimeoutW", ctypes.c_ssize_t, [wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPCWSTR,
                                                        wintypes.UINT, wintypes.UINT, ctypes.c_void_p]),
@@ -359,21 +362,48 @@ def _open_clipboard(owner=None) -> None:
     raise TimeoutError("another app is using the clipboard")
 
 
+def _clipboard_data(kind: int) -> bytes:
+    """One format of what's copied, or b"". The clipboard must be open."""
+    handle = user32.GetClipboardData(kind)
+    address = kernel32.GlobalLock(handle) if handle else None
+    if not address:
+        return b""
+    try:
+        return ctypes.string_at(address, kernel32.GlobalSize(handle))
+    finally:
+        kernel32.GlobalUnlock(handle)
+
+
 def get_clipboard() -> str:
     """The copied text, or "" when there is none (empty, or an image or files)."""
     _open_clipboard()
     try:
-        handle = user32.GetClipboardData(CF_UNICODETEXT)
-        address = kernel32.GlobalLock(handle) if handle else None
-        if not address:
-            return ""
-        try:
-            raw = ctypes.string_at(address, kernel32.GlobalSize(handle))
-        finally:
-            kernel32.GlobalUnlock(handle)
+        raw = _clipboard_data(CF_UNICODETEXT)
     finally:
         user32.CloseClipboard()
     return raw.decode("utf-16-le", "replace").split("\0")[0]
+
+
+def copied() -> tuple[str, str, bool]:
+    """(text, the program that copied it or "", whether it asked clipboard managers to leave it alone).
+    The text of something private is never read."""
+    _open_clipboard()
+    try:
+        may_keep = user32.RegisterClipboardFormatW("CanIncludeInClipboardHistory")
+        if (any(user32.IsClipboardFormatAvailable(user32.RegisterClipboardFormatW(mark)) for mark in
+                ("ExcludeClipboardContentFromMonitorProcessing", "Clipboard Viewer Ignore"))
+                or (user32.IsClipboardFormatAvailable(may_keep) and not any(_clipboard_data(may_keep)[:4]))):
+            return "", "", True
+        pid = wintypes.DWORD()
+        user32.GetWindowThreadProcessId(user32.GetClipboardOwner(), ctypes.byref(pid))
+        raw = _clipboard_data(CF_UNICODETEXT)
+    finally:
+        user32.CloseClipboard()
+    try:
+        owner = psutil.Process(pid.value).name() if pid.value else ""
+    except psutil.Error:
+        owner = ""
+    return raw.decode("utf-16-le", "replace").split("\0")[0], owner, False
 
 
 def set_clipboard(text: str) -> None:
