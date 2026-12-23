@@ -812,12 +812,12 @@ class Overlay:
         value(r, {"off": "Toby never starts a chat; \"let's chat\" still works", "sometimes": "Toby may start a chat "
                   "once a day, at a quiet moment", "chatty": "up to 3 chats a day, at quiet moments"}.get(level, ""), FAINT)
         if level != "off":
-            r = row("Quiet hours")
+            r = row("No chats")
             for key in ("quiet_from", "quiet_to"):
                 button(r, "–", lambda k=key: self._move_quiet(k, -30))
                 value(r, cfg.get(key, ""))
                 button(r, "+", lambda k=key: self._move_quiet(k, 30))
-                value(r, "to" if key == "quiet_from" else "no chats from Toby then", FAINT)
+                value(r, "to" if key == "quiet_from" else "Toby won't start one then", FAINT)
 
         r = row("Day wrap")
         at = cfg.get("day_wrap", "")

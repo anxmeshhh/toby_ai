@@ -226,7 +226,7 @@ def test_not_now_button_ends_it_and_settings(ov, desk, ai):  # noqa: F811
     buddy.start(ov._on_buddy, ov.cfg)
     ov._show_settings()
     ov._cycle_chat()
-    assert config.load()["chattiness"] == "sometimes" and "Quiet hours" in texts(ov)
+    assert config.load()["chattiness"] == "sometimes" and "No chats" in texts(ov)
     ov._move_quiet("quiet_from", 30)
     ov._move_quiet("quiet_to", -30)
     assert (ov.cfg["quiet_from"], ov.cfg["quiet_to"]) == ("21:30", "07:30")
