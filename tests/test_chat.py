@@ -64,7 +64,7 @@ def shown(cfg, desk):
 
 def job(cfg, desk, wait=10, working=False, took=120):
     """A job that took that long finishes, and `wait` seconds go by."""
-    chat.job_done(took)
+    chat.job_done(took, cfg)
     for _ in range(wait):
         desk.later(1)
         chat.tick(cfg, working)
@@ -570,3 +570,33 @@ def test_the_same_reason_twice_is_worth_less(cfg, desk, shown):
 def test_no_opener_mentions_leaving_or_missing_you():
     texts = [t for moment in ("back", "job") for _, _, ways in chat.reasons(moment, 1e6) for t in ways]
     assert not re.search(r"miss|lonely|don't go|stay|where were you|long time", " ".join(texts), re.I)
+
+
+def at(when):
+    return {"dateTime": when.astimezone().isoformat()}
+
+
+@pytest.mark.parametrize("ended, allowed, asks", [(5, True, True), (45, True, False), (-10, True, False), (5, False, False)])
+def test_a_meeting_that_just_ended_is_a_reason(cfg, desk, shown, monkeypatch, ended, allowed, asks):
+    end = NOON - dt.timedelta(minutes=ended)
+    event = {"summary": "Budget review", "start": at(end - dt.timedelta(hours=1)), "end": at(end)}
+    asked = []
+    monkeypatch.setattr("toby.connectors.calendar._events", lambda a, b: asked.append(1) or [event])
+    monkeypatch.setattr(chat.tools, "may_alone", lambda name, cfg: name == "calendar_agenda" and allowed)
+    monkeypatch.setattr(chat.threading, "Thread", lambda target, **k: SimpleNamespace(start=target))
+    cfg["chattiness"] = "sometimes"
+    job(cfg, desk, took=5)
+    assert [m.text for m in shown] == ['"Budget review" is over. How did it go?'] * asks and bool(asked) is allowed
+
+
+def test_no_look_at_the_calendar_when_chat_is_off_or_offline(cfg, desk, shown, monkeypatch):
+    asked = []
+    monkeypatch.setattr("toby.connectors.calendar._events", lambda a, b: asked.append(1) or 1 / 0)
+    monkeypatch.setattr(chat.tools, "may_alone", lambda name, cfg: True)
+    monkeypatch.setattr(chat.threading, "Thread", lambda target, **k: SimpleNamespace(start=target))
+    cfg["chattiness"] = "off"
+    job(cfg, desk)
+    assert not asked
+    cfg["chattiness"] = "chatty"
+    job(cfg, desk, took=5)
+    assert asked and shown[0].text in chat.CURIOUS  # offline: just another reason

@@ -1217,7 +1217,7 @@ class Overlay:
         self._offer_tip(task)
         self._buddy_break()
         if task.steps:
-            chat.job_done(time.time() - task.started)
+            chat.job_done(time.time() - task.started, self.cfg)
         chat.offer()
 
     def _on_automation(self, rule: dict) -> None:

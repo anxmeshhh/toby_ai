@@ -5,7 +5,7 @@
     how often                Sometimes: once a day. Chatty: up to 3 times. Never in your quiet hours. It also costs
                              from the daily suggestions, and has Not now and Never (buddy.notify)
     what it says             it needs a reason: a break after long work, a long job done, a curious question (Chatty
-                             only). Each has a score; below the bar, Toby stays silent. No AI in this
+                             only), or a meeting that just ended (if Google Calendar is on Auto). Each has a score; below the bar, Toby stays silent. No AI in this
     "let's chat"             you start one, also when the setting is off
 
 While a chat is open, what you type goes to the AI without any skills, so a chat can't do anything on the
@@ -27,7 +27,7 @@ import threading
 import time
 from dataclasses import dataclass, field
 
-from . import buddy, config, memory, winapi
+from . import buddy, config, memory, tools, winapi
 
 log = logging.getLogger("toby.chat")
 CHAT_FILE = config.HOME / "chat.json"  # when Toby last opened a chat, and how many today
@@ -36,6 +36,7 @@ AWAY = 300  # seconds without a key or the mouse: you were away
 BAR = {"sometimes": 50, "chatty": 30}  # a reason must score at least this
 SAME_AGAIN = 25  # less for the same kind of reason as last time
 LONG_WORK, LONG_JOB = 90 * 60, 60  # seconds
+JUST_ENDED = dt.timedelta(minutes=20)
 SETTLE = 6  # seconds after the moment, so you can read the answer first
 WINDOW = 90  # seconds after which the moment has passed
 OVER = 600  # seconds of silence that end a chat
@@ -74,12 +75,13 @@ _turn = threading.Lock()  # one answer at a time
 _talk: Talk | None = None
 _idle = 0.0  # at the last look
 _moment: tuple[str, float, float] | None = None  # ("job" or "back", when, seconds the job took or you had worked)
+_meeting: tuple[str, dt.datetime] | None = None  # the last one that ended: (title, when)
 _since = _left = 0.0  # you've been at the PC since then, and until then
 
 
 def reset() -> None:
-    global _talk, _idle, _moment, _since, _left
-    _talk, _idle, _moment, _since, _left = None, 0.0, None, 0.0, 0.0
+    global _talk, _idle, _moment, _since, _left, _meeting
+    _talk, _idle, _moment, _since, _left, _meeting = None, 0.0, None, 0.0, 0.0, None
 
 
 def talking() -> Talk | None:
@@ -117,10 +119,31 @@ def may_open(cfg: dict) -> bool:
     return bool(a_day) and state["opened"] < a_day and time.time() - state.get("last", 0) >= apart and not quiet_now(cfg)
 
 
-def job_done(took: float) -> None:
+def job_done(took: float, cfg: dict) -> None:
     """Something you asked for just finished, after this many seconds."""
+    _start_moment("job", took, cfg)
+
+
+def _start_moment(kind: str, seconds: float, cfg: dict) -> None:
     global _moment
-    _moment = ("job", time.time(), took)
+    _moment = (kind, time.time(), seconds)
+    if may_open(cfg) and tools.may_alone("calendar_agenda", cfg):  # answered before the moment is used, or too late
+        threading.Thread(target=_look_for_meeting, daemon=True, name="toby-chat").start()
+
+
+def _look_for_meeting() -> None:
+    """Worker thread: did a meeting end just now?"""
+    global _meeting
+    from .connectors import calendar
+
+    try:
+        now = dt.datetime.now()
+        for event in calendar._events(now - JUST_ENDED, now):
+            start, end, all_day = calendar._times(event)
+            if not all_day and now - JUST_ENDED <= end <= now and event.get("summary"):
+                _meeting = str(event["summary"])[:80], end
+    except Exception as exc:  # offline, or a sign-in that ended: then it's just not a reason
+        log.info("no calendar for a chat: %s", exc)
 
 
 def tick(cfg: dict, working: bool) -> None:
@@ -129,7 +152,8 @@ def tick(cfg: dict, working: bool) -> None:
     was, _idle, now = _idle, winapi.idle_seconds(), time.time()
     _since = _since or now
     if was >= AWAY > _idle:
-        _moment, _since = ("back", now, _left - _since), now
+        _start_moment("back", _left - _since, cfg)
+        _since = now
     elif _idle < AWAY:
         _left = now - _idle
     if not _moment:
@@ -163,6 +187,8 @@ def reasons(moment: str, seconds: float) -> list[tuple[int, str, list[str]]]:
     if moment == "job" and seconds >= LONG_JOB:
         found.append((50, "long job", [f"That one took a while, but it's done. How's your {day} going?",
                                        f"Glad that long one is finished. How's the rest of your {day} looking?"]))
+    if _meeting and dt.datetime.now() - _meeting[1] <= JUST_ENDED:
+        found.append((70, "meeting", [f"\"{_meeting[0]}\" is over. How did it go?"]))
     return found
 
 
