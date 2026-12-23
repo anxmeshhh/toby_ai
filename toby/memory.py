@@ -7,12 +7,16 @@
 Every AI request includes the remembered facts in the system prompt, so "open my
 project" just works. That's the only way they leave the PC. The file is plain JSON;
 you can read or edit it yourself.
+
+Each fact is in a box: work, personal, or any (""). Toby guesses it from the words, and you can change it on
+the MEMORY page.
 """
 
 from __future__ import annotations
 
 import datetime as dt
 import json
+import re
 
 from . import config, semantic
 
@@ -32,6 +36,33 @@ def facts() -> list[dict]:
 def _save(items: list[dict]) -> None:
     config.ensure_home()
     MEMORY_FILE.write_text(json.dumps(items[-MAX_FACTS:], indent=2, ensure_ascii=False), "utf-8")
+
+
+# shortcut: plain English words; a small AI label per fact if the guesses turn out to be wrong too often
+WORK = re.compile(r"\b(?:work(?:ing|s|ed)?|jobs?|office|boss|manager|colleagues?|cowork\w*|clients?|customers?|meetings?|projects?"
+                  r"|deadlines?|reports?|teams?|invoices?|compan(?:y|ies)|sprints?|repos?|code|coding|presentations?|slides"
+                  r"|stud(?:y|ying|ies)|exams?|class(?:es)?|courses?|school|college|university|homework|assignments?|thesis)\b", re.I)
+PERSONAL = re.compile(r"\b(?:famil(?:y|ies)|mom|mum|mother|dad|father|parents?|sisters?|brothers?|sons?|daughters?|kids?|child(?:ren)?"
+                      r"|wife|husband|spouse|girlfriend|boyfriend|dating|relationships?|friends?|birthdays?|anniversar(?:y|ies)|wedding"
+                      r"|doctors?|dentist|hospital|surgery|therap\w*|medicines?|medication|pills?|ill|sick|health|allerg\w*|diet|gym"
+                      r"|pregnan\w*|depress\w*|anxiety|holidays?|vacation|hobb(?:y|ies)|pets?|cats?|dogs?|gifts?|loans?|debts?)\b", re.I)
+BOXES = ("", "work", "personal")
+
+
+def box(fact: dict) -> str:
+    """Which box a fact is in: your choice, else a guess. Both kinds of words: personal, the careful side."""
+    if fact.get("box") in BOXES:
+        return fact["box"]
+    return "personal" if PERSONAL.search(fact["fact"]) else "work" if WORK.search(fact["fact"]) else ""
+
+
+def next_box(fact: str) -> None:
+    """You clicked the box on the MEMORY page: any → work → personal → any."""
+    items = facts()
+    for f in items:
+        if f["fact"] == fact:
+            f["box"] = BOXES[(BOXES.index(box(f)) + 1) % len(BOXES)]
+    _save(items)
 
 
 def remember(fact: str, said: str = "") -> bool:

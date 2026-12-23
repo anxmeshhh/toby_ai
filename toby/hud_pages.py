@@ -14,7 +14,8 @@
     CONNECTIONS  your accounts: connected or not, what Toby may do there, Connect / Disconnect
     LOG        today in one paragraph, and everything Toby did: when, for what, who allowed it,
                UNDO while that's possible; Export
-    MEMORY     what Toby learned about you: when, and what you said; FIX, and DELETE with UNDO;
+    MEMORY     what Toby learned about you: when, and what you said; BOX (work, personal,
+               any), FIX, and DELETE with UNDO;
                and the earlier conversations it can recall: DELETE, FORGET ALL
 
 Each page has `static_<page>(h, box)` (panels, drawn once) and `live_<page>(h, t)`
@@ -1203,7 +1204,9 @@ def _facts(h, box) -> None:
         y, fact = y1 + 48 + i * 40, f["fact"]
         tag = fact.encode().hex()
         left = _links(h, x2 - 18, y + 2, [(f"memdel_{tag}", "DELETE", lambda w=fact: delete(w)),
-                                          (f"memfix_{tag}", "FIX", lambda w=fact: fix(w))])
+                                          (f"memfix_{tag}", "FIX", lambda w=fact: fix(w)),
+                                          (f"membox_{tag}", f"BOX: {memory.box(f).upper() or 'ANY'}",
+                                           lambda w=fact: memory.next_box(w))])
         h._text(x1 + 18, y, h.fit(fact, 10, left - x1 - 30), 10, H.TEXT)
         source = f"{f.get('added', '')}   you said: {f['said']}" if f.get("said") else f.get("added", "")
         h._text(x1 + 18, y + 18, h.fit(source, 8, x2 - x1 - 36), 8, H.DIM)

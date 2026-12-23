@@ -457,3 +457,25 @@ def test_earlier_conversations_can_be_deleted(hud_ov, monkeypatch, desk):  # noq
     clicks["chatdel_all"]()
     assert memory.chats() == [] and [f["fact"] for f in memory.facts()] == ["you like tea"]
     assert memory.related("you like tea", min_score=0.5)[0]["kind"] == "fact"
+
+
+# ---- work and personal ------------------------------------------------------------------------------
+
+@pytest.mark.parametrize("fact, box", [
+    ("your boss is called Kim", "work"), ("your sister is called Ana", "personal"), ("you like tea", ""),
+    ("you are off work for surgery", "personal"), ("your exam is on friday", "work"), ("you still like walking", "")])
+def test_toby_guesses_the_box(fact, box):
+    assert memory.box({"fact": fact}) == box
+
+
+def test_you_change_the_box_on_the_page(hud_ov, monkeypatch):  # noqa: F811
+    h, clicks = hud_ov.hud, {}
+    monkeypatch.setattr(h, "_bind_once", clicks.setdefault)
+    memory.remember("your boss is called Kim")
+    h.set_page("memory")
+    for label in ("BOX: WORK", "BOX: PERSONAL", "BOX: ANY", "BOX: WORK"):
+        h._frame()
+        assert label in page_text(h).replace("\u200a", "")
+        clicks["membox_" + "your boss is called Kim".encode().hex()]()
+    memory.change(1, "your boss is called Lee")
+    assert memory.box(memory.facts()[0]) == "personal"  # a fix keeps your choice
