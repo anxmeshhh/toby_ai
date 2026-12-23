@@ -107,6 +107,20 @@ def remember_chat(said: str, reply: str) -> None:
                [{"kind": "chat", "added": dt.date.today().isoformat()}])
 
 
+def chats() -> list[dict]:
+    """The earlier conversations Toby can recall, oldest first."""
+    if not semantic.available():
+        return []
+    return [it for it in list(semantic.index("memory").items) if it.get("kind") == "chat"]
+
+
+def forget_chats(text: str = "") -> int:
+    """Delete one earlier conversation, or all of them. For good. Returns how many went."""
+    if not semantic.available():
+        return 0
+    return semantic.index("memory").remove(lambda it: it.get("kind") != "chat" or bool(text) and it["text"] != text)
+
+
 RELATED_MIN = 0.64  # bge-small: related items score 0.66+, unrelated ones reach ~0.62
 
 

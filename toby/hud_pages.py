@@ -14,7 +14,8 @@
     CONNECTIONS  your accounts: connected or not, what Toby may do there, Connect / Disconnect
     LOG        today in one paragraph, and everything Toby did: when, for what, who allowed it,
                UNDO while that's possible; Export
-    MEMORY     what Toby learned about you: when, and what you said; FIX, and DELETE with UNDO
+    MEMORY     what Toby learned about you: when, and what you said; FIX, and DELETE with UNDO;
+               and the earlier conversations it can recall: DELETE, FORGET ALL
 
 Each page has `static_<page>(h, box)` (panels, drawn once) and `live_<page>(h, t)`
 (everything that changes, drawn every frame). `h` is the Hud; colors are read from
@@ -25,6 +26,7 @@ from __future__ import annotations
 
 import calendar
 import datetime as dt
+import hashlib
 import json
 import threading
 import time
@@ -1126,12 +1128,52 @@ def live_log(h, t) -> None:
 # ------------------------------------------------------------------ memory -----------
 
 def static_memory(h, C) -> None:
-    h.pbox = {"facts": C}
-    h._panel(C, "WHAT I LEARNED ABOUT YOU")
+    x1, y1, x2, y2 = C
+    (a0, a1), (b0, b1) = cols(x1, x2, (0.58, 0.42), int(h.size[0] * 0.012))
+    h.pbox = {"facts": (a0, y1, a1, y2), "chats": (b0, y1, b1, y2)}
+    h._panel(h.pbox["facts"], "WHAT I LEARNED ABOUT YOU")
+    h._panel(h.pbox["chats"], "EARLIER CONVERSATIONS")
+    h.forget_until = 0.0  # FORGET ALL needs a second click before this time
 
 
 def live_memory(h, t) -> None:
     _facts(h, h.pbox["facts"])
+    _chats(h, h.pbox["chats"])
+
+
+def _chats(h, box) -> None:
+    """Requests and answers Toby can recall later, newest first. Deleting here is for good."""
+    from . import memory
+
+    x1, y1, x2, y2 = box
+    have = memory.chats()
+    h._badge(box, f"{len(have)} SAVED", H.ACCENT)
+    if not have:
+        lines(h, x1 + 18, y1 + 48, "Nothing yet. I keep what you asked and what I answered, on this PC, so I can "
+              "recall it later.", 9, H.DIM, x2 - x1 - 36)
+        return
+
+    def forget_all():
+        if time.time() < h.forget_until:
+            h.forget_until = 0.0
+            memory.forget_chats()
+            buddy.record("deleting all earlier conversations", tool="memory")
+        else:
+            h.forget_until = time.time() + 5
+
+    def forget(text):
+        memory.forget_chats(text)
+        buddy.record("deleting an earlier conversation", tool="memory")
+
+    sure = time.time() < h.forget_until
+    _links(h, x2 - 18, y2 - 26, [("chatdel_all", "CLICK AGAIN TO FORGET ALL" if sure else "FORGET ALL", forget_all)])
+    # shortcut: shows as many as fit, newest first; FORGET ALL reaches the rest
+    for i, it in enumerate(reversed(have[-max(1, int((y2 - y1 - 90) // 40)):])):
+        y, said, _, answer = y1 + 48 + i * 40, *it["text"].partition("\nToby answered: ")
+        tag = hashlib.sha1(it["text"].encode()).hexdigest()
+        left = _links(h, x2 - 18, y + 2, [(f"chatdel_{tag}", "DELETE", lambda w=it["text"]: forget(w))])
+        h._text(x1 + 18, y, h.fit(" ".join(said.removeprefix("You said: ").split()), 10, left - x1 - 30), 10, H.TEXT)
+        h._text(x1 + 18, y + 18, h.fit(f"{it.get('added', '')}   {' '.join(answer.split())}", 8, x2 - x1 - 36), 8, H.DIM)
 
 
 def _facts(h, box) -> None:

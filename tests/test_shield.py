@@ -42,6 +42,7 @@ def private(hud_ov, monkeypatch):  # noqa: F811
     o.decisions.append(decision)
     o._line("SECRET line")
     memory.remember("SECRET fact", said="SECRET words")
+    memory.remember_chat("SECRET question", "SECRET reply")
     yield o
     o.runner.tasks.clear()
     o.pending_confirm = None

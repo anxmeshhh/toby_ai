@@ -1,6 +1,7 @@
 """Casual chat: the clock, the desktop and the AI are all pretend."""
 
 import datetime as dt
+import hashlib
 import json
 import threading
 import time
@@ -433,3 +434,26 @@ def test_a_fix_that_cannot_be_done_changes_nothing(assistant, said):
     memory.remember("you like tea")
     before = memory.facts()
     assert "didn't change" in assistant.handle(said)[0] and memory.facts() == before
+
+
+def test_earlier_conversations_can_be_deleted(hud_ov, monkeypatch, desk):  # noqa: F811
+    h, clicks = hud_ov.hud, {}
+    monkeypatch.setattr(h, "_bind_once", clicks.setdefault)
+    monkeypatch.setattr("toby.hud_pages.time", SimpleNamespace(time=lambda: desk.now.timestamp()))
+    memory.remember("you like tea")
+    for said in ("plan my exam week", "find a pasta recipe", "what is a black hole"):
+        memory.remember_chat(said, f"Sure.\nAbout {said}")
+    h.set_page("memory")
+    h._frame()
+    assert "find a pasta recipe" in page_text(h) and "3 SAVED" in page_text(h).replace("\u200a", "").replace("\u2009", "")
+    text = memory.chats()[1]["text"]
+    clicks["chatdel_" + hashlib.sha1(text.encode()).hexdigest()]()
+    assert len(memory.chats()) == 2 and "pasta" not in (config.HOME / "vectors" / "memory.json").read_text("utf-8")
+    clicks["chatdel_all"]()
+    assert len(memory.chats()) == 2  # one click isn't enough
+    desk.later(10)
+    clicks["chatdel_all"]()
+    assert len(memory.chats()) == 2  # and it doesn't wait forever for the second
+    clicks["chatdel_all"]()
+    assert memory.chats() == [] and [f["fact"] for f in memory.facts()] == ["you like tea"]
+    assert memory.related("you like tea", min_score=0.5)[0]["kind"] == "fact"
