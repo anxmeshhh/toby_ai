@@ -6,10 +6,12 @@ live panels around it, and a task roster that shows everything Toby is doing. Ta
 plain English, typed or spoken, and it does things on your PC: opens apps and sites, finds
 files, reports battery and memory, controls volume and media, sets timers, takes notes,
 remembers things about you, searches your documents by meaning, locks or shuts down the
-machine. It answers in text and speaks with the built-in Windows voice.
+machine. It answers in text and speaks with a natural
+voice that runs on your PC.
 
 The terminal is only for starting and stopping Toby. Everything else happens on screen:
-**tap Ctrl+Space** to show or hide Toby, **hold it** to talk, **Esc** hides it, and
+**tap Ctrl+Space** to show or hide Toby, **hold it** to talk (a tap or **Esc** also stops it
+talking), **Esc** hides it, and
 **Ctrl+M** shrinks it to a small box in the corner.
 
 ```
@@ -27,7 +29,8 @@ toby logs        what Toby has been doing (-f to follow, -n 100 for more)
 
 ## Status right now
 
-- **Version 0.4.0**, 968 automated tests; CI runs them on every pull request that changes code.
+- **Version 0.4.0**, 1278 automated tests, run before every code commit. GitHub is set up to run
+  them again when a pull request is ready.
 - **Built:** Phases 1 to 5c (the on-screen assistant, voice input, memory, several
   tasks at once, mini mode, search by meaning, the control-room screen), plus
   **6a** (steer tasks while they run: cancel, pause, redirect, "what are you working on?"),
@@ -39,12 +42,26 @@ toby logs        what Toby has been doing (-f to follow, -n 100 for more)
   setups, recipes, end-of-day wrap, Rewind) and **B5** (coding agents, automations, focus,
   phone handoff, promises, meeting prep). The whole Buddy track is done. Toby also sends the
   AI only the skills a request needs, which saves tokens.
-- **Now:** **V** Toby's voice (natural, offline) and **H** handy helpers (web answers, dictation,
-  tidy folders), side by side.
-- **Next:** **C** Toby starts the chat, once the new voice is in → 6e (WhatsApp by contact) →
-  6d watch and steer → Phase 7 more platforms.
-- **Waiting on you:** trying the new skills by hand. Everything new has only been tested with
-  stand-ins, never with real windows, mail or Claude Code sessions. Also `toby index` and `toby eval`.
+  Newest: **V** (a natural voice), **H** (handy helpers) and **C** (Toby starts the chat).
+- **Next:** 6e (WhatsApp by contact, #35) → 6d watch and steer → Phase 7 more platforms → the
+  "Later" items.
+- **Waiting on you:** accepting Groq's terms for its Orpheus voice, so its samples can be made
+  (V1, #75), and trying the new skills by hand. Everything new has only been tested with
+  stand-ins, never with a real microphone, real windows, mail or Claude Code sessions. Also `toby index` and `toby eval`.
+
+### What's new
+
+- **A natural voice (Kokoro), on your PC.** Run `pip install -e .` once after updating. The voice
+  is a 124 MB download at the first start; until it's there, Toby uses the Windows voice. Pick
+  another voice and hear it in `/settings`.
+- **Handy helpers:** answers from the web with links, tidy a folder, change PC settings in plain
+  words, convert files, ask about one window. **Off until you turn them on:** dictation in any app
+  (hold **Ctrl+Alt+D**) and clipboard history ("Copied text" in `/settings`).
+- **Toby can start a chat, but only if you want it to.** "Chat" in `/settings` is **Off** at first.
+  Saying "let's chat" always works, and "back to work" ends it at once.
+- **The MEMORY page (Ctrl+9)** shows what Toby learned about you, and when. Fix it, delete it, or
+  mark it as work or personal.
+- **The AI now asks before it saves a fact about you.** "Remember that …" still works right away.
 
 ## Install
 
@@ -59,8 +76,10 @@ toby start              # the first time, a short guided setup runs first
 `-e` (editable) means the command runs straight from this folder. Code changes take
 effect the next time Toby starts, so after pulling changes run `toby stop` and `toby start`.
 
-The first start downloads a small embedding model (~70 MB, once) for search by meaning.
-After that it works offline.
+After an update that adds packages, run `pip install -e .` again.
+
+The first start downloads two models, once: the voice (124 MB) and a small one for search by
+meaning (~70 MB). After that both work offline; Toby's answers still need the internet.
 
 Run the tests with `python -m pytest`. They use a throwaway settings folder and fake
 every PC action, so they never open apps, show windows or download anything.
@@ -81,10 +100,25 @@ Type in the box at the bottom of the screen, or **hold Ctrl+Space and say it**, 
 - `undo that` · `what did you do today?` (both instant, without the AI)
 - `save this as study mode`, later `study mode` · `focus 45 minutes, block Discord`
 - `whenever I open VS Code, play lofi` · `wrap up my day at 6 pm`
+- `what's the latest version of Python?` · `what's the total in invoice.pdf?`
+- `tidy my downloads` (shows the plan first) · `turn on dark mode` · `convert photo.png to jpg`
+- `let's chat` · `just between us` · `why did you say that?`
 - `turn on rewind`, later `what PDF did I have open yesterday at 4?` · `wipe rewind`
 
 **Several things at once:** send a new request while others are still running. Up to 3 run
 side by side; the rest wait their turn in the task roster.
+
+### Chatting with Toby
+
+- **A chat can't do anything on your PC.** Ask for something to be done and it becomes a normal
+  request.
+- **"Not now", "having lunch" or "back to work"** ends it at once, with no guilt. If Toby started
+  the chat, it won't start another one that day.
+- **Toby asks first:** "Shall I remember that?" Yes, No or Never.
+- **"Just between us"** goes off the record until you say "back on the record": nothing is saved on
+  your PC, no memories are used and no jobs are done. Your words still go to Groq for an answer.
+- **Work and personal stay apart:** a normal request gets your work memories, a chat your personal
+  ones. Toby guesses which is which from English words; the BOX button on the MEMORY page corrects it.
 
 ### What Toby's buddy side does now
 
@@ -105,12 +139,17 @@ Toby should feel like a friend, not a pop-up:
 - **The LOG page (Ctrl+8)** lists what Toby did: when, for which request and who allowed it.
   **Export** saves it all as a spreadsheet file (CSV) on your Desktop.
 
-**Off until you switch it on:** end-of-day wrap, Rewind, meeting prep, promise catcher, phone
-handoff and coding agents (pro mode). You'll find them in `/settings`.
+**Off until you switch it on:** end-of-day wrap, end-of-day chat, Toby starting a chat, Rewind,
+meeting prep, promise catcher, phone handoff, dictation, clipboard history, "Hey Jarvis", offline
+speech-to-text and coding agents (pro mode). You'll find them in `/settings`.
 
 **What it can't do yet**
 - Toby can't mute Windows' own notifications: Windows has no official way to do that. During a
   focus session it holds back its own messages.
+- Hands-free listens for "Hey Jarvis": there is no ready-made "Hey Toby" yet.
+- The natural voice and offline speech-to-text know English only.
+- Text size, pointer size and night light can't be changed by Toby; it opens the right Settings page.
+- Deleting a memory doesn't remove the same words from the older activity log.
 - Phone handoff takes text and links that you mail yourself, not voice notes.
 - Rewind keeps only the app for Chrome and Edge, not the page, unless you turn on page names.
 - Screen sharing is noticed for Teams, Zoom (not yet checked live) and Chrome, Edge or Brave,
@@ -130,7 +169,7 @@ handoff and coding agents (pro mode). You'll find them in `/settings`.
 | Right | **Tokens today** with a graph, the **Task roster** (working, queued, needs you, done; × cancels), **Activity** (a timestamped log of everything Toby does; found files are clickable) |
 | Bottom | **Ask Toby**: the latest lines and the input. When Toby needs permission it becomes **Waiting on you**, with Approve and Deny |
 
-**Pages:** the tabs in the header (or **Ctrl+1 … Ctrl+8**) switch between eight pages. Panel
+**Pages:** the tabs in the header (or **Ctrl+1 … Ctrl+9**) switch between nine pages. Panel
 titles with a **›** on the overview open the matching page.
 
 | Page | What's on it |
@@ -143,6 +182,7 @@ titles with a **›** on the overview open the matching page.
 | Usage | tokens today, last 7 days, this month and on pace; daily tokens by model for 14 days; usage limits; tokens in/out per model; the monthly budget with a pace marker |
 | Connections | your accounts: connected or not, what Toby may do there, Connect / Disconnect |
 | Log | today in one paragraph, everything Toby did and who allowed it, **UNDO** where it's still possible, Export |
+| Memory | what Toby learned about you: when, what you said, work or personal, Fix and Delete; and the earlier conversations it can recall, with Delete and Forget all |
 
 **Your colors:** pick Cyan, Blue, Amber or Mono at the top, or **Custom** for any color.
 Your choice is saved.
@@ -160,7 +200,7 @@ Prefer the small floating bar? `/settings` → Main screen.
 | `/clear` | forget the conversation |
 | `/usage` | AI tokens used today |
 | `/status` | battery, CPU, memory |
-| `/settings` | name, voice, speed, model, token budget, hotkey, main screen, voice input, suggestions per day |
+| `/settings` | name, voice, speed, model, token budget, hotkey, main screen, voice input, suggestions per day, chat, and everything that is off until you turn it on |
 | `/hide` or Esc | hide Toby (Ctrl+Space brings it back) |
 | `/quit` | put Toby to sleep |
 
@@ -172,8 +212,10 @@ Prefer the small floating bar? `/settings` → Main screen.
 - System processes (explorer, csrss, ...) are never closed.
 - The daily AI token budget (150K, under Groq's free 200K/day) is enforced. Past it,
   local commands still work.
-- The mic is only on while you hold the hotkey. Audio is never saved to disk; there is a
-  daily voice limit (30 min).
+- The mic is only on while you hold a talk key, or after you click the mic until you've finished.
+  Only if you turn on **"Hey Jarvis"** does it stay open; that listening happens on your PC. Audio
+  is never saved to disk; there is a daily voice limit (30 min).
+- What you say goes to Groq to be turned into text, unless you turn on offline speech-to-text.
 - Memory, past chats and the document index stay on your PC. Only the few snippets
   relevant to a request go to the AI, inside that request.
 - The action log stays on your PC too (`actions.json`, the last 1,000 actions). To pick a
@@ -181,6 +223,10 @@ Prefer the small floating bar? `/settings` → Main screen.
   never what you type; none of that is saved or sent.
 - Only if you turn on **Rewind** does Toby save which app and window you were in. That stays on
   your PC, encrypted, for 7 days, and `wipe rewind` erases it.
+- Only if you turn on **clipboard history** does Toby keep what you copy: on your PC, encrypted, for
+  a week. It skips password managers and text that looks like a password, but that check is a guess.
+- The helpers send Groq only what they need: your web question, the parts of a file that fit your
+  question, up to 5 matching copies, or a picture of one window after your yes each time.
 - Only if you turn on the **promise catcher** do mails you wrote that sound like a promise go to
   Groq, to read the promise and its date.
 - Text found in tool results (web pages, files) is passed to the AI as data, never as
@@ -194,18 +240,23 @@ Prefer the small floating bar? `/settings` → Main screen.
 | `toby/supervisor.py` | keeps Toby alive: restarts it if it crashes |
 | `toby/overlay.py` | the on-screen app: the small bar, hotkey, hold-to-talk, Allow/Deny |
 | `toby/hud.py` | the control room (main screen), its header and tabs, and mini mode |
-| `toby/hud_pages.py` | the other pages: Skills, Approvals, Tasks, Schedule, Usage, Connections, Log |
+| `toby/hud_pages.py` | the other pages: Skills, Approvals, Tasks, Schedule, Usage, Connections, Log, Memory |
 | `toby/tasks.py` | several requests at once: queue, running, cancel |
 | `toby/buddy.py` | when Toby may speak up, suggestions, undo and the action log |
 | `toby/setups.py`, `toby/recipes.py`, `toby/wrap.py`, `toby/rewind.py` | saved window setups, learned jobs, end-of-day wrap, Rewind |
 | `toby/automations.py`, `toby/focus.py`, `toby/coding.py` | "whenever X, do Y", focus sessions, Claude Code |
 | `toby/meetings.py`, `toby/promises.py`, `toby/handoff.py`, `toby/reminders.py` | meeting prep, promise catcher, phone handoff, saved reminders |
+| `toby/chat.py` | casual chat: when Toby may start one, easy outs, off the record, "why did you say that?" |
+| `toby/web.py`, `toby/tidy.py`, `toby/pc_settings.py`, `toby/filework.py`, `toby/looking.py` | web answers, tidy a folder, PC settings, jobs on whole files, one window's picture |
+| `toby/dictate.py`, `toby/clips.py` | dictate anywhere, clipboard history and snippets |
 | `toby/core.py` | the assistant: local commands, tools, asking before risky ones |
 | `toby/brain.py` | Groq AI, the tool-calling loop, backup models |
 | `toby/tools.py` | what Toby can do on the PC |
 | `toby/ears.py` | recording and speech-to-text (Groq Whisper) |
-| `toby/voice.py` | Windows speech (SAPI) on a background thread |
-| `toby/memory.py` | facts about you and past chats |
+| `toby/turn.py`, `toby/wake.py`, `toby/moonshine.py` | end of a sentence, "Hey Jarvis", offline speech-to-text |
+| `toby/voice.py` | speaking, on a background thread, with the Windows voice (SAPI) as backup |
+| `toby/kokoro.py`, `toby/orpheus.py` | the natural voice on your PC, and Groq's expressive one |
+| `toby/memory.py` | facts about you and past chats, work and personal apart |
 | `toby/semantic.py` | local embeddings and the vector store (search by meaning) |
 | `toby/intents.py` | common commands understood by meaning, without the AI |
 | `toby/knowledge.py` | indexing your documents and Toby's own code |
@@ -218,7 +269,7 @@ Your settings and data live in `%USERPROFILE%\.toby`, outside the repo, so they 
 committed: `config.json` (settings, API key), `memory.json` (facts, editable),
 `vectors/` (search index), `usage.json` and `usage_history.json` (tokens per day and model),
 `decisions.json` (your Allow/Deny answers), `actions.json` (what Toby did), `buddy.json`
-(today's suggestions), `setups.json`, `recipes.json`, `automations.json`, `rewind/` (encrypted),
+(today's suggestions), `chat.json` (when Toby last started a chat), `voice/` (voice models), `setups.json`, `recipes.json`, `automations.json`, `rewind/` (encrypted),
 `notes.md`, `toby.log`.
 
 ## Roadmap
@@ -229,7 +280,7 @@ next phase. Boxes are ticked as work lands.
 
 ### At a glance
 
-9 phases, a Buddy track and three new phases (V, C, H): 1 to 5 and the Buddy track are done, 6 is under way, V and H come now, the rest is to do. This tree is updated with every pull request.
+9 phases, a Buddy track and phases V, C and H: 1 to 5, the Buddy track, C and H are done, V waits only for the Groq samples, 6 is under way, the rest is to do. The codes (V4, C9) are in the issue titles. This tree is updated with every pull request.
 ✅ done (merged) · 👀 built, waiting for review · 🔨 being built · ⬜ to do
 
 ```
@@ -241,7 +292,7 @@ TOBY
 │   ├── Phase 3  Solid base        tests, settings, crash safety
 │   ├── Phase 4  Ears              hold to talk
 │   ├── Phase 5  Memory            remembers you, many tasks at once, search by meaning
-│   └── Screen   Control room HUD  8 pages, fonts, motion
+│   └── Screen   Control room HUD  9 pages, fonts, motion
 │
 └── ⏳ TO DO
     │
@@ -303,37 +354,37 @@ TOBY
     │       ├── ✅ Promise catcher (opt-in)                           #60
     │       └── ✅ Meeting prep (opt-in)                              #61
     │
-    ├── Phase V  TOBY'S VOICE                             now (beta)
-    │   ├── ⬜ Voice samples: you listen and pick                      #75
-    │   ├── ⬜ Natural voice, offline; Windows voice as backup         #76
-    │   ├── ⬜ Pick a voice: male or female, speed                     #77
-    │   ├── ⬜ Talk sooner: sentence by sentence                       #78
-    │   ├── ⬜ Stop Toby: the talk key silences it                     #79
-    │   ├── ⬜ Calm voice for errors and late at night                 #80
-    │   ├── ⬜ Don't cut me off                                        #81
-    │   ├── ⬜ "Hey Toby" (opt-in, offline)                            #82
-    │   └── ⬜ Extras: Groq voices, offline speech-to-text             #83
+    ├── Phase V  TOBY'S VOICE                        ✅ merged, PR #104 (beta); V1 waits for you
+    │   ├── ⬜ V1 Voice samples: you listen and pick (3 of 4 tasks)         #75
+    │   ├── ✅ V2 Natural voice, offline; Windows voice as backup (6 tasks) #76
+    │   ├── ✅ V3 Pick a voice: male or female, speed (3 tasks)             #77
+    │   ├── ✅ V4 Talk sooner: sentence by sentence (3 tasks)               #78
+    │   ├── ✅ V5 Stop Toby: the talk key silences it (4 tasks)             #79
+    │   ├── ✅ V6 Calm voice for errors and late at night (2 tasks)         #80
+    │   ├── ✅ V7 Don't cut me off (3 tasks)                                #81
+    │   ├── ✅ V8 "Hey Jarvis" (opt-in, offline) (3 tasks)                  #82
+    │   └── ✅ V9 Extras: Groq voices, offline speech-to-text (2 tasks)     #83
     │
-    ├── Phase C  TOBY STARTS THE CHAT  (off by default)   after #76 (alpha)
-    │   ├── ⬜ Chat only at a natural break                            #84
-    │   ├── ⬜ Have a reason or stay silent                            #85
-    │   ├── ⬜ Easy outs: "not now" ends it at once                    #86
-    │   ├── ⬜ Ask before remembering: Yes / No / Never                #87
-    │   ├── ⬜ "What I learned about you" page                         #88
-    │   ├── ⬜ Off the record: "just between us"                       #89
-    │   ├── ⬜ "Why did you say that?"                                 #90
-    │   ├── ⬜ Work and personal memory kept apart                     #91
-    │   ├── ⬜ Small talk with an opinion, not a yes-man               #92
-    │   └── ⬜ End-of-day chat (opt-in)                                #93
+    ├── Phase C  TOBY STARTS THE CHAT                ✅ merged, PR #105 (alpha), off by default
+    │   ├── ✅ C1 Chat only at a natural break (6 tasks)                    #84
+    │   ├── ✅ C2 Have a reason or stay silent (3 tasks)                    #85
+    │   ├── ✅ C3 Easy outs: "not now" ends it at once (2 tasks)            #86
+    │   ├── ✅ C4 Ask before remembering: Yes / No / Never (3 tasks)        #87
+    │   ├── ✅ C5 "What I learned about you" page (4 tasks)                 #88
+    │   ├── ✅ C6 Off the record: "just between us" (2 tasks)               #89
+    │   ├── ✅ C7 "Why did you say that?" (3 tasks)                         #90
+    │   ├── ✅ C8 Work and personal memory kept apart (3 tasks)             #91
+    │   ├── ✅ C9 Small talk with an opinion (3 tasks)                      #92
+    │   └── ✅ C10 End-of-day chat (opt-in) (2 tasks)                       #93
     │
-    ├── Phase H  HANDY HELPERS                            now (gamma)
-    │   ├── ⬜ Answers from the web, with links                        #94
-    │   ├── ⬜ Dictate anywhere                                        #95
-    │   ├── ⬜ Tidy my folders, safely                                 #96
-    │   ├── ⬜ PC settings in plain words, with undo                   #97
-    │   ├── ⬜ Clipboard history and snippets                          #98
-    │   ├── ⬜ Jobs on whole files: PDF, convert, photos               #99
-    │   └── ⬜ See my screen: one window you pick                      #100
+    ├── Phase H  HANDY HELPERS                       ✅ merged, PR #103 (gamma)
+    │   ├── ✅ H1 Answers from the web, with links (6 tasks)                #94
+    │   ├── ✅ H2 Dictate anywhere (opt-in) (6 tasks)                       #95
+    │   ├── ✅ H3 Tidy my folders, safely (6 tasks)                         #96
+    │   ├── ✅ H4 PC settings in plain words, with undo (5 tasks)           #97
+    │   ├── ✅ H5 Clipboard history (opt-in) and snippets (6 tasks)         #98
+    │   ├── ✅ H6 Jobs on whole files: PDF, convert, photos (6 tasks)       #99
+    │   └── ✅ H7 See my screen: one window you pick (3 tasks)              #100
     │
     ├── Phase 7  MORE PLATFORMS                                       #19-#25
     │   ├── Work       ⬜ GitHub  ⬜ Slack  ⬜ Notion  ⬜ Zoom
@@ -377,9 +428,8 @@ B1 Foundation ──► B2 Works where you are ──► B3 Has your back ──
 
 The order from here:
 
-V Toby's voice ───► C Toby starts the chat ──► 6e WhatsApp (#35) ──► 6d Watch & steer ──► 7
-H Handy helpers     (C needs the new voice, #76)
-(V and H side by side)
+V Toby's voice ✅ ──► C Toby starts the chat ✅ ──► 6e WhatsApp (#35) ──► 6d Watch & steer ──► 7 ──► Later
+H Handy helpers ✅
 ```
 Every platform in Phase 7 uses the safe login from 6c, so 6c comes first.
 
@@ -428,7 +478,7 @@ Every platform in Phase 7 uses the safe login from 6c, so 6c comes first.
 - [x] Voice input on/off in `/settings`; Esc cancels while listening
 - [x] Learning doc: `docs/learn/04-ears.md`
 - [ ] You try it: hold the hotkey and say "open spotify"
-- Skipped by choice: "Hey Toby" wake word (push-to-talk only)
+- The wake word came later, as an option: "Hey Jarvis" (V8)
 
 ### Phase 5: Memory (Toby knows *you*) ✅
 - [x] "Remember that my project folder is D:\work": facts saved locally (`memory.json`, editable)
@@ -559,42 +609,43 @@ so that was built together with it. A box is ticked once its pull request is mer
 
 **After B4:** each AI request carries only the skills it needs (#71, PR #72) ✅
 
-### Phase V: Toby's voice (now)
-A natural male or female voice that runs on your PC.
-- [ ] Voice samples: you listen and pick (#75)
-- [ ] Natural voice, offline; Windows voice as backup (#76)
-- [ ] Pick a voice: male or female, speed (#77)
-- [ ] Talk sooner: Toby speaks sentence by sentence instead of waiting for the whole answer (#78)
-- [ ] Stop Toby: the talk key silences it (#79)
-- [ ] Calm voice for errors and late at night (#80)
-- [ ] Don't cut me off: Toby knows when you've finished speaking (#81)
-- [ ] "Hey Toby" (opt-in, offline) (#82)
-- [ ] Extras: Groq voices, offline speech-to-text (#83)
+### Phase V: Toby's voice ✅ (merged, PR #104)
+A natural male or female voice that runs on your PC. V1 stays open: the Groq samples need the
+account owner to accept the terms of its Orpheus voice.
+- [ ] V1: Voice samples: you listen and pick (3 of 4 tasks, #75)
+- [x] V2: Natural voice, offline; Windows voice as backup (6 tasks, #76)
+- [x] V3: Pick a voice: male or female, speed (3 tasks, #77)
+- [x] V4: Talk sooner: sentence by sentence (3 tasks, #78)
+- [x] V5: Stop Toby: the talk key silences it (4 tasks, #79)
+- [x] V6: Calm voice for errors and late at night (2 tasks, #80)
+- [x] V7: Don't cut me off (3 tasks, #81)
+- [x] V8: "Hey Jarvis" (opt-in, offline) (3 tasks, #82)
+- [x] V9: Extras: Groq voices, offline speech-to-text (2 tasks, #83)
 
-### Phase C: Toby starts the chat (after the new voice, #76)
-Casual chat between work, with a memory you control. Off until you switch it on. Toby never
+### Phase C: Toby starts the chat ✅ (merged, PR #105)
+Casual chat between work, with a memory you control. Toby starting one is off until you switch it on. Toby never
 makes leaving hard, never aims for more chat time, and doesn't just agree with you.
 Why: in studies, messages at a [natural break](https://arxiv.org/abs/2601.10253) went down
 better than mid-task ones, and [guilt at goodbye](https://arxiv.org/abs/2508.19258) made people want to quit.
-- [ ] Chat only at a natural break (#84)
-- [ ] Have a reason or stay silent: only the best openers get out, within the daily limit (#85)
-- [ ] Easy outs: "not now" ends it at once (#86)
-- [ ] Ask before remembering: Yes / No / Never (#87)
-- [ ] "What I learned about you" page: see, fix or delete each memory (#88)
-- [ ] Off-the-record chat: "just between us" (#89)
-- [ ] "Why did you say that?": Toby names the memory it used (#90)
-- [ ] Work and personal memory kept apart (#91)
-- [ ] Small talk with an opinion, not a yes-man (#92)
-- [ ] End-of-day chat (opt-in), picked up next morning (#93)
+- [x] C1: Chat only at a natural break (6 tasks, #84)
+- [x] C2: Have a reason or stay silent (3 tasks, #85)
+- [x] C3: Easy outs: "not now" ends it at once (2 tasks, #86)
+- [x] C4: Ask before remembering: Yes / No / Never (3 tasks, #87)
+- [x] C5: "What I learned about you" page (4 tasks, #88)
+- [x] C6: Off the record: "just between us" (2 tasks, #89)
+- [x] C7: "Why did you say that?" (3 tasks, #90)
+- [x] C8: Work and personal memory kept apart (3 tasks, #91)
+- [x] C9: Small talk with an opinion (3 tasks, #92)
+- [x] C10: End-of-day chat (opt-in) (2 tasks, #93)
 
-### Phase H: Handy helpers (now, next to V)
-- [ ] Answers from the web, with links (#94)
-- [ ] Dictate anywhere: talk, and the words appear at the cursor (#95)
-- [ ] Tidy my folders, safely: shows a plan first, can be undone, never deletes (#96)
-- [ ] PC settings in plain words, with undo (#97)
-- [ ] Clipboard history and snippets (opt-in, skips passwords) (#98)
-- [ ] Jobs on whole files: facts from a PDF, convert, sort photos (#99)
-- [ ] See my screen: ask about one window you pick, only when you ask (#100)
+### Phase H: Handy helpers ✅ (merged, PR #103)
+- [x] H1: Answers from the web, with links (6 tasks, #94)
+- [x] H2: Dictate anywhere (opt-in) (6 tasks, #95)
+- [x] H3: Tidy my folders, safely (6 tasks, #96)
+- [x] H4: PC settings in plain words, with undo (5 tasks, #97)
+- [x] H5: Clipboard history (opt-in) and snippets (6 tasks, #98)
+- [x] H6: Jobs on whole files: PDF, convert, photos (6 tasks, #99)
+- [x] H7: See my screen: one window you pick (3 tasks, #100)
 
 **Later:** browser actions, meeting notes, plug-in tools.
 
@@ -633,7 +684,7 @@ in [docs/learn/09-buddy-foundation.md](docs/learn/09-buddy-foundation.md).
   Review, Done). Each phase is a milestone and each checkbox above is an issue.
 - Pick an issue, assign yourself, and move it to In progress.
 - Work on a branch (`feature/<short-name>`), open a pull request into `main`, and ask
-  for a review. CI (ruff + tests on Windows) must be green before it merges.
+  for a review. Ruff and all tests must be green before it merges.
 - Never commit keys or tokens: settings and logins stay in `%USERPROFILE%\.toby` and
   Windows Credential Manager.
 
