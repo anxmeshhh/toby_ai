@@ -93,6 +93,17 @@ def check(done: str) -> None:
         raise ToolError(f"cancelled; I {done}")
 
 
+def note(how: str) -> None:
+    """For a tool: a few words to show behind its step, like "with the keyboard"."""
+    _mine.note = how
+
+
+def take_note() -> str:
+    """What the tool that just ran on this thread left with note()."""
+    how, _mine.note = getattr(_mine, "note", ""), ""
+    return how
+
+
 def stop() -> bool:
     """Any thread: no more typing or clicking, by the job that's at it and those waiting. False: there was none."""
     stopping = list(_drives)

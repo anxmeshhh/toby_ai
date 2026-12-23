@@ -693,9 +693,18 @@ def press_button(win: winapi.Window, control: uia.Control) -> str:
     except Exception as exc:  # the app was asked already, so trying again could press it twice
         raise ToolError(f"{_app_name(win)} didn't answer when I pressed “{control.name}”, so it may or may not have "
                         "worked. Ask the user to look; don't press it again") from exc
-    if not did:
+    driving.note("with the app's own button")
+    if did:
+        return did
+    # the app has no way for it, so do what you'd do without a mouse: go to it and press a key
+    if not uia.focus(control):
         raise ToolError(f"{_app_name(win)} doesn't let me press “{control.name}”")
-    return did
+    driving.check(f"didn't press “{control.name}”")
+    if winapi.front() not in winapi.family(win.hwnd) or winapi.modifier_held():
+        raise ToolError(f"I didn't press “{control.name}”: another window came to the front, or a key is held down")
+    winapi.press("space" if control.kind in ("Button", "SplitButton", "CheckBox", "RadioButton") else "enter")
+    driving.note("with the keyboard")
+    return "pressed"
 
 
 # ==== where you are =================================================================

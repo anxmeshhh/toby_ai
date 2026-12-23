@@ -315,3 +315,25 @@ def test_never_presses_twice_when_the_app_does_not_answer(toby, desk, monkeypatc
 
     b.on_press = stuck
     assert "may or may not have worked" in toby.run_tool("click_button", {"button": "export"}) and b.pressed == ["asked"]
+
+
+def test_the_step_says_how_it_was_pressed(toby, desk, monkeypatch, events):  # noqa: F811
+    b = Buttons(monkeypatch, "Export", "Bold", "Site")
+    toby.run_tool("click_button", {"button": "export"})
+    assert events.log[-1] == ("end", True, "with the app's own button")
+    monkeypatch.setattr(uia, "press", lambda control: "")  # the app has no way to press it
+    monkeypatch.setattr(uia, "focus", lambda control: control.name != "Export")
+    assert "doesn't let me press “Export”" in toby.run_tool("click_button", {"button": "export"})
+    assert not desk.got[NOTES]
+    toby.run_tool("click_button", {"button": "bold"})
+    assert events.log[-1] == ("end", True, "with the keyboard") and desk.got[NOTES] == "<space>" and b.pressed == ["Export"]
+    toby.run_tool("type_into", {"window": "notepad", "text": "hi"})
+    assert events.log[-1] == ("end", True, "")  # not left over for the next step
+
+
+def test_no_key_goes_to_another_window(toby, desk, monkeypatch):  # noqa: F811
+    Buttons(monkeypatch, "Bold")
+    monkeypatch.setattr(uia, "press", lambda control: "")
+    monkeypatch.setattr(uia, "focus", lambda control: setattr(desk, "front", CHAT) or True)
+    assert "I didn't press “Bold”" in toby.run_tool("click_button", {"button": "bold"})
+    assert not any(desk.got.values())

@@ -249,7 +249,7 @@ def close(hwnd: int) -> None:
 
 # ---- keyboard -----------------------------------------------------------------------
 
-VK = {"enter": 0x0D, "shift": 0x10, "ctrl": 0x11}
+VK = {"enter": 0x0D, "shift": 0x10, "ctrl": 0x11, "space": 0x20}
 KEY_UP, UNICODE = 2, 4
 
 

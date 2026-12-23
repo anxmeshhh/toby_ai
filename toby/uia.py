@@ -231,8 +231,8 @@ def cursor() -> Field | None:
         return None
 
 
-def focus(box: Box) -> bool:
-    """Put the cursor in a box. True only when it's really there."""
+def focus(box: Box | Control) -> bool:
+    """Put the cursor in a box, or on a button. True only when it's really there."""
     try:
         box.element.SetFocus()
         for _ in range(10):
