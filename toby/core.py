@@ -24,7 +24,7 @@ import subprocess
 import threading
 import time
 
-from . import buddy, config, memory, recipes, setups, tasks, tools, wrap
+from . import buddy, config, memory, recipes, rewind, setups, tasks, tools, wrap
 from .brain import Brain, BrainError
 
 log = logging.getLogger("toby")
@@ -140,6 +140,9 @@ class Assistant:
         talk = self.small_talk(t)
         if talk:
             return talk
+        rewound = rewind.handle(t, self.cfg)  # first: "forget rewind" isn't about a remembered fact
+        if rewound:
+            return rewound
         recall = self.memory_intent(text)
         if recall:
             return recall

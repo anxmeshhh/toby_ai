@@ -29,15 +29,16 @@ ON = re.compile(rf"(?:wrap up (?:my|the) day|(?:turn on|start|do|give me|set) {_
 OFF = re.compile(rf"(?:turn off|stop|disable) {_WRAP}|stop wrapping up my day|(?:turn )?{_WRAP} off")
 
 
-def clock(text: str) -> str:
-    """"6", "6 pm", "6:30pm" and "18:30" as "18:30"; "" if it isn't a time. A bare 1 to 11 means the evening."""
+def clock(text: str, evening: int = 12) -> str:
+    """"6", "6 pm", "6:30pm" and "18:30" as "18:30"; "" if it isn't a time.
+    evening: an hour below this, without am or pm, means the one after noon."""
     m = re.fullmatch(r"(\d{1,2})(?:[:.](\d\d))? ?(am|pm|a\.m|p\.m|o'?clock)?", text.strip().lower())
     if not m:
         return ""
     hour, minute, half = int(m[1]), int(m[2] or 0), (m[3] or "")[:1]
     if half in ("a", "p") and 1 <= hour <= 12:
         hour = hour % 12 + 12 * (half == "p")
-    elif 1 <= hour < 12 and not (half == "" and m[1].startswith("0")):  # "06:30" is the morning
+    elif 1 <= hour < evening and not (half == "" and m[1].startswith("0")):  # "06:30" is the morning
         hour += 12
     if hour > 23 or minute > 59:
         return ""

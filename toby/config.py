@@ -12,6 +12,7 @@ Everything lives in %USERPROFILE%\\.toby (outside the repo, so your API key is n
   notes.md     notes you ask Toby to take
   actions.json everything Toby did, when, and who allowed it
   recipes.json jobs that worked, so they need no AI next time
+  rewind/      which windows you were in, encrypted, 7 days; only if you turned Rewind on
   setups.json  the window setups you saved ("study mode")
   buddy.json   suggestions made today, and the ones you answered Not now
 """
@@ -56,6 +57,9 @@ DEFAULTS = {
     "permissions": {},  # per skill, over the defaults: {"close_app": "auto"}; "ask", "auto" or "off"
     "nudge_budget": 3,  # suggestions you didn't ask for, per day; 0 = none
     "day_wrap": "",  # when to give the end-of-day wrap, like "18:00"; "" = off
+    "rewind": False,  # remember which windows you were in, encrypted, for 7 days (rewind.py)
+    "rewind_pages": False,  # also page names from browsers whose private windows can't be told apart
+    "rewind_exclude": [],  # apps Rewind leaves out, besides password managers
     "nudge_never": [],  # kinds of suggestion you answered Never
     "voice_input": True,  # hold the hotkey to talk (Groq Whisper)
     "stt_model": "whisper-large-v3-turbo",

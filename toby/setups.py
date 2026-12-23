@@ -88,6 +88,12 @@ def delete(name: str) -> str:
 
 # ---- save and restore --------------------------------------------------------------------
 
+def app_name(exe: str) -> str:
+    """"Code.exe" as "Vs Code"."""
+    known = next((name for name, process in tools.PROCESS_NAMES.items() if process.lower() == exe.lower()), "")
+    return known.title() or exe.removesuffix(".exe")
+
+
 def _label(window: dict) -> str:
     """What you'd call that app."""
     if window["folder"]:
@@ -95,8 +101,7 @@ def _label(window: dict) -> str:
     exe = window["exe"].lower()
     if exe == STORE_FRAME:
         return window["title"].split(" - ")[-1].strip()
-    known = next((name for name, process in tools.PROCESS_NAMES.items() if process.lower() == exe), "")
-    return known.title() or window["exe"].removesuffix(".exe")
+    return app_name(window["exe"])
 
 
 def _look() -> list[dict]:

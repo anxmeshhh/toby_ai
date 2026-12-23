@@ -444,6 +444,10 @@ def app_windows() -> list[AppWindow]:
     return found
 
 
+def title_of(hwnd: int) -> str:
+    return _names(hwnd)[0]
+
+
 def layout(hwnd: int) -> tuple[str, list[int]]:
     """("normal" / "maximized" / "minimized", [left, top, right, bottom]) for arrange()."""
     where = placement(hwnd)

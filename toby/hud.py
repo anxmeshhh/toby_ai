@@ -953,6 +953,8 @@ class Hud:
         ov = self.ov
         status = ov.subtitle.cget("text") if ov else "Watching over your PC."
         self._text(68, 12, spaced("TOBY"), 11, TITLE, font=self.font)
+        if self.cfg.get("rewind"):
+            self._text(w - 36, 15, spaced("●  REWIND ON"), 6, AMBER, "ne", font=self.mono)
         self._text(68, 34, self.fit(status, 9, w - 100), 9, ov.subtitle.cget("fg") if ov else DIM)
         y = 64
         rows = self._mini_tasks()
@@ -1055,6 +1057,15 @@ class Hud:
         if asking and "approvals" in getattr(self, "tab_x", {}):
             self._text(self.tab_x["approvals"] + 6, mid, str(asking), 8, AMBER, "w", font=self.mono)
         self._draw_strip(L, w)
+        if self.cfg.get("rewind"):  # always in sight while it's recording
+            y, x = L["frame"][3] - 14, w * 0.4
+            for label, color, action in (("●  REWIND ON", AMBER, None), ("PAUSE", ACCENT, "_set_rewind"),
+                                         ("WIPE", ACCENT, "_wipe_rewind")):
+                tag = f"rewind_{label[-5:].strip()}"
+                item = self._text(x, y, spaced(label), 7, color, "w", font=self.mono, tag=("live", tag))
+                x = self.c.bbox(item)[2] + 18
+                if self.ov and action:
+                    self._bind_once(tag, lambda do=action: getattr(self.ov, do)(*[False] * (do == "_set_rewind")))
         if self.page != "overview":
             from . import hud_pages
 

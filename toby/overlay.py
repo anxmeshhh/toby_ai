@@ -34,7 +34,7 @@ import tkinter as tk
 import tkinter.font as tkfont
 from ctypes import wintypes
 
-from . import buddy, bug, config, ears, knowledge, memory, orchestrator, semantic, tasks, tools, winapi, wrap
+from . import buddy, bug, config, ears, knowledge, memory, orchestrator, rewind, semantic, tasks, tools, winapi, wrap
 from .core import Assistant, greeting
 from .voice import Voice
 from .widgets import Chip, InputBox
@@ -728,6 +728,18 @@ class Overlay:
         else:
             value(r, "three lines at the end of the day: done, still open, tomorrow", FAINT)
 
+        r = row("Rewind")
+        on = cfg.get("rewind", False)
+        button(r, "on" if on else "off", lambda: self._set_rewind(not on), OK if on else DIM)
+        button(r, "Wipe now", self._wipe_rewind)
+        value(r, "keeps window names for 7 days, encrypted" if on else "remembers which windows you were in", FAINT)
+        if on:
+            pages = cfg.get("rewind_pages", False)
+            r = row("Page names")
+            button(r, "on" if pages else "off", self._toggle_pages, OK if pages else DIM)
+            value(r, "Chrome and Edge pages too, maybe also private ones" if pages else
+                  "Chrome and Edge pages aren't kept", WARN if pages else FAINT)
+
         r = row("Hotkey")
         button(r, "‹", lambda: self._cycle_hotkey(-1))
         value(r, self.cfg.get("hotkey", "ctrl+space"))
@@ -829,6 +841,18 @@ class Overlay:
 
     def _allow_nudge(self, kind: str) -> None:
         self.cfg["nudge_never"] = [k for k in self.cfg.get("nudge_never", []) if k != kind]
+        self._save_settings()
+
+    def _set_rewind(self, on: bool) -> None:
+        self._line(rewind.turn(on, self.cfg), DIM, icon="◆", icon_color=ACCENT)
+        if self.settings_open:
+            self._show_settings()
+
+    def _wipe_rewind(self) -> None:
+        self._line(rewind.wipe(), DIM, icon="◆", icon_color=ACCENT)
+
+    def _toggle_pages(self) -> None:
+        self.cfg["rewind_pages"] = not self.cfg.get("rewind_pages", False)
         self._save_settings()
 
     def _set_wrap(self, at: str) -> None:
@@ -1189,9 +1213,13 @@ class Overlay:
     def _pump_buddy(self) -> None:
         if not self.quitting:
             self._buddy_break(False)
-            if wrap.due(self.cfg):
-                threading.Thread(target=wrap.deliver, args=(self.cfg, wrap.still_open(self.runner)), daemon=True,
-                                 name="toby-wrap").start()
+            try:
+                rewind.tick(self.cfg)
+                if wrap.due(self.cfg):
+                    threading.Thread(target=wrap.deliver, args=(self.cfg, wrap.still_open(self.runner)), daemon=True,
+                                     name="toby-wrap").start()
+            except Exception:  # e.g. the disk is full: try again next second
+                log.exception("rewind or the day wrap failed")
             self.root.after(1000, self._pump_buddy)
 
     def _buddy_break(self, natural_break: bool = True) -> None:
@@ -1480,6 +1508,10 @@ class Overlay:
         self._feed_clear()
         self.chips.pack_forget()
         self._status("Going to sleep…")
+        try:
+            rewind.flush()
+        except OSError:
+            log.exception("couldn't save rewind")
         waiting = buddy.goodbye()
         for text in waiting:
             self._line(text, FG, icon="◆", icon_color=ACCENT)
