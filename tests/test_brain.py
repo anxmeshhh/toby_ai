@@ -206,14 +206,21 @@ def test_history_window_keeps_recent_turns(make):
     assert users == [f"q{i}" for i in range(10 - brain.KEEP_TURNS, 10)]
 
 
-def test_reasoning_effort_only_for_gpt_oss(make, cfg):
+@pytest.mark.parametrize("model, sent", [("openai/gpt-oss-120b", {"reasoning_effort": "low"}),
+                                         ("qwen/qwen3.8-27b", {"reasoning_effort": "none"}), ("other/model", None)])
+def test_reasoning_effort_fits_the_model(make, model, sent):
     b = make(answer("a"))
+    b.model = model
     b.ask("x")
-    assert b.client.requests[0]["extra_body"] == {"reasoning_effort": "low"}
-    b.model = "llama-3.3-70b-versatile"
-    b.client = FakeGroq(answer("b"))
-    b.ask("y")
-    assert "extra_body" not in b.client.requests[0]
+    assert b.client.requests[0].get("extra_body") == sent
+
+
+def test_when_both_gpt_oss_models_are_limited_a_third_one_answers(make):
+    b = make(limited(), answer("one"), limited(), answer("two"))
+    b.ask("x")  # the main model is limited: gpt-oss-20b takes over
+    assert b.ask("y") == "two"  # and now that one is limited too
+    assert [r["model"] for r in b.client.requests][-2:] == ["openai/gpt-oss-20b", "qwen/qwen3.8-27b"]
+    assert set(brain.BACKUP.values()) <= set(brain.BACKUP)
 
 
 def test_no_key(cfg, events):

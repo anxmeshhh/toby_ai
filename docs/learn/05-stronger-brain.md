@@ -7,7 +7,8 @@ them**. Everything here lives in `toby/brain.py`, `toby/tools.py` (`check_args`)
 ## 1. A backup brain (`BACKUP`, `_use_backup`)
 
 Groq's free tier limits each **model** separately. When `gpt-oss-120b` says
-"429: too many requests", `gpt-oss-20b` usually still has room. So instead of
+"429: too many requests", `gpt-oss-20b` usually still has room, and after that
+`qwen3.8-27b` (it replaced Llama 3.3, which Groq retired in August 2026). So instead of
 making you wait:
 
 ```
@@ -63,6 +64,6 @@ The AI keeps the thread of the conversation at a fraction of the tokens.
 
 ## Try it yourself
 
-Add `"llama-3.1-8b-instant"` as a last-resort backup for `gpt-oss-20b`'s backup,
-and write a test like `test_rate_limit_switches_to_backup_model` that proves the
-chain goes three deep.
+Pick a model from https://console.groq.com/docs/models that isn't in `BACKUP`
+yet, and write a test like `test_rate_limit_switches_to_backup_model`
+that proves Toby falls back to it.
