@@ -34,7 +34,7 @@ import tkinter as tk
 import tkinter.font as tkfont
 from ctypes import wintypes
 
-from . import buddy, bug, config, ears, knowledge, memory, orchestrator, semantic, shield, tasks, tools, winapi
+from . import ahead, buddy, bug, config, ears, knowledge, memory, orchestrator, semantic, shield, tasks, tools, winapi
 from .core import Assistant, greeting
 from .voice import Voice
 from .widgets import Chip, InputBox
@@ -724,6 +724,11 @@ class Overlay:
         value(r, "for Meet and Teams, not Discord" if shielded else
               "Toby hides nothing while you share", FAINT)
 
+        for key, (_, _, label, about) in ahead.HELPERS.items():
+            r = row(label)
+            button(r, "On" if cfg.get(key) else "Off", lambda k=key: self._toggle_helper(k))
+            value(r, about, FAINT)
+
         r = row("Hotkey")
         button(r, "‹", lambda: self._cycle_hotkey(-1))
         value(r, self.cfg.get("hotkey", "ctrl+space"))
@@ -833,6 +838,10 @@ class Overlay:
 
     def _toggle_shield(self) -> None:
         self.cfg["screen_shield"] = not self.cfg.get("screen_shield", True)
+        self._save_settings()
+
+    def _toggle_helper(self, key: str) -> None:
+        self.cfg[key] = 0 if self.cfg.get(key) else time.time()
         self._save_settings()
 
     def _toggle_voice_input(self) -> None:
@@ -1102,6 +1111,9 @@ class Overlay:
                 and semantic.available() and len(semantic.index("documents")):
             buddy.tip("search", "Can't remember a file's name? Tell me what it's about, like "
                                 "\"find my notes about taxes\".")
+        elif name.startswith("calendar_") and self.result_times[-1] > task.started and not self.cfg.get("meeting_prep"):
+            buddy.tip("meeting_prep", "I can show you a quiet card before each meeting: who's coming, your last mails "
+                                      "with them and related files. Turn on Meeting prep in /settings.")
         elif buddy.just_changed():
             buddy.tip("undo", "By the way, if I ever get something wrong, just say \"undo that\".")
         elif len(typed) >= 5 and self.cfg.get("voice_input", True) and self.hotkey_label \
@@ -1148,7 +1160,8 @@ class Overlay:
         self._feed_open()
         self._line(message.text, FG, icon="◆", icon_color=ACCENT)
         if message.asked:
-            self.speak(message.text)
+            if not message.quiet:
+                self.speak(message.text)
         else:
             row = tk.Frame(self.feed, bg=BG)
             row.pack(fill="x", anchor="w", padx=(self._s(22), 0), pady=(self._s(2), self._s(4)))
@@ -1487,6 +1500,7 @@ class Overlay:
         tools.notify = self.notify
         inbox = self.inbox  # only the inbox: worker threads must never hold a window
         buddy.start(lambda message: inbox.put(("buddy", message)), self.cfg)
+        ahead.start(self.cfg)
         threading.Thread(target=self._start_voice, daemon=True, name="toby-voice-init").start()
         threading.Thread(target=tools.app_index, daemon=True, name="toby-apps").start()
         threading.Thread(target=lambda: (semantic.warm_up(), knowledge.refresh_in_background()), daemon=True,

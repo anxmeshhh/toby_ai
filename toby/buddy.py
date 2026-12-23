@@ -65,6 +65,11 @@ class Message:
     asked: bool
     tip: str = ""  # the key of a tip
     shown: float = 0.0
+    quiet: bool = False
+    until: float = 0.0
+
+    def stale(self) -> bool:
+        return bool(self.until) and time.time() > self.until
 
 
 _lock = threading.RLock()
@@ -177,13 +182,16 @@ def _deliver(message: Message) -> None:
 
 # ---- speaking up ------------------------------------------------------------------------
 
-def notify(text: str, kind: str, *, asked: bool = False, urgent: bool = False) -> bool:
+def notify(text: str, kind: str, *, asked: bool = False, urgent: bool = False, quiet: bool = False,
+           until: float = 0.0) -> bool:
     """Show a message now, or hold it until a natural break. True if it was shown now, False if
     it's held, or dropped because you said Not now or Never or today's budget is spent.
     kind: what it's about ("mail", "tip"); a newer unasked message replaces a held one of its kind.
     asked: you asked for this one (a watch you set), so it's free and can't be turned off here.
-    urgent: don't wait (a timer going off)."""
-    return _speak(Message(text, kind, asked), urgent)
+    urgent: don't wait (a timer going off).
+    quiet: only show it, never say it aloud.
+    until: a time after which it's no use any more, so a held one is dropped."""
+    return _speak(Message(text, kind, asked, quiet=quiet, until=until), urgent)
 
 
 def tip(key: str, text: str) -> bool:
@@ -222,7 +230,8 @@ def pump(natural_break: bool = False) -> None:
         switched, _front = bool(_front and now != _front), now
         if _do_not_disturb() if natural_break or switched else is_busy():
             return
-        _held[:] = [m for m in _held if m.asked or _welcome(m)]  # the budget may be spent by now
+        _held[:] = [m for m in _held if (m.asked or _welcome(m))  # the budget may be spent by now
+                    and not m.stale()]
         suggestion = None if current() else next((m for m in _held if not m.asked), None)
         for message in [m for m in _held if m.asked] + ([suggestion] if suggestion else []):
             _held.remove(message)
@@ -233,7 +242,7 @@ def goodbye() -> list[str]:
     """Toby is going to sleep: the held messages you asked for, so they aren't lost.
     Kept back while someone else can see your screen."""
     with _lock:
-        texts = [] if sharing_screen() else [m.text for m in _held if m.asked]
+        texts = [] if sharing_screen() else [m.text for m in _held if m.asked and not m.stale()]
         _held.clear()
         return texts
 
