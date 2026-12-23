@@ -773,3 +773,17 @@ def test_the_ai_is_told_to_have_an_opinion_and_gets_the_thread(desk, assistant, 
 def test_flattery_and_guilt_are_cut_out(desk, assistant, ai, written, said):
     ai.says(written)
     assert assistant.handle("let's chat")[0] == said
+
+
+def test_never_two_questions_in_a_row(desk, assistant, ai):
+    said = []
+    for written in ("Hi. How was the trip?", "Sounds nice. Where did you stay?", "I like Rome. Did you?", "Why?"):
+        ai.says(written)
+        said.append(assistant.handle("so" if said else "let's chat")[0])
+    assert said == ["Hi. How was the trip?", "Sounds nice.", "I like Rome. Did you?", "Fair enough."]
+
+
+def test_no_question_after_an_opener_with_one(cfg, desk, shown, assistant, ai):
+    job(cfg, desk)
+    ai.says("Glad to hear it. What's next?")
+    assert "?" in shown[0].text and assistant.handle("pretty good")[0] == "Glad to hear it."

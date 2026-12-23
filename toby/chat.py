@@ -343,7 +343,8 @@ def reply(text: str, brain) -> str | None:
         lines = [*talk.lines, {"who": "user", "said": text}]
         brain.check_budget()
         about = _about(lines, brain.cfg, talk.private)
-        answer = _read(brain.aside(PROMPT, about, max_tokens=800).message.content or "")
+        asked = bool(talk.lines) and "?" in talk.lines[-1]["said"]
+        answer = _read(brain.aside(PROMPT, about, max_tokens=800).message.content or "", asked)
         if _talk is not talk:
             return ""
         if answer.get("request") is True and talk.private:
@@ -418,16 +419,17 @@ _NEVER_SAY = re.compile(
     r"|\bwhat about me\b|\bwish you(?:'d| would| could)? stay", re.I)
 
 
-def _plain(said: str) -> str:
-    """The answer without flattery or guilt."""
-    kept = [s for s in re.split(r"(?<=[.!?])\s+", said.replace("’", "'")) if not _NEVER_SAY.search(s)]
+def _plain(said: str, asked_before: bool) -> str:
+    """The answer without flattery or guilt, and without a question if Toby's last line had one."""
+    kept = [s for s in re.split(r"(?<=[.!?])\s+", said.replace("’", "'")) if not _NEVER_SAY.search(s)
+            and not (asked_before and s.rstrip("\"')").endswith("?"))]
     return " ".join(kept) or "Fair enough."
 
 
-def _read(answer: str) -> dict:
+def _read(answer: str, asked_before: bool = False) -> dict:
     try:
         found = json.loads(answer[answer.index("{"):answer.rindex("}") + 1])
     except ValueError:  # it forgot the JSON: then it's just the answer
         found = {"say": "" if "{" in answer else answer}
     said = str(found.get("say") or "").strip()
-    return {**found, "say": _plain(said) if said else "Sorry, I lost my thread there."}
+    return {**found, "say": _plain(said, asked_before) if said else "Sorry, I lost my thread there."}
