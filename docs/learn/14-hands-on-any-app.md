@@ -1,0 +1,138 @@
+# 14 · Hands on any app: Toby at your keyboard
+
+Phase 6e lets Toby work in apps that have no connection of their own: press a button, type in a
+box, message Mom on WhatsApp. It uses the same keyboard as you, so most of this phase is about
+stopping, checking and handing over.
+
+```
+wait for its turn on the keyboard
+        │
+        ▼
+a login, a CAPTCHA or a code? ──yes──► "Your turn", until you say "go on"
+        │ no
+        ▼
+outline the button or box ──► you press Esc? ──yes──► stop, and cancel the task
+        │
+        ▼
+still the right window? ──no──► stop, and say why
+        │ yes
+        ▼
+press or type, then look: did it work?
+```
+
+| File | What it does |
+|---|---|
+| `driving.py` | whose turn it is on the keyboard, and STOP |
+| `uia.py` | find buttons and boxes by name, and press them |
+| `tools.py` | the skills: `click_button`, `type_into`, `reply_here` |
+| `apps/` | one small file per messenger, and ready-made recipes |
+| `showme.py` | show me once |
+
+## One keyboard, one driver
+There's only one keyboard, so jobs that type or click take turns. Every skill that uses it is
+built like this:
+
+```python
+with driving.hands("typing into Notepad"):
+    driving.check("typed nothing")   # right before every key press or click
+    ...
+```
+
+While Toby has the keyboard, the bar shows **Toby is driving** with a STOP button. (A job that's
+over in a blink doesn't show it.) `check()` is the important part:
+
+- **You pressed Esc, STOP or Toby's hotkey?** It stops there, says what it had done so far, and
+  cancels the whole task. Otherwise the AI might try again another way.
+- **You're using the mouse or keyboard?** Toby holds still, and goes on when you've been quiet for
+  1.5 seconds. After a minute of waiting it gives up on that step.
+
+Esc works in any app, but that app gets the key too, so it may also close a menu there.
+
+## "Your turn"
+A login, a CAPTCHA or a code is for you. Before it works in a window, Toby looks for a password
+box or words like "I'm not a robot". If it finds them, the task pauses, the bar shows **You're
+driving**, and the keyboard is yours. Say **"go on"** or click GO ON when you're done. Then Toby
+looks at the window again, because everything may have changed.
+
+It never types into a password box. A password box is found in any language, the other pages only
+by English words.
+
+## The app's own buttons
+A screenshot plus "click at 412, 230" is a guess: the window moves, and the click lands on
+something else. Windows has a better way, made for screen readers: **UI Automation**. An app tells
+Windows which buttons, menus and boxes it has, with their names. So for "File > Save as", Toby
+finds *File* and asks it to open, then finds *Save as* and asks it to press itself. No mouse moves.
+
+Some buttons are listed, but can't be pressed that way. Then Toby does what you'd do without a
+mouse: put the cursor on the button and press Space or Enter. The step says which way it was: "with
+the app's own button" or "with the keyboard".
+
+If the app doesn't answer after a press, Toby doesn't try the second way. The first press may have
+worked, and pressing "Order" twice is worse than asking you to look.
+
+**Names decide the risk.** Send, Delete, Pay, OK and the like always ask, also on Auto. So does a
+name without Latin letters, because Toby can't judge it. This is a list of English words, so on Auto
+a risky button in, say, German could be pressed without a question.
+
+## Check before, check after
+Before typing: is it the right window, and is the cursor in a box? After typing: are the words
+really in the box? Only then does it press Enter. In a message box it looks once more: did the
+message leave? If it's still there, Toby says so and doesn't send it again.
+
+As in lesson 13, the answers are `True`, `False` and `None`. `None` means the app doesn't share
+what's in its boxes. Then Toby still types, but can't check it.
+
+**Undo** works for text in plain boxes, tick boxes, tabs and opened menus, if nothing changed
+since. Every other step says "can't undo", and so does anything sent.
+
+## Message someone by name
+"Message Mom on WhatsApp that I'll be late":
+
+1. Toby opens WhatsApp, puts the cursor in the search box and types "Mom".
+2. It reads the list of chats. The same name wins, else the only chat with that word in it. If
+   both "Mom work" and "Mom home" fit, it asks which one. If two chats have the very same name, it
+   can't tell them apart, and asks you to open the right one.
+3. It opens the chat and checks that the open chat really has that name.
+4. **It asks you**, with the real name from the app and the full text.
+5. After your yes it looks again: still the same chat? Then it types and sends.
+
+The question comes late on purpose. You say yes to the chat Toby *found*, not to the name it
+*heard*. So the app opens, and the name is typed in its search box, before your yes. No Enter is
+pressed on the way, and your message isn't typed until you agree.
+
+It works for WhatsApp, Telegram, Teams, Discord and Signal. The way there is the same for all, so
+each file in `apps/` only says what that app's search box is called, its website and its shortcut.
+
+`apps/ready.py` holds a few clear requests that need no AI at all, like "play lofi on Spotify" or
+"open budget in Excel". Anything less clear goes to the AI.
+
+## Show me first
+Before Toby presses a button, types in a box or opens a chat, it outlines the spot for 0.7 seconds
+and the bar says what's next. That's your moment for Esc. Then it checks the window again, because a
+lot can change in 0.7 seconds. It's on by default; turn it off with **Show me first** in `/settings`.
+
+## Show me once
+This one is **off by default**. Turn on **Show me once** in `/settings`, press SHOW ME on the
+Skills page, do the job yourself and press STOP. Then say "save these steps as export the report".
+From then on, "export the report" presses the same buttons.
+
+- Toby notes the app and the **name** of each button, menu, tab and tick box. Never what you type,
+  never window titles, no pictures.
+- A click on anything else, like a file or a link, can't be repeated by name. It's counted, and
+  Toby tells you, so you know the steps aren't the whole job.
+- It stops by itself after 5 minutes or 30 steps, and nothing is kept until you save it.
+- When it repeats them, only a button with exactly that name counts, and Send or Delete still ask.
+
+## Try it by hand
+This matters more here than in any other lesson. The tests use fakes only, and no fake can tell you
+what a real app calls its buttons. Start with things that can't do any harm.
+
+1. In Notepad: "type a long story about a fox into notepad". Press Esc halfway.
+2. The same again, but move the mouse while it types.
+3. "Type hello into notepad", then press UNDO.
+4. "Click File > Save as in notepad". Look at the outline: is it in the right place, also on a
+   second screen?
+5. Open a login page, ask Toby to type something there, log in yourself, and say "go on".
+6. Message yourself on WhatsApp by name. Read the name in the question before you say yes.
+7. Turn on Show me once, record two clicks, save them, and say the name.
+8. Read `toby/apps/signal.py`. How little would you need for another messenger?

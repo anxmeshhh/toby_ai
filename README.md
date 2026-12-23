@@ -29,7 +29,7 @@ toby logs        what Toby has been doing (-f to follow, -n 100 for more)
 
 ## Status right now
 
-- **Version 0.4.0**, 1278 automated tests, run before every code commit. GitHub is set up to run
+- **Version 0.4.0**, 1692 automated tests, run before every code commit. GitHub is set up to run
   them again when a pull request is ready.
 - **Built:** Phases 1 to 5c (the on-screen assistant, voice input, memory, several
   tasks at once, mini mode, search by meaning, the control-room screen), plus
@@ -42,15 +42,25 @@ toby logs        what Toby has been doing (-f to follow, -n 100 for more)
   setups, recipes, end-of-day wrap, Rewind) and **B5** (coding agents, automations, focus,
   phone handoff, promises, meeting prep). The whole Buddy track is done. Toby also sends the
   AI only the skills a request needs, which saves tokens.
-  Newest: **V** (a natural voice), **H** (handy helpers) and **C** (Toby starts the chat).
-- **Next:** 6e hands on any app (E1 to E10, first WhatsApp by name, #35) → 6d watch and steer
-  (D1 to D10) → Phase 7 more platforms → the "Later" items.
+  Then came **V** (a natural voice), **H** (handy helpers) and **C** (Toby starts the chat).
+  Newest: **6d** (see what Toby does, and change it halfway) and **6e** (work in any app).
+- **Next:** Phase 7 more platforms → the "Later" items.
 - **Waiting on you:** accepting Groq's terms for its Orpheus voice, so its samples can be made
   (V1, #75), and trying the new skills by hand. Everything new has only been tested with
   stand-ins, never with a real microphone, real windows, mail or Claude Code sessions. Also `toby index` and `toby eval`.
 
 ### What's new
 
+- **Toby works in your other apps.** "Message Mom on WhatsApp that I'll be late" finds the chat,
+  shows you the exact name and text, and sends only after your yes. "Click File > Save as in notepad"
+  presses the app's own buttons.
+- **You stay in control.** While Toby types or clicks, the bar shows "Toby is driving". **Esc** or STOP
+  ends it at once. Toby holds still while you use the mouse or keyboard, and leaves logins to you.
+- **You can trust "done".** Toby looks again after it makes a document, a mail or an event, and
+  the task says CHECKED or NOT CONFIRMED.
+- **Change your mind halfway:** "also CC Sam", "actually skip the PDF", "undo that step".
+- **Off until you ask:** living summaries (a document Toby keeps up to date) and **Show me once**
+  in `/settings` (you do it once, Toby repeats the clicks).
 - **A natural voice (Kokoro), on your PC.** Run `pip install -e .` once after updating. The voice
   is a 124 MB download at the first start; until it's there, Toby uses the Windows voice. Pick
   another voice and hear it in `/settings`.
@@ -103,6 +113,9 @@ Type in the box at the bottom of the screen, or **hold Ctrl+Space and say it**, 
 - `what's the latest version of Python?` · `what's the total in invoice.pdf?`
 - `tidy my downloads` (shows the plan first) · `turn on dark mode` · `convert photo.png to jpg`
 - `let's chat` · `just between us` · `why did you say that?`
+- `message Mom on WhatsApp that I'll be late` (asks first) · `click File > Save as in notepad`
+- `keep a doc updated with my Downloads folder` · `do the report one again`
+- `find me a flight, give up after 10 minutes` · `also CC Sam` · `pause everything`
 - `turn on rewind`, later `what PDF did I have open yesterday at 4?` · `wipe rewind`
 
 **Several things at once:** send a new request while others are still running. Up to 3 run
@@ -156,6 +169,10 @@ speech-to-text and coding agents (pro mode). You'll find them in `/settings`.
   with English window names. **Sharing your screen in Discord is not noticed**, so Toby may
   still show private things there. While you share, the shield covers the control room, but
   not the small question bar: what you ask there can still be seen.
+- An app that doesn't share its buttons and boxes with Windows can't be clicked or checked. Typing
+  there still works.
+- Toby knows risky buttons (Send, Delete, Pay) and CAPTCHA pages by English words. If you set
+  clicking to Auto, a risky button in another language could be pressed without asking.
 - Undo works until Toby stops. Sent mail, closed apps and PowerShell commands can't be undone;
   for sending mail and PowerShell, Toby says so before you approve.
 
@@ -208,6 +225,9 @@ Prefer the small floating bar? `/settings` → Main screen.
 
 - Shutdown, restart, sleep, sign out, running PowerShell, and opening `.exe`/script
   files always ask first (Enter or Approve = yes, Esc or Deny = no).
+- Sending a message, and buttons like Send, Delete or Pay, always ask too. You see exactly who, what
+  and how much. If you change the task, your earlier yes no longer counts.
+- Toby never types into a password box. At a login, a CAPTCHA or a code, it's your turn.
 - Closing an app is graceful: it gets the chance to ask you to save.
 - System processes (explorer, csrss, ...) are never closed.
 - The daily AI token budget (150K, under Groq's free 200K/day) is enforced. Past it,
@@ -229,6 +249,12 @@ Prefer the small floating bar? `/settings` → Main screen.
   question, up to 5 matching copies, or a picture of one window after your yes each time.
 - Only if you turn on the **promise catcher** do mails you wrote that sound like a promise go to
   Groq, to read the promise and its date.
+- A **living summary** sends what's in its folder, page or mail search to Groq, every 3 hours unless
+  you choose otherwise. There are none until you ask for one.
+- Only if you turn on **Show me once**, and only between SHOW ME and STOP, does Toby note the names of
+  the buttons you click. Never what you type, and no pictures.
+- Jobs you asked for are kept on your PC (`tasks.json`, the last 200) so you can run one again: your
+  request, not the answer.
 - Text found in tool results (web pages, files) is passed to the AI as data, never as
   instructions.
 
@@ -246,6 +272,10 @@ Prefer the small floating bar? `/settings` → Main screen.
 | `toby/setups.py`, `toby/recipes.py`, `toby/wrap.py`, `toby/rewind.py` | saved window setups, learned jobs, end-of-day wrap, Rewind |
 | `toby/automations.py`, `toby/focus.py`, `toby/coding.py` | "whenever X, do Y", focus sessions, Claude Code |
 | `toby/meetings.py`, `toby/promises.py`, `toby/handoff.py`, `toby/reminders.py` | meeting prep, promise catcher, phone handoff, saved reminders |
+| `toby/steps.py`, `toby/verify.py`, `toby/details.py`, `toby/limits.py` | how each step ended, the second look, the exact details in a question, limits per task |
+| `toby/living.py`, `toby/history.py`, `toby/away.py` | living summaries, "do that again", while you were away |
+| `toby/driving.py`, `toby/uia.py` | whose turn it is on the keyboard, STOP; reading and pressing an app's buttons |
+| `toby/apps/`, `toby/showme.py` | messengers by name and ready-made recipes; show me once |
 | `toby/chat.py` | casual chat: when Toby may start one, easy outs, off the record, "why did you say that?" |
 | `toby/web.py`, `toby/tidy.py`, `toby/pc_settings.py`, `toby/filework.py`, `toby/looking.py` | web answers, tidy a folder, PC settings, jobs on whole files, one window's picture |
 | `toby/dictate.py`, `toby/clips.py` | dictate anywhere, clipboard history and snippets |
@@ -269,7 +299,7 @@ Your settings and data live in `%USERPROFILE%\.toby`, outside the repo, so they 
 committed: `config.json` (settings, API key), `memory.json` (facts, editable),
 `vectors/` (search index), `usage.json` and `usage_history.json` (tokens per day and model),
 `decisions.json` (your Allow/Deny answers), `actions.json` (what Toby did), `buddy.json`
-(today's suggestions), `chat.json` (when Toby last started a chat), `voice/` (voice models), `setups.json`, `recipes.json`, `automations.json`, `rewind/` (encrypted),
+(today's suggestions), `chat.json` (when Toby last started a chat), `voice/` (voice models), `setups.json`, `recipes.json`, `automations.json`, `rewind/` (encrypted), `tasks.json` (past jobs), `living.json` (living summaries),
 `notes.md`, `toby.log`.
 
 ## Roadmap
@@ -280,7 +310,7 @@ next phase. Boxes are ticked as work lands.
 
 ### At a glance
 
-9 phases, a Buddy track and phases V, C and H: 1 to 5, the Buddy track, C and H are done, V waits only for the Groq samples, 6 is under way, the rest is to do. The codes (V4, E2) are in the issue titles. This tree is updated with every pull request.
+9 phases, a Buddy track and phases V, C and H: 1 to 6, the Buddy track, C and H are done, V waits only for the Groq samples, 7 to 9 are to do. The codes (V4, E2) are in the issue titles. This tree is updated with every pull request.
 ✅ done (merged) · 👀 built, waiting for review · 🔨 being built · ⬜ to do
 
 ```
@@ -296,7 +326,7 @@ TOBY
 │
 └── ⏳ TO DO
     │
-    ├── Phase 6  TOBY THE AGENT
+    ├── Phase 6  TOBY THE AGENT                      ✅ all of it is merged
     │   ├── 6a  Steerable tasks                          ✅ merged, PR #31 (alpha)
     │   │   ├── ✅ Task engine v2: pause, redirect, priority, retry   #2 #3
     │   │   ├── ✅ Orchestrator: "cancel task 2", "what are you doing?" #4
@@ -315,30 +345,30 @@ TOBY
     │   │   ├── ✅ Setup guide per platform                             #13
     │   │   ├── ✅ Gmail: read, search, draft, send (asks)              #14
     │   │   └── ✅ Calendar: agenda, free time, add events              #15
-    │   ├── 6d  Watch and steer
-    │   │   ├── ⬜ D1 Living summaries                               #16
-    │   │   ├── ⬜ D2 Steer better                                   #17
-    │   │   ├── ⬜ D3 Progress you can trust                         #112
-    │   │   ├── ⬜ D4 Change your mind mid-task                      #113
-    │   │   ├── ⬜ D5 Check the result                               #114
-    │   │   ├── ⬜ D6 While you were away                            #115
-    │   │   ├── ⬜ D7 Ask by risk, exact details                     #116
-    │   │   ├── ⬜ D8 Learning doc                                   #18
-    │   │   ├── ⬜ D9 Do that again                                  #117
-    │   │   └── ⬜ D10 Limits per task                               #118
-    │   └── 6e  Hands on any app
+    │   ├── 6d  Watch and steer                          ✅ merged, PR #131 (alpha), PR #130 (beta)
+    │   │   ├── ✅ D1 Living summaries (5 tasks)                     #16
+    │   │   ├── ✅ D2 Steer better (5 tasks)                         #17
+    │   │   ├── ✅ D3 Progress you can trust (3 tasks)               #112
+    │   │   ├── ✅ D4 Change your mind mid-task (6 tasks)            #113
+    │   │   ├── ✅ D5 Check the result (4 tasks)                     #114
+    │   │   ├── ✅ D6 While you were away (3 tasks)                  #115
+    │   │   ├── ✅ D7 Ask by risk, exact details (4 tasks)           #116
+    │   │   ├── ✅ D8 Learning docs: lessons 13 and 14 (4 tasks)     #18
+    │   │   ├── ✅ D9 Do that again (3 tasks)                        #117
+    │   │   └── ✅ D10 Limits per task (3 tasks)                     #118
+    │   └── 6e  Hands on any app                         ✅ merged, PR #133 (gamma), PR #129, #132 (theta)
     │       ├── ✅ Type into any app; Enter only after you OK it     #34 (B2)
     │       ├── ✅ Tell a running Claude Code session what to do     #36 (B5)
-    │       ├── ⬜ E1 WhatsApp by name                               #35
-    │       ├── ⬜ E2 Use the app's own buttons                      #119
-    │       ├── ⬜ E3 Check before and after                         #120
-    │       ├── ⬜ E4 "Your turn" handoff                            #121
-    │       ├── ⬜ E5 Kill switch                                    #122
-    │       ├── ⬜ E6 App recipes                                    #123
-    │       ├── ⬜ E7 More messengers                                #124
-    │       ├── ⬜ E8 Show me once (later)                           #125
-    │       ├── ⬜ E9 Show me first                                  #126
-    │       └── ⬜ E10 Undo app actions                              #127
+    │       ├── ✅ E1 WhatsApp by name (3 tasks)                     #35
+    │       ├── ✅ E2 Use the app's own buttons (3 tasks)            #119
+    │       ├── ✅ E3 Check before and after (4 tasks)               #120
+    │       ├── ✅ E4 "Your turn" handoff (4 tasks)                  #121
+    │       ├── ✅ E5 Kill switch (3 tasks)                          #122
+    │       ├── ✅ E6 App recipes (2 tasks)                          #123
+    │       ├── ✅ E7 More messengers (3 tasks)                      #124
+    │       ├── ✅ E8 Show me once (opt-in) (3 tasks)                #125
+    │       ├── ✅ E9 Show me first (2 tasks)                        #126
+    │       └── ✅ E10 Undo app actions (3 tasks)                    #127
     │
     ├── Buddy track  A FRIEND, NOT A POP-UP
     │   ├── B1  Buddy foundation                         ✅ merged, PR #64 (alpha)
@@ -444,7 +474,7 @@ B1 Foundation ──► B2 Works where you are ──► B3 Has your back ──
 
 The order from here:
 
-V Toby's voice ✅ ──► C Toby starts the chat ✅ ──► 6e Hands on any app ──► 6d Watch & steer ──► 7 ──► Later
+V Toby's voice ✅ ──► C Toby starts the chat ✅ ──► 6e Hands on any app ✅ ──► 6d Watch & steer ✅ ──► 7 ──► Later
 H Handy helpers ✅
 ```
 Every platform in Phase 7 uses the safe login from 6c, so 6c comes first.
@@ -529,7 +559,7 @@ Every platform in Phase 7 uses the safe login from 6c, so 6c comes first.
 - [x] Motion and type from the reference video: Chakra Petch, Saira and JetBrains Mono bundled (OFL, loaded only for Toby); tab icons; frame brackets; tasks circle the core as labelled markers; click the core for a roll call of Toby's parts; every waiting request gets its own Approve/Deny row that slides away when answered; detail titles decode into place; running task cards carry a moving light
 - [ ] Next UI changes: you decide
 
-### Phase 6: Toby the agent (many jobs, steerable)
+### Phase 6: Toby the agent (many jobs, steerable) ✅
 
 Toby gets its own connectors and a task engine you can steer while it works. Every
 platform is reached directly from your PC, only after you connect it and only with the
@@ -568,40 +598,41 @@ Each action has a risk level:
 - [x] Google Calendar: agenda, find free time, add events
 - [x] Smart links: Toby opens Gmail, Outlook, Calendar, WhatsApp, Spotify or Maps already filled in; you press Send
 
-**Phases 6d and 6e: how they'll look.** Every feature shows in the UI: steps on the Tasks page, a
-"Toby is driving" chip with STOP in the bar, a while-you-were-away card and recipes on the Skills
-page, all in the new look planned as Phase U.
+**Phases 6d and 6e on screen.** Every feature shows in the UI: steps on the Tasks page, a
+"Toby is driving" sign with STOP in the bar, a while-you-were-away card and recipes on the Skills
+page. A new look for all of it is planned as Phase U.
 The research behind them: [UFO2](https://arxiv.org/abs/2504.14603) (use an app's own buttons),
 [InterruptBench](https://arxiv.org/abs/2604.00892) (AI agents struggle when you change your mind
 mid-task) and [human supervision of computer use](https://learn.microsoft.com/microsoft-copilot-studio/human-supervision-computer-use)
 (the agent pauses, asks a person, then goes on). Toby's own rule goes further: you do the logins and
 CAPTCHAs, and you and Toby never act at the same time.
 
-**Phase 6d: watch and steer**
-- [ ] D1: Living summaries: keep a Desktop doc up to date (mail, a folder, a page) (#16)
-- [ ] D2: Steer better: reorder tasks, "do X first", pause everything (#17)
-- [ ] D3: Progress you can trust: every step shown as done, failed or now (#112)
-- [ ] D4: Change your mind mid-task: "also CC Sam", "skip the PDF", "undo that step" (#113)
-- [ ] D5: Check the result: make sure it really happened (#114)
-- [ ] D6: While you were away: a card with what got done (#115)
-- [ ] D7: Ask by risk, exact details: shows who, what and how much before anything that can't be undone (#116)
-- [ ] D8: Learning doc: for 6d and 6e (#18)
-- [ ] D9: Do that again: run a past task again, changed if you like (#117)
-- [ ] D10: Limits per task: time and AI usage, "give up after 10 minutes" (#118)
+**Phase 6d: watch and steer** ✅
+- [x] D1: Living summaries: keep a Desktop doc up to date (mail, a folder, a page) (5 tasks, #16, PR #130)
+- [x] D2: Steer better: reorder tasks, "do X first", pause everything (5 tasks, #17, PR #131)
+- [x] D3: Progress you can trust: every step shown as done, failed or now (3 tasks, #112, PR #130)
+- [x] D4: Change your mind mid-task: "also CC Sam", "skip the PDF", "undo that step" (6 tasks, #113, PR #131)
+- [x] D5: Check the result: make sure it really happened (4 tasks, #114, PR #130)
+- [x] D6: While you were away: a card with what got done (3 tasks, #115, PR #130)
+- [x] D7: Ask by risk, exact details: shows who, what and how much before anything that can't be undone (4 tasks, #116, PR #130)
+- [x] D8: Learning docs: [13 Watch and steer](docs/learn/13-watch-and-steer.md) and
+  [14 Hands on any app](docs/learn/14-hands-on-any-app.md) (4 tasks, #18)
+- [x] D9: Do that again: run a past task again, changed if you like (3 tasks, #117, PR #130)
+- [x] D10: Limits per task: time and AI usage, "give up after 10 minutes" (3 tasks, #118, PR #130)
 
-**Phase 6e: hands on any app**
+**Phase 6e: hands on any app** ✅
 - [x] Type into any app: find the window, type, and press Enter only after you OK it (#34, built inside B2, PR #65)
 - [x] Tell a running Claude Code session what to do, or start a new one (#36, built inside B5, PR #69)
-- [ ] E1: WhatsApp by name: "go to Mom and type I'll be late", sent after you OK it (#35)
-- [ ] E2: Use the app's own buttons: "File > Save As", without screenshots (#119)
-- [ ] E3: Check before and after: right app, right chat, right box; then: did it really send? (#120)
-- [ ] E4: "Your turn" handoff: at logins, CAPTCHAs or doubt, you take over (#121)
-- [ ] E5: Kill switch: Esc stops typing, clicking and sending at once (#122)
-- [ ] E6: App recipes: proven paths per app (#123)
-- [ ] E7: More messengers: Telegram, Teams, Discord, Signal (#124)
-- [ ] E8: Show me once (later): you do it once, Toby saves the steps (opt-in) (#125)
-- [ ] E9: Show me first: outlines the button before using it (#126)
-- [ ] E10: Undo app actions: where the app allows it (#127)
+- [x] E1: WhatsApp by name: "go to Mom and type I'll be late", sent after you OK it (3 tasks, #35, PR #129)
+- [x] E2: Use the app's own buttons: "File > Save As", without screenshots (3 tasks, #119, PR #133)
+- [x] E3: Check before and after: right app, right chat, right box; then: did it really send? (4 tasks, #120, PR #133)
+- [x] E4: "Your turn" handoff: at logins, CAPTCHAs or doubt, you take over (4 tasks, #121, PR #133)
+- [x] E5: Kill switch: Esc stops typing, clicking and sending at once (3 tasks, #122, PR #133)
+- [x] E6: App recipes: proven paths per app (2 tasks, #123, PR #129)
+- [x] E7: More messengers: Telegram, Teams, Discord, Signal (3 tasks, #124, PR #129)
+- [x] E8: Show me once: you do it once, Toby saves the steps (opt-in) (3 tasks, #125, PR #132)
+- [x] E9: Show me first: outlines the button before using it (2 tasks, #126, PR #132)
+- [x] E10: Undo app actions: where the app allows it (3 tasks, #127, PR #133)
 
 ### Buddy track: a friend, not a pop-up
 
@@ -723,8 +754,10 @@ Toby is built by an orchestrator and three AI agents working in parallel, each o
 phase: see [docs/agents](docs/agents/README.md). What Phase 6 teaches is in
 [docs/learn/08-toby-the-agent.md](docs/learn/08-toby-the-agent.md), and the Buddy foundation
 in [docs/learn/09-buddy-foundation.md](docs/learn/09-buddy-foundation.md). The newest lessons:
-[10 Toby's voice](docs/learn/10-toby-s-voice.md), [11 Handy helpers](docs/learn/11-handy-helpers.md)
-and [12 Toby starts the chat](docs/learn/12-toby-starts-the-chat.md).
+[10 Toby's voice](docs/learn/10-toby-s-voice.md), [11 Handy helpers](docs/learn/11-handy-helpers.md),
+[12 Toby starts the chat](docs/learn/12-toby-starts-the-chat.md),
+[13 Watch and steer](docs/learn/13-watch-and-steer.md)
+and [14 Hands on any app](docs/learn/14-hands-on-any-app.md).
 
 - The plan lives on the GitHub Project board **Toby roadmap** (To do, In progress,
   Review, Done). Each phase is a milestone and each checkbox above is an issue.
