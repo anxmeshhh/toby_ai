@@ -30,6 +30,7 @@ from . import (
     config,
     details,
     leaving,
+    limits,
     living,
     memory,
     plans,
@@ -362,8 +363,9 @@ class Assistant:
             if task:
                 task.asking = (name, args)
             warning = " I can't undo this." if plans.final(name, args) else ""
-            allowed = self.events.confirm(f"Toby wants to: {tools.TOOLS[name]['describe'](args)}.{warning} "
-                                          f"{self._before_you_go(name, args) or 'Allow?'}")
+            with limits.your_turn(task):
+                allowed = self.events.confirm(f"Toby wants to: {tools.TOOLS[name]['describe'](args)}.{warning} "
+                                              f"{self._before_you_go(name, args) or 'Allow?'}")
             steered = self._steered(name, task)  # you may have cancelled or changed it while it asked
             if steered:
                 return steered
@@ -387,7 +389,8 @@ class Assistant:
 
     def _steered(self, name: str, task: tasks.Task | None) -> str | None:
         """What to tell the AI instead of running the tool, if you cancelled or changed the task."""
-        note = task.checkpoint() if task else None  # waits here while the task is paused
+        with limits.your_turn(task):
+            note = task.checkpoint() if task else None  # waits here while the task is paused
         if task and task.cancelled.is_set():
             return "error: the user cancelled this task. Stop, and just say it was cancelled."
         if note:
@@ -451,7 +454,9 @@ class Assistant:
             plan.each = True
             return True
         task.asking = ("plan", {"steps": [s.what for s in plan.steps]})
-        if self.events.confirm(plans.question(plan)):
+        with limits.your_turn(task):
+            agreed = self.events.confirm(plans.question(plan))
+        if agreed:
             return True
         if task.cancelled.is_set() or task.inbox:  # you changed the task instead of answering
             plan.each = True

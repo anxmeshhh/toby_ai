@@ -33,7 +33,7 @@ import time
 
 import groq
 
-from . import config, tasks, tools
+from . import config, limits, tasks, tools
 
 log = logging.getLogger("toby.brain")
 
@@ -269,6 +269,7 @@ class Brain:
 
         self.last_model, self.last_usage = model, resp.usage
         if resp.usage:
+            limits.count(tasks.current(), resp.usage.total_tokens)
             config.add_usage(resp.usage.total_tokens, model, getattr(resp.usage, "prompt_tokens", 0),
                              getattr(resp.usage, "completion_tokens", 0))
         return resp.choices[0]

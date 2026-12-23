@@ -76,6 +76,8 @@ class Task:
     work: Callable | None = None  # does this instead of the runner's own work: a rule's steps (automations.py)
     # what beta's 6d features keep on a task
     allowed: set[str] = field(default_factory=set)  # skills you OK'd for the rest of this task (details.py)
+    tokens: int = 0  # AI usage so far
+    waited: float = 0.0  # seconds spent paused or waiting for your OK: that's not Toby's time (limits.py)
 
     def __post_init__(self):
         self.resume.set()
