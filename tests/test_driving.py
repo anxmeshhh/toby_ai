@@ -250,6 +250,7 @@ class Buttons:
         monkeypatch.setattr(uia, "controls", lambda hwnds, name="": [
             uia.Control(n, "Button", (0, i * 20, 50, i * 20 + 10), n) for i, n in enumerate(self.names) if name in uia.same_name(n)])
         monkeypatch.setattr(uia, "press", self.press)
+        monkeypatch.setattr(uia, "kind_of_press", lambda control: "pressed")
 
     def press(self, control):
         self.on_press()
@@ -551,3 +552,23 @@ def test_sent_text_and_unknown_boxes_cannot_be_undone(toby, desk, plain_box, mon
     monkeypatch.setattr(uia, "cursor", lambda: None)
     toby.run_tool("type_into", {"window": "notepad", "text": "hello"})
     assert "can't undo the last change" in buddy.undo()[0] and not plain_box
+
+
+def test_a_tick_box_can_be_undone_but_a_button_or_menu_item_not(toby, desk, monkeypatch):  # noqa: F811
+    Buttons(monkeypatch, "Bold", "Export", "File", File=["Dark mode"])
+    looks, backs = {"n": 0}, []
+
+    def state(control, did, hwnds):
+        looks["n"] += 1
+        return (control, looks["n"] % 2) if control.name in ("Bold", "Dark mode") else None
+
+    monkeypatch.setattr(uia, "state", state)
+    monkeypatch.setattr(uia, "press_back", lambda hwnds, *how: backs.append(how) or "")
+    toby.run_tool("click_button", {"button": "bold"})
+    assert buddy.undo() == ("Undone: clicking “Bold” in “ideas.txt - Notepad”.", True)
+    (did, before, after), = backs
+    assert did == "pressed" and before[1] != after[1]
+    for button in ("export", "File > Dark mode"):
+        toby.run_tool("click_button", {"button": button})
+        assert "can't undo the last change" in buddy.undo()[0]
+    assert len(backs) == 1

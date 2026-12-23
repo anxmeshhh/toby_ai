@@ -171,6 +171,13 @@ class Thing:
         self.ways, self.did = ways, []
         self.CurrentExpandCollapseState = 3 if leaf else 0
         self.CurrentDefaultAction = "Press"
+        self.CurrentToggleState, self.CurrentIsSelected, self.row, self.states = 0, False, [self], 2
+
+    def GetRuntimeId(self):
+        return (id(self),)
+
+    def Collapse(self):
+        self.CurrentExpandCollapseState = 0
 
     def GetCurrentPattern(self, kind):
         return self if kind in self.ways else None
@@ -181,7 +188,17 @@ class Thing:
     def __getattr__(self, act):  # Invoke(), Toggle(), Select()...
         if act not in ("Invoke", "Toggle", "Select", "Expand", "DoDefaultAction"):
             raise AttributeError(act)
-        return lambda: self.did.append(act)
+
+        def do():
+            self.did.append(act)
+            if act == "Toggle":
+                self.CurrentToggleState = (self.CurrentToggleState + 1) % self.states
+            elif act == "Expand":
+                self.CurrentExpandCollapseState = 1
+            elif act == "Select":
+                for other in self.row:
+                    other.CurrentIsSelected = other is self
+        return do
 
 
 @pytest.fixture
@@ -272,3 +289,48 @@ def test_puts_old_text_back_only_if_nobody_changed_it(show):
     assert uia.put_text(1, (42, 7), "hello there", "hello") == "" and e.CurrentValue == "hello"
     e.SetValue = lambda text: None
     assert "didn't take" in uia.put_text(1, (42, 7), "hello", "")
+
+
+def press_with_undo(name):
+    """Press it like tools.press_button does. Returns what's needed to undo it."""
+    control = uia.matching(name, uia.controls([1], name))[0]
+    before = uia.state(control, uia.kind_of_press(control), [1])
+    did = uia.press(control)
+    return did, before, uia.state(control, did, [1])
+
+
+@pytest.mark.parametrize("thing, attribute", [
+    (Thing("Bold", "CheckBox", ("Toggle",)), "CurrentToggleState"),
+    (Thing("Options", "MenuItem", ("ExpandCollapse",)), "CurrentExpandCollapseState"),
+])
+def test_ticks_and_menus_go_back(window_with, thing, attribute):
+    window_with(thing)
+    undo = press_with_undo(thing.CurrentName.lower())
+    assert getattr(thing, attribute) == 1
+    assert uia.press_back([1], *undo) == "" and getattr(thing, attribute) == 0
+    assert "changed again" in uia.press_back([1], *undo) and getattr(thing, attribute) == 0
+    window_with()
+    assert "isn't on screen" in uia.press_back([1], *undo)
+
+
+def test_a_tick_box_with_three_states_goes_back(window_with):
+    box = Thing("All", "CheckBox", ("Toggle",))
+    box.states = 3
+    window_with(box)
+    assert uia.press_back([1], *press_with_undo("all")) == "" and box.CurrentToggleState == 0
+
+
+def test_the_earlier_tab_comes_back(window_with):
+    home, view = (Thing(n, "TabItem", ("SelectionItem",), rect=(x, 0, x + 9, 9)) for n, x in (("Home", 0), ("View", 10)))
+    home.row = view.row = [home, view]
+    home.CurrentIsSelected = True
+    window_with(home, view)
+    undo = press_with_undo("view")
+    assert view.CurrentIsSelected and not home.CurrentIsSelected
+    assert uia.press_back([1], *undo) == "" and home.CurrentIsSelected
+
+
+def test_a_plain_button_has_no_way_back(window_with):
+    thing = Thing("Export")
+    window_with(thing)
+    assert press_with_undo("export") == ("pressed", None, None) and thing.did == ["Invoke"]

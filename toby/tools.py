@@ -721,20 +721,42 @@ def click_button(button: str, window: str = "", win: winapi.Window | None = None
             driving.check(so_far)
             if winapi.front() not in winapi.family(win.hwnd):
                 raise ToolError(f"'{win.title}' isn't the window in front, so I {so_far}")
-            press_button(win, control)
+            press_button(win, control, undo=len(path) == 1)  # an item in a menu is gone when the menu closes
             done.append(control.name)
     return f"Clicked “{' › '.join(done)}” in {_app_name(win)}."
 
 
-def press_button(win: winapi.Window, control: uia.Control) -> str:
-    """Press what find_button() found. Only inside driving.hands(), right after driving.check()."""
+def _offer_unpress(win: winapi.Window, did: str, before: tuple | None, control: uia.Control) -> None:
+    """Undo for a tick box, tab or opened menu. What any other button did, only the app knows."""
+    if not before:
+        return
+    time.sleep(0.2)  # let the app show it
+    after = uia.state(control, did, winapi.family(win.hwnd))
+    if not after or (after[0].id, after[1]) == (before[0].id, before[1]):  # nothing changed that I can see
+        return
+
+    def back() -> None:
+        with driving.hands(f"undoing in {_app_name(win)}"):
+            driving.check("changed nothing")
+            problem = uia.press_back(winapi.family(win.hwnd), did, before, after)
+            if problem:
+                raise ToolError(problem)
+
+    buddy.can_undo(back)
+
+
+def press_button(win: winapi.Window, control: uia.Control, undo: bool = False) -> str:
+    """Press what find_button() found. Only inside driving.hands(), right after driving.check().
+    undo: offer to undo it, if it's a tick box, a tab or a menu."""
     try:
+        before = uia.state(control, uia.kind_of_press(control), winapi.family(win.hwnd)) if undo else None
         did = uia.press(control)
     except Exception as exc:  # the app was asked already, so trying again could press it twice
         raise ToolError(f"{_app_name(win)} didn't answer when I pressed “{control.name}”, so it may or may not have "
                         "worked. Ask the user to look; don't press it again") from exc
     driving.note("with the app's own button")
     if did:
+        _offer_unpress(win, did, before, control)
         return did
     # the app has no way for it, so do what you'd do without a mouse: go to it and press a key
     if not uia.focus(control):
