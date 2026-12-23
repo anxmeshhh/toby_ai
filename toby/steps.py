@@ -23,3 +23,12 @@ def problems(task) -> list[list]:
     """Steps that didn't work, unless the same step worked later or you didn't want it."""
     return [s for i, s in enumerate(task.steps) if s[1] is False and why(s) != SAID_NO
             and not any(later[0] == s[0] and later[1] for later in task.steps[i + 1:])]
+
+
+def shown(task, most: int) -> tuple[list[list], int]:
+    """(the steps to show, in order; how many are left out). Problems go first, then the newest:
+    a card with room for five steps never shows five that worked and leaves out the one that didn't."""
+    bad = problems(task)
+    by_need = sorted(range(len(task.steps)), key=lambda i: (any(task.steps[i] is b for b in bad), i), reverse=True)
+    keep = sorted(by_need[:most])
+    return [task.steps[i] for i in keep], len(task.steps) - len(keep)

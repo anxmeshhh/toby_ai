@@ -32,7 +32,7 @@ import json
 import threading
 import time
 
-from . import automations, buddy, coding, config, recipes, semantic, setups, tasks, tools
+from . import automations, buddy, coding, config, recipes, semantic, setups, steps, tasks, tools
 from . import hud as H
 
 GROQ_FREE_DAILY = 200_000  # Groq's free tier for gpt-oss-120b, tokens per day
@@ -477,6 +477,31 @@ def plan_list(h, plan, x1, y, x2, bottom, size=10, asking=False) -> None:
         y += min(room, max(low + 4 - y, size + 8))
 
 
+STEP_MARKS = {True: "✔", False: "✖", None: "⏳"}
+
+
+def card_steps(task) -> tuple[list[list], int]:
+    """The steps to list on a task's card, and how many more there are. While a plan is on the card, and
+    once the task is finished, only what didn't work."""
+    if task.active and not task.plan:
+        return steps.shown(task, 5)
+    bad = steps.problems(task)
+    return bad[-3:], max(0, len(bad) - 3)
+
+
+def step_list(h, task, x1, y, x2) -> None:
+    rows, more = card_steps(task)
+    if more:
+        h._text(x1, y, f"{more} more", 8, H.DIM)
+        y += 16
+    for s in rows:
+        no = steps.why(s) == steps.SAID_NO
+        color = H.ACCENT if s[1] is None else H.DIM if s[1] or no else H.RED
+        h._text(x1, y, STEP_MARKS[s[1]], 8, H.MINT if s[1] else color)
+        h._text(x1 + 18, y, h.fit(s[0] + (f": {steps.why(s)}" if steps.why(s) else ""), 8, x2 - x1 - 18), 8, color)
+        y += 16
+
+
 def ask_each(h) -> None:
     """Say yes to the job, but keep the question before every risky step."""
     entry = next((e for e in (h.ov.confirm_waiting if h.ov else []) if e.get("shown")), {})
@@ -714,7 +739,10 @@ def live_tasks(h, t) -> None:
         for n, task in enumerate(items):
             needs = task.status == "waiting"
             plan = task.plan if task.active else None
-            ch = (86 if needs else 66) + (18 * len(plan.steps) + 8 if plan else 0)
+            ph = 18 * len(plan.steps) + 8 if plan else 0
+            rows, more = card_steps(task)
+            sh = 16 * (len(rows) + bool(more)) + 6 if rows else 0
+            ch = (86 if needs else 66) + ph + sh
             if y + ch > y2 - 30:
                 h._text(c0 + 4, y + 4, f"{len(items) - n} more", 8, H.DIM)
                 break
@@ -731,7 +759,8 @@ def live_tasks(h, t) -> None:
                 h._text(c0 + 12, y + 58, h.fit("Needs your OK", 9, c1 - c0 - 140), 9, H.AMBER, font=h.mono)
                 button(h, c1 - 12, y + 64, "REVIEW", lambda: h.set_page("approvals"), primary=False, width=80)
             if plan:
-                plan_list(h, plan, c0 + 12, y + (88 if needs else 58), c1 - 12, y + ch - 6, size=8)
+                plan_list(h, plan, c0 + 12, y + (88 if needs else 58), c1 - 12, y + ch - sh - 6, size=8)
+            step_list(h, task, c0 + 12, y + (88 if needs else 58) + ph, c1 - 12)
             if task.status == "running":  # a light runs along the card's foot while it works
                 p = (now - task.created) * 0.6 % 1.4 - 0.2
                 a, b = c0 + (c1 - c0) * max(0, p), c0 + (c1 - c0) * min(1, p + 0.25)
