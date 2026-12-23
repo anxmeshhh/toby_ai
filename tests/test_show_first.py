@@ -1,0 +1,130 @@
+"""Show me first (E9): what Toby is about to use is outlined, and there's time to say stop."""
+
+import pytest
+from test_driving import quiet_bar  # noqa: F401
+from test_hands import CHAT, NOTES, desk  # noqa: F401  (the pretend desktop)
+from test_overlay import ov  # noqa: F401
+
+from toby import driving, tools, uia, widgets, winapi
+
+BOX, EXPORT = (10, 20, 110, 40), uia.Control("Export", "Button", (5, 5, 50, 20), None)
+
+
+@pytest.fixture
+def pointed(monkeypatch):
+    """What was outlined, in order. pointed.then() runs while the outline is up."""
+    class Pointed(list):
+        then = staticmethod(lambda: None)
+
+    seen = Pointed()
+
+    def wait(self, seconds):
+        seen.append(driving.now().aim)
+        seen.then()
+
+    monkeypatch.setattr(driving, "show_first", True)
+    monkeypatch.setattr(driving, "Drive", lambda what, task, real=driving.Drive: real(what, task, stopped=Stopped(wait)))
+    return seen
+
+
+class Stopped:
+    """An Event whose wait() is the test's."""
+
+    def __init__(self, wait):
+        self.on, self._wait = False, wait
+
+    def set(self):
+        self.on = True
+
+    def is_set(self):
+        return self.on
+
+    def wait(self, seconds):
+        self._wait(self, seconds)
+
+
+@pytest.fixture
+def box(monkeypatch):
+    now = {"box": uia.Field("Text editor", None, False, False, BOX)}
+    monkeypatch.setattr(uia, "cursor", lambda: now["box"])
+    return now
+
+
+def test_the_box_is_outlined_before_typing(desk, pointed, box):  # noqa: F811
+    pointed.then = lambda: pointed.append(desk.got[NOTES])
+    tools.type_text(tools.find_window("notepad"), "hi")
+    assert pointed == [BOX, ""] and desk.got[NOTES] == "hi"
+
+
+@pytest.mark.parametrize("meanwhile, says", [
+    (lambda d, box: driving.stop(), "you stopped me; I typed nothing"),
+    (lambda d, box: setattr(d, "front", CHAT), "isn't the window in front"),
+    (lambda d, box: box.update(box=uia.Field("Search", "", False, False, BOX)), "cursor moved"),
+    (lambda d, box: box.update(box=uia.Field("Text editor", None, True, False, BOX)), "password box")])
+def test_nothing_is_typed_if_you_step_in(desk, pointed, box, meanwhile, says):  # noqa: F811
+    pointed.then = lambda: meanwhile(desk, box)
+    with pytest.raises(tools.ToolError, match=says):
+        tools.type_text(tools.find_window("notepad"), "hi")
+    assert not any(desk.got.values())
+
+
+@pytest.mark.parametrize("meanwhile, says", [
+    (lambda d: None, ""), (lambda d: driving.stop(), "you stopped me; I didn't press “Export”"),
+    (lambda d: setattr(d, "front", CHAT), "so I didn't press “Export”")])
+def test_a_button_is_outlined_before_it_is_pressed(desk, pointed, monkeypatch, meanwhile, says):  # noqa: F811
+    pressed = []
+    monkeypatch.setattr(uia, "press", lambda control: pressed.append(control.name) or "pressed")
+    monkeypatch.setattr(winapi, "family", lambda hwnd: [hwnd])
+    desk.front, pointed.then = NOTES, lambda: meanwhile(desk)
+    win = tools.find_window("notepad")
+    with driving.hands("clicking"):
+        if says:
+            with pytest.raises(tools.ToolError, match=says):
+                tools.press_button(win, EXPORT)
+        else:
+            tools.press_button(win, EXPORT)
+    assert pointed == [EXPORT.rect] and pressed == ([] if says else ["Export"])
+
+
+def test_no_wait_when_there_is_nothing_to_show(pointed, monkeypatch):
+    assert not driving.point(BOX)  # nobody is driving
+    with driving.hands("typing"):
+        assert not driving.point(None) and not driving.point((5, 5, 5, 5))
+        monkeypatch.setattr(driving, "show_first", False)  # no bar to draw it
+        assert not driving.point(BOX)
+    assert not pointed
+
+
+def test_the_bar_draws_it_only_while_it_matters(ov, quiet_bar, monkeypatch):  # noqa: F811
+    drawn = []
+    monkeypatch.setattr(ov.outline, "show", drawn.append)
+    assert driving.show_first
+    with driving.hands("typing") as drive:
+        drive.aim = BOX
+        ov._show_driving()
+        drive.aim = None
+        ov._show_driving()
+    ov._show_driving()
+    assert drawn == [BOX, None, None]
+
+
+def test_the_outline_lets_clicks_through(ov, monkeypatch):  # noqa: F811
+    through, shown = [], []
+
+    class Hidden(widgets.tk.Toplevel):  # never on the real screen
+        def deiconify(self):
+            shown.append(self.geometry())
+
+        def geometry(self, new=None):
+            if new:
+                self.asked = new
+            return self.asked
+
+    monkeypatch.setattr(widgets.tk, "Toplevel", Hidden)
+    monkeypatch.setattr(winapi, "click_through", through.append)
+    ov.outline.show(None)
+    ov.outline.show((-100, 20, 0, 40))  # on a screen to the left
+    ov.outline.show((-100, 20, 0, 40))
+    assert shown == ["114x34+-107+13"] and len(through) == 1 and through[0]
+    ov.outline.show(None)
+    assert ov.outline.win.state() == "withdrawn"

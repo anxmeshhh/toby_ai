@@ -563,6 +563,11 @@ def type_text(win: winapi.Window, text: str, send: tuple[str, ...] = ()) -> bool
     with driving.hands(f"typing into {_app_name(win)}"):
         bring_to_front(win)
         before = _check_box(win) if text else None  # a shortcut alone, like Ctrl+K, needs no box
+        if before and driving.point(before.rect):
+            _still_in_front(win, "typed nothing")
+            name, before = before.name, _check_box(win)
+            if not before or before.name != name:
+                raise ToolError("the cursor moved to another place, so I typed nothing")
         for i, line in enumerate(text.split("\n")):
             if i:
                 _still_in_front(win, "stopped typing part-way")
@@ -688,6 +693,10 @@ def click_button(button: str, window: str = "", win: winapi.Window | None = None
 
 def press_button(win: winapi.Window, control: uia.Control) -> str:
     """Press what find_button() found. Only inside driving.hands(), right after driving.check()."""
+    if driving.point(control.rect):
+        driving.check(f"didn't press “{control.name}”")
+        if winapi.front() not in winapi.family(win.hwnd):
+            raise ToolError(f"'{win.title}' isn't the window in front any more, so I didn't press “{control.name}”")
     try:
         did = uia.press(control)
     except Exception as exc:  # the app was asked already, so trying again could press it twice

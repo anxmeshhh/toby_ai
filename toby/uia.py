@@ -149,8 +149,7 @@ def controls(hwnds: list[int], name: str = "") -> list[Control]:
                 element = elements.GetElement(i)
                 kind, called = kinds.get(element.CurrentControlType), " ".join((element.CurrentName or "").split())
                 if kind and called and element.CurrentIsEnabled:
-                    r = element.CurrentBoundingRectangle
-                    found.append(Control(called, kind, (r.left, r.top, r.right, r.bottom), element))
+                    found.append(Control(called, kind, rect_of(element), element))
                     if not name and len(found) >= MOST_NAMES:
                         return found
         except Exception:  # that window just closed, or it doesn't answer
@@ -202,19 +201,25 @@ class Field(NamedTuple):
     text: str | None  # what's in it; None when the app doesn't share that
     password: bool
     locked: bool  # it can't be typed in, like a web page itself: there, letters are shortcuts
+    rect: tuple[int, int, int, int] | None = None  # left, top, right, bottom on the screen
+
+
+def rect_of(element) -> tuple[int, int, int, int]:
+    r = element.CurrentBoundingRectangle
+    return r.left, r.top, r.right, r.bottom
 
 
 def _field(names, element) -> Field:
-    name = (element.CurrentName or "").strip()
+    name, rect = (element.CurrentName or "").strip(), rect_of(element)
     if element.CurrentIsPassword:
-        return Field(name, None, True, False)
+        return Field(name, None, True, False, rect)
     value = element.GetCurrentPattern(names.UIA_ValuePatternId)
     if value:
         value = value.QueryInterface(names.IUIAutomationValuePattern)
-        return Field(name, value.CurrentValue or "", False, bool(value.CurrentIsReadOnly))
+        return Field(name, value.CurrentValue or "", False, bool(value.CurrentIsReadOnly), rect)
     pattern = element.GetCurrentPattern(names.UIA_TextPatternId)
     text = pattern.QueryInterface(names.IUIAutomationTextPattern).DocumentRange.GetText(MAX_CHARS) if pattern else None
-    return Field(name, text, False, False)
+    return Field(name, text, False, False, rect)
 
 
 def cursor() -> Field | None:

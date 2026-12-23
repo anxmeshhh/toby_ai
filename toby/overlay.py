@@ -66,7 +66,7 @@ from . import (
 )
 from .core import Assistant, greeting
 from .voice import QUIET_END, QUIET_START, Voice, gentle, late
-from .widgets import Chip, InputBox
+from .widgets import Chip, InputBox, Outline
 
 log = logging.getLogger("toby")
 
@@ -209,6 +209,8 @@ class Overlay:
         self.root = root = tk.Tk()
         root.withdraw()
         root.title("Toby")
+        self.outline = Outline(root, ACCENT)  # around what Toby is about to use
+        driving.show_first = True
         root.overrideredirect(True)  # no title bar, no taskbar button
         root.attributes("-topmost", True)
         root.attributes("-alpha", 0.0)
@@ -506,6 +508,8 @@ class Overlay:
 
     def _show_driving(self) -> None:
         """Who has your keyboard, with a STOP button. The bar comes up for it, without taking the keyboard."""
+        at_work = driving.now()
+        self.outline.show(at_work.aim if at_work else None)
         drive = driving.shown()
         if drive is self.driving:
             return

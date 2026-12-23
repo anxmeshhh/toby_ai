@@ -51,6 +51,7 @@ from toby import (  # noqa: E402  (must come after TOBY_HOME and the keyring are
     chat,
     config,
     connectors,
+    driving,
     focus,
     kokoro,
     leaving,
@@ -129,6 +130,7 @@ def pc(monkeypatch):
     monkeypatch.setattr(winapi, "idle_seconds", lambda: 999.0)
     monkeypatch.setattr(winapi, "escape_pressed", lambda: False)
     monkeypatch.setattr(winapi, "window_names", lambda: [])
+    monkeypatch.setattr(driving, "show_first", False)  # the bar turns it on; no test waits for an outline
     buddy.start(None)
     chat.reset()
     for name, fresh in (("_rules", None), ("_run", None), ("_open", None), ("_last", 0.0), ("_due", []), ("_ran", {}),

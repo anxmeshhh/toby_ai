@@ -30,6 +30,7 @@ class Row(NamedTuple):
     name: str  # who the chat is with
     element: Any  # only usable on the thread that found it
     title: Any  # the part showing the name
+    rect: tuple[int, int, int, int] | None = None  # on the screen
 
 
 def search_box(hwnd: int, called: re.Pattern) -> uia.Box | None:
@@ -75,7 +76,7 @@ def rows(hwnd: int, search: uia.Box) -> list[Row]:
             title = min(inside, key=lambda e: (top(e), e.CurrentBoundingRectangle.left), default=item)
             name = (title.CurrentName or "").strip()
             if name:
-                found.append(Row(name, item, title))
+                found.append(Row(name, item, title, uia.rect_of(item)))
                 bottom = box.bottom
         return found
     except Exception:
@@ -224,6 +225,7 @@ def open_chat(app: Messenger, person: str) -> tuple[winapi.Window, str]:
             return now if last == before else []
 
         row = pick(app, person, _until(settled, 5) or [])
+        driving.point(row.rect)
         tools._still_in_front(win, "opened no chat")
         for _ in presses(row):  # each is asked for only when the one before opened nothing
             if _until(lambda: _same(_chat_open(app, win), row.name), 2.5):

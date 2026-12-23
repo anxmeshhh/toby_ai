@@ -135,23 +135,24 @@ def box(value=None, text=None, name="", password=False, read_only=False):
     patterns = {"value": NS(QueryInterface=lambda k: NS(CurrentValue=value, CurrentIsReadOnly=read_only)),
                 "text": NS(QueryInterface=lambda k: NS(DocumentRange=NS(GetText=lambda limit: text[:limit])))}
     has = {"value": value is not None, "text": text is not None}
-    return NS(CurrentName=name, CurrentIsPassword=password, GetCurrentPattern=lambda k: patterns[k] if has[k] else None)
+    return NS(CurrentName=name, CurrentIsPassword=password, CurrentBoundingRectangle=NS(left=1, top=2, right=3, bottom=4),
+              GetCurrentPattern=lambda k: patterns[k] if has[k] else None)
 
 
 def test_sees_the_box_the_cursor_is_in(cursor_in):
-    assert cursor_in(box("half a word", name="Search")) == ("Search", "half a word", False, False)
+    assert cursor_in(box("half a word", name="Search")) == ("Search", "half a word", False, False, (1, 2, 3, 4))
     assert cursor_in(box(text="a document")).text == "a document"
     assert cursor_in(box()).text is None  # the app doesn't say what's in it
 
 
 def test_a_password_is_never_read(cursor_in):
-    assert cursor_in(box("hunter2", password=True)) == ("", None, True, False)
+    assert cursor_in(box("hunter2", password=True)) == ("", None, True, False, (1, 2, 3, 4))
 
 
 def test_a_browser_gets_a_second_look(cursor_in):
     page = box("https://mail.example.com", read_only=True)
     assert cursor_in(page).locked
-    assert cursor_in(page, box("", name="Message Body")) == ("Message Body", "", False, False)
+    assert cursor_in(page, box("", name="Message Body")) [:4] == ("Message Body", "", False, False)
 
 
 def test_no_answer_means_unknown(monkeypatch):
