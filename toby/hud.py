@@ -30,6 +30,7 @@ import sys
 import threading
 import time
 import tkinter as tk
+import webbrowser
 from collections import deque
 from ctypes import wintypes
 from dataclasses import dataclass, field
@@ -38,7 +39,7 @@ from tkinter import font as tkfont
 
 import psutil
 
-from . import __version__, buddy, config, focus, shield, tasks, tools
+from . import __version__, buddy, config, focus, shield, tasks, tools, web
 
 BG, GRID, PANEL, LINE = "#05080c", "#0c1820", "#0a1219", "#1d3a48"
 SURFACE = "#0f1e28"  # the running task, the input, highlighted rows
@@ -247,13 +248,16 @@ def card_for_result(name: str, args: dict, result: str) -> tuple[str, str, list[
             return "info", "No files found", [first[:80]], []
         title = f"Found {len(paths)} file{'s' * (len(paths) != 1)}"
         return "info", title, [os.path.basename(p) for p in paths[:4]], paths[:4]
+    if name == "web_answer":
+        pages = web.links(result)
+        return "info", "From the web", [title for title, _ in pages] or [first[:80]], [url for _, url in pages]
     if name == "notes":
         return ("done", "Note saved", [str(args.get("text", ""))[:80]], []) if args.get("action") == "add" else None
     if name == "memory" and args.get("action") == "remember":
         return "recall", "I'll remember that", [str(args.get("fact", ""))[:80]], []
     if name == "system_status":
         return "info", "Your PC", [first[:80]], []
-    if name == "clipboard" and args.get("action") != "write":
+    if name == "clips" or name == "clipboard" and args.get("action") != "write":
         return None  # what you copied may be private: don't put it on screen
     if name in ("set_timer", "media_keys", "power"):
         return None  # timers get their own live card; media and power speak for themselves
@@ -558,6 +562,9 @@ class Hud:
             if made:
                 kind, title, lines, links = made
                 self.upsert(Card(f"r{self.results_seen}", kind, title, lines, links))
+                if name == "web_answer":
+                    for title, url in web.links(str(result))[1:]:  # the card itself logged the first one
+                        self.log("FOUND", title, TEXT, url)
                 if name in OPENERS and kind == "done":
                     self.step_aside()
             self.results_seen += 1
@@ -581,7 +588,10 @@ class Hud:
             card.gone = time.time()
 
     def open_link(self, path: str) -> None:
-        """Show a found file in Explorer, selected, rather than running it."""
+        """Open a web page, or show a found file in Explorer, selected, rather than running it."""
+        if path.startswith(("https://", "http://")):
+            webbrowser.open(path)
+            return
         subprocess.Popen(["explorer", "/select,", path])
 
     # ------------------------------------------------------------------ input ------
@@ -604,6 +614,8 @@ class Hud:
     def _on_escape(self, _ev=None) -> str:
         if self.ov and (self.ov.pending_confirm or self.ov.recorder.recording):
             self.ov._on_escape()  # say no / stop listening
+        elif self.ov and self.ov.hush():
+            pass  # the first Esc only silences Toby
         else:
             self.close()
         return "break"
@@ -1078,7 +1090,11 @@ class Hud:
         now = dt.datetime.now()
         mid = (fy1 + L["head"]) / 2
         self._text(fx2 - 28, mid - 9, now.strftime("%H:%M:%S"), 16, TITLE, "e", font=self.mono)
-        self._text(fx2 - 28, mid + 13, spaced(now.strftime("%a %d %b %Y").upper()), 7, DIM, "e", font=self.font)
+        date = spaced(now.strftime("%a %d %b %Y").upper())
+        self._text(fx2 - 28, mid + 13, date, 7, DIM, "e", font=self.font)
+        if self.ov and self.ov.wake:  # the mic is open: always say so
+            self._text(fx2 - 44 - self.measure(date, 7, self.font), mid + 13, f"● LISTENING FOR “{self.ov.wake.phrase.upper()}”",
+                       7, ACCENT, "e", font=self.font)
         all_tasks = list(self.ov.runner.tasks) if self.ov else []
         running = [x for x in all_tasks if x.status == "running"]
         waiting = [x for x in all_tasks if x.status == "waiting"]

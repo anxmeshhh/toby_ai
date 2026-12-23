@@ -336,3 +336,100 @@ def test_a_layout_goes_out_and_back(monkeypatch, shown, state, rect):
     winapi.arrange(7, state, rect)
     r = put[0].rcNormalPosition
     assert put[0].showCmd == winapi.STATES[state] and [r.left, r.top, r.right, r.bottom] == rect
+
+
+def test_text_marked_private_is_not_read(clip, monkeypatch):
+    fake = clip()
+    formats = {"CanIncludeInClipboardHistory": 1001, "ExcludeClipboardContentFromMonitorProcessing": 1002,
+               "Clipboard Viewer Ignore": 1003}
+    fake.RegisterClipboardFormatW = formats.__getitem__
+    fake.IsClipboardFormatAvailable = lambda kind: kind in fake.kinds
+    fake.GetClipboardOwner = lambda: None
+    fake.GetWindowThreadProcessId = lambda hwnd, pid: 0
+    text = (winapi.CF_UNICODETEXT, "hi\0".encode("utf-16-le"))
+    winapi.put_clipboard([text])
+    assert winapi.copied() == ("hi", "", False)
+    winapi.put_clipboard([text, (1001, b"\1\0\0\0")])
+    assert winapi.copied() == ("hi", "", False)
+    for mark in ((1001, b"\0\0\0\0"), (1002, b"x"), (1003, b"x")):
+        winapi.put_clipboard([text, mark])
+        assert winapi.copied() == ("", "", True) and not fake.is_open
+
+
+class FakeScreen:
+    """user32 and gdi32 in one: a pretend window that draws itself blue. No real pixel is ever read."""
+
+    def __init__(self, size=(3, 2), draws=True, affinity=0):
+        self.size, self.draws, self.affinity, self.made, self.freed, self.drew = size, draws, affinity, [], [], []
+
+    def GetWindowRect(self, hwnd, rect):
+        rect._obj.right, rect._obj.bottom = self.size
+        return True
+
+    def GetWindowDisplayAffinity(self, hwnd, how):
+        how._obj.value = self.affinity
+        return True
+
+    def _make(self, what):
+        self.made.append(what)
+        return what
+
+    def GetDC(self, hwnd):
+        return self._make("screen")
+
+    def CreateCompatibleDC(self, dc):
+        return self._make("memory")
+
+    def CreateCompatibleBitmap(self, dc, w, h):
+        return self._make("bitmap")
+
+    def SelectObject(self, dc, thing):
+        return "old"
+
+    def PrintWindow(self, hwnd, dc, how):
+        self.drew.append(hwnd)
+        return self.draws
+
+    def GetDIBits(self, dc, bitmap, first, rows, pixels, header, usage):
+        pixels.raw = b"\xff\0\0\0" * (len(pixels) // 4)
+        return rows
+
+    def DeleteObject(self, thing):
+        self.freed.append(thing)
+
+    def DeleteDC(self, thing):
+        self.freed.append(thing)
+
+    def ReleaseDC(self, hwnd, thing):
+        self.freed.append(thing)
+
+
+@pytest.fixture
+def screen(monkeypatch):
+    def install(**kw):
+        fake = FakeScreen(**kw)
+        monkeypatch.setattr(winapi, "user32", fake)
+        monkeypatch.setattr(winapi, "gdi32", fake)
+        return fake
+
+    return install
+
+
+def test_a_picture_is_of_that_window_only_and_frees_everything(screen):
+    fake = screen()
+    assert winapi.picture(42) == (3, 2, b"\xff\0\0\0" * 6)
+    assert fake.drew == [42] and sorted(fake.freed) == sorted(fake.made)
+    fake = screen(draws=False)
+    with pytest.raises(OSError):
+        winapi.picture(42)
+    assert sorted(fake.freed) == sorted(fake.made)
+    with pytest.raises(OSError, match="no size"):
+        screen(size=(0, 0))
+        winapi.picture(42)
+
+
+def test_an_app_can_forbid_pictures(screen):
+    screen()
+    assert not winapi.forbids_pictures(42)
+    screen(affinity=17)
+    assert winapi.forbids_pictures(42)

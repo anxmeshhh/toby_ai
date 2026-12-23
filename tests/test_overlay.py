@@ -65,7 +65,7 @@ def ov(cfg, monkeypatch):
             time.sleep(0.1)
     o.assistant = core.Assistant(cfg, o)
     o.spoken = []
-    o.speak = o.spoken.append
+    o.speak = lambda text, sorry=False: o.spoken.append(text)
     yield o
     if o.pending_confirm:  # never leave a worker thread waiting forever
         o._answer_confirm(False)
@@ -362,15 +362,21 @@ def test_saved_position_off_screen_is_ignored(ov, monkeypatch):
 class FakeRecorder:
     def __init__(self, seconds=1.5, fail=None):
         self.recording, self.level, self._seconds, self.fail = False, 0.0, seconds, fail
+        self.started = 0.0
 
     @property
     def seconds(self):
         return self._seconds if self.recording else 0.0
 
-    def start(self):
+    def start(self, lender=None):
+        self.lender = lender
         if self.fail:
             raise ears.EarsError(self.fail)
         self.recording, self.level = True, 0.6
+        self.started += 1
+
+    def so_far(self):
+        return b"so far"
 
     def stop(self):
         self.recording, self.level = False, 0.0

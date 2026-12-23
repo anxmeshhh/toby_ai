@@ -52,8 +52,12 @@ DEFAULTS = {
     "groq_api_key": "",
     "model": "openai/gpt-oss-120b",
     "voice": True,
+    "voice_engine": "natural",  # "natural" (Kokoro, see kokoro.py), "groq" (orpheus.py) or "windows"
+    "natural_voice": "af_heart",  # which natural voice
+    "groq_voice": "hannah",  # which of Groq's expressive voices
     "voice_name": "",  # part of an installed voice's name, e.g. "Zira"; empty = Windows default
     "voice_rate": 1,  # -10 (slow) .. 10 (fast)
+    "quiet_hours": "22:00",  # from then until 7:00 Toby speaks quieter and slower; "" = off
     "user_name": "",
     # Groq's free tier allows ~200K tokens/day on gpt-oss-120b; stay safely under it.
     "daily_token_budget": 150_000,
@@ -78,7 +82,12 @@ DEFAULTS = {
     "handoff": 0,  # do what you mail yourself from your phone: 0 = off, else when you turned it on
     "handoff_tag": "toby:",  # how the subject of such a mail starts
     "screen_shield": True,  # cover private things on the HUD, and stay silent, while you share your screen
+    "clipboard_history": False,  # remember copied text for a week, encrypted (clips.py)
+    "dictation": False,  # hold Ctrl+Alt+D in any app, talk, and the words are typed there
     "voice_input": True,  # hold the hotkey to talk (Groq Whisper)
+    "end_of_turn": True,  # after a click on the mic, send by itself when you've finished (turn.py)
+    "wake_word": False,  # keep the mic open and wait for "Hey Jarvis" (wake.py)
+    "stt_offline": False,  # understand speech on this PC (moonshine.py) instead of with Groq Whisper
     "stt_model": "whisper-large-v3-turbo",
     "daily_audio_minutes": 30,  # voice-input limit per day (Groq free tier allows far more)
 }

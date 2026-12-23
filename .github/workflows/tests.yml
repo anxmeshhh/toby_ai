@@ -4,7 +4,8 @@ on:
   push:
     branches: [main]  # branches are tested through their pull request, not twice
     paths-ignore: ["**.md", "docs/**"]
-  pull_request:
+  pull_request:  # drafts are tested on the agent's PC; GitHub runs once a PR is marked ready
+    types: [opened, reopened, synchronize, ready_for_review]
     paths-ignore: ["**.md", "docs/**"]
 
 concurrency:  # a newer push cancels the run for the older one
@@ -13,6 +14,7 @@ concurrency:  # a newer push cancels the run for the older one
 
 jobs:
   test:
+    if: github.event_name == 'push' || github.event.pull_request.draft == false
     runs-on: windows-latest  # Toby is Windows-only (winreg, ctypes.windll, SAPI)
     timeout-minutes: 15  # a hang can never burn hours of Actions minutes
     steps:

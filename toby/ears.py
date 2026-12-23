@@ -15,6 +15,7 @@ keeps uploads small (~32 KB per second).
 from __future__ import annotations
 
 import io
+import logging
 import math
 import struct
 import threading
@@ -22,6 +23,8 @@ import time
 import wave
 
 from . import config
+
+log = logging.getLogger("toby.ears")
 
 RATE = 16_000
 MAX_SECONDS = 30
@@ -52,14 +55,21 @@ class Recorder:
         with self._lock:
             return sum(len(c) for c in self._chunks) / 2 / RATE
 
-    def start(self) -> None:
+    def so_far(self) -> bytes:
+        """What was recorded until now; the mic stays on."""
+        with self._lock:
+            return b"".join(self._chunks)
+
+    def start(self, lender=None) -> None:
+        """`lender`: a wake.Listener whose mic is already open."""
         try:
             import sounddevice as sd
         except ImportError:
             raise EarsError("Voice input needs the sounddevice package: pip install sounddevice") from None
         self._chunks, self.level, self.started = [], 0.0, time.time()
         try:
-            self._stream = sd.RawInputStream(samplerate=RATE, channels=1, dtype="int16", callback=self._on_audio)
+            self._stream = lender.lend(self._on_audio) if lender else sd.RawInputStream(
+                samplerate=RATE, channels=1, dtype="int16", callback=self._on_audio)
             self._stream.start()
         except Exception as exc:  # no device, device busy, permission off in Windows privacy settings
             self._stream = None
@@ -118,12 +128,14 @@ def wav_seconds(wav: bytes) -> float:
 
 
 def transcribe(cfg: dict, wav: bytes, client=None) -> str:
-    """Speech → text with Groq Whisper. Counts the audio against the daily limit."""
-    import groq
-
+    """Speech → text with Groq Whisper (counted against the daily limit), or on this PC if you chose that."""
     seconds = wav_seconds(wav)
     if seconds < MIN_SECONDS:
         raise EarsError("That was too short. Hold the key while you talk.")
+    if cfg.get("stt_offline"):
+        return _offline(wav)
+    import groq
+
     key = config.api_key(cfg)
     if not key and client is None:
         raise EarsError("Talking to me needs the AI key. Run toby setup to add it.")
@@ -147,6 +159,19 @@ def transcribe(cfg: dict, wav: bytes, client=None) -> str:
     config.add_audio(seconds)
     text = (getattr(result, "text", None) or "").strip()
     return clean_transcript(text)
+
+
+def _offline(wav: bytes) -> str:
+    """Never falls back to Groq: you chose to keep your voice on this PC."""
+    from . import moonshine
+
+    if not moonshine.ready() and not moonshine.fetch():
+        raise EarsError("I couldn't download my offline ears. Check the internet, or type.")
+    try:
+        return clean_transcript(moonshine.transcribe(wav))
+    except Exception as exc:
+        log.exception("offline speech to text failed")
+        raise EarsError("I couldn't understand speech on this PC. Try again, or switch to Groq in /settings.") from exc
 
 
 # Whisper sometimes "hears" these in silence or noise.

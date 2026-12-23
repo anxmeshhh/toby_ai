@@ -1,9 +1,11 @@
 """Recipes: what the AI did once is replayed without it. The AI here is a script."""
 
+import os
+
 import pytest
 from test_overlay import hud_ov, ov, stub_window_manager  # noqa: F401  (ov, hud_ov: fixtures)
 
-from toby import buddy, core, recipes, tools
+from toby import buddy, config, core, recipes, tools
 
 ASK = "open spotify and turn the volume to 30"
 STEPS = [("open_app", {"name": "spotify"}), ("media_keys", {"action": "set_volume", "level": 30})]
@@ -40,6 +42,16 @@ def test_a_job_that_worked_needs_no_ai_next_time(toby, pc):
     assert len(toby.asked) == 1 and len(pc.launched) == 1
     recipe = next(iter(recipes.saved().values()))
     assert (recipe["worked"], recipe["failed"]) == (2, 0)
+
+
+def test_two_quick_changes_are_both_seen(tmp_path):
+    file = tmp_path / "a.json"
+    file.write_text('{"n": 1}')
+    when = file.stat().st_mtime_ns
+    assert config.cached_json(file) == {"n": 1}
+    file.write_text('{"n": 2}')
+    os.utime(file, ns=(when, when))  # the same clock tick, and the same size
+    assert config.cached_json(file) == {"n": 2}
 
 
 def test_other_numbers_and_names_are_other_requests(toby):

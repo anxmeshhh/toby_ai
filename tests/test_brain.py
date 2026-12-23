@@ -206,14 +206,21 @@ def test_history_window_keeps_recent_turns(make):
     assert users == [f"q{i}" for i in range(10 - brain.KEEP_TURNS, 10)]
 
 
-def test_reasoning_effort_only_for_gpt_oss(make, cfg):
+@pytest.mark.parametrize("model, sent", [("openai/gpt-oss-120b", {"reasoning_effort": "low"}),
+                                         ("qwen/qwen3.8-27b", {"reasoning_effort": "none"}), ("other/model", None)])
+def test_reasoning_effort_fits_the_model(make, model, sent):
     b = make(answer("a"))
+    b.model = model
     b.ask("x")
-    assert b.client.requests[0]["extra_body"] == {"reasoning_effort": "low"}
-    b.model = "llama-3.3-70b-versatile"
-    b.client = FakeGroq(answer("b"))
-    b.ask("y")
-    assert "extra_body" not in b.client.requests[0]
+    assert b.client.requests[0].get("extra_body") == sent
+
+
+def test_when_both_gpt_oss_models_are_limited_a_third_one_answers(make):
+    b = make(limited(), answer("one"), limited(), answer("two"))
+    b.ask("x")  # the main model is limited: gpt-oss-20b takes over
+    assert b.ask("y") == "two"  # and now that one is limited too
+    assert [r["model"] for r in b.client.requests][-2:] == ["openai/gpt-oss-20b", "qwen/qwen3.8-27b"]
+    assert set(brain.BACKUP.values()) <= set(brain.BACKUP)
 
 
 def test_no_key(cfg, events):
@@ -313,3 +320,14 @@ def test_a_rejected_call_to_a_skill_not_sent_is_retried_with_it(make):
     assert b.ask("control volume and media playback") == "fine"
     first, second = b.client.requests
     assert "watch" not in offered(first) and "watch" in offered(second)
+
+
+def test_a_picture_goes_only_to_the_model_that_can_see(make, monkeypatch):
+    monkeypatch.setattr("toby.brain.time.sleep", lambda s: None)
+    b = make(limited(), answer(" A red error box. "))
+    assert b.see(b"jpeg", "what's wrong?") == "A red error box."
+    assert [r["model"] for r in b.client.requests] == ["qwen/qwen3.8-27b"] * 2  # it waits; no other model can see
+    text, image = b.client.requests[0]["messages"][1]["content"]
+    assert text["text"] == "what's wrong?" and image["image_url"]["url"] == "data:image/jpeg;base64,anBlZw=="
+    assert "tools" not in b.client.requests[0]
+    assert b.history == [] and b.current_model() == "openai/gpt-oss-120b"  # other requests keep their model
