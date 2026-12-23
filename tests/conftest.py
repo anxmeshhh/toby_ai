@@ -45,7 +45,7 @@ class FakeKeyring(KeyringBackend):
 
 keyring.set_keyring(FakeKeyring())
 
-from toby import buddy, config, connectors, leaving, shield, tasks, tools, uia, watching, winapi  # noqa: E402  (must come after TOBY_HOME and the keyring are set)
+from toby import automations, buddy, config, connectors, leaving, shield, tasks, tools, uia, watching, winapi  # noqa: E402  (must come after TOBY_HOME and the keyring are set)
 from toby.connectors import google, oauth  # noqa: E402
 
 FAKE_APPS = [
@@ -98,6 +98,9 @@ def pc(monkeypatch):
     monkeypatch.setattr(winapi, "idle_seconds", lambda: 999.0)
     monkeypatch.setattr(winapi, "window_names", lambda: [])
     buddy.start(None)
+    for name, fresh in (("_rules", None), ("_run", None), ("_open", None), ("_last", 0.0), ("_due", []), ("_ran", {}),
+                        ("_low", set())):
+        monkeypatch.setattr(automations, name, fresh)
     shield.reset()
     return log
 

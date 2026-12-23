@@ -27,7 +27,7 @@ import json
 import threading
 import time
 
-from . import buddy, coding, config, semantic, tasks, tools
+from . import automations, buddy, coding, config, semantic, tasks, tools
 from . import hud as H
 
 GROQ_FREE_DAILY = 200_000  # Groq's free tier for gpt-oss-120b, tokens per day
@@ -274,7 +274,8 @@ def _wiring(h, box) -> None:
 
 # ------------------------------------------------------------------ approvals --------
 
-WHY = {"coding_agents": "Each agent can change files in its own copy and run commands. Read every brief.",
+WHY = {"automation": "This runs by itself from now on. You can pause or delete it on the Tasks page.",
+       "coding_agents": "Each agent can change files in its own copy and run commands. Read every brief.",
        "tell_claude": "Claude Code can change files and run commands. Read the whole message.",
        "reply_here": "A sent message can't be taken back. Check who it goes to and every word.",
        "type_into": "I type exactly this, only into that window. Enter usually sends it, and that can't be undone.",
@@ -522,10 +523,14 @@ def static_tasks(h, C) -> None:
     x1, y1, x2, y2 = C
     g = int(h.size[0] * 0.012)
     top = y1 + int((y2 - y1) * 0.17)
-    foot = y1 + int((y2 - y1) * (0.68 if h.cfg.get("pro_mode") else 1))
+    foot = y1 + int((y2 - y1) * 0.72)
     h.pbox = {"command": (x1, y1, x2, top), "board": (x1, top + g, x2, foot)}
-    if h.cfg.get("pro_mode"):
-        h.pbox["agents"] = (x1, foot + g, x2, y2)
+    pro = h.cfg.get("pro_mode")
+    (a0, a1), (b0, b1) = cols(x1, x2, (0.5, 0.5), g)
+    h.pbox["rules"] = (a0, foot + g, a1 if pro else x2, y2)
+    h._panel(h.pbox["rules"], "AUTOMATIONS")
+    if pro:
+        h.pbox["agents"] = (b0, foot + g, b1, y2)
         h._panel(h.pbox["agents"], "CODING AGENTS")
     h._panel(h.pbox["command"], "COMMAND")
     h._panel(h.pbox["board"], "TASK BOARD")
@@ -562,7 +567,37 @@ def _agents(h, box) -> None:
         y += 26
 
 
+def _rules(h, box) -> None:
+    """Every "whenever X, do Y", newest first."""
+    x1, y1, x2, y2 = box
+    rules = automations.rules()
+    on = sum(not r["paused"] for r in rules)
+    h._badge(box, f"{on} ON" if rules else "NONE", H.ACCENT if on else H.DIM)
+    y = y1 + 50
+    if not rules:
+        h._text(x1 + 18, y, h.fit("No rules yet. Try \u201cwhenever I open VS Code, play lofi\u201d.", 10, x2 - x1 - 36),
+                10, H.DIM)
+
+    def change(action, rule):
+        verb = {"pause": "pausing", "resume": "resuming", "delete": "deleting"}[action]
+        buddy.record(f"{verb} the rule {automations.when(rule)}", automations.change(action, [rule]), tool="automation")
+
+    for n, r in enumerate(reversed(rules)):
+        if y + 24 > y2 - 8:
+            h._text(x1 + 18, y, f"{len(rules) - n} more", 8, H.DIM)
+            break
+        h._text(x1 + 18, y, h.fit(automations.words(r), 10, x2 - x1 - 150), 10, H.DIM if r["paused"] else H.TEXT)
+        for x, label, size, action in ((x2 - 44, H.spaced("RESUME" if r["paused"] else "PAUSE"), 7,
+                                        "resume" if r["paused"] else "pause"), (x2 - 18, "×", 11, "delete")):
+            tag = f"rule_{action}:{r['id']}"
+            h._text(x, y + (2 if size == 7 else -2), label, size, H.DIM if size == 11 else H.ACCENT, "ne",
+                    font=h.font if size == 7 else None, tag=("live", tag))
+            h._bind_once(tag, lambda a=action, r=r: change(a, r))
+        y += 26
+
+
 def live_tasks(h, t) -> None:
+    _rules(h, h.pbox["rules"])
     if "agents" in h.pbox:
         _agents(h, h.pbox["agents"])
     ov, B, now = h.ov, h.pbox, time.time()

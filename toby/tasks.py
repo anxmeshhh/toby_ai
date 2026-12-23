@@ -72,6 +72,7 @@ class Task:
     window: int = field(default_factory=lambda: winapi.last_window)  # where you were when you asked
     resume: threading.Event = field(default_factory=threading.Event)  # cleared while paused
     plan: object = None  # plans.Plan, once you were shown its steps
+    work: Callable | None = None  # does this instead of the runner's own work: a rule's steps (automations.py)
 
     def __post_init__(self):
         self.resume.set()
@@ -114,8 +115,9 @@ class Runner:
         self.lock = threading.Lock()
         self.ids = itertools.count(1)
 
-    def submit(self, text: str, spoken: bool = False, priority: int = 0, parent: int | None = None) -> Task:
-        task = Task(next(self.ids), text, spoken, priority=priority, parent=parent)
+    def submit(self, text: str, spoken: bool = False, priority: int = 0, parent: int | None = None,
+               work: Callable | None = None) -> Task:
+        task = Task(next(self.ids), text, spoken, priority=priority, parent=parent, work=work)
         with self.lock:
             self.tasks.append(task)
             done = [t for t in self.tasks if not t.active]
@@ -187,7 +189,7 @@ class Runner:
     def _run(self, task: Task) -> None:
         _local.task = task
         try:
-            reply, ok = self.work(task.text)
+            reply, ok = (task.work or self.work)(task.text)
         except Exception:
             log.exception("task %s failed", task.id)
             reply, ok = "Something broke on my side. Run  toby logs  in a terminal to see why.", False
@@ -229,6 +231,7 @@ class Watches:
         self.lock = threading.Lock()
         self.wake = threading.Event()
         self.thread: threading.Thread | None = None
+        self.fired: Callable[[Watch], None] | None = None  # rules that wait for a watch listen here (automations.py)
 
     def active(self) -> list[Watch]:
         return [w for w in list(self.all) if w.status == "watching"]
@@ -276,6 +279,8 @@ class Watches:
                 w.said = said if ended else ""
             if ended:
                 w.tell(said)
+                if status == "done" and self.fired:
+                    self.fired(w)
 
     def _loop(self) -> None:
         while True:

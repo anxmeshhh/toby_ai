@@ -34,7 +34,21 @@ import tkinter as tk
 import tkinter.font as tkfont
 from ctypes import wintypes
 
-from . import buddy, bug, config, ears, knowledge, memory, orchestrator, semantic, shield, tasks, tools, winapi
+from . import (
+    automations,
+    buddy,
+    bug,
+    config,
+    ears,
+    knowledge,
+    memory,
+    orchestrator,
+    semantic,
+    shield,
+    tasks,
+    tools,
+    winapi,
+)
 from .core import Assistant, greeting
 from .voice import Voice
 from .widgets import Chip, InputBox
@@ -1090,9 +1104,13 @@ class Overlay:
         self.related.append(found)
 
     def _on_task_done(self, task: tasks.Task) -> None:
-        if task.status == "cancelled":
+        if task.status == "cancelled" or task.work:
             self.busy = bool(self.runner.active())
-            self._line(f"Cancelled: {task.text}", DIM, icon="–", icon_color=DIM)
+            if task.status == "cancelled":
+                self._line(f"Cancelled: {task.text}", DIM, icon="–", icon_color=DIM)
+            elif not task.ok:  # a rule ran: you didn't ask just now, so only a problem is worth saying
+                buddy.notify(task.reply, "automation", asked=True)
+            self._schedule_collapse()
             if not self.busy:
                 self._status(READY_SUBTITLE)
                 self._set_bug("idle")
@@ -1100,6 +1118,12 @@ class Overlay:
         self._on_reply(buddy.finished(task), task.ok)
         self._offer_tip(task)
         self._buddy_break()
+
+    def _on_automation(self, rule: dict) -> None:
+        """A rule's trigger happened: its steps become a task, unless the last run is still going."""
+        text, run_tool = f"Rule: {automations.when(rule)}", self.assistant.run_tool
+        if not any(t.text == text for t in self.runner.active()):
+            self.runner.submit(text, work=lambda _: automations.perform(rule, run_tool))
 
     def _offer_tip(self, task: tasks.Task) -> None:
         """You did something the long way: mention the trick (buddy.tip keeps it to one a day)."""
@@ -1498,6 +1522,7 @@ class Overlay:
         tools.notify = self.notify
         inbox = self.inbox  # only the inbox: worker threads must never hold a window
         buddy.start(lambda message: inbox.put(("buddy", message)), self.cfg)
+        automations.start(lambda rule: inbox.put(("automation", rule)))
         threading.Thread(target=self._start_voice, daemon=True, name="toby-voice-init").start()
         threading.Thread(target=tools.app_index, daemon=True, name="toby-apps").start()
         threading.Thread(target=lambda: (semantic.warm_up(), knowledge.refresh_in_background()), daemon=True,
