@@ -1323,6 +1323,9 @@ class Overlay:
             task.steps[-1][1] = ok
         self._post("action_end", aid, ok, note)
 
+    def step_undo(self, aid: int, action_id: str) -> None:
+        self._post("step_undo", aid, action_id)
+
     def confirm(self, question: str) -> bool:
         task = tasks.current()
         tool, args = (task.asking if task and task.asking else ("", {}))
@@ -1406,6 +1409,24 @@ class Overlay:
         self.turn_ok = self.turn_ok and ok
         if not any(x["running"] for x in self.actions.values()):
             self._set_bug("thinking" if self.thinking_since else "idle")
+
+    def _on_step_undo(self, aid: int, action_id: str) -> None:
+        """UNDO behind a step in another app, or that there's no way back. action_id: '' = none."""
+        a = self.actions.get(aid)
+        if not a:
+            return
+        link = tk.Label(a["text"].master, text="UNDO" if action_id else "can't undo", fg=ACCENT if action_id else FAINT,
+                        bg=BG, font=(FONT, 9))
+        a["text"].configure(wraplength=self.wrap - self._s(22 + 80))  # room for it
+        link.pack(side="left", padx=(self._s(10), 0))
+        if action_id:
+            link.configure(cursor="hand2")
+            link.bind("<Button-1>", lambda e: self._undo_step(link, action_id))
+        self._resize()
+
+    def _undo_step(self, link: tk.Label, action_id: str) -> None:
+        link.destroy()  # once is enough
+        self._undo(action_id)
 
     def _on_confirm(self, question: str, done: threading.Event, box: dict) -> None:
         if not self.visible:

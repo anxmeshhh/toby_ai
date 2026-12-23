@@ -572,3 +572,24 @@ def test_a_tick_box_can_be_undone_but_a_button_or_menu_item_not(toby, desk, monk
         toby.run_tool("click_button", {"button": button})
         assert "can't undo the last change" in buddy.undo()[0]
     assert len(backs) == 1
+
+
+def test_the_step_offers_undo_or_says_it_cannot(ov, desk, plain_box, monkeypatch):  # noqa: F811
+    monkeypatch.setattr(ov, "confirm", lambda question: True)
+    run = ov.assistant.run_tool
+    run("type_into", {"window": "notepad", "text": "hello"})
+    pump(ov)
+    row = ov.actions[1]["text"].master
+    link = next(w for w in row.winfo_children() if w.cget("text") == "UNDO")
+    assert link.bind("<Button-1>")
+    undone = []
+    monkeypatch.setattr(ov, "_undo", undone.append)
+    ov._undo_step(link, "the id")
+    assert undone == ["the id"] and "UNDO" not in texts(ov)
+    run("type_into", {"window": "notepad", "text": "hello", "press_enter": True})
+    pump(ov)
+    assert "can't undo" in texts(ov)
+    run("set_timer", {"minutes": 5, "label": "tea"})  # nothing to do with another app
+    pump(ov)
+    buddy.undo()  # the timer
+    assert texts(ov).count("undo") == 1 and "UNDO" not in texts(ov)

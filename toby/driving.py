@@ -82,6 +82,7 @@ def hands(what: str):
         with lock:
             check("did nothing")  # you may have stopped it while it waited
             drive.since = drive.quiet_from = time.time()
+            _mine.used = True
             winapi.escape_pressed()  # forget an Esc from before
             threading.Thread(target=_watch_escape, args=(drive,), daemon=True, name="toby-escape").start()
             yield drive
@@ -168,6 +169,12 @@ def go_on(said: str = "") -> bool:
 def note(how: str) -> None:
     """For a tool: a few words to show behind its step, like "with the keyboard"."""
     _mine.note = how
+
+
+def used() -> bool:
+    """Whether this thread had the keyboard since the last time you asked."""
+    was, _mine.used = getattr(_mine, "used", False), False
+    return was
 
 
 def take_note() -> str:
