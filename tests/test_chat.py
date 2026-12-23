@@ -11,6 +11,7 @@ import pytest
 from test_overlay import hud_ov, ov, stub_window_manager, submit, texts, wait_until  # noqa: F401  (ov, hud_ov: fixtures)
 
 from toby import buddy, chat, config, memory, orchestrator, winapi
+from toby.brain import memory_block
 from toby.tasks import Runner
 
 NOON = dt.datetime(2030, 3, 5, 12, 0)
@@ -479,3 +480,32 @@ def test_you_change_the_box_on_the_page(hud_ov, monkeypatch):  # noqa: F811
         clicks["membox_" + "your boss is called Kim".encode().hex()]()
     memory.change(1, "your boss is called Lee")
     assert memory.box(memory.facts()[0]) == "personal"  # a fix keeps your choice
+
+
+@pytest.fixture
+def know(cfg):
+    for fact in ("your boss is called Kim", "you are allergic to nuts", "you like tea"):
+        memory.remember(fact)
+
+
+@pytest.mark.parametrize("request_, work, personal", [
+    ("write a mail about the budget", True, False), ("book a dentist for me", False, True),
+    ("tell my boss I'm sick", True, True)])
+def test_a_request_gets_the_right_box(know, request_, work, personal):
+    block = memory_block(request_)
+    assert ("Kim" in block, "nuts" in block, "tea" in block) == (work, personal, True)
+
+
+def test_a_chat_gets_personal_memories_unless_its_about_work(desk, assistant, ai, know):
+    ai.says("Hi.")
+    ai.says("Tell me.")
+    assistant.handle("let's chat")
+    assistant.handle("so, my meeting was long")
+    casual, work = (" ".join(seen["memories"]) for seen in ai.seen)
+    assert "nuts" in casual and "tea" in casual and "Kim" not in casual
+    assert "Kim" in work and "tea" in work and "nuts" not in work
+
+
+def test_a_search_by_meaning_keeps_to_the_box(know):
+    found = [it["text"] for it in memory.related("allergic to nuts", min_score=0.0, k=9, only={"", "work"})]
+    assert "you like tea" in found and "you are allergic to nuts" not in found

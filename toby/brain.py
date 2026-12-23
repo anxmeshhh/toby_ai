@@ -271,9 +271,10 @@ def memory_block(query: str = "") -> str:
     """Newest facts, plus earlier facts and chats related in meaning to this request."""
     from . import memory
 
-    known = memory.for_prompt()
+    boxes = memory.boxes(query)
+    known = memory.for_prompt(boxes)
     out = f"\nWhat you remember about the user (use it; it's their own data):\n{known}" if known else ""
-    extra = [it["text"] for it in memory.related(query) if it["text"] not in known] if query else []
+    extra = [it["text"] for it in memory.related(query, only=boxes) if it["text"] not in known] if query else []
     if extra:
         out += "\nRelated from earlier conversations:\n" + "\n".join(f"- {t[:300]}" for t in extra)
     return out

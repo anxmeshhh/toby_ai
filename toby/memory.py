@@ -9,7 +9,8 @@ project" just works. That's the only way they leave the PC. The file is plain JS
 you can read or edit it yourself.
 
 Each fact is in a box: work, personal, or any (""). Toby guesses it from the words, and you can change it on
-the MEMORY page.
+the MEMORY page. A request gets work and any; if it's about something personal, personal and any. A casual
+chat is the other way round. So your health or family don't end up in a work answer by accident.
 """
 
 from __future__ import annotations
@@ -54,6 +55,12 @@ def box(fact: dict) -> str:
     if fact.get("box") in BOXES:
         return fact["box"]
     return "personal" if PERSONAL.search(fact["fact"]) else "work" if WORK.search(fact["fact"]) else ""
+
+
+def boxes(text: str, chat: bool = False) -> set[str]:
+    """The boxes that may be used for this request, or for these lines of a chat."""
+    about = {name for name, words in (("work", WORK), ("personal", PERSONAL)) if words.search(text)}
+    return {""} | (about or {"personal" if chat else "work"})
 
 
 def next_box(fact: str) -> None:
@@ -155,21 +162,27 @@ def forget_chats(text: str = "") -> int:
 RELATED_MIN = 0.64  # bge-small: related items score 0.66+, unrelated ones reach ~0.62
 
 
-def related(query: str, k: int = 3, min_score: float | None = None) -> list[dict]:
-    """Facts and past chats that mean something close to `query`."""
+def related(query: str, k: int = 3, min_score: float | None = None, only: set[str] | None = None) -> list[dict]:
+    """Facts and past chats that mean something close to `query`. only: the boxes that may be used."""
     if not semantic.available():
         return []
+    now = {f["fact"]: box(f) for f in facts()}
+
+    def may(it: dict) -> bool:
+        return only is None or it.get("kind") != "fact" or now.get(it["text"]) in only
+
     try:
-        found = semantic.index("memory").search(query, k=k, min_score=RELATED_MIN if min_score is None else min_score)
+        found = semantic.index("memory").search(query, k=k, min_score=RELATED_MIN if min_score is None else min_score,
+                                                 where=may)
         return [it for _, it in found]
     except semantic.SemanticUnavailable:
         return []
 
 
-def for_prompt() -> str:
-    """The newest facts that fit in PROMPT_CHARS, as lines for the system prompt."""
+def for_prompt(only: set[str] | None = None) -> str:
+    """The newest facts that fit in PROMPT_CHARS, as lines for the system prompt. only: from these boxes."""
     lines, size = [], 0
-    for f in reversed(facts()):
+    for f in reversed([f for f in facts() if only is None or box(f) in only]):
         if size + len(f["fact"]) > PROMPT_CHARS:
             break
         lines.append(f"- {f['fact']}")

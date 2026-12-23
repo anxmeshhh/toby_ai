@@ -46,7 +46,8 @@ _BYE = (r"not (?:now|today)|(?:maybe )?(?:later|another time)|no,? (?:thanks|tha
         r"|leave me alone|be quiet|shush|good ?night")
 OUT = re.compile(rf"(?:(?:sorry|ok|okay|thanks|well|no),? )*(?P<how>{_BYE})(?:,? (?:now|right now|toby|thanks|sorry|then|please|for now))*")
 
-PROMPT = """You are Toby, an assistant on the user's Windows PC, having a casual chat with them between work. You get JSON: the time, their name and the chat so far, oldest first. Answer their last line in one or two short spoken sentences: warm, plain, no emoji, no markdown.
+PROMPT = """You are Toby, an assistant on the user's Windows PC, having a casual chat with them between work. You get JSON: the time, their name, memories, and the chat so far, oldest first. Answer their last line in one or two short spoken sentences: warm, plain, no emoji, no markdown.
+memories: what you know about them. Use one only if it fits, as a friend would; don't list them.
 Reply with only JSON: {"say": "your answer", "request": false, "remember": ""}
 request: true when their last line asks you to do or look up something (open, find, send, remind, change, a fact from the web or their files). You can't do anything in this chat, so never say that you did or will.
 remember: one lasting thing their last line says about them that you'd want to know weeks from now (a person, a date, a plan, a like), as a short sentence like "Your sister is called Ana.", else "". Only what they said, no guesses. Never passwords, card or account numbers. Don't ask in "say" whether to remember it.
@@ -219,7 +220,11 @@ def offer() -> None:
 
 
 def _about(lines: list[dict], cfg: dict) -> dict:
-    return {"now": f"{dt.datetime.now():%A %H:%M}", "name": config.user_name(cfg), "chat": lines}
+    boxes = memory.boxes(" ".join(line["said"] for line in lines if line["who"] == "user"), chat=True)
+    known = memory.for_prompt(boxes).splitlines()
+    more = [f"- {it['text'][:300]}" for it in memory.related(lines[-1]["said"], only=boxes)]
+    return {"now": f"{dt.datetime.now():%A %H:%M}", "name": config.user_name(cfg),
+            "memories": known + [m for m in more if m not in known], "chat": lines}
 
 
 YES = re.compile(r"(?:yes|yeah|yep|sure|ok|okay|do(?: that)?|please do|go ahead)(?:,? (?:please|do|remember (?:that|it)|toby))*")
