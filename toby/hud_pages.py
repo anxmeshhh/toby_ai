@@ -355,6 +355,7 @@ WHY = {"automation": "This runs by itself from now on. You can pause or delete i
        "coding_agents": "Each agent can change files in its own copy and run commands. Read every brief.",
        "tell_claude": "Claude Code can change files and run commands. Read the whole message.",
        "reply_here": "A sent message can't be taken back. Check who it goes to and every word.",
+       "click_button": "I press this button and no other. What it does is up to the app, so check its name.",
        "type_into": "I type exactly this, only into that window. Enter usually sends it, and that can't be undone.",
        "desktop_doc": "This replaces all of its text. You can undo it while I'm awake, but check the name first.",
        "power": "This can't be undone from here, so I always ask first.",

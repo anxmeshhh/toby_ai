@@ -24,7 +24,7 @@ import subprocess
 import threading
 import time
 
-from . import buddy, chat, config, leaving, memory, plans, recipes, rewind, setups, tasks, tools, wrap
+from . import buddy, chat, config, driving, leaving, memory, plans, recipes, rewind, setups, tasks, tools, wrap
 from .brain import Brain, BrainError
 
 log = logging.getLogger("toby")
@@ -477,6 +477,8 @@ class Assistant:
         action = self.events.action_start(desc)
         ok = False
         buddy.take_undo()  # nothing left over from an earlier step
+        driving.take_note()
+        driving.used()
         try:
             for attempt in range(RETRIES + 1):
                 try:
@@ -503,9 +505,12 @@ class Assistant:
         finally:
             undo = buddy.take_undo() if ok else None
             if ok or changes:  # a change that failed may have half happened, so it's logged too
-                buddy.record(desc, undo, tool=name, changed=changes or bool(undo),
+                logged = buddy.record(desc, undo, tool=name, changed=changes or bool(undo),
                              allowed="you" if asks else "auto" if changes else "", ok=ok)
-        self.events.action_end(action, True, "")
+        self.events.action_end(action, True, driving.take_note())
+        offer = getattr(self.events, "step_undo", None)
+        if offer and driving.used() and changes:
+            offer(action, logged if undo else "")
         report = getattr(self.events, "result", None)  # the HUD turns results into cards
         if report:
             report(name, args, result)

@@ -22,7 +22,7 @@ import threading
 import time
 from pathlib import Path
 
-from . import config, tools, uia, winapi
+from . import config, driving, tools, uia, winapi
 from .tools import ToolError
 
 # Claude Code puts its name or the topic in the terminal's title, after ✳ or a spinner.
@@ -106,7 +106,7 @@ def tell_claude(message: str, session: str = "", new_session: bool = False, fold
     if new_session:
         start_session(Path(folder), message)
         return f"Started Claude Code in {Path(folder).name}."
-    with tools._hands:
+    with driving.hands("telling Claude Code"):
         def same_session(problem: str) -> None:
             if tools._letters(winapi.title(win.hwnd)) != tools._letters(win.title):  # another tab is showing
                 raise ToolError(f"that window shows something else now, so I {problem}")

@@ -338,8 +338,8 @@ def _save_actions() -> None:
 
 
 def record(action: str, undo=None, *, tool: str = "", changed: bool = True, allowed: str = "",
-           ok: bool = True) -> None:
-    """Log something Toby did. undo: a function that puts it back, or None if nothing can.
+           ok: bool = True) -> str:
+    """Log something Toby did, and return its id for undo(). undo: a function that puts it back, or None if nothing can.
     allowed: "you" (you said yes), "auto" (your Auto setting) or "" (harmless, or you asked for it directly).
     changed: False for things that only look something up or open it."""
     task = tasks.current()
@@ -356,6 +356,7 @@ def record(action: str, undo=None, *, tool: str = "", changed: bool = True, allo
             _undos[entry["id"]] = (undo, entry["when"], action)
             while len(_undos) > KEEP_UNDOS:
                 del _undos[next(iter(_undos))]
+    return entry["id"]
 
 
 def undoable(action_id: str) -> bool:

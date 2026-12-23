@@ -111,6 +111,7 @@ def pc(monkeypatch):
     monkeypatch.setattr(winapi, "dwmapi", None)
     monkeypatch.setattr(winapi, "gdi32", None)  # nor take a picture
     monkeypatch.setattr(winapi, "app_windows", lambda: [])
+    monkeypatch.setattr(winapi, "family", lambda hwnd: [hwnd])
     monkeypatch.setattr(winapi, "explorer_folders", lambda: {})
     monkeypatch.setattr(rewind, "_day", "")
     monkeypatch.setattr(rewind, "_entries", [])
@@ -121,10 +122,13 @@ def pc(monkeypatch):
     monkeypatch.setattr(rewind, "_browsers", lambda: setups.BROWSERS)
     monkeypatch.setattr(leaving, "_folder", lambda: config.HOME)  # not the real Downloads folder
     monkeypatch.setattr(uia, "_automation", None)  # and no test can read a real window
+    monkeypatch.setattr(uia, "cursor", lambda: None)
+    monkeypatch.setattr(uia, "needs_you", lambda hwnd: "")
     monkeypatch.setattr(winapi, "note_front", lambda: None)
     monkeypatch.setattr(winapi, "last_window", 0)
     monkeypatch.setattr(winapi, "front_window", lambda: None)  # nobody at the keyboard, nothing open
     monkeypatch.setattr(winapi, "idle_seconds", lambda: 999.0)
+    monkeypatch.setattr(winapi, "escape_pressed", lambda: False)
     monkeypatch.setattr(winapi, "window_names", lambda: [])
     buddy.start(None)
     chat.reset()
