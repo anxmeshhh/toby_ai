@@ -111,7 +111,7 @@ def check_usage(cfg) -> Result:
 def check_voice(cfg) -> Result:
     if not cfg.get("voice", True):
         return Result("off", "spoken replies are off")
-    if cfg.get("voice_engine") == "natural" and kokoro.available():
+    if kokoro.chosen(cfg):
         return Result("ok", "natural voice (Kokoro)" + ("" if kokoro.downloaded() else ", downloads at the next start"))
     try:
         import comtypes

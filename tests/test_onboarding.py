@@ -126,3 +126,13 @@ def test_first_start_runs_onboarding(monkeypatch):
     monkeypatch.setattr(onboarding, "run", lambda cfg: ran.append(1) or False)
     assert cli.main(["start"]) == 0
     assert ran == [1]
+
+
+def test_natural_voice_only_asks_female_or_male(monkeypatch):
+    monkeypatch.setattr(onboarding.kokoro, "available", lambda: True)
+    Script(monkeypatch, [("Enter", ""), ("Your name", None), ("Groq API key", ""), ("Enter", ""),
+                         ("Speak replies", None), ("female or male", "male"),
+                         ("Start Toby when you log in", None), ("Wake Toby now", None)])
+    onboarding.run(config.load())
+    saved = config.load()
+    assert saved["natural_voice"] == "am_michael" and FakeVoice.said == []

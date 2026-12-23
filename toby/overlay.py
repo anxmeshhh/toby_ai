@@ -867,7 +867,7 @@ class Overlay:
         self.speak("Hi there. This is how I sound.")
 
     def _natural(self) -> bool:
-        return self.cfg["voice_engine"] == "natural" and kokoro.available()
+        return kokoro.chosen(self.cfg)
 
     def _toggle_engine(self) -> None:
         self.cfg["voice_engine"] = "windows" if self.cfg["voice_engine"] == "natural" else "natural"
@@ -881,10 +881,8 @@ class Overlay:
         self._save_settings()
 
     def _voice_label(self) -> str:
-        if self._natural():
-            return kokoro.VOICES.get(self.cfg["natural_voice"], self.cfg["natural_voice"])
-        name = self.cfg["voice_name"] or (self.voice.label if self.voice else "") or "Windows default"
-        return name.replace("Microsoft ", "").replace(" Desktop", "")
+        now = self.voice.label.replace("Microsoft ", "").replace(" Desktop", "") if self.voice else ""
+        return kokoro.label(self.cfg) or now or "Windows default"
 
     def _apply_voice(self) -> None:
         old, self.voice = self.voice, None

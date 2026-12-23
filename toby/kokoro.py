@@ -203,6 +203,18 @@ def kind(voice: str) -> str:
     return "male" if voice[1:2] == "m" else "female"
 
 
+def chosen(cfg: dict) -> bool:
+    """Is this the voice Toby uses (or is about to get)?"""
+    return cfg.get("voice_engine") == "natural" and available()
+
+
+def label(cfg: dict) -> str:
+    """The chosen voice's name, for showing; "" is the Windows default."""
+    if chosen(cfg):
+        return VOICES.get(cfg["natural_voice"], cfg["natural_voice"])
+    return cfg["voice_name"].replace("Microsoft ", "").replace(" Desktop", "")
+
+
 # ---- the engine (see voice.py for what an engine does) -----------------------------------
 
 
