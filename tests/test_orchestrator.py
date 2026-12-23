@@ -97,6 +97,28 @@ def test_priority(runner):
     assert route("do task 1 first", runner)[1].startswith("Already on it")
 
 
+@pytest.mark.parametrize("text, order", [
+    ("do task 5 before task 3", [5, 3, 4]), ("put the resume one ahead of the weather one", [4, 3, 5]),
+    ("move task 3 after task 4", [4, 3, 5]), ("do the weather one last", [4, 5, 3]), ("move 3 to the end", [4, 5, 3]),
+    ("do 5 after 3", [3, 5, 4])])
+def test_reorder_what_is_waiting(runner, text, order):
+    runner.submit("find my resume")
+    runner.submit("make a poster")
+    kind, reply = route(text, runner)
+    assert kind in ("before", "after", "last") and reply.startswith("Okay, task")
+    runner.submit("a later request")
+    assert [t.id for t in runner._line()] == [*order, 6]  # new requests still go to the back
+
+
+def test_reorder_says_so_when_it_cannot(runner):
+    assert "has already started" in route("do task 3 before task 1", runner)[1]
+    assert "has already started" in route("do task 2 last", runner)[1]
+    assert route("do task 3 before task 3", runner)[1] == "That's the same task."
+    assert route("do task 3 before task 9", runner)[1].startswith("Task 9 isn't running.")
+    assert route("do task 3 before the holiday one", runner)[0] == "ask"
+    assert [t.priority for t in runner.tasks] == [0, 0, 0]
+
+
 @pytest.mark.parametrize("text", ["cancel it", "stop", "cancel the banana one", "the holiday one: skip it",
                                   "pause the last one"])
 def test_unclear_asks_and_changes_nothing(runner, text):
@@ -121,7 +143,7 @@ def test_finished_or_unknown_numbers(runner, idle):
 
 @pytest.mark.parametrize("text", [
     "open spotify", "hello", "what's up", "pause the music", "resume the song", "stop the timer", "hold on",
-    "cancel my mail subscription", "continue the story", "do my homework first", "stop 5 alarms",
+    "cancel my mail subscription", "continue the story", "do my homework first", "do my homework last", "put the vase before the lamp", "stop 5 alarms",
     "summarise today's mail into a doc", "how's my battery", "remember that task lists help me", "system status"])
 def test_everything_else_is_a_new_task(runner, idle, text):
     assert route(text, runner) == ("new", None)

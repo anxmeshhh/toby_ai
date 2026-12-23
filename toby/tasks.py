@@ -20,6 +20,7 @@ checkpoint, which is the moment before it runs its next tool:
     pause      the task waits at its next checkpoint until resumed (it keeps its slot)
     redirect   "don't answer them": the next tool is skipped and the AI gets your note
     priority   higher-priority tasks leave the queue first
+    move       a waiting task goes before or after another one, or last
 
 An AI request already in flight can't be interrupted; steering takes effect at the next step.
 """
@@ -177,10 +178,27 @@ class Runner:
         t.priority = priority
         return True
 
+    def move(self, task_id: int, other: int | None = None, after: bool = False) -> bool:
+        """Put a waiting task just before (or after) another waiting one, or last. False if one has started."""
+        with self.lock:
+            line = self._line()
+            ids = [t.id for t in line]
+            if task_id not in ids or task_id == other or other is not None and other not in ids:
+                return False
+            t = line.pop(ids.index(task_id))
+            line.insert(len(line) if other is None else [x.id for x in line].index(other) + after, t)
+            for place, x in enumerate(reversed(line)):  # the last one gets 0, so later requests still come after it
+                x.priority = place
+        return True
+
+    def _line(self) -> list[Task]:
+        """Everything that hasn't started, in the order it will. The caller holds the lock."""
+        return sorted((t for t in self.tasks if t.active and not t.started), key=lambda t: (-t.priority, t.id))
+
     def _pump(self) -> None:
         with self.lock:
             free = MAX_PARALLEL - sum(t.holds_slot for t in self.tasks)
-            queue = sorted((t for t in self.tasks if t.status == "queued"), key=lambda t: (-t.priority, t.id))
+            queue = [t for t in self._line() if t.status == "queued"]
             starting = queue[:max(0, free)]
             for t in starting:
                 t.status, t.started = "running", time.time()
