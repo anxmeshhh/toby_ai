@@ -1,10 +1,11 @@
 """Living summaries: Toby's part of a document, and yours around it."""
 
+import time
 from types import SimpleNamespace as NS
 
 import pytest
 
-from toby import buddy, living, tools
+from toby import buddy, config, living, tools
 from toby.tools import ToolError
 
 
@@ -192,3 +193,78 @@ def test_resume_after_you_changed_the_part(keep, ai, mine):
     assert "you changed my part" in keep("update", name="bills")
     keep("resume", name="bills")
     assert keep("update", name="bills") == "updated bills.md" and "a summary" in path.read_text("utf-8")
+
+
+# ---- by itself -----------------------------------------------------------------------------------------
+
+@pytest.fixture
+def due(keep, cfg, monkeypatch):
+    """A saved summary; due() lets its time come and waits for the update."""
+    keep()
+
+    class Now:
+        def __init__(self, target, args, **_):
+            self.go = lambda: target(*args)
+
+        def start(self):
+            self.go()
+
+    monkeypatch.setattr(living, "threading", NS(Thread=Now))
+
+    def run():
+        living._store({**living.items()[0], "next": 0})
+        living.tick(cfg)
+        return living.items()[0]
+
+    return run
+
+
+def test_it_updates_only_when_due_and_changed(due, ai, cfg, mine):
+    living.tick(cfg)
+    assert len(ai.asked) == 1  # not due yet
+    it = due()
+    assert len(ai.asked) == 1 and it["next"] > time.time() + 2 * 3600  # looked, nothing new
+    (mine / "Bills" / "b.txt").write_text("power 90")
+    ai.says = "- power bill"
+    it = due()
+    assert "power bill" in (mine / "bills.md").read_text("utf-8") and it["note"] == ""
+    assert buddy.actions()[-1]["what"] == "updating bills.md"
+    assert buddy.just_changed()[1].startswith("keep")  # "undo that" is still about what you asked for
+
+
+def test_it_leaves_half_of_the_ai_budget_for_you(due, ai, cfg, mine):
+    (mine / "Bills" / "b.txt").write_text("power 90")
+    config.add_usage(cfg["daily_token_budget"] // 2)
+    assert due()["next"] > time.time() and len(ai.asked) == 1
+
+
+def test_your_words_stop_it_and_it_says_so(due, mine, monkeypatch):
+    said = []
+    monkeypatch.setattr(buddy, "notify", lambda text, kind, **how: said.append((text, how)))
+    path = mine / "bills.md"
+    path.write_text(path.read_text("utf-8").replace("a summary", "my words"), "utf-8")
+    (mine / "Bills" / "b.txt").write_text("power 90")
+    assert due()["paused"] and "my words" in path.read_text("utf-8")
+    [(text, how)] = said
+    assert "you changed my part in bills.md" in text and how == {"asked": True}
+
+
+def test_it_keeps_trying_for_a_while(due, monkeypatch):
+    said = []
+    monkeypatch.setattr(buddy, "notify", lambda text, kind, **how: said.append(text))
+    monkeypatch.setitem(living.SOURCES, "folder", lambda what, mine: 1 / 0)
+    for _ in range(living.MOST_FAILURES - 1):
+        it = due()
+    assert not it["paused"] and not said and it["next"] < time.time() + 16 * 60
+    assert due()["paused"] and len(said) == 1
+
+
+def test_stopping_it_during_an_update(due, monkeypatch, mine):
+    def meanwhile(what, path):
+        living.remove(living.items()[0]["id"])
+        return "new", "new"
+
+    monkeypatch.setitem(living.SOURCES, "folder", meanwhile)
+    living._store({**living.items()[0], "next": 0})
+    living.refresh(living.items()[0])
+    assert living.items() == []

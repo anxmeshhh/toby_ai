@@ -49,6 +49,7 @@ from . import (
     ears,
     knowledge,
     kokoro,
+    living,
     memory,
     moonshine,
     orchestrator,
@@ -1597,6 +1598,7 @@ class Overlay:
             try:
                 rewind.tick(self.cfg)
                 chat.tick(self.cfg, bool(self.runner.active()))
+                living.tick(self.cfg)
                 if wrap.due(self.cfg):
                     threading.Thread(target=wrap.deliver, args=(self.cfg, wrap.still_open(self.runner)), daemon=True,
                                      name="toby-wrap").start()
