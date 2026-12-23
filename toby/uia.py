@@ -112,6 +112,24 @@ def message_boxes(hwnd: int) -> list[Box]:
         return []
 
 
+def heading(hwnd: int, box: Box) -> str:
+    """The name at the top of the chat that `box` belongs to: the first label straight above it, in the
+    top fifth of the window. "" when there is none."""
+    try:
+        names, auto = _automation()
+        window, below = auto.ElementFromHandle(hwnd).CurrentBoundingRectangle, box.element.CurrentBoundingRectangle
+        limit = window.top + (window.bottom - window.top) / 5
+        labels = []
+        for element in _find(names, auto, hwnd, names.UIA_ControlTypePropertyId, names.UIA_TextControlTypeId):
+            at, name = element.CurrentBoundingRectangle, (element.CurrentName or "").strip()
+            if name and at.top < limit and at.bottom <= below.top and at.right > below.left and at.left < below.right:
+                labels.append((at.top, at.left, name))
+        return min(labels)[2] if labels else ""
+    except Exception:
+        log.warning("couldn't read whose chat is open in window %s", hwnd, exc_info=True)
+        return ""
+
+
 def focus(box: Box) -> bool:
     """Put the cursor in a box. True only when it's really there."""
     try:

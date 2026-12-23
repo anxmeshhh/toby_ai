@@ -676,13 +676,20 @@ MESSENGERS = {
     "Teams": (("microsoft teams",), ("enter",)),
     "Gmail": (("gmail",), ("ctrl", "enter")),
     "Outlook": (("outlook",), ("ctrl", "enter")),
+    "Telegram": (("telegram", "telegram web"), ("enter",)),
+    "Discord": (("discord",), ("enter",)),
+    "Signal": (("signal",), ("enter",)),
 }
+# These put the chat's name or a counter in the title, sometimes without their own name.
+MESSENGER_EXES = {"telegram.exe": "Telegram", "discord.exe": "Discord", "signal.exe": "Signal"}
 # Folders and pages, not a person or a mail: "Inbox (4)", "Chat", or nothing at all.
 NOT_A_CHAT = re.compile(r"(inbox|sent|drafts?|starred|snoozed|important|spam|bin|trash|all mail|search results.*|"
                         r"compose.*|new message|chats?|activity|calendar|calls|teams|files)?[\W\d]*", re.I)
 
 
 def _messenger(win: winapi.Window) -> str | None:
+    if win.exe.lower() in MESSENGER_EXES:
+        return MESSENGER_EXES[win.exe.lower()]
     parts = [re.sub(r"^\(\d+\)\s*", "", p).strip().lower() for p in re.split(r"\s+[-–—|]\s+", win.title)]
     return next((app for app, (names, _) in MESSENGERS.items() if any(n in parts for n in names)), None)
 
@@ -698,13 +705,16 @@ def _message_box(win: winapi.Window) -> uia.Box:
 def _open_chat(app: str, win: winapi.Window, box: uia.Box) -> str:
     """Who or which mail a message typed now would go to. "" when that isn't clear."""
     in_box = re.match(r"(?:type|write)(?: a)?(?: message| reply)? to (.+)|message (?!body)(?:to )?(.+)", box.name, re.I)
-    if app in ("WhatsApp", "Teams") and in_box:
-        name = in_box[1] or in_box[2]
+    if app in ("WhatsApp", "Teams", "Discord") and in_box:  # "Message @Mom" in Discord
+        name = (in_box[1] or in_box[2]).removeprefix("@")
     elif app == "Teams":  # "Chat | Mom | Microsoft Teams"
         name = re.split(r"\s+\|\s+microsoft teams", win.title, flags=re.I)[0].split(" | ")[-1]
     elif app == "Gmail":  # "Lunch on Friday - me@example.com - Gmail"
         subject = re.match(r"(.+) - \S+@\S+ - gmail", win.title, re.I)
         name = subject[1] if subject else ""
+    elif app in ("Telegram", "Signal"):  # the box is just "Message" there
+        name = uia.heading(win.hwnd, box)
+        name = "" if name.lower() == app.lower() else name  # the app's own title bar
     else:
         name = ""
     name = re.sub(r"^\(\d+\)\s*", "", _typable(name)).strip(" .…")
@@ -723,7 +733,7 @@ def prepare_reply(a: dict, win: winapi.Window | None = None) -> dict:
     win = win or current_window()
     app = _messenger(win)
     if not app:
-        raise ToolError(f"'{win.title}' isn't WhatsApp, Gmail, Outlook or Teams")
+        raise ToolError(f"'{win.title}' isn't WhatsApp, Gmail, Outlook, Teams, Telegram, Discord or Signal")
     text, said = sendable(a["text"]), a.get("chat", "").strip()
     box = _message_box(win)
     to = _open_chat(app, win, box)
@@ -746,7 +756,8 @@ def reply_line(a: dict) -> str:
     return line
 
 
-@tool("Reply in the WhatsApp, Gmail, Outlook or Teams chat or mail the user has open ('reply saying I'll come at 6').",
+@tool("Reply in the chat or mail the user has open ('reply saying I'll come at 6'): WhatsApp, "
+      "Gmail, Outlook, Teams, Telegram, Discord or Signal.",
       {"text": _str("Exact reply"), "chat": _str("Who it's for, only if the user said"),
        "send": {"type": "boolean", "description": "false: only draft it"}}, ["text"],
       confirm=lambda a: a.get("send") is not False or "\n" in a.get("text", ""),
