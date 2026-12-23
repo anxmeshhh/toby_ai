@@ -43,6 +43,7 @@ def test_typing_and_replying_name_the_real_window_and_the_button():
     rows = dict(details.rows("reply_here", reply))
     assert rows["To"].startswith("Sam (you said so") and rows["Already in the box"] == "half a" and rows["Button"] == "Send"
     assert dict(details.rows("reply_here", {**reply, "to": "Family"}))["To"] == "Family"
+    assert details.rows("message_contact", {**reply, "to": "Family"}) == details.rows("reply_here", {**reply, "to": "Family"})
     assert "Button" not in dict(details.rows("reply_here", {**reply, "text": "a\nb", "send": False}))
 
 

@@ -334,3 +334,30 @@ def test_a_plain_button_has_no_way_back(window_with):
     thing = Thing("Export")
     window_with(thing)
     assert press_with_undo("export") == ("pressed", None, None) and thing.did == ["Invoke"]
+
+
+def test_whose_chat_is_the_name_above_the_box(show, monkeypatch):
+    def at(e, left, top, right, bottom):
+        e.CurrentBoundingRectangle = NS(left=left, top=top, right=right, bottom=bottom)
+        return e
+
+    def label(name, *where):
+        return at(Element(name=name), *where)
+
+    box = uia.Box("Message", "", at(edit("Message"), 400, 900, 1000, 940))
+    parts = [label("Signal", 10, 5, 60, 20), label("Boss", 80, 100, 200, 120),  # title bar, chat list
+             label("Mom", 420, 60, 480, 80), label("Online", 420, 82, 480, 95), label("hi Boss", 420, 400, 600, 420)]
+
+    def window(*elements):
+        show(*elements)
+        names, auto = uia._automation()
+        root = auto.ElementFromHandle(1)
+        root.CurrentBoundingRectangle = NS(left=0, top=0, right=1000, bottom=1000)
+        monkeypatch.setattr(uia, "_automation", lambda: (names, NS(**{**vars(auto), "ElementFromHandle": lambda h: root})))
+
+    window(*parts)
+    assert uia.heading(1, box) == "Mom"
+    window(parts[0], parts[1], parts[4])  # a message further down isn't a name
+    assert uia.heading(1, box) == ""
+    monkeypatch.setattr(uia, "_automation", None)
+    assert uia.heading(1, box) == ""

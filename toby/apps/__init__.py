@@ -1,0 +1,261 @@
+"""Hands on a messenger: find someone's chat by name.
+
+One small file per app says what its search box is called; the way there is the same for all.
+Read through UI Automation (names on screen), never with screenshots.
+"""
+
+from __future__ import annotations
+
+import logging
+import re
+import time
+import unicodedata
+import webbrowser
+from typing import Any, NamedTuple
+
+from .. import driving, setups, tools, uia, winapi
+from ..tools import ToolError
+
+log = logging.getLogger("toby.apps")
+
+
+class Messenger(NamedTuple):
+    name: str  # as in tools.MESSENGERS, and in the Start menu
+    web: str  # used when the app isn't installed; "" if there is no website
+    search: re.Pattern  # what it calls its search box
+    keys: tuple[str, ...] = ()  # what opens the search box, if it isn't always there
+
+
+class Row(NamedTuple):
+    name: str  # who the chat is with
+    element: Any  # only usable on the thread that found it
+    title: Any  # the part showing the name
+
+
+def search_box(hwnd: int, called: re.Pattern) -> uia.Box | None:
+    """The app's search box, or None (still starting, or asking you to log in)."""
+    try:
+        names, auto = uia._automation()
+        for element in uia._find(names, auto, hwnd, names.UIA_ControlTypePropertyId, names.UIA_EditControlTypeId):
+            name = (element.CurrentName or "").strip()
+            if called.match(name) and not element.CurrentIsPassword:
+                return uia.Box(name, "", element)
+    except Exception:  # COMError isn't an OSError; the window may be gone or still loading
+        log.warning("couldn't look for the search box in window %s", hwnd, exc_info=True)
+    return None
+
+
+def rows(hwnd: int, search: uia.Box) -> list[Row]:
+    """The chats listed under the search box, top to bottom, without the found messages below them.
+    Only that column: the messages of the chat that's open can be list items too."""
+    try:
+        names, auto = uia._automation()
+        over = search.element.CurrentBoundingRectangle
+        middle = (over.left + over.right) / 2
+
+        def kind(control) -> list:
+            return uia._find(names, auto, hwnd, names.UIA_ControlTypePropertyId, control)
+
+        def top(element) -> int:
+            return element.CurrentBoundingRectangle.top
+
+        labels = [e for e in kind(names.UIA_TextControlTypeId) if (e.CurrentName or "").strip()]
+        # shortcut: only the English heading; elsewhere a found message can look like a second chat, and Toby asks
+        end = min((top(e) for e in labels if e.CurrentName.strip().lower() == "messages"
+                    and _across(e, over.left, over.right)), default=float("inf"))
+        found: list[Row] = []
+        bottom = float("-inf")
+        for item in sorted(kind(names.UIA_ListItemControlTypeId) + kind(names.UIA_DataItemControlTypeId), key=top):
+            box = item.CurrentBoundingRectangle
+            if not _across(item, middle, middle) or box.top < over.bottom:
+                continue
+            if box.top < bottom or box.top >= end:  # a cell inside the row before it, or a message
+                continue
+            inside = [e for e in labels if _within(e.CurrentBoundingRectangle, box)]
+            title = min(inside, key=lambda e: (top(e), e.CurrentBoundingRectangle.left), default=item)
+            name = (title.CurrentName or "").strip()
+            if name:
+                found.append(Row(name, item, title))
+                bottom = box.bottom
+        return found
+    except Exception:
+        log.warning("couldn't read the chats in window %s", hwnd, exc_info=True)
+        return []
+
+
+def _across(element, left: float, right: float) -> bool:
+    box = element.CurrentBoundingRectangle
+    return box.left <= right and box.right >= left
+
+
+def _within(inner, outer) -> bool:
+    return (outer.left <= inner.left and inner.right <= outer.right
+            and outer.top <= inner.top and inner.bottom <= outer.bottom)
+
+
+def presses(row: Row):
+    """Ways to open a row without the mouse, one at a time: an app can accept a press and still do
+    nothing, so look whether the chat opened before trying the next."""
+    names, _ = uia._automation()
+    invoke = names.UIA_InvokePatternId, names.IUIAutomationInvokePattern, "Invoke"
+    # the name first: on a web page a press travels outwards from it, never inwards from the row
+    for element, (pattern, kind, act) in (
+            (row.title, invoke), (row.element, invoke),
+            (row.title, (names.UIA_LegacyIAccessiblePatternId, names.IUIAutomationLegacyIAccessiblePattern,
+                         "DoDefaultAction")),
+            (row.element, (names.UIA_SelectionItemPatternId, names.IUIAutomationSelectionItemPattern, "Select"))):
+        try:
+            can = element.GetCurrentPattern(pattern)
+            if not can:
+                continue
+            getattr(can.QueryInterface(kind), act)()
+        except Exception:  # this part can't do it, or it just moved
+            log.info("couldn't %s a chat", act, exc_info=True)
+            continue
+        yield act
+
+
+# ---- the way to a chat ---------------------------------------------------------------
+
+STEP = 0.25  # seconds between looks
+
+
+def _until(look, seconds: float):
+    """Keep looking until there is something, at most this long."""
+    for _ in range(int(seconds / STEP)):
+        driving.check("sent nothing")
+        found = look()
+        if found:
+            return found
+        time.sleep(STEP)
+    return None
+
+
+def _window(app: Messenger) -> winapi.Window:
+    """The app's window: one that's open (its own rather than a browser tab), else start it."""
+    def look() -> winapi.Window | None:
+        mine = [w for w in winapi.windows() if tools._messenger(w) == app.name]
+        return min(mine, key=lambda w: w.exe.lower() in setups.BROWSERS, default=None)
+
+    win = look()
+    if win:
+        return win
+    installed = tools.find_app(app.name, min_score=85)
+    if installed:
+        tools.launch(*installed[1:])
+    else:
+        if not app.web:
+            raise ToolError(f"{app.name} isn't installed")
+        webbrowser.open(app.web)
+    win = _until(look, 20)
+    if not win:
+        raise ToolError(f"{app.name} didn't open")
+    return win
+
+
+def _same(a: str, b: str) -> bool:
+    """The same name, though one place may show it without its emoji."""
+    def plain_text(name: str) -> str:  # \w would drop the vowel signs of Hindi and make other names equal
+        return "".join(c for c in name.casefold() if unicodedata.category(c)[0] in "LMN" and c != "\ufe0f")
+
+    plain = [plain_text(a), plain_text(b)]
+    return plain[0] == plain[1] if all(plain) else a.strip() == b.strip()
+
+
+def pick(app: Messenger, person: str, found: list[Row]) -> Row:
+    """The one chat meant by `person`: exactly that name, else the only one with those words in it."""
+    words = [re.compile(rf"(?<!\w){re.escape(w)}", re.I) for w in person.split()]
+    hits = [r for r in found if _same(r.name, person)] or [r for r in found if all(w.search(r.name) for w in words)]
+    if not hits:
+        raise ToolError(f"I can't find a chat called “{person}” in {app.name}")
+    if len(hits) > 1:
+        several = list(dict.fromkeys(r.name for r in hits))
+        if len(several) == 1:
+            raise ToolError(f"{app.name} lists “{several[0]}” {len(hits)} times and I can't tell them apart. "
+                            "Ask the user to open the right chat and say \"reply …\"")
+        raise ToolError(f"several chats match “{person}”: {', '.join(several[:8])}. Ask the user which one, "
+                        "then call this again with that full name")
+    return hits[0]
+
+
+def _chat_open(app: Messenger, win: winapi.Window) -> str:
+    """Who the open chat is with. "" when that isn't clear."""
+    boxes = uia.message_boxes(win.hwnd)
+    return tools._open_chat(app.name, win._replace(title=winapi.title(win.hwnd)), boxes[0]) if len(boxes) == 1 else ""
+
+
+def _search(app: Messenger, win: winapi.Window) -> uia.Box:
+    def look() -> uia.Box | None:
+        return search_box(win.hwnd, app.search)
+
+    box = _until(look, 1 if app.keys else 15)
+    for _ in range(5 if app.keys else 0):  # an app that's still starting misses the first press
+        if box:
+            break
+        tools.type_text(win, "", app.keys)
+        box = _until(look, 3)
+    if not box:  # an app that was still starting may show its login only now
+        tools.your_window_first(win, "wrote nothing")
+        box = _until(look, 3)
+    if not box:
+        raise ToolError(f"I can't find the search box in {app.name}. If it's asking you to log in, do that first, "
+                        "then ask again")
+    return box
+
+
+def open_chat(app: Messenger, person: str) -> tuple[winapi.Window, str]:
+    """Search `person` in the app and open that chat: (its window, the name it's listed under).
+    Presses no Enter anywhere, so nothing can be sent on the way."""
+    person = " ".join(tools._typable(person).split())
+    if not re.search(r"\w", person):
+        raise ToolError("who is it for?")
+    with driving.hands(f"finding {person} in {app.name}"):
+        win = _window(app)
+        tools.your_window_first(win, "wrote nothing")
+        box = _search(app, win)
+        tools.bring_to_front(win)
+        if not uia.focus(box):
+            raise ToolError(f"I couldn't put the cursor in {app.name}'s search box, so I typed nothing")
+        tools.type_text(win, "", ("ctrl", "a"))  # over what was searched before
+        tools.type_text(win, person)
+        time.sleep(0.7)  # until then the list still shows every chat
+        last: list[str] = []
+
+        def settled() -> list[Row]:
+            nonlocal last
+            now = rows(win.hwnd, box)
+            before, last = last, [r.name for r in now]
+            return now if last == before else []
+
+        row = pick(app, person, _until(settled, 5) or [])
+        tools._still_in_front(win, "opened no chat")
+        for _ in presses(row):  # each is asked for only when the one before opened nothing
+            if _until(lambda: _same(_chat_open(app, win), row.name), 2.5):
+                return win._replace(title=winapi.title(win.hwnd)), row.name  # it can show the chat's name now
+        raise ToolError(f"I couldn't make sure that “{row.name}” is the open chat in {app.name}, so I wrote nothing. "
+                        "Ask the user to open it and say \"reply …\"")
+
+
+from . import discord, signal, teams, telegram, whatsapp  # noqa: E402  (last: they use Messenger)
+
+APPS = {m.name: m for m in (whatsapp.APP, telegram.APP, teams.APP, discord.APP, signal.APP)}
+
+
+# ---- the skill -----------------------------------------------------------------------
+
+def _prepare(a: dict) -> dict:
+    """Finds the chat before asking, so you approve the real name and not just what was heard."""
+    text = tools.sendable(a["text"])
+    win, name = open_chat(APPS[a.get("app") or "WhatsApp"], a["to"])
+    return tools.prepare_reply({"text": text, "chat": name}, win)
+
+
+@tools.tool("Message a person or group by name in a messenger ('open WhatsApp, go to Mom and type I'll be late'). "
+            "Opens the app and finds the chat itself; the user approves before it's sent.",
+            {"to": {"type": "string", "description": "Name of the person or group"},
+             "text": {"type": "string", "description": "Exact message"},
+             "app": {"type": "string", "enum": list(APPS)}}, ["to", "text"],
+            describe=tools.reply_line, risk="sensitive", prepare=_prepare)
+def message_contact(to: str, text: str, app: str = "WhatsApp", chat: str = "", win: winapi.Window | None = None,
+                    draft: str = "") -> str:
+    return tools.reply_here(text, chat, True, win, app, to, draft)

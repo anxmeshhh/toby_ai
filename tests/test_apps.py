@@ -1,0 +1,326 @@
+"""Finding someone's chat in a messenger, on a pretend screen. No real window is read or touched."""
+
+from types import SimpleNamespace as NS
+
+import pytest
+from test_hands import CHAT, asked, desk, toby  # noqa: F401  (desk, toby: fixtures)
+from test_uia import NAMES, Element, show  # noqa: F401  (show: a fixture)
+
+from toby import apps, driving, tasks, tools, uia, winapi
+
+SEARCH = apps.APPS["WhatsApp"].search
+
+
+@pytest.fixture(autouse=True)
+def more_names(monkeypatch):
+    monkeypatch.setattr(NAMES, "UIA_ListItemControlTypeId", "item", raising=False)
+    monkeypatch.setattr(NAMES, "UIA_DataItemControlTypeId", "cell", raising=False)
+
+
+def part(kind, name, left, top, right, bottom):
+    e = Element(name=name)
+    e.props["type"] = kind
+    e.CurrentBoundingRectangle = NS(left=left, top=top, right=right, bottom=bottom)
+    return e
+
+
+BOX = part("edit", "Search or start a new chat", 80, 50, 380, 80)
+
+
+def chat_row(name, top, said="see you"):
+    """As WhatsApp Web shows one: a row, a cell inside it, and the name, time and last message as text."""
+    return [part("cell", "", 60, top, 400, top + 70), part("cell", "", 62, top + 2, 398, top + 68),
+            part("label", said, 130, top + 40, 300, top + 60), part("label", "10:32", 340, top + 10, 390, top + 25),
+            part("label", name, 130, top + 10, 300, top + 30)]
+
+
+def names_on():
+    return [r.name for r in apps.rows(1, uia.Box("Search", "", BOX))]
+
+
+@pytest.mark.parametrize("name, found", [
+    ("Search or start a new chat", True), ("Search or start new chat", True), ("Search", True),
+    ("Search input textbox", True), ("Search name or number", True), ("Ask Meta AI or Search", True),
+    ("Type a message to Mom", False), ("Search Wikipedia", False)])
+def test_finds_the_search_box(show, name, found):  # noqa: F811
+    show(part("edit", "Type a message", 500, 900, 900, 940), part("edit", name, 80, 50, 380, 80))
+    box = apps.search_box(1, SEARCH)
+    assert (box and box.name) == (name if found else None)
+
+
+def test_each_chat_is_listed_once_by_its_name(show):  # noqa: F811
+    show(BOX, *chat_row("Mom", 100), *chat_row("Mom Work", 170, said="Mom: ok"))
+    assert names_on() == ["Mom", "Mom Work"]
+
+
+def test_the_open_chat_and_the_side_menu_are_not_in_the_list(show):  # noqa: F811
+    show(BOX, part("item", "Settings", 0, 100, 50, 150), part("cell", "Mom is here", 420, 90, 900, 240),
+         *chat_row("Mom", 100), *chat_row("Boss", 170))
+    assert names_on() == ["Mom", "Boss"]
+
+
+def test_found_messages_are_not_chats(show):  # noqa: F811
+    show(BOX, part("label", "Chats", 80, 85, 200, 98), *chat_row("Mom", 100),
+         part("label", "Messages", 80, 180, 200, 195), *chat_row("Mom", 200, said="hi mom"))
+    assert names_on() == ["Mom"]
+
+
+def test_rows_without_inner_text_use_their_own_name(show):  # noqa: F811
+    show(BOX, part("item", "Mom", 60, 100, 400, 170))
+    assert names_on() == ["Mom"]
+
+
+def test_a_window_that_cannot_be_read_lists_nothing(monkeypatch):
+    def broken():
+        raise RuntimeError("COM said no")
+
+    monkeypatch.setattr(uia, "_automation", broken)
+    assert apps.search_box(1, SEARCH) is None and names_on() == []
+
+
+# ---- opening the right chat ------------------------------------------------------------
+
+class Phone:
+    """A pretend WhatsApp on test_hands' desktop: a search box, the chats it finds, and the one that's open."""
+
+    def __init__(self):
+        self.chats, self.open, self.pressed = ["Mom", "Boss"], "Boss", []
+        self.box = self.opens_right = True
+
+    def rows(self, hwnd, box):
+        return [apps.Row(name, None, None) for name in self.chats]
+
+    def presses(self, row):
+        self.pressed.append(row.name)
+        yield "Invoke"  # this one does nothing, as some apps do
+        self.open = row.name if self.opens_right else "Boss"
+        yield "Select"
+
+
+@pytest.fixture
+def phone(desk, monkeypatch):  # noqa: F811
+    p = Phone()
+    desk.titles[CHAT] = "WhatsApp"
+    monkeypatch.setattr(apps, "search_box", lambda hwnd, called: uia.Box("Search", "", None) if p.box else None)
+    monkeypatch.setattr(apps, "rows", p.rows)
+    monkeypatch.setattr(apps, "presses", p.presses)
+    monkeypatch.setattr(uia, "focus", lambda box: True)
+    monkeypatch.setattr(uia, "message_boxes", lambda hwnd: [uia.Box(f"Type a message to {p.open}", "", None)])
+    return p
+
+
+def open_chat(person):
+    return apps.open_chat(apps.APPS["WhatsApp"], person)
+
+
+def test_opens_the_chat_without_pressing_enter(phone, desk):  # noqa: F811
+    win, name = open_chat(" mom\n")
+    assert (win.hwnd, name, phone.open) == (CHAT, "Mom", "Mom")
+    assert desk.got[CHAT] == "<ctrl+a>mom" and phone.pressed == ["Mom"]
+
+
+@pytest.mark.parametrize("chats, person, says", [
+    (["Boss"], "Mom", "can't find a chat"), ([], "Mom", "can't find a chat"),
+    (["Mom Work", "Mom Home"], "mom", "Mom Work, Mom Home. Ask the user which one"),
+    (["Mom", "Mom"], "Mom", "lists “Mom” 2 times"), (["Tommomo"], "mom", "can't find a chat"),
+    (["Mom"], " \n", "who is it for")])
+def test_opens_nothing_unless_one_chat_is_meant(phone, chats, person, says):
+    phone.chats = chats
+    with pytest.raises(tools.ToolError, match=says):
+        open_chat(person)
+    assert phone.pressed == [] and phone.open == "Boss"
+
+
+@pytest.mark.parametrize("chats, person, name", [
+    (["Mom Work", "Mom"], "mom", "Mom"), (["Priya Sharma", "Boss"], "priya", "Priya Sharma"),
+    (["मीरा", "मारा"], "मीरा", "मीरा"), (["Mom ❤️"], "Mom", "Mom ❤️")])
+def test_the_exact_name_or_the_only_match(phone, chats, person, name):
+    phone.chats = chats
+    assert open_chat(person)[1] == name
+
+
+def test_similar_names_are_not_the_same():
+    assert apps._same("Mom ❤️", "mom") and not apps._same("मीरा", "मारा")
+    assert not apps._same("Mom", "Mom 2") and not apps._same("❤️", "🎉") and not apps._same("Mom", "")
+
+
+@pytest.mark.parametrize("change, says", [
+    ({"box": False}, "asking you to log in"), ({"opens_right": False}, "couldn't make sure")])
+def test_stops_when_it_cannot_be_sure(phone, change, says):
+    vars(phone).update(change)
+    with pytest.raises(tools.ToolError, match=says):
+        open_chat("Mom")
+
+
+def test_starts_the_app_or_the_website(phone, desk, pc, monkeypatch):  # noqa: F811
+    title = desk.titles.pop(CHAT)
+    monkeypatch.setattr(tools, "launch", lambda *how: pc.launched.append(how) or desk.titles.update({CHAT: title}))
+    assert open_chat("Mom")[1] == "Mom" and pc.launched == [("appsfolder", "WhatsAppDesktop!App")]
+    desk.titles.pop(CHAT)
+    monkeypatch.setattr(tools, "app_index", lambda refresh=False: [])
+    with pytest.raises(tools.ToolError, match="didn't open"):
+        open_chat("Mom")
+    assert pc.browser == ["https://web.whatsapp.com"]
+
+
+def test_prefers_the_app_over_a_browser_tab(phone, desk):  # noqa: F811
+    desk.titles = {7: "WhatsApp - Google Chrome", **desk.titles}
+    desk.exes[7], desk.got[7] = "chrome.exe", ""
+    assert open_chat("Mom")[0].hwnd == CHAT
+
+
+def test_cancelling_stops_the_search(phone, desk):  # noqa: F811
+    task = tasks.Task(1, "x")
+    tasks._local.task = task
+    desk.on_type = task.cancelled.set
+    try:
+        with pytest.raises(tools.ToolError, match="cancelled"):
+            open_chat("Mom")
+    finally:
+        tasks._local.task = None
+    assert phone.pressed == []
+
+
+def test_stop_ends_the_search_too(phone, monkeypatch):
+    monkeypatch.setattr(apps, "rows", lambda hwnd, box: driving.stop() and [])
+    with pytest.raises(tools.ToolError, match="you stopped me"):
+        open_chat("Mom")
+    assert phone.pressed == []
+
+
+@pytest.mark.parametrize("late", [False, True])
+def test_a_login_is_your_turn(phone, desk, monkeypatch, late):  # noqa: F811
+    """late: the login shows only after Toby looked for the search box in vain."""
+    phone.box, turns, looks = False, [], iter(["", "it asks for your password"])
+    monkeypatch.setattr(uia, "needs_you", lambda hwnd: "" if phone.box else
+                        next(looks, "") if late else "it asks for your password")
+    monkeypatch.setattr(driving, "your_turn", lambda why, done: turns.append((why, done)) or setattr(phone, "box", True))
+    assert open_chat("Mom")[1] == "Mom" and turns == [("WhatsApp: it asks for your password", "wrote nothing")]
+
+
+def test_presses_go_on_when_a_part_cannot_do_it(monkeypatch):
+    class Part:
+        def __init__(self, *can):
+            self.can, self.did = can, []
+
+        def GetCurrentPattern(self, pattern):
+            return self if pattern in self.can else None
+
+        def QueryInterface(self, kind):
+            return self
+
+        def Invoke(self):
+            raise RuntimeError("gone")
+
+        def Select(self):
+            self.did.append("Select")
+
+    names = NS(UIA_InvokePatternId=1, IUIAutomationInvokePattern=1, UIA_LegacyIAccessiblePatternId=2,
+               IUIAutomationLegacyIAccessiblePattern=2, UIA_SelectionItemPatternId=3, IUIAutomationSelectionItemPattern=3)
+    monkeypatch.setattr(uia, "_automation", lambda: (names, None))
+    row = Part(1, 3)
+    assert list(apps.presses(apps.Row("Mom", row, Part()))) == ["Select"] and row.did == ["Select"]
+
+
+# ---- the skill (#35) -------------------------------------------------------------------
+
+LATE = {"to": "mom", "text": "I'll be late"}
+
+
+def test_sends_only_after_you_ok_the_name_and_the_text(toby, phone, desk, events):  # noqa: F811
+    phone.chats = ["Mom ❤️", "Boss"]
+    seen = []
+    events.confirm = lambda question: seen.append((question, desk.got[CHAT])) or True
+    assert toby.run_tool("message_contact", LATE) == "Sent to Mom ❤️ in WhatsApp."
+    assert seen == [("Toby wants to: sending “I'll be late” to “Mom ❤️” in WhatsApp. I can't undo this. Allow?",
+                     "<ctrl+a>mom")]  # nothing of the message was typed before you said yes
+    assert desk.got[CHAT] == "<ctrl+a>momI'll be late<enter>"
+
+
+def test_no_means_nothing_is_typed(toby, phone, desk, events):  # noqa: F811
+    events.allow = False
+    assert "declined" in toby.run_tool("message_contact", LATE)
+    assert "late" not in desk.got[CHAT] and "<enter>" not in desk.got[CHAT]
+
+
+def test_not_sent_when_another_chat_opens_while_asking(toby, phone, desk, events):  # noqa: F811
+    events.confirm = lambda question: setattr(phone, "open", "Boss") or True
+    assert "another chat is open" in toby.run_tool("message_contact", LATE)
+    assert "late" not in desk.got[CHAT]
+
+
+def test_asks_which_one_before_asking_to_send(toby, phone, desk, events):  # noqa: F811
+    phone.chats = ["Mom Work", "Mom Home"]
+    assert "Ask the user which one" in toby.run_tool("message_contact", LATE)
+    assert not asked(events)
+
+
+def test_always_asks_and_can_be_turned_off(toby, phone, desk, events):  # noqa: F811
+    toby.cfg["write_actions"] = "auto"
+    with pytest.raises(ValueError, match="sensitive"):
+        tools.set_permission("message_contact", "auto", toby.cfg)
+    toby.run_tool("message_contact", LATE)
+    assert len(asked(events)) == 1
+    tools.set_permission("message_contact", "off", toby.cfg)
+    before = desk.got[CHAT]
+    assert "turned off" in toby.run_tool("message_contact", LATE) and desk.got[CHAT] == before
+
+
+def test_text_that_cannot_be_shown_opens_nothing(toby, phone, desk):  # noqa: F811
+    for text in ("x" * 700, "\x1b"):
+        assert "characters" in toby.run_tool("message_contact", {"to": "Mom", "text": text})
+    assert not desk.got[CHAT] and phone.pressed == []
+
+
+def test_the_ai_cannot_choose_the_window(toby, phone, desk):  # noqa: F811
+    toby.run_tool("message_contact", {**LATE, "win": [2, "x", "y"], "chat": "Boss", "draft": "z"})
+    assert desk.got[CHAT].endswith("late<enter>") and phone.open == "Mom"
+
+
+# ---- the other messengers (#124) -------------------------------------------------------
+
+OTHERS = {  # app: (its program, its title before and after the chat opens, the message box)
+    "Teams": ("ms-teams.exe", "Calendar | Microsoft Teams", "Chat | Mom | Microsoft Teams", "Type a message"),
+    "Discord": ("Discord.exe", "Friends - Discord", "@Mom - Discord", "Message @Mom"),
+    "Telegram": ("Telegram.exe", "Telegram", "Mom", "Write a message..."),
+    "Signal": ("Signal.exe", "Signal", "Signal", "Message"),
+}
+
+
+@pytest.mark.parametrize("app", OTHERS)
+def test_the_other_messengers_work_the_same_way(toby, phone, desk, events, monkeypatch, app):  # noqa: F811
+    exe, before, after, box = OTHERS[app]
+    desk.titles[CHAT], desk.exes[CHAT] = before, exe
+    monkeypatch.setattr(winapi, "title", lambda hwnd: after if hwnd == CHAT and phone.open == "Mom"
+                        else desk.titles.get(hwnd, ""))
+    monkeypatch.setattr(uia, "message_boxes", lambda hwnd: [uia.Box(box if phone.open == "Mom" else "Message", "", None)])
+    monkeypatch.setattr(uia, "heading", lambda hwnd, box: phone.open)
+    assert toby.run_tool("message_contact", {**LATE, "app": app}) == f"Sent to Mom in {app}."
+    assert asked(events) == [f"Toby wants to: sending “I'll be late” to “Mom” in {app}. I can't undo this. Allow?"]
+    assert desk.got[CHAT] == "<ctrl+a>momI'll be late<enter>"
+
+
+def test_a_search_box_that_needs_a_key(phone, desk, monkeypatch):  # noqa: F811
+    desk.titles[CHAT], desk.exes[CHAT] = "Friends - Discord", "Discord.exe"
+    monkeypatch.setattr(apps, "search_box", lambda hwnd, called: uia.Box("Quick switcher", "", None)
+                        if desk.got[CHAT].count("<ctrl+k>") == 2 else None)  # the first came too early
+    box = apps._search(apps.APPS["Discord"], winapi.window(CHAT))
+    assert box.name == "Quick switcher" and desk.got[CHAT] == "<ctrl+k><ctrl+k>"
+    desk.got[CHAT] = "<ctrl+k><ctrl+k>"
+    monkeypatch.setattr(apps, "search_box", lambda hwnd, called: None)
+    with pytest.raises(tools.ToolError, match="log in"):
+        apps._search(apps.APPS["Discord"], winapi.window(CHAT))
+
+
+@pytest.mark.parametrize("app, name, found", [
+    ("Teams", "Search (Ctrl+E)", True), ("Teams", "Search for people, messages, files and more", True),
+    ("Teams", "Type a message", False), ("Discord", "Quick switcher", True), ("Discord", "Search general", False),
+    ("Telegram", "Search", True), ("Signal", "Search", True), ("Signal", "Search in chat Mom", False)])
+def test_what_each_app_calls_its_search_box(app, name, found):
+    assert bool(apps.APPS[app].search.match(name)) == found
+
+
+def test_an_app_without_a_website_must_be_installed(desk, pc):  # noqa: F811
+    with pytest.raises(tools.ToolError, match="Signal isn't installed"):
+        apps.open_chat(apps.APPS["Signal"], "Mom")
+    assert not pc.browser

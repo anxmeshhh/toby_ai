@@ -13,6 +13,7 @@ from . import tools
 LABELS = {"to": "To", "cc": "Cc", "bcc": "Bcc", "chat": "To", "body": "Text", "message": "Text", "draft": "Already in the box"}
 BUTTONS = {"gmail_send": "Send", "tell_claude": "Send", "run_command": "Run, in PowerShell",
            "power": {"shutdown": "Shut down", "restart": "Restart", "sign_out": "Sign out", "sleep": "Sleep"}}
+REPLIES = {"reply_here", "message_contact"}
 SHORT = 70  # letters of a question that every view has room for
 SPOKEN_FOR = {"press_enter", "send"}  # the Button row says it
 NUMBER = r"\d(?:[\d.,]*\d)?"
@@ -26,7 +27,7 @@ def rows(name: str, args: dict) -> list[tuple[str, str]]:
     win = given.pop("win", None)
     if win:
         given["window"] = win.title
-    if name == "reply_here":
+    if name in REPLIES:
         unsure = f"{given.pop('chat', '')} (you said so; I can't see which chat is open)"
         given = {"to": given.pop("to", "") or unsure, **given}  # who comes first
     if name == "click_button" and given.get("path"):
@@ -50,7 +51,7 @@ def rows(name: str, args: dict) -> list[tuple[str, str]]:
         button = button.get(args.get("action"), "")
     if name == "type_into" and args.get("press_enter"):
         button = "Enter, which sends it in most apps"
-    if name == "reply_here" and args.get("send") is not False:
+    if name in REPLIES and args.get("send") is not False:
         button = "Send"
     if button:
         out.append(("Button", button))
