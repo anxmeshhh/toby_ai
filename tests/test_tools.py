@@ -13,11 +13,39 @@ def test_every_tool_has_a_valid_schema():
         assert set(fn["parameters"]["required"]) <= set(fn["parameters"]["properties"])
 
 
-def test_schemas_stay_small():
-    """All schemas go with every AI request; Groq's free tier is ~8K tokens/minute."""
-    import json
+def sent(request, cfg=None, named=""):
+    return [s["function"]["name"] for s in tools.relevant(cfg or {}, request, named)]
 
-    assert len(json.dumps(tools.schemas({}))) / 4 < 2650  # raised for the B2 skills (#34, #45, #46, #47), `watch` (#48) and `plan` (#51)
+
+def test_each_request_stays_small():
+    """Groq's free tier is ~8K tokens/minute, however many skills Toby has."""
+    from toby import evals
+
+    for request, _, _ in evals.CASES:
+        assert sum(map(tools._tokens, tools.relevant({}, request))) <= tools.REQUEST_TOKENS
+
+
+def test_only_fitting_skills_are_sent_and_the_rest_are_listed():
+    names = sent("control volume and media playback")
+    assert set(tools.CORE) < set(names) and "media_keys" in names and names[-1] == tools.MORE
+    rest = tools.relevant({}, "control volume and media playback")[-1]["function"]["parameters"]["properties"]["names"]
+    assert set(rest["items"]["enum"]) == set(tools.TOOLS) - set(names)
+
+
+def test_named_skills_are_always_sent_unless_off():
+    request = "control volume and media playback"
+    assert "watch" not in sent(request)
+    assert "watch" in sent(request, named='{"names": ["watch"]}')
+    assert "watch" not in sent(request, named="watch this")  # a plain word is not a skill
+    cfg = {"permissions": {"watch": "off"}}
+    assert "watch" not in str(tools.relevant(cfg, request, '"watch"'))
+
+
+def test_skills_are_matched_by_words_without_the_model(monkeypatch):
+    from toby import semantic
+
+    monkeypatch.setattr(semantic, "available", lambda: False)
+    assert "media_keys" in sent("control volume and media playback")
 
 
 def test_clean_args_drops_made_up_arguments():
