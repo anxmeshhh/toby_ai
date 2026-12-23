@@ -46,3 +46,23 @@ def forget() -> None:
 def file_has(path: Path, text: str) -> bool:
     """The file is there with these words in it. Line ends and spacing don't count."""
     return path.is_file() and " ".join(text.split()) in " ".join(path.read_text("utf-8").split())
+
+
+NOT_SURE = "\nnote: I looked again and couldn't confirm that this really happened, so don't say it did."
+
+
+def unsure(task) -> list[str]:
+    """The task's changes that a second look couldn't confirm."""
+    return [s[0] for s in task.steps if len(s) > 3 and s[3] is not True]
+
+
+def confirmed(task) -> int:
+    return sum(len(s) > 3 and s[3] is True for s in task.steps)
+
+
+def words(task) -> str:
+    """What Toby adds to the answer about its second look. Never the AI's words."""
+    if unsure(task):
+        return f"I couldn't confirm this: {'; '.join(unsure(task))}."
+    n = confirmed(task)
+    return "" if not n else "Checked: it's really there." if n == 1 else f"Checked: all {n} are really there."

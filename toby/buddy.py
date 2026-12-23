@@ -31,7 +31,7 @@ from collections import Counter
 from dataclasses import dataclass
 from pathlib import Path
 
-from . import config, tasks, winapi
+from . import config, tasks, verify, winapi
 
 log = logging.getLogger("toby.buddy")
 ACTIONS_FILE = config.HOME / "actions.json"  # everything Toby did, newest last
@@ -472,7 +472,8 @@ def name() -> str:
 
 
 def finished(task) -> str:
-    """A finished task's answer. After a long one, Toby first says that it's done."""
+    """A finished task's answer, with what a second look showed. After a long one, Toby first says that it's done."""
+    answer = f"{task.reply} {verify.words(task)}".rstrip()
     if not task.ok or time.time() - task.started < LONG_TASK:
-        return task.reply
-    return f"That's done{name()}. {task.reply}"
+        return answer
+    return f"That's done{name()}. {answer}"

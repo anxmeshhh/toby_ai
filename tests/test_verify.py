@@ -3,11 +3,12 @@
 # ruff: noqa: F811  (pytest fixtures are used by name)
 
 import os
+import time
 
 import pytest
 from test_overlay import hud_ov, ov  # noqa: F401  (fixtures)
 
-from toby import tasks, tools, verify
+from toby import buddy, tasks, tools, verify
 
 
 @pytest.fixture
@@ -82,3 +83,23 @@ def test_a_failed_step_leaves_no_check_for_the_next(did, desktop, monkeypatch):
     assert did("system_status")[1] is False
     monkeypatch.setitem(tools.TOOLS["system_status"], "fn", lambda: "fine")
     assert len(did("system_status")) == 3
+
+
+def test_toby_says_it_with_the_answer(did, desktop, monkeypatch):
+    t = did.task
+    t.reply, t.started = "I made it.", time.time()
+    assert buddy.finished(t) == "I made it."
+    did("desktop_doc", action="create", name="ideas", text="a lamp")
+    assert buddy.finished(t) == "I made it. Checked: it's really there."
+    did("notes", action="add", text="milk")
+    assert buddy.finished(t) == "I made it. Checked: all 2 are really there."
+    monkeypatch.setattr(verify, "file_has", lambda path, text: False)
+    did("desktop_doc", action="append", name="ideas", text="more")
+    assert buddy.finished(t) == "I made it. I couldn't confirm this: adding to 'ideas' on your Desktop."
+
+
+def test_the_ai_hears_when_it_is_not_sure(did, ov, desktop, monkeypatch):
+    note = {"action": "add", "text": "milk"}
+    assert ov.assistant.run_tool("notes", note) == "saved"
+    monkeypatch.setattr(verify, "file_has", lambda path, text: None)
+    assert ov.assistant.run_tool("notes", note) == "saved" + verify.NOT_SURE

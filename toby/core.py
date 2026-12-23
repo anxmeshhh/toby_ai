@@ -509,4 +509,4 @@ class Assistant:
         report = getattr(self.events, "result", None)  # the HUD turns results into cards
         if report:
             report(name, args, result)
-        return result
+        return result + (verify.NOT_SURE if checked and checked[0] is not True else "")
