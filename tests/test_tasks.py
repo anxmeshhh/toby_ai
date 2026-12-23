@@ -128,6 +128,25 @@ def test_pause_running_task_waits_at_its_next_step():
     assert wait(lambda: done) and t.status == "done" and steps == [0, 1, 2]
 
 
+def test_a_paused_task_gives_its_place_to_the_next(monkeypatch):
+    monkeypatch.setattr(tasks, "MAX_PARALLEL", 1)
+    gate, done = threading.Event(), []
+
+    def work(text):
+        gate.wait(3)
+        tasks.current().checkpoint()
+        return "ok", True
+
+    r = tasks.Runner(work, done.append)
+    a, b = r.submit("a"), r.submit("b")
+    r.pause(a.id)
+    assert b.status == "queued"  # a still works until its next step
+    gate.set()
+    assert wait(lambda: done == [b]) and a.status == "paused"  # nothing had to be resumed for b to run
+    r.resume(a.id)
+    assert wait(lambda: done == [b, a]) and a.status == "done"
+
+
 def test_cancel_ends_a_pause():
     gate, done = threading.Event(), []
     r = tasks.Runner(lambda text: (gate.wait(3), tasks.current().checkpoint(), ("ok", True))[2], done.append)

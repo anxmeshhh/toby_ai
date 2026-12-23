@@ -17,7 +17,7 @@ Steering a task while it runs (v2). Every task has an inbox that it reads at eac
 checkpoint, which is the moment before it runs its next tool:
 
     cancel     the next tool call is refused and the answer is dropped
-    pause      the task waits at its next checkpoint until resumed (it keeps its slot)
+    pause      the task waits at its next checkpoint until resumed (the next in line takes its slot)
     redirect   "don't answer them": the next tool is skipped and the AI gets your note
     priority   higher-priority tasks leave the queue first
     move       a waiting task goes before or after another one, or last
@@ -72,6 +72,7 @@ class Task:
     inbox: list[str] = field(default_factory=list)  # redirect notes, read at the next checkpoint
     window: int = field(default_factory=lambda: winapi.last_window)  # where you were when you asked
     resume: threading.Event = field(default_factory=threading.Event)  # cleared while paused
+    on_pause: Callable = lambda: None  # the runner starts the next one in line
     plan: object = None  # plans.Plan, once you were shown its steps
     secret: str = ""  # off the record: your real words, then the answer until it's shown; text and reply don't say
     work: Callable | None = None  # does this instead of the runner's own work: a rule's steps (automations.py)
@@ -86,13 +87,21 @@ class Task:
     @property
     def holds_slot(self) -> bool:
         """Started and not finished: running, waiting for an OK, or paused mid-way."""
-        return self.status in ("running", "waiting") or (self.status == "paused" and bool(self.started))
+        return self.working or (self.status == "paused" and bool(self.started))
+
+    @property
+    def working(self) -> bool:
+        """Counts towards MAX_PARALLEL. A paused task doesn't, or "pause everything" would block new requests."""
+        return self.status in ("running", "waiting")
 
     def checkpoint(self) -> str | None:
         """Called by the worker before each step: waits while paused and returns any
         redirect notes, joined, or None. Cancelling also ends a pause."""
         if not self.resume.is_set():
             self.status = "paused"
+            self.on_pause()
+            # shortcut: once resumed it goes on at once, so for a while more than MAX_PARALLEL can run;
+            # make it wait for a free slot if that ever hits the AI's rate limit
             while not self.resume.wait(0.1) and not self.cancelled.is_set():
                 pass
             if self.status == "paused":
@@ -119,7 +128,8 @@ class Runner:
 
     def submit(self, text: str, spoken: bool = False, priority: int = 0, parent: int | None = None,
                work: Callable | None = None, secret: str = "") -> Task:
-        task = Task(next(self.ids), text, spoken, priority=priority, parent=parent, work=work, secret=secret)
+        task = Task(next(self.ids), text, spoken, priority=priority, parent=parent, work=work, secret=secret,
+                    on_pause=self._pump)
         with self.lock:
             self.tasks.append(task)
             done = [t for t in self.tasks if not t.active]
@@ -197,7 +207,7 @@ class Runner:
 
     def _pump(self) -> None:
         with self.lock:
-            free = MAX_PARALLEL - sum(t.holds_slot for t in self.tasks)
+            free = MAX_PARALLEL - sum(t.working for t in self.tasks)
             queue = [t for t in self._line() if t.status == "queued"]
             starting = queue[:max(0, free)]
             for t in starting:

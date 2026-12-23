@@ -1317,7 +1317,7 @@ class Hud:
         active = [x for x in all_tasks if x.holds_slot]
         order = active + [x for x in all_tasks if x.status in ("queued", "paused") and not x.holds_slot] + \
             [x for x in reversed(all_tasks) if not x.active]
-        self._badge(box, f"{len(active)} / {tasks.MAX_PARALLEL} WORKING", ACCENT)
+        self._badge(box, f"{sum(x.working for x in active)} / {tasks.MAX_PARALLEL} WORKING", ACCENT)
         if not all_tasks:
             note = self._text(x1 + 16, y1 + 56, "No tasks yet. Ask me a few things at once and they line up "
                               "here: working, queued, then done.", 9, DIM)
@@ -1461,7 +1461,7 @@ class Hud:
         lanes = [("EXECUTING", [x for x in all_tasks if x.holds_slot], ACCENT),
                  ("IN QUEUE", [x for x in all_tasks if x.status in ("queued", "paused") and not x.holds_slot], DIM),
                  ("READY", [x for x in reversed(all_tasks) if not x.active], MINT)]
-        busy = len(lanes[0][1])
+        busy = sum(x.working for x in lanes[0][1])
         self._badge(box, f"{busy} / {tasks.MAX_PARALLEL} SLOTS BUSY" if busy else MOOD_WORD.get(self.mood, "READY"),
                     ACCENT)
         bottom = y2 - 88  # room for the latest line and the input
