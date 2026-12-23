@@ -126,6 +126,8 @@ class Task:
             notes.append(self.inbox.pop(0))
         for c in self.changes:
             c["seen"] = c["seen"] or c["note"] in notes
+        if notes and self.plan:
+            self.plan.each = True  # you said yes to the old plan, not to the changed one
         return "; ".join(notes) or None
 
     def brief(self) -> str:

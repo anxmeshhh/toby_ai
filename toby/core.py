@@ -382,8 +382,6 @@ class Assistant:
         if task and task.cancelled.is_set():
             return "error: the user cancelled this task. Stop, and just say it was cancelled."
         if note:
-            if task.plan:
-                task.plan.each = True  # you said yes to the old plan, not to the changed one
             return (f"{tasks.CHANGED}: \"{note}\". "
                     f"{name} was not run. {task.brief()} Go on with the original request as changed: keep what "
                     "is already done, and skip what they no longer want.")
