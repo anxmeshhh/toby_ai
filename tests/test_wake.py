@@ -1,0 +1,115 @@
+""""Hey Jarvis", with a pretend microphone and model."""
+
+import sys
+import time
+from types import SimpleNamespace as NS
+
+import numpy as np
+import pytest
+
+from toby import ears, kokoro, wake
+
+QUIET, HEY = bytes(2 * wake.STEP), b"\x01\x40" * wake.STEP
+
+
+def soon(cond):
+    end = time.time() + 3
+    while not cond() and time.time() < end:
+        time.sleep(0.01)
+    return cond()
+
+
+@pytest.fixture
+def mic(monkeypatch):
+    """A pretend mic: say() is one step of sound. The pretend model knows the phrase when it's
+    loud for two steps in a row, so it needs its memory."""
+    box = NS(open=False, fails=False, say=None)
+
+    class Stream:
+        def __init__(self, callback, **options):
+            if box.fails:
+                raise OSError("no device")
+            assert options["samplerate"] == 16000 and options["blocksize"] == wake.STEP
+            box.say = lambda step: callback(step, wake.STEP, None, None)
+
+        def start(self):
+            box.open = True
+
+        def stop(self):
+            box.open = False
+
+        def close(self):
+            pass
+
+    class Session:
+        def __init__(self, path, options, providers):
+            assert path.endswith(".onnx")
+
+        def get_inputs(self):
+            return [NS(name="chunk", shape=[1, wake.STEP], type="tensor(float)"),
+                    NS(name="loud", shape=[1, 1], type="tensor(float)")]
+
+        def get_outputs(self):
+            return [NS(name="score"), NS(name="loud_out")]
+
+        def run(self, _, feed):
+            loud = feed["loud"] + 1 if feed["chunk"].max() > 0.1 else np.zeros((1, 1), "f4")
+            return [np.array([[0.9 if loud[0, 0] >= 2 else 0.05]]), loud]
+
+    monkeypatch.setitem(sys.modules, "sounddevice", NS(RawInputStream=Stream))
+    monkeypatch.setitem(sys.modules, "onnxruntime", NS(SessionOptions=NS, InferenceSession=Session))
+    return box
+
+
+def test_the_phrase_is_heard_with_what_was_said_just_before(mic):
+    heard = []
+    listener = wake.Listener(heard.append)
+    for step in (QUIET, HEY, QUIET, HEY, HEY):
+        mic.say(step)
+    assert soon(lambda: heard) and heard == [QUIET + HEY + QUIET + HEY + HEY]
+    mic.say(HEY)  # starts over: one step alone is not the phrase
+    mic.say(QUIET)
+    listener.close()
+    assert not mic.open and soon(lambda: listener.steps.empty()) and len(heard) == 1
+
+
+def test_only_the_last_moment_is_kept(mic):
+    heard = []
+    listener = wake.Listener(heard.append)
+    for step in [QUIET] * 100 + [HEY, HEY]:
+        mic.say(step)
+    assert soon(lambda: heard) and len(heard[0]) == wake.KEEP * 2 * wake.STEP
+    listener.close()
+
+
+def test_deaf_while_toby_talks(mic):
+    heard, passed = [], []
+    listener = wake.Listener(heard.append, deaf=lambda: True)
+    listener.borrower = lambda step, *_: passed.append(step)
+    mic.say(HEY)
+    mic.say(HEY)
+    assert soon(lambda: len(passed) == 2) and not heard  # but a recording gets every step
+    listener.close()
+
+
+def test_no_microphone(mic):
+    mic.fails = True
+    with pytest.raises(ears.EarsError):
+        wake.Listener(print)
+
+
+def test_your_own_phrase_replaces_the_built_in_one():
+    kokoro.folder().mkdir(parents=True, exist_ok=True)
+    assert not wake.ready() and wake.phrase() == "Hey Jarvis"
+    (kokoro.folder() / "hey_jarvis.onnx").write_bytes(b"x")
+    assert wake.ready() and wake.phrase() == "Hey Jarvis"
+    (kokoro.folder() / "hey_toby.onnx").write_bytes(b"x")
+    assert wake.phrase() == "Hey Toby" and wake.without_phrase("Hey Toby, open Spotify.") == "open Spotify."
+
+
+@pytest.mark.parametrize("text, left", [
+    ("Hey Jarvis, open Spotify.", "open Spotify."), ("Jarvis. What's up?", "What's up?"), ("Hey, Jarvis!", ""),
+    ("Open Spotify.", "Open Spotify."), ("Who is Jarvis?", "Who is Jarvis?"),
+])
+def test_the_phrase_is_not_part_of_the_request(text, left):
+    assert wake.without_phrase(text) == left
