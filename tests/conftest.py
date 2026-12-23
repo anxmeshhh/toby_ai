@@ -45,7 +45,7 @@ class FakeKeyring(KeyringBackend):
 
 keyring.set_keyring(FakeKeyring())
 
-from toby import buddy, config, connectors, leaving, shield, tasks, tools, uia, watching, winapi  # noqa: E402  (must come after TOBY_HOME and the keyring are set)
+from toby import buddy, config, connectors, leaving, rewind, setups, shield, tasks, tools, uia, watching, winapi  # noqa: E402  (must come after TOBY_HOME and the keyring are set)
 from toby.connectors import google, oauth  # noqa: E402
 
 FAKE_APPS = [
@@ -90,6 +90,16 @@ def pc(monkeypatch):
         user32=SimpleNamespace(LockWorkStation=lock))))
     monkeypatch.setattr(winapi, "user32", None)  # no test can reach the real windows or clipboard
     monkeypatch.setattr(winapi, "kernel32", None)
+    monkeypatch.setattr(winapi, "dwmapi", None)
+    monkeypatch.setattr(winapi, "app_windows", lambda: [])
+    monkeypatch.setattr(winapi, "explorer_folders", lambda: {})
+    monkeypatch.setattr(rewind, "_day", "")
+    monkeypatch.setattr(rewind, "_entries", [])
+    monkeypatch.setattr(rewind, "_open", False)
+    monkeypatch.setattr(rewind, "_changed", False)
+    monkeypatch.setattr(rewind, "_looked", 0.0)
+    monkeypatch.setattr(rewind, "_saved", 0.0)
+    monkeypatch.setattr(rewind, "_browsers", lambda: setups.BROWSERS)
     monkeypatch.setattr(leaving, "_folder", lambda: config.HOME)  # not the real Downloads folder
     monkeypatch.setattr(uia, "_automation", None)  # and no test can read a real window
     monkeypatch.setattr(winapi, "note_front", lambda: None)

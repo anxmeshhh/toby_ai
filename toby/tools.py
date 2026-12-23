@@ -1265,6 +1265,21 @@ def notes(action: str, text: str = "") -> str:
     return "\n".join(config.NOTES_FILE.read_text("utf-8").splitlines()[-10:])
 
 
+# ==== setups (setups.py) =============================================================
+
+@tool("Save the open windows as a named setup ('study mode'), or bring it back.",
+      {"action": {"type": "string", "enum": ["save", "restore", "list", "rename", "delete"]},
+       "name": {"type": "string"}, "new_name": {"type": "string"}}, ["action"],
+      confirm=lambda a: "write" if a.get("action") == "delete" else "read",
+      describe=lambda a: "looking up your setups" if a.get("action") == "list" else
+      {"save": "saving your windows as", "restore": "bringing back", "rename": "renaming the setup"}.get(
+          a.get("action"), "deleting the setup") + f" {a.get('name', '')}", risk="read")
+def window_setup(action: str, name: str = "", new_name: str = "") -> str:
+    from . import setups
+
+    return setups.run(action, name, new_name)
+
+
 from . import connectors  # noqa: E402  (last: connectors use the names above)
 
 TOOLS.update(connectors.tools())
