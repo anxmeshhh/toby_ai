@@ -1,8 +1,10 @@
 """Living summaries: Toby's part of a document, and yours around it."""
 
+from types import SimpleNamespace as NS
+
 import pytest
 
-from toby import living
+from toby import living, tools
 from toby.tools import ToolError
 
 
@@ -67,3 +69,77 @@ def test_nothing_in_the_text_can_break_out_or_phone_home(doc):
     text = doc.read_text("utf-8")
     assert "evil" not in text and "<img" not in text and "a < b" in text and text.count("end of Toby's part (a1) -->") == 1
     living.write_part(doc, "a1", "still works", was)
+
+
+# ---- what it's made from ---------------------------------------------------------------------------
+
+@pytest.fixture
+def ai(monkeypatch):
+    """The AI answers with `ai.says`; ai.asked has what it was sent."""
+    a = NS(says="- a summary", asked=[])
+
+    def ask(system, data, max_tokens):
+        a.asked.append(data)
+        return NS(message=NS(content=a.says))
+
+    monkeypatch.setattr(living, "ask_ai", ask)
+    return a
+
+
+@pytest.fixture
+def mine(tmp_path, monkeypatch):
+    monkeypatch.setattr(tools, "known_folder", lambda name: tmp_path if name in ("desktop", "documents") else None)
+    return tmp_path
+
+
+def item(source, what):
+    return {"id": "a1", "source": source, "what": str(what), "wish": "only prices"}
+
+
+def test_a_folder_costs_nothing_until_something_changes(ai, mine, doc):
+    (mine / "a.txt").write_text("rent is 500")
+    (mine / "photo.png").write_bytes(b"\x89PNG secret bytes")
+    it = item("folder", mine)
+    assert living.update(it, doc) and "- a summary" in doc.read_text("utf-8")
+    assert "rent is 500" in ai.asked[0]["found"] and "photo.png" in ai.asked[0]["found"] and "secret" not in ai.asked[0]["found"]
+    assert not living.update(it, doc) and len(ai.asked) == 1  # its own document changed, but that's no news
+    (mine / "a.txt").write_text("rent is 5000")
+    ai.says = "- rent went up"
+    assert living.update(it, doc) and "rent went up" in doc.read_text("utf-8") and len(ai.asked) == 2
+    assert living.update(it, doc, force=True)
+
+
+def test_only_your_own_folders(ai, mine, doc):
+    with pytest.raises(ToolError, match="your own folders"):
+        living.update(item("folder", "C:/Windows"), doc)
+
+
+def test_a_page(ai, monkeypatch, doc):
+    page = ["<p>Now 10:41, 3 minutes ago</p><p>Price 100</p>"]
+    monkeypatch.setattr(living.watching, "_get", lambda url: page[0])
+    it = item("page", "https://x.com")
+    assert living.update(it, doc) and "Price 100" in ai.asked[0]["found"]
+    page[0] = "<p>Now 11:59, 9 minutes ago</p><p>Price 100</p>"
+    assert not living.update(it, doc)
+    page[0] = "<p>Now 11:59</p><p>Price 90</p>"
+    assert living.update(it, doc)
+
+
+def test_mail(ai, monkeypatch, doc):
+    from toby.connectors import gmail
+
+    found = [{"id": "m1"}]
+    monkeypatch.setattr(gmail, "look", lambda query, limit: found)
+    monkeypatch.setattr(gmail, "message", lambda id: {"from": "Sam", "subject": f"about {id}", "text": "x" * 5000})
+    it = item("mail", "from:sam")
+    assert living.update(it, doc) and "about m1" in ai.asked[0]["found"] and len(ai.asked[0]["found"]) < 1200
+    assert not living.update(it, doc)
+    found.insert(0, {"id": "m2"})
+    assert living.update(it, doc)
+
+
+def test_an_empty_answer_changes_nothing(ai, mine, doc):
+    ai.says = " <!-- --> "
+    with pytest.raises(ToolError):
+        living.update(item("folder", mine), doc)
+    assert not doc.exists()
