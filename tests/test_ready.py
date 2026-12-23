@@ -1,8 +1,9 @@
 """Ready-made recipes: clear requests that need no AI. No real app is touched."""
 
 import pytest
+from test_overlay import hud_ov, ov, stub_window_manager  # noqa: F401  (ov, hud_ov: fixtures)
 
-from toby import core, tools
+from toby import core, hud_pages, recipes, tools
 from toby.apps import ready
 
 
@@ -84,3 +85,23 @@ def test_the_ai_hears_why_it_did_not_work(toby):
 def test_your_no_ends_it(toby):
     toby.answer = "error: the user declined. Do not try again unless they ask."
     assert toby.handle(ASK) == ("Okay, I won't.", True) and not toby.asked
+
+
+def test_listed_on_the_skills_page(hud_ov):  # noqa: F811
+    hud_ov.cfg["hud_after_open"] = "full"
+    h = hud_ov.hud
+    for key in ("open a and b", "open c and d", "open e and f", "open g and h", "open i and j", "open k and l"):
+        recipes.learn(key, [("media_keys", {"action": "mute"}, "ok"), ("media_keys", {"action": "mute"}, "ok")])
+    h.set_page("skills")
+    h._frame()
+    x1, y1, x2, y2 = h.pbox["recipes"]
+    chips = [h.c.bbox(f"ready_{r.app.replace(' ', '_')}") for r in ready.READY if r.example]
+    assert all(x1 < a and y1 + 40 < b and c < x2 and d < y2 for a, b, c, d in chips)
+    learned = [h.c.bbox(i) for i in h.c.find_withtag("live") if h.c.type(i) == "text"
+               and h.c.itemcget(i, "text").startswith("worked ")]
+    assert learned and max(b[3] for b in learned) <= min(c[1] for c in chips)  # they don't cover each other
+    assert not any(a[0] < b[2] and b[0] < a[2] and a[1] < b[3] and b[1] < a[3]
+                   for i, a in enumerate(chips) for b in chips[:i])
+    assert h.c.tag_bind("ready_WhatsApp", "<Button-1>")
+    hud_pages.type_for_you(h, ready.READY[0].example)
+    assert h.entry.get() == "message Mom on WhatsApp that I'll be late"
