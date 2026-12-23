@@ -237,3 +237,81 @@ def test_a_failed_check_shows_why(ov, monkeypatch):  # noqa: F811
     assert "✖" in texts(ov) and reason in texts(ov)
     row = next(iter(ov.actions.values()))["text"]
     assert row.winfo_reqwidth() <= ov.width  # wrapped, not cut off
+
+
+# ---- buttons and menus (E2) --------------------------------------------------------
+
+class Buttons:
+    """What can be pressed on the pretend desktop. Pressing a menu shows the items in `opens`."""
+
+    def __init__(self, monkeypatch, *names, **opens):
+        self.names, self.opens, self.pressed = list(names), opens, []
+        self.on_press = lambda: None
+        monkeypatch.setattr(uia, "controls", lambda hwnds, name="": [
+            uia.Control(n, "Button", (0, i * 20, 50, i * 20 + 10), n) for i, n in enumerate(self.names) if name in uia.same_name(n)])
+        monkeypatch.setattr(uia, "press", self.press)
+
+    def press(self, control):
+        self.on_press()
+        self.pressed.append(control.name)
+        self.names += self.opens.get(control.name, [])
+        return "pressed"
+
+
+def test_clicks_a_button_by_name_in_the_app_you_are_in(toby, desk, monkeypatch, events):  # noqa: F811
+    b = Buttons(monkeypatch, "Export...", "Close")
+    assert toby.run_tool("click_button", {"button": "export"}) == "Clicked “Export...” in Notepad."
+    assert b.pressed == ["Export..."] and desk.front == NOTES
+    assert [e[1] for e in events.log if e[0] == "confirm"] == [
+        "Toby wants to: clicking “Export...” in “ideas.txt - Notepad”. Allow?"]
+
+
+def test_follows_a_menu_that_opens(toby, desk, monkeypatch):  # noqa: F811
+    b = Buttons(monkeypatch, "File", "Edit", File=["Save", "Save As…"])
+    assert toby.run_tool("click_button", {"button": "file > save as", "window": "notepad"}) == \
+        "Clicked “File › Save As…” in Notepad."
+    assert b.pressed == ["File", "Save As…"]
+
+
+@pytest.mark.parametrize("button, risk", [("Export", "write"), ("File > Save as", "write"), ("Delete", "sensitive"),
+                                          ("File > Don't Save", "sensitive"), ("Send now", "sensitive"), ("×", "sensitive"),
+                                          ("удалить", "sensitive"), ("Resend later", "write")])
+def test_some_buttons_always_ask(button, risk):
+    assert tools.risk_of("click_button", {"button": button}) == risk
+
+
+def test_says_what_is_there_instead(toby, desk, monkeypatch, events):  # noqa: F811
+    b = Buttons(monkeypatch, "Print", "Share", "Save", "Save copy", "Save all")
+    assert "Some that are there: Print, Share" in toby.run_tool("click_button", {"button": "export"})
+    assert "3 buttons like “sav”" in toby.run_tool("click_button", {"button": "sav"})
+    assert not b.pressed and not events.log
+
+
+def test_a_menu_without_that_item_stops_there(toby, desk, monkeypatch):  # noqa: F811
+    monkeypatch.setattr(tools.time, "monotonic", iter(range(1000)).__next__)
+    b = Buttons(monkeypatch, "File", File=["Save As…"])
+    out = toby.run_tool("click_button", {"button": "File > Save"})
+    assert "there is “Save As…”, not “Save”, so I pressed only “File”" in out and b.pressed == ["File"]
+    b.names = ["File"]
+    b.opens = {}
+    assert "no button called “Print”" in toby.run_tool("click_button", {"button": "File > Print"})
+
+
+def test_stop_and_a_switched_window_end_it_between_two_presses(toby, desk, monkeypatch):  # noqa: F811
+    b = Buttons(monkeypatch, "File", File=["Print"])
+    b.on_press = driving.stop
+    assert "you stopped me; I pressed only “File”" in toby.run_tool("click_button", {"button": "File > Print"})
+    b.names, b.on_press = ["File"], lambda: setattr(desk, "front", CHAT)
+    assert "isn't the window in front, so I pressed only “File”" in toby.run_tool("click_button", {"button": "File > Print"})
+    assert b.pressed == ["File", "File"]
+
+
+def test_never_presses_twice_when_the_app_does_not_answer(toby, desk, monkeypatch):  # noqa: F811
+    b = Buttons(monkeypatch, "Export")
+
+    def stuck():
+        b.pressed.append("asked")
+        raise RuntimeError("COM timed out")
+
+    b.on_press = stuck
+    assert "may or may not have worked" in toby.run_tool("click_button", {"button": "export"}) and b.pressed == ["asked"]

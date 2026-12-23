@@ -111,6 +111,7 @@ def pc(monkeypatch):
     monkeypatch.setattr(winapi, "dwmapi", None)
     monkeypatch.setattr(winapi, "gdi32", None)  # nor take a picture
     monkeypatch.setattr(winapi, "app_windows", lambda: [])
+    monkeypatch.setattr(winapi, "family", lambda hwnd: [hwnd])
     monkeypatch.setattr(winapi, "explorer_folders", lambda: {})
     monkeypatch.setattr(rewind, "_day", "")
     monkeypatch.setattr(rewind, "_entries", [])

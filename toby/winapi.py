@@ -542,6 +542,29 @@ class AppWindow(NamedTuple):
     path: str
 
 
+MENU_CLASSES = ("#32768", "Xaml_WindowedPopupClass", "Microsoft.UI.Content.PopupWindowSiteBridge")  # old and new menus
+
+
+def family(hwnd: int) -> list[int]:
+    """A window with its open menus and dialogs, those first: Windows keeps them as windows of their own."""
+    found, pid = [], wintypes.DWORD()
+    user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
+
+    @ENUM_PROC
+    def each(other, _):
+        if other == hwnd or not user32.IsWindowVisible(other):
+            return True
+        its = wintypes.DWORD()
+        user32.GetWindowThreadProcessId(other, ctypes.byref(its))
+        owner = user32.GetWindow(other, 4)  # 4 = its owner
+        if owner == hwnd or owner in found or its.value == pid.value and window_class(other) in MENU_CLASSES:
+            found.append(other)
+        return True
+
+    _check(user32.EnumWindows(each, 0))
+    return [*found, hwnd]
+
+
 def app_windows() -> list[AppWindow]:
     """The windows you'd see on the taskbar of this desktop, front to back: no dialogs, no little
     tool windows, and not the invisible ones of suspended Store apps."""

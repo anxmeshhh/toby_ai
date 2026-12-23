@@ -612,6 +612,92 @@ def type_into(window: str, text: str, press_enter: bool = False, win: winapi.Win
     return f"{'Sent in' if press_enter else 'Typed into'} {_app_name(win)}."
 
 
+# ==== buttons and menus =============================================================
+
+# Pressing one of these can't be taken back, or gives something away: it always asks, also on Auto.
+FINAL_BUTTONS = re.compile(r"\b(delete|remove|erase|clear|empty|discard|don'?t save|reset|format|uninstall|install|send|post|publish|"
+                           r"share|submit|reply|call|buy|pay|order|checkout|purchase|subscribe|transfer|donate|confirm|accept|"
+                           r"agree|allow|approve|yes|ok|overwrite|replace|merge|sign out|log ?out|shut ?down|restart|run)\b", re.I)
+
+
+def _button_path(button: str) -> list[str]:
+    return [p for p in (" ".join(part.split()) for part in re.split(r"\s*[>›→]\s*", _typable(button))) if p]
+
+
+def _button_risk(a: dict) -> str:
+    names = a.get("path") or _button_path(a.get("button", ""))
+    # a name I can't read, like an icon or another alphabet, could be anything
+    unknown = not all(re.search(r"[a-z]", n, re.I) for n in names)
+    return "sensitive" if unknown or any(FINAL_BUTTONS.search(n) for n in names) else "write"
+
+
+def find_button(win: winapi.Window, name: str, wait: float = 0) -> uia.Control:
+    """The one button, menu, tab or link called `name` in this window, its open menus and its dialogs.
+    wait: seconds a menu may take to open."""
+    end = time.monotonic() + wait
+    while True:
+        windows = winapi.family(win.hwnd)
+        found = uia.matching(name, uia.controls(windows, uia.same_name(name)))
+        if found or time.monotonic() >= end:
+            break
+        driving.check("pressed nothing more")
+        time.sleep(0.1)
+    if not found:
+        seen = list(dict.fromkeys(c.name[:40] for c in uia.controls(windows)))
+        raise ToolError(f"I see no button called “{name}” in {_app_name(win)}. " + (
+            f"Some that are there: {', '.join(seen[:25])}" if seen else "The app doesn't share its buttons with me"))
+    if len(found) > 1:
+        raise ToolError(f"there are {len(found)} buttons like “{name}” in {_app_name(win)}: "
+                        f"{', '.join(dict.fromkeys(c.name[:40] for c in found[:10]))}. Ask the user which one")
+    return found[0]
+
+
+def _prepare_click(a: dict) -> dict:
+    win = find_window(a["window"]) if a.get("window") else current_window()
+    path = _button_path(a["button"])
+    if not path:
+        raise ToolError("which button?")
+    return {**a, "win": win, "path": [find_button(win, path[0]).name, *path[1:]]}
+
+
+@tool("Press a button, menu, tab, link or tick box in an open app, by its name: 'click Export', 'File > Save as'.",
+      {"button": _str("Name as shown, or a menu path like 'File > Save as'"),
+       "window": _str("App or title; empty: the window they're in")}, ["button"],
+      confirm=_button_risk, risk="write", prepare=_prepare_click,
+      describe=lambda a: f"clicking “{' › '.join(a.get('path') or _button_path(a.get('button', '')))}” in "
+      f"“{a['win'].title if a.get('win') else a.get('window') or 'this app'}”")
+def click_button(button: str, window: str = "", win: winapi.Window | None = None, path: list | None = None) -> str:
+    if not win:
+        ready = _prepare_click({"button": button, "window": window})
+        win, path = ready["win"], ready["path"]
+    done: list[str] = []
+    with driving.hands(f"clicking in {_app_name(win)}"):
+        bring_to_front(win)
+        for name in path:
+            so_far = f"pressed only “{' › '.join(done)}”" if done else "pressed nothing"
+            control = find_button(win, name, wait=2 if done else 0)
+            if uia.same_name(control.name) != uia.same_name(name):  # you said yes to that name, not to one like it
+                raise ToolError(f"there is “{control.name}”, not “{name}”, so I {so_far}")
+            driving.check(so_far)
+            if winapi.front() not in winapi.family(win.hwnd):
+                raise ToolError(f"'{win.title}' isn't the window in front, so I {so_far}")
+            press_button(win, control)
+            done.append(control.name)
+    return f"Clicked “{' › '.join(done)}” in {_app_name(win)}."
+
+
+def press_button(win: winapi.Window, control: uia.Control) -> str:
+    """Press what find_button() found. Only inside driving.hands(), right after driving.check()."""
+    try:
+        did = uia.press(control)
+    except Exception as exc:  # the app was asked already, so trying again could press it twice
+        raise ToolError(f"{_app_name(win)} didn't answer when I pressed “{control.name}”, so it may or may not have "
+                        "worked. Ask the user to look; don't press it again") from exc
+    if not did:
+        raise ToolError(f"{_app_name(win)} doesn't let me press “{control.name}”")
+    return did
+
+
 # ==== where you are =================================================================
 
 SELECTION_CHARS = 3000  # what the AI can rewrite in one go
