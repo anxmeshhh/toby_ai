@@ -4,7 +4,7 @@ from types import SimpleNamespace as NS
 
 import pytest
 
-from toby import living, tools
+from toby import buddy, living, tools
 from toby.tools import ToolError
 
 
@@ -143,3 +143,52 @@ def test_an_empty_answer_changes_nothing(ai, mine, doc):
     with pytest.raises(ToolError):
         living.update(item("folder", mine), doc)
     assert not doc.exists()
+
+
+# ---- asking for it ----------------------------------------------------------------------------------
+
+@pytest.fixture
+def keep(assistant, ai, mine):  # ai after the assistant, which connects the real one
+    (mine / "Bills").mkdir()
+    (mine / "Bills" / "a.txt").write_text("rent 500")
+
+    def run(action="add", **args):
+        needed = {"source": "folder", "what": str(mine / "Bills"), "name": "bills"} if action == "add" else {}
+        return assistant.run_tool("living_doc", {"action": action, **needed, **args})
+
+    return run
+
+
+def test_start_list_pause_and_stop(keep, events, mine):
+    assert keep().startswith(str(mine / "bills.md"))
+    question = next(e[1] for e in events.log if e[0] == "confirm")
+    assert "keep 'bills.md' on your Desktop" in question and "sent to Groq" in question and "every 3 hours" in question
+    assert keep("list") == f"bills.md: the folder {mine / 'Bills'}, every 3 hours"
+    assert keep("pause", name="bills") == "paused bills.md" and living.items()[0]["paused"]
+    assert "[paused]" in keep("list")
+    assert keep("resume", name="bills") == "resumed bills.md" and not living.items()[0]["paused"]
+    assert keep("stop", name="bills").startswith("I won't update") and not living.items()
+    assert (mine / "bills.md").exists()
+    assert "error" in keep("stop", name="bills")
+
+
+def test_undo(keep, mine):
+    keep()
+    assert buddy.undo()[1] and not living.items() and not (mine / "bills.md").exists()
+    keep()
+    keep("stop", name="bills")
+    assert buddy.undo()[1] and len(living.items()) == 1
+
+
+def test_no_means_nothing_happens(keep, events, ai, mine):
+    events.allow = False
+    assert "declined" in keep() and not living.items() and not ai.asked and not (mine / "bills.md").exists()
+
+
+def test_resume_after_you_changed_the_part(keep, ai, mine):
+    keep()
+    path = mine / "bills.md"
+    path.write_text(path.read_text("utf-8").replace("a summary", "my words"), "utf-8")
+    assert "you changed my part" in keep("update", name="bills")
+    keep("resume", name="bills")
+    assert keep("update", name="bills") == "updated bills.md" and "a summary" in path.read_text("utf-8")

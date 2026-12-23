@@ -30,6 +30,7 @@ from . import (
     config,
     details,
     leaving,
+    living,
     memory,
     plans,
     recipes,
@@ -95,6 +96,7 @@ class Assistant:
         tools.rewrite_text = self.brain.rewrite
         tools.look_up = self.brain.look_up
         tools.see = self.brain.see
+        living.ask_ai = self.brain.aside
 
     def handle(self, text: str) -> tuple[str, bool]:
         """Returns (reply, ok). ok is False when something went wrong."""
