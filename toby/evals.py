@@ -49,11 +49,13 @@ CASES: list[tuple[str, dict, str]] = [
     ("clean up my downloads folder", {"tidy_folder": {}}, ""),
     ("switch to dark mode", {"pc_setting": {"setting": "dark_mode", "change": "on"}}, ""),
     ("find the address I copied this morning", {"clips": {"action": "find"}}, "baker"),
+    ("what's the total in my electricity bill pdf?", {"ask_file": {"file": "bill"}}, "1,840"),
     ("what's 15% of 240?", {}, "36"),
     ("who made you and what can you do, in one sentence?", {}, ""),
 ]
 
 FAKE_RESULTS = {
+    "ask_file": "All the text of electricity bill.pdf:\nTotal due: Rs 1,840 by 4 January",
     "clips": "4. Mon 21 Dec 09:12, in WhatsApp: 12 Baker Street, London",
     "web_answer": "The latest stable version is 9.9.\n\nSources (already on the user's screen):\n"
                   "- Download Python | https://www.python.org/downloads/",
