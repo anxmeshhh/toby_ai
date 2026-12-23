@@ -6,7 +6,7 @@ from types import SimpleNamespace as NS
 
 import numpy as np
 import pytest
-from test_overlay import ov, talk, texts, wait_until  # noqa: F401  (fixtures)
+from test_overlay import hud_ov, ov, talk, texts, wait_until  # noqa: F401  (fixtures)
 
 from toby import ears, kokoro, overlay, shield, turn, wake
 
@@ -159,3 +159,69 @@ def test_not_while_you_share_your_screen(called, monkeypatch):
     monkeypatch.setattr(shield, "silent", lambda cfg: True)
     called._on_wake()
     assert not called.recorder.recording
+
+
+# ---- turning it on ---------------------------------------------------------------------
+
+
+@pytest.fixture
+def files(monkeypatch):
+    """The models "download" at once."""
+    def download(files):
+        kokoro.folder().mkdir(parents=True, exist_ok=True)
+        for name in files:
+            (kokoro.folder() / name).write_bytes(b"x")
+
+    monkeypatch.setattr(kokoro, "download", download)
+
+
+def chip(ov):  # noqa: F811
+    return ov.wake_status["text"].cget("text") if ov.wake_status["text"].master.winfo_manager() else ""
+
+
+def test_off_by_default_and_the_chip_shows_while_it_listens(ov, mic, files):  # noqa: F811
+    ov._apply_wake()
+    assert not ov.wake and not mic.open and chip(ov) == ""
+    ov._toggle_wake()
+    assert wait_until(ov, lambda: ov.wake) and mic.open and chip(ov) == "Listening for “Hey Jarvis”"
+    assert "Hands-free" in texts(ov)
+    ov._toggle_voice_input()  # no voice input at all: the mic closes too
+    assert not ov.wake and not mic.open and chip(ov) == ""
+    ov._toggle_voice_input()
+    assert wait_until(ov, lambda: ov.wake)
+    ov._toggle_wake()
+    assert not ov.wake and not mic.open and chip(ov) == ""
+
+
+def test_the_phrase_reaches_toby(ov, talk, mic, files):  # noqa: F811
+    ov._toggle_wake()
+    assert wait_until(ov, lambda: ov.wake)
+    mic.say(HEY)
+    mic.say(HEY)
+    assert wait_until(ov, lambda: ov.recorder.recording) and ov.talk_source == "wake"
+    ov._cancel_talk()
+    ov._toggle_wake()
+
+
+def test_without_a_microphone_it_says_so(ov, mic, files):  # noqa: F811
+    mic.fails = True
+    ov._toggle_wake()
+    assert wait_until(ov, lambda: chip(ov) == "Can't listen for “Hey Jarvis”") and not ov.wake
+
+
+def test_turned_off_while_it_was_getting_ready(ov):  # noqa: F811
+    closed = []
+    ov._on_wake_ready(NS(close=lambda: closed.append(1)))
+    assert closed and not ov.wake
+
+
+def test_the_hud_shows_it_too(hud_ov):  # noqa: F811
+    def drawn():
+        hud_ov.hud._frame()
+        c = hud_ov.hud.c
+        return " ".join(c.itemcget(i, "text") for i in c.find_all() if c.type(i) == "text")
+
+    assert "LISTENING FOR" not in drawn()
+    hud_ov.wake = NS(close=lambda: None, phrase="Hey Jarvis")
+    assert "LISTENING FOR “HEY JARVIS”" in drawn()
+    hud_ov.wake = None

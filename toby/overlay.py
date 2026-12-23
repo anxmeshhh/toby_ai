@@ -271,6 +271,8 @@ class Overlay:
         self.footer = footer
         self.brain_status = self._status_item(footer, "●", FAINT, "Checking AI…")
         self.voice_status = self._status_item(footer, "●", FAINT, "Voice")
+        self.wake_status = self._status_item(footer, "●", ACCENT, "")
+        self.wake_status["text"].master.pack_forget()  # only there while the mic is open
         self._status_item(footer, ICON_SHIELD, FAINT, "Asks before risky actions", icon_font=self.icon_font)
         self.hint = tk.Label(footer, text=self.hotkey_label, fg=FAINT, bg=BG, font=(FONT, 9))
         self.hint.pack(side="right")
@@ -734,6 +736,11 @@ class Overlay:
             used = config.usage_today().get("audio_seconds", 0) / 60
             value(r, f"hold {self.hotkey_label or 'the hotkey'} · {used:.0f} of "
                      f"{self.cfg.get('daily_audio_minutes', 30)} min today", FAINT)
+            r = row("Hands-free")
+            handsfree = cfg["wake_word"]
+            button(r, "on" if handsfree else "off", self._toggle_wake, OK if handsfree else DIM)
+            value(r, f"say “{wake.phrase()}” · " + ("the mic stays open, the sound stays on this PC until then"
+                                                    if handsfree else "keeps the mic open"), FAINT)
             r = row("Mic button")
             itself = cfg["end_of_turn"]
             button(r, "sends by itself" if itself else "click to send", self._toggle_end_of_turn)
@@ -997,7 +1004,55 @@ class Overlay:
     def _toggle_voice_input(self) -> None:
         self.cfg["voice_input"] = not self.cfg.get("voice_input", True)
         self.input.set_hint(ICON_MIC if self.cfg["voice_input"] else ICON_ENTER)
+        self._apply_wake()
         self._save_settings()
+
+    def _toggle_wake(self) -> None:
+        self.cfg["wake_word"] = not self.cfg["wake_word"]
+        self._apply_wake()
+        self._save_settings()
+
+    def _apply_wake(self) -> None:
+        """Open or close the hands-free mic, as the settings say."""
+        if self.wake:
+            self.wake.close()
+            self.wake = None
+        if self.cfg["wake_word"] and self.cfg.get("voice_input", True):
+            self._show_wake(WARN, f"Getting ready for “{wake.phrase()}”")
+            threading.Thread(target=self._start_wake, daemon=True, name="toby-wake-init").start()
+        else:
+            self.wake_status["text"].master.pack_forget()
+
+    def _show_wake(self, color: str, text: str) -> None:
+        self._set_status(self.wake_status, color, text)
+        self.wake_status["text"].master.pack(side="left", padx=(0, self._s(16)))
+
+    def _start_wake(self) -> None:
+        """Worker thread: the models (16 MB, once), then the mic."""
+        try:
+            if not wake.ready():
+                kokoro.download(files=wake.FILES)
+            if not turn.ready():
+                turn.fetch()
+            listener = wake.Listener(lambda: self._post("wake"),
+                                     deaf=lambda: self.recorder.recording or bool(self.voice and self.voice.talking()))
+        except Exception:
+            log.exception("couldn't listen for the wake phrase")
+            self._post("wake_failed")
+        else:
+            self._post("wake_ready", listener)
+
+    def _on_wake_ready(self, listener) -> None:
+        if self.wake or self.quitting or not (self.cfg["wake_word"] and self.cfg.get("voice_input", True)):
+            listener.close()  # you changed your mind meanwhile
+            return
+        self.wake = listener
+        self._show_wake(ACCENT, f"Listening for “{wake.phrase()}”")
+        self._resize()
+
+    def _on_wake_failed(self) -> None:
+        if self.cfg["wake_word"] and not self.wake:
+            self._show_wake(WARN, f"Can't listen for “{wake.phrase()}”")
 
     def _toggle_end_of_turn(self) -> None:
         self.cfg["end_of_turn"] = not self.cfg["end_of_turn"]
@@ -1801,6 +1856,7 @@ class Overlay:
         threading.Thread(target=self._hotkey_thread, daemon=True, name="toby-hotkey").start()
         threading.Thread(target=self._check_brain, daemon=True, name="toby-brain-check").start()
         self._update_voice_status()
+        self._apply_wake()
         self.root.after(3500, self._rotate_example)
         # Python's cycle collector runs on whichever thread is allocating; if that's a
         # worker and it frees an old HUD's Tk objects, Tk aborts the process. So collect

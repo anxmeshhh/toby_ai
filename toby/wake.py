@@ -85,7 +85,7 @@ class Listener:
     def __init__(self, heard, deaf=lambda: False):
         import sounddevice
 
-        self.heard, self.deaf = heard, deaf
+        self.heard, self.deaf, self.phrase = heard, deaf, phrase()
         self.borrower = None  # gets the sound too: the recorder, after the phrase
         self.recent: collections.deque[bytes] = collections.deque(maxlen=KEEP)
         self.lock = threading.Lock()  # guards the two above
