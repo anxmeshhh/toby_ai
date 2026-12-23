@@ -89,7 +89,7 @@ _talk: Talk | None = None
 _idle = 0.0  # at the last look
 _moment: tuple[str, float, float] | None = None  # ("job" or "back", when, seconds the job took or you had worked)
 _meeting: tuple[str, dt.datetime] | None = None  # the last one that ended: (title, when)
-_because = ""  # what led to the last thing Toby said
+_because: str | tuple[str, str] = ""  # what led to the last thing Toby said, or (request, answer) of a normal one
 _since = _left = 0.0  # you've been at the PC since then, and until then
 
 
@@ -185,6 +185,12 @@ def why(t: str) -> str | None:
     """"Why did you say that?" (normalized text). None: something else, or Toby doesn't know what you mean."""
     if not WHY.fullmatch(t.replace("’", "'")) or not _because:
         return None
+    if isinstance(_because, tuple):
+        request, said = _because
+        boxes = memory.boxes(request)
+        known = memory.for_prompt(boxes).splitlines() + [it["text"] for it in memory.related(request, only=boxes)
+                                                          if not it["text"].startswith(f"You said: {request}\n")]
+        return f"Because {_from_memory(list(dict.fromkeys(known)), said)}"
     return f"Because {_because}"
 
 
@@ -309,6 +315,12 @@ def leave(t: str) -> str | None:
     if re.search("lunch|dinner|breakfast", m["how"]):
         return "Enjoy."
     return None if "night" in m["how"] else "Bye." if "bye" in m["how"] else "Okay."  # good night has its own answer
+
+
+def answered(request: str, said: str) -> None:
+    """The AI answered a normal request: work out which memories it was given only if you ask."""
+    global _because
+    _because = request, said
 
 
 def said_something_else() -> None:

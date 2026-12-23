@@ -733,3 +733,15 @@ def test_why_off_the_record_used_no_memory(desk, assistant, ai):
     ai.says("Ana sounds nice.")
     assistant.handle("I like Ana")
     assert "don't see any of my memories" in assistant.handle("why did you say that")[0]
+
+
+def test_why_a_normal_answer(assistant):
+    memory.remember("my boss is called Kim")
+    memory.remember("my sister is called Ana")
+    assistant.brain.ask = lambda text: "I'd send it to Kim first."
+    assistant.handle("who should see the report")
+    said = assistant.handle("why did you say that?")[0]
+    assert "my boss is called Kim" in said and "Ana" not in said and "You said:" not in said
+    assistant.brain.ask = lambda text: "Paris."
+    assistant.handle("what is the capital of France")
+    assert "don't see any of my memories" in assistant.handle("why did you say that?")[0]

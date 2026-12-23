@@ -110,6 +110,7 @@ class Assistant:
             return str(exc), False
         if not left:
             recipes.learn(text, self._did.steps)
+        chat.answered(text, reply)
         memory.remember_chat(text, reply)
         return reply, True
 
