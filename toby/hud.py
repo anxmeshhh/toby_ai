@@ -39,7 +39,7 @@ from tkinter import font as tkfont
 
 import psutil
 
-from . import __version__, buddy, config, driving, focus, shield, showme, tasks, tools, web
+from . import __version__, away, buddy, config, details, driving, focus, shield, showme, steps, tasks, tools, web
 
 BG, GRID, PANEL, LINE = "#05080c", "#0c1820", "#0a1219", "#1d3a48"
 SURFACE = "#0f1e28"  # the running task, the input, highlighted rows
@@ -295,9 +295,10 @@ class Card:
 def task_detail(task) -> str:
     """One line about a task: its current step, its answer, or its state."""
     if task.status in ("done", "failed"):
-        return task.reply.split("\n")[0] or tasks.STATUS_WORDS[task.status]
+        answer = task.reply.split("\n")[0] or tasks.STATUS_WORDS[task.status]
+        return f"{steps.trouble(task)} · {answer}" if steps.trouble(task) else answer
     if task.status == "running" and task.last_step:
-        return task.last_step[:1].upper() + task.last_step[1:] + "…"
+        return task.last_step[:1].upper() + task.last_step[1:] + "…" if task.steps[-1][1] is None else "Thinking…"
     return tasks.STATUS_WORDS[task.status]
 
 
@@ -324,7 +325,7 @@ class Hud:
         self.win.attributes("-fullscreen", True)
         self.win.bind("<Escape>", self._on_escape)
         self.win.bind("<Control-m>", lambda e: self.toggle_mini())
-        self.win.bind("<Return>", lambda e: self.ov and self.ov.pending_confirm and self.ov._answer_confirm(True))
+        self.win.bind("<Return>", lambda e: self.approve())
         for n in range(1, len(PAGE_KEYS) + 1):
             self.win.bind(f"<Control-Key-{n}>", lambda e, n=n: self.set_page(PAGE_KEYS[n - 1]))
         self.win.protocol("WM_DELETE_WINDOW", self.close)
@@ -351,6 +352,9 @@ class Hud:
         self.cpu_hist: deque[float] = deque([0.0] * 90, maxlen=90)
         self.token_hist: deque[int] = deque(maxlen=90)
         self.cards: dict[str, Card] = {}
+        self.read: dict | None = None  # the question whose details you had on screen, to the end
+        self.ask_part = 0  # which part of long details the Approvals page shows
+        self.ask_lines: tuple = (None, 0, [])  # (question, width, its details in lines)
         self.activity: deque[tuple[float, str, str, str, str]] = deque(maxlen=40)  # (when, tag, text, color, link)
         self.task_seen: dict[int, str] = {}
         self.bound: set[str] = set()
@@ -601,8 +605,7 @@ class Hud:
         ov = self.ov
         text = self.entry.get().strip()
         if ov.pending_confirm and not text:
-            if not shield.on(self.cfg):  # never a yes to a question that's covered
-                ov._answer_confirm(True)
+            self.approve()
             return "break"
         if text:
             self.entry.delete(0, "end")
@@ -610,6 +613,29 @@ class Hud:
             ov.entry.insert(0, text)
             ov._on_enter()
         return "break"
+
+    def approve(self) -> None:
+        """Yes to the question on screen, once you could read all of it."""
+        ov = self.ov
+        if not (ov and ov.pending_confirm) or shield.on(self.cfg):  # never a yes to a question that's covered
+            return
+        entry = next((e for e in ov.confirm_waiting if e.get("shown")), None)
+        if entry and self.unread(entry):
+            self.review()
+        else:
+            ov._answer_confirm(True)
+
+    def unread(self, entry: dict) -> bool:
+        return self.read is not entry and details.must_read(entry)
+
+    def review(self) -> None:
+        """Show the details: the Approvals page, or the next part when you're on it."""
+        if self.page == "approvals" and not self.mini:
+            self.ask_part += 1
+            return
+        if self.mini:
+            self.toggle_mini()
+        self.set_page("approvals")
 
     def _on_escape(self, _ev=None) -> str:
         if self.ov and (self.ov.pending_confirm or self.ov.recorder.recording):
@@ -1009,7 +1035,8 @@ class Hud:
             self.c.create_rectangle(8, y - 2, w - 8, y + 58, fill=blend(PANEL, AMBER, 0.08), outline=AMBER,
                                     tags="live")
             self._text(18, y + 6, self.fit(question, 10, w - 36), 10, AMBER)
-            hud_pages.button(self, w - 18, y + 40, "APPROVE", lambda: ov._answer_confirm(True), width=90)
+            hud_pages.button(self, w - 18, y + 40, "REVIEW" if shown and self.unread(shown) else "APPROVE", self.approve,
+                             width=90)
             hud_pages.button(self, w - 116, y + 40, "DENY", lambda: ov._answer_confirm(False), primary=False,
                              width=70)
             self._text(18, y + 40, "Enter / Esc", 8, DIM, "w")
@@ -1156,6 +1183,7 @@ class Hud:
             self._text(L["bottom"][0] + 16, L["bottom"][1] + 56, self._hidden_note(), 10,
                        AMBER if self.ov and self.ov.pending_confirm else DIM)
             return
+        self._while_away((lb[0][2], gy + int(h * 0.085), rb[0][0]))
         self._timers(lb[1])
         self._roster(rb[1], all_tasks)
         self._activity(rb[2])
@@ -1214,6 +1242,26 @@ class Hud:
         word = MOOD_WORD.get(self.mood, "READY")
         sub = f"{word}  ·  {need} NEED{'S' * (need == 1)} YOU" if need else word
         self._text(cx, cy + R * 0.25, spaced(sub), 7, AMBER if need else ACCENT, "center", font=self.font)
+
+    def _while_away(self, place) -> None:
+        """What happened while you were away, under the greeting, until you close it or an hour later."""
+        r = away.report
+        if not r or time.time() - r.back > 3600:
+            return
+        left, y, right = place
+        x1, x2 = left + (right - left) * 0.12, right - (right - left) * 0.12
+        rows = r.lines[:6]
+        bottom = y + 42 + 20 * (len(rows) + (len(r.lines) > 6))
+        self.c.create_rectangle(x1, y, x2, bottom, fill=SURFACE, outline=ACCENT, tags="live")
+        self._text(x1 + 14, y + 10, spaced(f"WHILE YOU WERE AWAY  ·  {ago(r.back - r.since).upper()}"), 8, ACCENT, font=self.font)
+        self._text(x2 - 12, y + 6, "×", 12, DIM, "ne", tag=("live", "away_x"))
+        self._bind_once("away_x", lambda: setattr(away, "report", None))
+        for n, (kind, what) in enumerate(rows):
+            color = {"Needs your OK": AMBER, "Didn't work": RED, "Done, but not confirmed": AMBER}.get(kind, MINT)
+            end = self.c.bbox(self._text(x1 + 14, y + 32 + 20 * n, kind, 9, color))[2]
+            self._text(end + 10, y + 32 + 20 * n, self.fit(what, 9, x2 - end - 24), 9, TEXT)
+        if len(r.lines) > 6:
+            self._text(x1 + 14, y + 32 + 20 * len(rows), f"and {len(r.lines) - 6} more on the Tasks page", 9, DIM)
 
     def _limits(self, box) -> None:
         from . import memory
@@ -1425,7 +1473,7 @@ class Hud:
                     self.c.create_polygon(right - 90, ry + 7, right - 6, ry + 7, right, ry + 13, right, ry + 31,
                                           right - 90, ry + 31, fill=fill, outline=ACCENT if ok else LINE,
                                           tags=("live", tag))
-                    self._text(right - 45, ry + 19, spaced(label), 8, fg, "center", font=self.font,
+                    self._text(right - 45, ry + 19, spaced("REVIEW" if ok and self.unread(e) else label), 8, fg, "center", font=self.font,
                                tag=("live", tag))
                     self._bind_once(tag, lambda i=i, ok=ok: self._answer_row(i, ok))
             if plan:
@@ -1460,6 +1508,9 @@ class Hud:
         if i >= len(rows) or not self.ov:
             return
         entry, ry, text = rows[i]
+        if ok and self.unread(entry):
+            self.review()
+            return
         x1, _, x2, _ = self._layout(*self.size[:2])["bottom"]
         self.fx.append(("gone", text, (x1 + 12, ry, x2 - 18, ry + 38), ok, time.time()))
         self.ov.answer_entry(entry, ok)

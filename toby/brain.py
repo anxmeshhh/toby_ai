@@ -33,7 +33,7 @@ import time
 
 import groq
 
-from . import config, tasks, tools
+from . import config, limits, tasks, tools
 
 log = logging.getLogger("toby.brain")
 
@@ -218,6 +218,7 @@ class Brain:
     def _send(self, messages: list[dict], only: str = "", **options):
         """One request, with the backup model, waiting and error messages. Returns Groq's choice.
         only: the one model that can do this, so there is no backup."""
+        limits.check(tasks.current())
         model = only or self.current_model()
         switched, waited, retried = bool(only), False, False
         while True:
@@ -269,6 +270,7 @@ class Brain:
 
         self.last_model, self.last_usage = model, resp.usage
         if resp.usage:
+            limits.count(tasks.current(), resp.usage.total_tokens)
             config.add_usage(resp.usage.total_tokens, model, getattr(resp.usage, "prompt_tokens", 0),
                              getattr(resp.usage, "completion_tokens", 0))
         return resp.choices[0]

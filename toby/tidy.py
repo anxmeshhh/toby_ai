@@ -14,7 +14,7 @@ import time
 from collections import Counter, defaultdict
 from pathlib import Path
 
-from . import buddy, tasks, tools
+from . import buddy, tasks, tools, verify
 from .tools import ToolError
 from .watching import PARTIAL
 
@@ -178,6 +178,7 @@ def tidy_folder(folder: str = "downloads", by: str = "type", moves: list | None 
             done.append((old, new))
         except OSError:  # open in an app, or gone
             failed += 1
+    verify.later(lambda: all(new.exists() and not old.exists() for old, new in done))
     if not done:
         raise ToolError("none of the files could be moved; they may be open in an app")
     return (f"moved {len(done)} file{'s' * (len(done) != 1)}" + (f"; {failed} could not be moved (open in an app?)" if failed else "")

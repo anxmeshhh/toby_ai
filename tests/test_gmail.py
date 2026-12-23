@@ -6,7 +6,7 @@ from email import message_from_bytes, policy
 
 import pytest
 
-from toby import connectors, core, tools
+from toby import connectors, core, tools, verify
 from toby.connectors import gmail, google, oauth
 
 
@@ -141,3 +141,27 @@ def test_message_in_pieces(http):
     http.answers = [{**mail(text=long), "internalDate": "1800000000000"}]
     m = gmail.message("m1")
     assert (m["to"], m["subject"], m["labels"], m["when"], m["text"]) == ("me@x.com", "Lunch?", ["UNREAD"], 1.8e9, long)
+
+
+NEW = {"to": "a@b.com", "subject": "x", "body": "y"}
+
+
+@pytest.mark.parametrize("answer, there", [
+    ({"id": "d1", "message": {"labelIds": ["DRAFT"]}}, True), ({"id": "d1", "message": {"labelIds": ["TRASH"]}}, False),
+    (oauth.ApiError(404, "NOT_FOUND", "gone"), False), (ConnectionError("offline"), None)])
+def test_a_draft_is_looked_up_again(http, answer, there):
+    http.answers = [{"id": "d1"}, answer]
+    gmail.gmail_draft(**NEW)
+    assert verify.run() == [there]
+    assert http.calls[-1][:2] == ("GET", "drafts/d1?format=minimal")
+
+
+def test_sent_mail_is_looked_up_only_if_toby_may_read_mail(http, vault):
+    http.answers = [{"id": "m9"}, {"id": "m9", "labelIds": ["SENT"]}]
+    gmail.gmail_send(**NEW)
+    assert verify.run() == [True] and http.calls[-1][1] == "messages/m9?format=minimal"
+    vault["toby", "gmail"] = json.dumps({"refresh_token": "r", "scopes": [gmail.WRITE]})
+    connectors.refresh()
+    http.answers = [{"id": "m9"}]
+    gmail.gmail_send(**NEW)
+    assert verify.run() == []

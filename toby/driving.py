@@ -25,7 +25,7 @@ import threading
 import time
 from dataclasses import dataclass, field
 
-from . import buddy, tasks, winapi
+from . import buddy, limits, tasks, winapi
 
 log = logging.getLogger("toby.driving")
 
@@ -125,11 +125,12 @@ def _hold_still(drive: Drive, done: str) -> None:
 
     drive.yours, end = "I'll go on when you stop", time.time() + PATIENCE
     try:
-        while winapi.idle_seconds() < QUIET:
-            check(done)
-            if time.time() > end:
-                raise ToolError(f"you were using the PC yourself, so I {done}. Ask the user when it suits them")
-            time.sleep(0.05)
+        with limits.your_turn(drive.task):
+            while winapi.idle_seconds() < QUIET:
+                check(done)
+                if time.time() > end:
+                    raise ToolError(f"you were using the PC yourself, so I {done}. Ask the user when it suits them")
+                time.sleep(0.05)
     finally:
         drive.yours = ""
     drive.holds += 1
@@ -151,8 +152,9 @@ def your_turn(why: str, done: str) -> None:
                  asked=True, urgent=True)
     free = threading.Condition(lock)
     try:
-        while not task.resume.is_set() and not drive.stopped.is_set():
-            free.wait(0.1)  # other jobs may use the keyboard meanwhile
+        with limits.your_turn(task):
+            while not task.resume.is_set() and not drive.stopped.is_set():
+                free.wait(0.1)  # other jobs may use the keyboard meanwhile
     finally:
         drive.yours, drive.handed = "", False
         task.resume.set()

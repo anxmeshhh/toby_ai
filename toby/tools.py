@@ -30,7 +30,7 @@ from pathlib import Path
 
 import psutil
 
-from . import buddy, config, driving, tasks, uia, winapi
+from . import buddy, config, driving, tasks, uia, verify, winapi
 
 NO_WINDOW = subprocess.CREATE_NO_WINDOW
 
@@ -1165,6 +1165,7 @@ def desktop_doc(action: str, name: str, text: str) -> str:
         except FileExistsError:
             raise ToolError(f"{path.name} already exists; use append, or replace to overwrite it") from None
         _undo_file(path, None)
+        verify.later(lambda: verify.file_has(path, text))
         return f"created {path}"
     if not path.exists():
         raise ToolError(f"there is no {path.name} on the Desktop; use create")
@@ -1172,6 +1173,7 @@ def desktop_doc(action: str, name: str, text: str) -> str:
     if action == "replace":
         path.write_text(text, "utf-8")
         _undo_file(path, before)
+        verify.later(lambda: verify.file_has(path, text))
         return f"replaced the text in {path}"
     try:
         old = before.decode("utf-8")
@@ -1180,6 +1182,7 @@ def desktop_doc(action: str, name: str, text: str) -> str:
     with path.open("a", encoding="utf-8") as f:
         f.write(("\n" if old and not old.endswith("\n") else "") + text)
     _undo_file(path, before)
+    verify.later(lambda: verify.file_has(path, text))
     return f"added to {path}"
 
 
@@ -1531,6 +1534,7 @@ def notes(action: str, text: str = "") -> str:
         with config.NOTES_FILE.open("a", encoding="utf-8") as f:
             f.write(f"- {dt.datetime.now():%Y-%m-%d %H:%M} {text.strip()}\n")
         _undo_file(config.NOTES_FILE, before)
+        verify.later(lambda: verify.file_has(config.NOTES_FILE, text))
         return "saved"
     if not config.NOTES_FILE.exists():
         return "no notes yet"
@@ -1556,4 +1560,4 @@ from . import coding, connectors  # noqa: E402, F401  (last: they use the names 
 
 TOOLS.update(connectors.tools())
 
-from . import apps, automations, clips, filework, focus, looking, pc_settings, plans, tidy, watching, web  # noqa: E402, F401  (each adds its own tool)
+from . import apps, automations, clips, filework, focus, living, looking, pc_settings, plans, tidy, watching, web  # noqa: E402, F401  (each adds its own tool)

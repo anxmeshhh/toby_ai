@@ -1,0 +1,68 @@
+"""Did it really happen? After a change, Toby looks again in the real place.
+
+A tool leaves a check behind once its change is made, the way it leaves an undo (buddy.can_undo):
+
+    verify.later(check)     check() -> True   it's really there
+                                       False  I looked, and it isn't
+                                       None   can't tell; so is a check that breaks (offline, no permission)
+
+core runs it right after the step, and the outcome stays on the step as its 4th part: [what, ok, why, checked].
+A check only looks, it never changes anything, and it's quick: the task waits for it.
+"""
+
+from __future__ import annotations
+
+import logging
+import threading
+from pathlib import Path
+
+log = logging.getLogger("toby.verify")
+_step = threading.local()
+
+
+def later(check) -> None:
+    """For a tool, once its change is made."""
+    _step.check = check
+
+
+def run() -> list:
+    """[outcome] of the check the tool on this thread just left, or [] when it left none."""
+    check, _step.check = getattr(_step, "check", None), None
+    if not check:
+        return []
+    try:
+        found = check()
+    except Exception:
+        log.info("a check broke", exc_info=True)
+        found = None
+    return [None if found is None else bool(found)]
+
+
+def forget() -> None:
+    """Nothing left over from an earlier step."""
+    _step.check = None
+
+
+def file_has(path: Path, text: str) -> bool:
+    """The file is there with these words in it. Line ends and spacing don't count."""
+    return path.is_file() and " ".join(text.split()) in " ".join(path.read_text("utf-8").split())
+
+
+NOT_SURE = "\nnote: I looked again and couldn't confirm that this really happened, so don't say it did."
+
+
+def unsure(task) -> list[str]:
+    """The task's changes that a second look couldn't confirm."""
+    return [s[0] for s in task.steps if len(s) > 3 and s[3] is not True]
+
+
+def confirmed(task) -> int:
+    return sum(len(s) > 3 and s[3] is True for s in task.steps)
+
+
+def words(task) -> str:
+    """What Toby adds to the answer about its second look. Never the AI's words."""
+    if unsure(task):
+        return f"I couldn't confirm this: {'; '.join(unsure(task))}."
+    n = confirmed(task)
+    return "" if not n else "Checked: it's really there." if n == 1 else f"Checked: all {n} are really there."

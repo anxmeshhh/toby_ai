@@ -24,7 +24,28 @@ import subprocess
 import threading
 import time
 
-from . import buddy, chat, config, driving, leaving, memory, plans, recipes, rewind, setups, showme, tasks, tools, wrap
+from . import (
+    buddy,
+    chat,
+    config,
+    details,
+    driving,
+    history,
+    leaving,
+    limits,
+    living,
+    memory,
+    plans,
+    recipes,
+    rewind,
+    setups,
+    showme,
+    steps,
+    tasks,
+    tools,
+    verify,
+    wrap,
+)
 from .apps import ready
 from .brain import Brain, BrainError
 
@@ -80,6 +101,7 @@ class Assistant:
         tools.rewrite_text = self.brain.rewrite
         tools.look_up = self.brain.look_up
         tools.see = self.brain.see
+        living.ask_ai = self.brain.aside
 
     def handle(self, text: str) -> tuple[str, bool]:
         """Returns (reply, ok). ok is False when something went wrong."""
@@ -95,7 +117,16 @@ class Assistant:
                 return "There's nothing to repeat yet.", True
             text = self.last_request
         else:
+            past = history.asked_again(normalize(text), getattr(self.events, "runner", None))
+            if past:
+                change = text.strip().rstrip(".!?")[-len(past[1]):] if past[1] else ""  # as you wrote it: "June"
+                text, repeat = past[0] + (f" (this time: {change})" if change else ""), not change
             self.last_request = text
+        if mine:
+            mine.text = text  # the job itself, not "do that again": for the Tasks page and the next "again"
+        text = limits.take(mine, text)
+        if not text:
+            return self._limit_the_other(mine), True
         try:
             local = self.quick_intent(text)
             if local:
@@ -109,7 +140,7 @@ class Assistant:
                 return learned, True
             self._did.steps = []
             reply = self.brain.ask(left or text)
-        except BrainError as exc:
+        except (BrainError, limits.GaveUp) as exc:
             return str(exc), False
         if not left:
             recipes.learn(text, self._did.steps)
@@ -117,13 +148,22 @@ class Assistant:
         memory.remember_chat(text, reply)
         return reply, True
 
+    def _limit_the_other(self, mine: tasks.Task) -> str:
+        """You said only "give up after 10 minutes": that's about the task that is going."""
+        runner = getattr(self.events, "runner", None)
+        others = [t for t in runner.active() if t is not mine] if runner else []
+        if len(others) != 1:
+            return "Which task? Say it like \"task 2: give up after 10 minutes\"." if others else "Nothing else is running."
+        limits.move(mine, others[0])
+        return f"Okay, task {others[0].id} gets {limits.words(others[0])}."
+
     def go_on(self, text: str) -> tuple[str, bool]:
         """More of a request that was just answered. Straight to the AI: these aren't your words, so they are
         never a command, a recipe or a memory."""
         try:
             self._did.steps = []
             return self.brain.ask(text), True
-        except BrainError as exc:
+        except (BrainError, limits.GaveUp) as exc:
             return str(exc), False
 
     # ---- recipes: jobs that worked before ------------------------------------------
@@ -355,13 +395,14 @@ class Assistant:
         approved: you already said yes to exactly this, in a plan."""
         if self._off(name):
             return self._off(name)
-        if not approved and tools.needs_ok(name, args, self.cfg):
-            task = tasks.current()
+        task = tasks.current()
+        if not approved and tools.needs_ok(name, args, self.cfg) and not details.covered(task, name, args):
             if task:
                 task.asking = (name, args)
             warning = " I can't undo this." if plans.final(name, args) else ""
-            allowed = self.events.confirm(f"Toby wants to: {tools.TOOLS[name]['describe'](args)}.{warning} "
-                                          f"{self._before_you_go(name, args) or 'Allow?'}")
+            with limits.your_turn(task):
+                allowed = self.events.confirm(f"Toby wants to: {tools.TOOLS[name]['describe'](args)}.{warning} "
+                                              f"{self._before_you_go(name, args) or 'Allow?'}")
             steered = self._steered(name, task)  # you may have cancelled or changed it while it asked
             if steered:
                 return steered
@@ -385,7 +426,8 @@ class Assistant:
 
     def _steered(self, name: str, task: tasks.Task | None) -> str | None:
         """What to tell the AI instead of running the tool, if you cancelled or changed the task."""
-        note = task.checkpoint() if task else None  # waits here while the task is paused
+        with limits.your_turn(task):
+            note = task.checkpoint() if task else None  # waits here while the task is paused
         if task and task.cancelled.is_set():
             return "error: the user cancelled this task. Stop, and just say it was cancelled."
         if note:
@@ -400,6 +442,7 @@ class Assistant:
         steered = self._steered(name, task)
         if steered:
             return steered
+        limits.check(task)
         spec = tools.TOOLS.get(name)
         if not spec:
             return f"error: there is no tool called {name}"
@@ -446,7 +489,9 @@ class Assistant:
             plan.each = True
             return True
         task.asking = ("plan", {"steps": [s.what for s in plan.steps]})
-        if self.events.confirm(plans.question(plan)):
+        with limits.your_turn(task):
+            agreed = self.events.confirm(plans.question(plan))
+        if agreed:
             return True
         if task.cancelled.is_set() or task.inbox:  # you changed the task instead of answering
             plan.each = True
@@ -473,17 +518,21 @@ class Assistant:
             try:
                 args = spec["prepare"](args)
             except Exception as exc:  # e.g. no such window: nothing was asked or done yet
+                steps.never_ran(task, spec["describe"](args), friendly(exc))
                 return f"error: {friendly(exc)}"
         desc = spec["describe"](args)
         changes, asks = tools.risk_of(name, args) != "read", tools.needs_ok(name, args, self.cfg)
         once = changes or asks
         blocked = self._blocked(name, args, approved)
         if blocked:
+            if blocked.startswith("error: the user declined"):
+                steps.never_ran(task, desc, steps.SAID_NO)
             return blocked
 
         action = self.events.action_start(desc)
         ok = False
         buddy.take_undo()  # nothing left over from an earlier step
+        verify.forget()
         driving.take_note()
         driving.used()
         try:
@@ -514,11 +563,14 @@ class Assistant:
             if ok or changes:  # a change that failed may have half happened, so it's logged too
                 logged = buddy.record(desc, undo, tool=name, changed=changes or bool(undo),
                              allowed="you" if asks else "auto" if changes else "", ok=ok)
+        checked = verify.run()
         self.events.action_end(action, True, driving.take_note())
+        if task and task.steps:
+            task.steps[-1] += checked
         offer = getattr(self.events, "step_undo", None)
         if offer and driving.used() and changes:
             offer(action, logged if undo else "")
         report = getattr(self.events, "result", None)  # the HUD turns results into cards
         if report:
             report(name, args, result)
-        return result
+        return result + (verify.NOT_SURE if checked and checked[0] is not True else "")

@@ -10,7 +10,7 @@ from test_driving import Buttons, labels, quiet_bar  # noqa: F401
 from test_hands import asked, desk, toby  # noqa: F401
 from test_overlay import hud_ov, ov, pump, texts  # noqa: F401
 
-from toby import buddy, config, recipes, showme, uia, winapi
+from toby import buddy, config, details, recipes, showme, tools, uia, winapi
 
 KINDS = {f"UIA_{k}ControlTypeId": k for k in ("Button", "SplitButton", "MenuItem", "TabItem", "CheckBox", "RadioButton")}
 
@@ -211,6 +211,13 @@ def test_presses_nothing_like_it_instead(toby, app, showed, monkeypatch):  # noq
     toby.handle("save these steps as send it out")
     toby.brain.ask = lambda text: f"AI: {text}"
     assert "clicking “Exp”" in toby.handle("send it out")[0] and not app.pressed
+
+
+def test_the_card_names_the_button_and_no_yes_covers_the_rest(toby, app):  # noqa: F811
+    args = tools._prepare_click(dict(STEPS[1][1]))
+    rows = dict(details.rows("click_button", args))
+    assert rows["Button"] == "OK" and not any("shown" in label.lower() for label in rows)
+    assert not details.rest_ok("click_button", args)
 
 
 def test_turned_on_in_settings(ov, monkeypatch):  # noqa: F811

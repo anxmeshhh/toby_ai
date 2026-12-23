@@ -13,8 +13,8 @@ from email.utils import getaddresses
 from html.parser import HTMLParser
 from urllib.parse import quote
 
-from .. import config, tools
-from . import Connector, google, spec
+from .. import config, tools, verify
+from . import Connector, google, oauth, spec
 
 READ = "https://www.googleapis.com/auth/gmail.readonly"
 WRITE = "https://www.googleapis.com/auth/gmail.compose"
@@ -136,13 +136,27 @@ def _mail(to: str, subject: str, body: str, cc: str, bcc: str) -> dict:
     return {"raw": base64.urlsafe_b64encode(msg.as_bytes()).decode()}
 
 
+def _is_there(what: str, label: str) -> bool:
+    try:
+        found = google.api("gmail", "GET", API + what, {"format": "minimal"})
+    except oauth.ApiError as exc:
+        if exc.status == 404:
+            return False
+        raise  # e.g. offline: can't tell
+    return label in found.get("message", found).get("labelIds", [])
+
+
 def gmail_draft(to: str, subject: str, body: str, cc: str = "", bcc: str = "") -> str:
-    google.api("gmail", "POST", API + "drafts", body={"message": _mail(to, subject, body, cc, bcc)})
+    made = google.api("gmail", "POST", API + "drafts", body={"message": _mail(to, subject, body, cc, bcc)})
+    if made.get("id"):
+        verify.later(lambda: _is_there(f"drafts/{quote(made['id'], safe='')}", "DRAFT"))
     return f"draft to {to} saved in Gmail; it has not been sent"
 
 
 def gmail_send(to: str, subject: str, body: str, cc: str = "", bcc: str = "") -> str:
-    google.api("gmail", "POST", API + "messages/send", body=_mail(to, subject, body, cc, bcc))
+    sent = google.api("gmail", "POST", API + "messages/send", body=_mail(to, subject, body, cc, bcc))
+    if sent.get("id") and "gmail_read" in tools.TOOLS:  # Google only lets Toby look at sent mail if you let it read mail
+        verify.later(lambda: _is_there(f"messages/{quote(sent['id'], safe='')}", "SENT"))
     return f"sent to {', '.join(_addresses(to, cc, bcc))}"
 
 

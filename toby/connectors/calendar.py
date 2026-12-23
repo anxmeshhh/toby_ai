@@ -5,8 +5,8 @@ from __future__ import annotations
 
 import datetime as dt
 
-from .. import buddy, tools
-from . import Connector, google, spec
+from .. import buddy, tools, verify
+from . import Connector, google, oauth, spec
 from .links import span, when
 
 EVENTS = "https://www.googleapis.com/auth/calendar.events.owned"
@@ -82,6 +82,15 @@ def _label(start: str, end: str) -> str:
     return f"{_day(a)} {a:%H:%M}-{'' if a.date() == b.date() else _day(b) + ' '}{b:%H:%M}"
 
 
+def _is_there(event: str) -> bool:
+    try:
+        return google.api("calendar", "GET", f"{API}/{event}").get("status") != "cancelled"
+    except oauth.ApiError as exc:
+        if exc.status == 404:
+            return False
+        raise  # e.g. offline: can't tell
+
+
 def calendar_add(title: str, start: str, end: str = "", location: str = "", details: str = "") -> str:
     a, b, all_day = span(start, end)
     event = {"summary": title, "location": location, "description": details}
@@ -90,6 +99,7 @@ def calendar_add(title: str, start: str, end: str = "", location: str = "", deta
     made = google.api("calendar", "POST", API, body={k: v for k, v in event.items() if v})
     if made.get("id"):
         buddy.can_undo(lambda: google.api("calendar", "DELETE", f"{API}/{made['id']}"))
+        verify.later(lambda: _is_there(made["id"]))
     return f"added '{title}' on {_label(start, end)}"
 
 

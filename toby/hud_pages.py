@@ -28,11 +28,28 @@ from __future__ import annotations
 import calendar
 import datetime as dt
 import hashlib
-import json
 import threading
 import time
 
-from . import automations, buddy, coding, config, recipes, semantic, setups, tasks, tools
+from . import (
+    automations,
+    buddy,
+    chat,
+    coding,
+    config,
+    details,
+    history,
+    limits,
+    living,
+    recipes,
+    semantic,
+    setups,
+    shield,
+    steps,
+    tasks,
+    tools,
+    verify,
+)
 from . import hud as H
 from .apps import ready
 
@@ -497,6 +514,87 @@ def plan_list(h, plan, x1, y, x2, bottom, size=10, asking=False) -> None:
         y += min(room, max(low + 4 - y, size + 8))
 
 
+def cost(task) -> str:
+    """What a task took so far, with its limits: "2m of 10m · 1.2K of 5.0K tokens"."""
+    took = H.ago(limits.worked(task)) + (f" of {H.ago(task.max_seconds)}" if task.max_seconds else "")
+    used = k(task.tokens) + (f" of {k(task.max_tokens)}" if task.max_tokens else "")
+    return took + (f" · {used} tokens" if task.tokens or task.max_tokens else "")
+
+
+STEP_MARKS = {True: "✔", False: "✖", None: "⏳"}
+
+
+def card_steps(task) -> tuple[list[list], int]:
+    """The steps to list on a task's card, and how many more there are. While a plan is on the card, and
+    once the task is finished, only what didn't work."""
+    if task.active and not task.plan:
+        return steps.shown(task, 5)
+    bad = steps.problems(task)
+    return bad[-3:], max(0, len(bad) - 3)
+
+
+def step_list(h, task, x1, y, x2) -> None:
+    rows, more = card_steps(task)
+    if more:
+        h._text(x1, y, f"{more} more", 8, H.DIM)
+        y += 16
+    for s in rows:
+        no = steps.why(s) == steps.SAID_NO
+        color = H.ACCENT if s[1] is None else H.DIM if s[1] or no else H.RED
+        h._text(x1, y, STEP_MARKS[s[1]], 8, H.MINT if s[1] else color)
+        h._text(x1 + 18, y, h.fit(s[0] + (f": {steps.why(s)}" if steps.why(s) else ""), 8, x2 - x1 - 18), 8, color)
+        y += 16
+
+
+def wrapped(h, text: str, size: int, width: float) -> list[str]:
+    """The text in lines that fit, with nothing left out, not even a word longer than a line."""
+    out, line = [], None
+    for word in text.split(" "):
+        longer = word if line is None else f"{line} {word}"
+        if h.measure(longer, size) <= width:
+            line = longer
+            continue
+        if line is not None:
+            out.append(line)
+        while len(word) > 1 and h.measure(word, size) > width:
+            n = next(n for n in range(len(word) - 1, 0, -1) if n == 1 or h.measure(word[:n], size) <= width)
+            out.append(word[:n])
+            word = word[n:]
+        line = word
+    return out + [line or ""]
+
+
+NOTE = 56  # the height of "Toby says" under the details
+
+
+def _exactly(h, entry, x1, y, x2, bottom) -> float:
+    """The details of a question, all of them; long ones come in parts. Returns where it ends."""
+    if h.ask_lines[0] is not entry or h.ask_lines[1] != x2 - x1:  # measuring is slow, so once per question
+        found = [(label if not n else "", line, H.AMBER if label == "Amount" else H.TEXT)
+                 for label, value in details.of(entry) for n, line in enumerate(
+                     piece for part in value.split("\n") for piece in wrapped(h, part, 10, x2 - x1 - 116))]
+        h.ask_lines, h.ask_part = (entry, x2 - x1, found), 0
+    found = h.ask_lines[2]
+    if not found:
+        return y
+    fits = int((bottom - y - 34) // 18)
+    if len(found) > fits:  # Toby's own note makes room
+        fits = max(3, int((bottom + NOTE - y - 34) // 18))
+    parts = (len(found) + fits - 1) // fits
+    h.ask_part %= parts
+    here = found[h.ask_part * fits:(h.ask_part + 1) * fits]
+    end = y + 18 * len(here) + 16 + 16 * (parts > 1)
+    h.c.create_rectangle(x1, y, x2, end, fill=H.BG, outline=H.LINE, tags="live")
+    for n, (label, line, color) in enumerate(here):
+        h._text(x1 + 10, y + 8 + 18 * n, h.fit(label, 8, 80), 8, H.DIM)
+        h._text(x1 + 96, y + 8 + 18 * n, line, 10, color)
+    if parts > 1:
+        h._text(x2 - 10, end - 6, f"part {h.ask_part + 1} of {parts}", 8, H.AMBER, "se", font=h.mono)
+    if h.ask_part == parts - 1 and not shield.on(h.cfg):
+        h.read = entry
+    return end + 14
+
+
 def ask_each(h) -> None:
     """Say yes to the job, but keep the question before every risky step."""
     entry = next((e for e in (h.ov.confirm_waiting if h.ov else []) if e.get("shown")), {})
@@ -554,19 +652,19 @@ def live_approvals(h, t) -> None:
             h._text(x1 + 18, y2 - 66, "Your OK covers only what's listed. Anything else asks again.", 8, H.DIM)
             button(h, x1 + 18 + 330, y2 - 30, "ASK EACH", lambda: ask_each(h), primary=False)
         else:
-            bottom = lines(h, x1 + 18, y1 + 80, h.scramble("ask", question_text(shown)), 17, H.TITLE, x2 - x1 - 36,
-                           font=h.body)
-            args = shown.get("args") or {}
-            code = args.get("command") or args.get("path") or args.get("action") or json.dumps(args)[:120]
-            y = bottom + 12
-            h.c.create_rectangle(x1 + 18, y, x2 - 18, y + 40, fill=H.BG, outline=H.LINE, tags="live")
-            h._text(x1 + 30, y + 20, h.fit(f"$ {code}", 10, x2 - x1 - 60, h.mono), 10, H.TEXT, "w", font=h.mono)
-            y += 54
-            h._text(x1 + 18, y, H.spaced("TOBY SAYS"), 7, H.ACCENT, font=h.font)
-            lines(h, x1 + 18, y + 16, WHY.get(tool, "I ask before anything risky."), 10, H.TEXT, x2 - x1 - 36)
-        button(h, x1 + 18 + 110, y2 - 30, "APPROVE", lambda: ov._answer_confirm(True))
+            asked = question_text(shown)
+            if details.of(shown):  # everything is in the list below, so the headline may be short
+                asked = h.fit(asked, 17, (x2 - x1 - 36) * 1.7, h.body)
+            bottom = lines(h, x1 + 18, y1 + 80, h.scramble("ask", asked), 17, H.TITLE, x2 - x1 - 36, font=h.body)
+            y = _exactly(h, shown, x1 + 18, bottom + 12, x2 - 18, y2 - 66 - NOTE)
+            if y <= y2 - 48 - NOTE:
+                h._text(x1 + 18, y, H.spaced("TOBY SAYS"), 7, H.ACCENT, font=h.font)
+                lines(h, x1 + 18, y + 16, WHY.get(tool, "I ask before anything risky."), 10, H.TEXT, x2 - x1 - 36)
+        button(h, x1 + 18 + 110, y2 - 30, "READ ON" if h.unread(shown) else "APPROVE", h.approve)
         button(h, x1 + 18 + 220, y2 - 30, "DENY", lambda: ov._answer_confirm(False), primary=False)
-        if not plan:
+        if details.may_ok_rest(shown):
+            button(h, x1 + 18 + 366, y2 - 30, "FOR THIS TASK", lambda: ov.allow_rest(shown), primary=False, width=140)
+        elif not plan:
             h._text(x2 - 18, y2 - 30, "Enter approves, Esc denies", 8, H.DIM, "e")
 
     x1, y1, x2, y2 = B["decisions"]
@@ -722,24 +820,30 @@ def live_tasks(h, t) -> None:
 
     x1, y1, x2, y2 = B["board"]
     h._badge(B["board"], f"{len(groups[1][1])} RUNNING", H.ACCENT)
+    kept = living.items()
     if ov:
         _steer_all(h, ov.runner, x1 + 18, y2 - 26)
     for (label, items), (c0, c1) in zip(groups, cols(x1 + 14, x2 - 14, (0.2,) * 5, 14)):
         h._text(c0 + 4, y1 + 54, H.spaced(label), 7, H.DIM, font=h.font)
-        h._text(c1 - 4, y1 + 54, str(len(items)), 8, H.DIM, "ne", font=h.mono)
+        kept_here = kept if label == "WATCHING" else []
+        h._text(c1 - 4, y1 + 54, str(len(items) + len(kept_here)), 8, H.DIM, "ne", font=h.mono)
         h.c.create_line(c0, y1 + 72, c1, y1 + 72, fill=H.LINE, tags="live")
         y = y1 + 82
-        if not items:
+        if not items and not kept_here and not (label == "DONE" and history.past()):
             h._text(c0 + 4, y + 4, "Nothing here.", 9, H.DIM)
         if label == "WATCHING":
-            _watch_cards(h, items, c0, y, c1, y2 - 30)
+            _living_cards(h, kept, c0, _watch_cards(h, items, c0, y, c1, y2 - 30), c1, y2 - 30)
             continue
         for n, task in enumerate(items):
             needs = task.status == "waiting"
             plan = task.plan if task.active else None
-            ch = (86 if needs else 66) + (18 * len(plan.steps) + 8 if plan else 0)
-            extra = _steer_height(task)
-            ch += extra
+            ph = 18 * len(plan.steps) + 8 if plan else 0
+            rows, more = card_steps(task)
+            sh = 16 * (len(rows) + bool(more)) + 6 if rows else 0
+            badge = "" if task.active else "NOT CONFIRMED" if verify.unsure(task) else "CHECKED" * bool(verify.confirmed(task))
+            again = task.status in ("done", "failed") and not task.work and task.text != chat.HIDDEN
+            extra = _steer_height(task)  # only while it's going; the badge and RE-RUN come after
+            ch = (86 if needs else 66) + ph + sh + extra + 26 * bool(badge or again)
             if y + ch > y2 - 30:
                 h._text(c0 + 4, y + 4, f"{len(items) - n} more", 8, H.DIM)
                 break
@@ -748,15 +852,23 @@ def live_tasks(h, t) -> None:
                                outline=H.blend(H.LINE, H.AMBER, 0.5) if needs else "", tags="live")
             h._text(c0 + 12, y + 10, h.fit(task.text, 11, c1 - c0 - 40), 11, H.TEXT if task.active else H.DIM)
             color = H.STATUS_COLOR.get(task.status, H.ACCENT)
-            h._text(c0 + 12, y + 34, f"#{task.id}", 8, color, font=h.mono)
+            left = h._text(c0 + 12, y + 34, f"#{task.id}", 8, color, font=h.mono)
+            if task.started:
+                left = h._text(h.c.bbox(left)[2] + 8, y + 34, cost(task), 8, H.AMBER if limits.near(task) else H.DIM, font=h.mono)
             age = H.ago(now - (task.created if task.active else task.finished))
-            meta = h.fit(H.task_detail(task), 8, c1 - c0 - 110, h.mono) if task.status != "waiting" else ""
+            meta = "" if task.active and task.steps else \
+                h.fit(H.task_detail(task), 8, max(0, c1 - 60 - h.c.bbox(left)[2]), h.mono) if task.status != "waiting" else ""
             h._text(c1 - 12, y + 34, f"{meta}  {age}".strip(), 8, H.DIM, "ne", font=h.mono)
             if needs:
                 h._text(c0 + 12, y + 58, h.fit("Needs your OK", 9, c1 - c0 - 140), 9, H.AMBER, font=h.mono)
                 button(h, c1 - 12, y + 64, "REVIEW", lambda: h.set_page("approvals"), primary=False, width=80)
             if plan:
-                plan_list(h, plan, c0 + 12, y + (88 if needs else 58), c1 - 12, y + ch - extra - 6, size=8)
+                plan_list(h, plan, c0 + 12, y + (88 if needs else 58), c1 - 12, y + ch - extra - sh - 6, size=8)
+            step_list(h, task, c0 + 12, y + (88 if needs else 58) + ph, c1 - 12)
+            if again:
+                _again(h, c1 - 12, y + ch - 22, f"t{task.id}", task.text)
+            if badge:
+                chip(h, c0 + 12, y + ch - 18, badge, H.MINT if badge == "CHECKED" else H.AMBER)
             _steer_rows(h, ov.runner, task, c0 + 12, y + ch - extra, c1 - 12)
             if task.status == "running":  # a light runs along the card's foot while it works
                 p = (now - task.created) * 0.6 % 1.4 - 0.2
@@ -768,6 +880,10 @@ def live_tasks(h, t) -> None:
                 h._text(c1 - 14, y + 8, "×", 11, H.DIM, "ne", tag=("live", tag))
                 h._bind_once(tag, lambda key=f"task:{task.id}": h.close_card(key))
             y += ch + 10
+        else:
+            if label == "DONE":
+                here = {x.text.lower() for x in all_tasks}
+                _past_cards(h, [e for e in history.past() if e["text"].lower() not in here], c0, y, c1, y2 - 30)
 
 
 def _steer_all(h, runner, x, y) -> None:
@@ -817,8 +933,32 @@ def _link(h, x, y, label, tag, action) -> float:
     return x + h.measure(H.spaced(label), 7, h.font)
 
 
-def _watch_cards(h, watches, x1, y, x2, bottom) -> None:
-    """What Toby is quietly keeping an eye on; × stops it."""
+def _again(h, x2, y, key, text) -> None:
+    _links(h, x2, y, [(f"change_{key}", "CHANGE", lambda: type_for_you(h, text)),
+                      (f"rerun_{key}", "RE-RUN", lambda: h.ov._submit(text))])
+
+
+def _past_cards(h, jobs, x1, y, x2, bottom) -> None:
+    """Finished jobs from before this start; × takes one out of the list."""
+    for job in jobs:
+        if y + 62 > bottom:
+            break
+        h.c.create_rectangle(x1, y, x2, y + 62, outline=H.LINE, tags="live")
+        h._text(x1 + 12, y + 8, h.fit(job["text"], 10, x2 - x1 - 40), 10, H.DIM)
+        when = dt.datetime.fromtimestamp(job["when"])
+        used = f" · {k(job['tokens'])} tokens" if job["tokens"] else ""
+        didnt = " · didn't work" if job["status"] == "failed" else ""
+        h._text(x1 + 12, y + 26, h.fit(f"{when:%d %b %H:%M} · {H.ago(job['seconds'])}{used}{didnt}", 8, x2 - x1 - 24, h.mono), 8,
+                H.RED if didnt else H.DIM, font=h.mono)
+        _again(h, x2 - 12, y + 43, job["id"], job["text"])
+        tag = f"x_past:{job['id']}"
+        h._text(x2 - 14, y + 6, "×", 11, H.DIM, "ne", tag=("live", tag))
+        h._bind_once(tag, lambda job=job: history.forget(job["id"]))
+        y += 70
+
+
+def _watch_cards(h, watches, x1, y, x2, bottom) -> float:
+    """What Toby is quietly keeping an eye on; × stops it. Returns where the next card can go."""
     for n, w in enumerate(watches):
         if y + 50 > bottom:
             h._text(x1 + 4, y + 4, f"{len(watches) - n} more", 8, H.DIM)
@@ -830,6 +970,35 @@ def _watch_cards(h, watches, x1, y, x2, bottom) -> None:
         h._text(x2 - 14, y + 8, "×", 11, H.DIM, "ne", tag=("live", tag))
         h._bind_once(tag, lambda i=w.id: tasks.watches.cancel(i))
         y += 60
+    return y
+
+
+def _living_cards(h, kept, x1, y, x2, bottom) -> None:
+    """The documents Toby keeps up to date."""
+    def stop(item):
+        living.remove(item["id"])
+        buddy.record(f"no longer updating {item['name']}", lambda: living.put_back(item), tool="living_doc")
+
+    for n, item in enumerate(kept):
+        if y + 70 > bottom:
+            h._text(x1 + 4, y + 4, f"{len(kept) - n} more", 8, H.DIM)
+            break
+        state = f"updated {H.ago(time.time() - item['last'])} ago" if item["last"] else "not updated yet"
+        state = f"paused · {item['note'] or state}" if item["paused"] else f"trying again · {item['note']}" if item["note"] else state
+        h.c.create_rectangle(x1, y, x2, y + 70, fill=H.SURFACE, width=0, tags="live")
+        h._text(x1 + 12, y + 8, h.fit(f"{item['name']}  ·  {living.about(item)}", 11, x2 - x1 - 40), 11,
+                H.DIM if item["paused"] else H.TEXT)
+        h._text(x1 + 12, y + 28, h.fit(state, 8, x2 - x1 - 24, h.mono), 8, H.AMBER if item["note"] else H.DIM, font=h.mono)
+        left = x1 + 12
+        for label, act in (("RESUME", living.resume) if item["paused"] else ("UPDATE NOW", living.hurry),
+                           *([] if item["paused"] else [("PAUSE", living.pause)])):
+            tag = f"living_{label}:{item['id']}"
+            left = h.c.bbox(h._text(left, y + 50, H.spaced(label), 7, H.ACCENT, font=h.font, tag=("live", tag)))[2] + 16
+            h._bind_once(tag, lambda act=act, item=item: act(item))
+        tag = f"living_x:{item['id']}"
+        h._text(x2 - 14, y + 8, "×", 11, H.DIM, "ne", tag=("live", tag))
+        h._bind_once(tag, lambda item=item: stop(item))
+        y += 80
 
 
 # ------------------------------------------------------------------ schedule ---------
