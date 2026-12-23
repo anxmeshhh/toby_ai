@@ -4,8 +4,10 @@ import datetime as dt
 import hashlib
 import json
 import queue
+import re
 import threading
 import time
+import uuid
 from types import SimpleNamespace
 
 import pytest
@@ -60,9 +62,9 @@ def shown(cfg, desk):
     return seen
 
 
-def job(cfg, desk, wait=10, working=False):
-    """A job finishes, and `wait` seconds go by."""
-    chat.job_done()
+def job(cfg, desk, wait=10, working=False, took=120):
+    """A job that took that long finishes, and `wait` seconds go by."""
+    chat.job_done(took)
     for _ in range(wait):
         desk.later(1)
         chat.tick(cfg, working)
@@ -145,7 +147,7 @@ def test_waits_for_a_pause_right_after_the_job(cfg, desk, shown):
 @pytest.mark.parametrize("level, a_day", [("sometimes", 1), ("chatty", 3)])
 def test_how_often(cfg, desk, shown, level, a_day, monkeypatch):
     cfg["chattiness"], cfg["nudge_budget"] = level, 10
-    monkeypatch.setattr(chat, "OPENERS", {"job": [f"text {i}" for i in range(500)]})
+    monkeypatch.setattr(chat, "reasons", lambda *a: [(90, str(uuid.uuid4()), [str(uuid.uuid4())])])
     for _ in range(18):  # a job every half hour, 12:00 to 21:00
         job(cfg, desk)
         chat.close()
@@ -246,6 +248,7 @@ def test_easy_outs_end_it_at_once(cfg, desk, shown, said, answer):
     assert orchestrator.route(said, Runner(None, None)) == ("chat", answer)
     assert not chat.talking() and not buddy.current()
     cfg["nudge_budget"] = 10
+    chat.CHAT_FILE.unlink()
     desk.later(4 * 3600)
     job(cfg, desk)
     assert len(shown) == 1  # Toby started it, so that was it for today
@@ -523,3 +526,47 @@ def test_earlier_conversations_and_cards_keep_to_the_box():
         find_related(text, inbox)
         found = inbox.get_nowait()[1] if not inbox.empty() else []
         assert any("three" in card[1] for card in found) is shows
+
+
+# ---- a reason, or silence --------------------------------------------------------------------------
+
+def away_and_back(cfg, desk, worked):
+    """You work that many minutes, leave for ten, and come back."""
+    for idle in [5.0] * worked + [60.0 * i for i in range(1, 11)] + [5.0]:
+        desk.later(60)
+        desk.idle = idle
+        chat.tick(cfg, False)
+    desk.later(10)
+    chat.tick(cfg, False)
+
+
+def test_sometimes_needs_a_better_reason_than_chatty(cfg, desk, shown):
+    cfg["chattiness"] = "sometimes"
+    job(cfg, desk, took=5)
+    away_and_back(cfg, desk, 20)
+    assert shown == []  # only a curious question left: not worth it
+    cfg["chattiness"] = "chatty"
+    job(cfg, desk, took=5)
+    assert shown[0].text in chat.CURIOUS
+
+
+@pytest.mark.parametrize("worked, asks", [(100, True), (60, False)])
+def test_a_break_after_long_work_is_a_reason(cfg, desk, shown, worked, asks):
+    cfg["chattiness"] = "sometimes"
+    away_and_back(cfg, desk, worked)
+    assert [("break" in m.text and "Tuesday" in m.text) for m in shown] == [True] * asks
+
+
+def test_the_same_reason_twice_is_worth_less(cfg, desk, shown):
+    job(cfg, desk, took=5)
+    chat.close()
+    desk.later(3 * 3600)
+    job(cfg, desk, took=5)
+    assert len(shown) == 1  # curious again: silence
+    job(cfg, desk, took=300)
+    assert len(shown) == 2 and "Tuesday" in shown[1].text
+
+
+def test_no_opener_mentions_leaving_or_missing_you():
+    texts = [t for moment in ("back", "job") for _, _, ways in chat.reasons(moment, 1e6) for t in ways]
+    assert not re.search(r"miss|lonely|don't go|stay|where were you|long time", " ".join(texts), re.I)

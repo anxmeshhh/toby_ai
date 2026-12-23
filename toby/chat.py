@@ -4,6 +4,8 @@
                              if you aren't typing, focusing, sharing or in full screen, and nothing is running
     how often                Sometimes: once a day. Chatty: up to 3 times. Never in your quiet hours. It also costs
                              from the daily suggestions, and has Not now and Never (buddy.notify)
+    what it says             it needs a reason: a break after long work, a long job done, a curious question (Chatty
+                             only). Each has a score; below the bar, Toby stays silent. No AI in this
     "let's chat"             you start one, also when the setting is off
 
 While a chat is open, what you type goes to the AI without any skills, so a chat can't do anything on the
@@ -31,6 +33,9 @@ log = logging.getLogger("toby.chat")
 CHAT_FILE = config.HOME / "chat.json"  # when Toby last opened a chat, and how many today
 LEVELS = {"off": (0, 0), "sometimes": (1, 0), "chatty": (3, 2 * 3600)}  # chats a day, seconds between two
 AWAY = 300  # seconds without a key or the mouse: you were away
+BAR = {"sometimes": 50, "chatty": 30}  # a reason must score at least this
+SAME_AGAIN = 25  # less for the same kind of reason as last time
+LONG_WORK, LONG_JOB = 90 * 60, 60  # seconds
 SETTLE = 6  # seconds after the moment, so you can read the answer first
 WINDOW = 90  # seconds after which the moment has passed
 OVER = 600  # seconds of silence that end a chat
@@ -68,12 +73,13 @@ _lock = threading.RLock()
 _turn = threading.Lock()  # one answer at a time
 _talk: Talk | None = None
 _idle = 0.0  # at the last look
-_moment: tuple[str, float] | None = None  # ("job" or "back", when)
+_moment: tuple[str, float, float] | None = None  # ("job" or "back", when, seconds the job took or you had worked)
+_since = _left = 0.0  # you've been at the PC since then, and until then
 
 
 def reset() -> None:
-    global _talk, _idle, _moment
-    _talk, _idle, _moment = None, 0.0, None
+    global _talk, _idle, _moment, _since, _left
+    _talk, _idle, _moment, _since, _left = None, 0.0, None, 0.0, 0.0
 
 
 def talking() -> Talk | None:
@@ -111,45 +117,73 @@ def may_open(cfg: dict) -> bool:
     return bool(a_day) and state["opened"] < a_day and time.time() - state.get("last", 0) >= apart and not quiet_now(cfg)
 
 
-def job_done() -> None:
-    """Something you asked for just finished."""
+def job_done(took: float) -> None:
+    """Something you asked for just finished, after this many seconds."""
     global _moment
-    _moment = ("job", time.time())
+    _moment = ("job", time.time(), took)
 
 
 def tick(cfg: dict, working: bool) -> None:
     """The bar calls this every second. working: Toby is busy with a task."""
-    global _idle, _moment
+    global _idle, _moment, _since, _left
     was, _idle, now = _idle, winapi.idle_seconds(), time.time()
+    _since = _since or now
     if was >= AWAY > _idle:
-        _moment = ("back", now)
+        _moment, _since = ("back", now, _left - _since), now
+    elif _idle < AWAY:
+        _left = now - _idle
     if not _moment:
         return
-    kind, when = _moment
+    kind, when, seconds = _moment
     if now - when > WINDOW or not may_open(cfg):
         _moment = None
     elif now - when >= SETTLE and _calm(working):
         _moment = None
-        _open(OPENERS[kind], cfg)
+        best = best_reason(kind, seconds, cfg)
+        if best:
+            _open(best, cfg)
 
 
 def _calm(working: bool) -> bool:
     return not (working or talking() or buddy.current() or winapi.idle_seconds() >= AWAY or buddy.is_busy())
 
 
-OPENERS = {"job": ["That's done. How's your day going?", "That one is finished. What are you up to next?",
-                   "Done with that. Anything nice planned today?"],
-           "back": ["Welcome back. How's it going?", "There you are. Good break?", "Hi again. How's your day so far?"]}
+CURIOUS = ["What's something small that went well today?", "Learned anything interesting lately?",
+           "What are you looking forward to this week?", "Any music that's good for work right now?",
+           "If you had a free afternoon, what would you do with it?", "What's the best thing you ate this week?",
+           "Seen or read anything good lately?", "What would make tomorrow a good day?"]
 
 
-def _open(texts: list[str], cfg: dict) -> None:
+def reasons(moment: str, seconds: float) -> list[tuple[int, str, list[str]]]:
+    """What Toby could start a chat about now: (score, kind, ways to say it)."""
+    day, found = f"{dt.datetime.now():%A}", [(35, "curious", CURIOUS)]
+    if moment == "back" and seconds >= LONG_WORK:
+        found.append((60, "break", [f"Welcome back. That was a long stretch before your break. How's your {day}?",
+                                    f"Good that you took a break after all that. How's your {day} going?"]))
+    if moment == "job" and seconds >= LONG_JOB:
+        found.append((50, "long job", [f"That one took a while, but it's done. How's your {day} going?",
+                                       f"Glad that long one is finished. How's the rest of your {day} looking?"]))
+    return found
+
+
+def best_reason(moment: str, seconds: float, cfg: dict) -> tuple[str, str] | None:
+    """(kind, text) of the best reason to start a chat, or None: then Toby stays silent."""
+    last, best = _state().get("kind"), None
+    for score, kind, texts in reasons(moment, seconds):
+        score -= SAME_AGAIN if kind == last else 0
+        if score >= BAR[cfg["chattiness"]] and (not best or score > best[0]):
+            best = score, kind, texts
+    return best and (best[1], random.choice(best[2]))
+
+
+def _open(reason: tuple[str, str], cfg: dict) -> None:
     global _talk
-    text = random.choice(texts)
+    kind, text = reason
     # until: it's for this moment only, never held for a later one
     if buddy.notify(text, "chat", until=time.time() + 1):
         _talk = Talk(True, [{"who": "toby", "said": text}])
         state = _state()
-        _save({**state, "opened": state["opened"] + 1, "last": time.time()})
+        _save({**state, "opened": state["opened"] + 1, "last": time.time(), "kind": kind})
 
 
 # ---- the conversation -----------------------------------------------------------------------
