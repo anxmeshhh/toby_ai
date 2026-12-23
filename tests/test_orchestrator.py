@@ -110,6 +110,43 @@ def test_a_change_adds_drops_or_corrects(runner, note, kind):
     assert [(c["kind"], c["seen"]) for c in runner.get(1).changes] == [(kind, False)]
 
 
+ASIDES = [("Also CC Sam.", "add"), ("hey Toby, also cc sam", "add"), ("cc Kim too", "add"), ("also send it to Kim", "add"),
+          ("add a table as well", "add"), ("actually skip the PDF", "drop"), ("skip the PDF", "drop"),
+          ("oh wait, don't attach the photos", "drop"), ("Actually, make it shorter", "change"),
+          ("no wait, use the May report", "change"), ("send it to Kim instead", "change")]
+
+
+@pytest.mark.parametrize("text, kind", ASIDES)
+def test_a_change_without_naming_the_task(runner, text, kind):
+    runner.cancel(2)
+    runner.cancel(3)
+    assert route(text, runner)[0] == "redirect"
+    change, = runner.get(1).changes
+    assert change["kind"] == kind and change["note"] in text
+
+
+@pytest.mark.parametrize("text, kind", ASIDES)
+def test_with_several_tasks_it_asks_which(runner, idle, text, kind):
+    said, reply = route(text, runner)
+    assert said == "ask" and "task 1," in reply and "task 2," in reply and "task 1: " in reply
+    assert not any(t.changes for t in runner.tasks)
+    assert route(text, idle) == ("new", None)  # nothing is going: it's about what you said before
+
+
+@pytest.mark.parametrize("text", ["also open spotify", "also, what's the weather?", "actually, how are you", "skip this song",
+                                  "also remind me at 5", "play jazz instead", "do that too?", "add milk to my list"])
+def test_a_separate_request_stays_separate(runner, text):
+    runner.cancel(2)
+    runner.cancel(3)
+    assert route(text, runner) == ("new", None) and not runner.get(1).changes
+
+
+def test_a_rule_that_runs_is_not_changed(runner):
+    for t in runner.tasks:
+        t.work = lambda _: ("", True)
+    assert route("also cc sam", runner) == ("new", None)
+
+
 def test_a_command_as_the_note_is_the_command(runner):
     assert route("task 2: stop", runner)[0] == "cancel"
     assert runner.get(2).cancelled.is_set() and not runner.get(2).inbox

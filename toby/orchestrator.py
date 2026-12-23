@@ -5,6 +5,7 @@
     "pause everything except task 2"      → the same, for all but those
     "pause 3" / "resume the mail one"     → pause, resume
     "task 2: don't answer them"           → redirect: the note reaches the AI at its next step
+    "also CC Sam", "actually skip the PDF" → the same, for the one task that's going
     "what did you do today?"              → a summary of the action log
     "do task 3 first"                     → priority
     "do task 4 before task 2"             → before, after, last: the order of what's waiting
@@ -50,6 +51,15 @@ NOTE = re.compile(rf"(?:for )?(?:(?P<a>{REF})\s*[:,;–—-]\s*|(?P<b>{NUM}) (?=
                   re.S)
 DROP = re.compile(r"(?:(?:oh|no|wait|sorry|actually|and),? )*(?:skip|leave out|drop|don't|do not|never mind|no need|without|not )\b")
 ADD = re.compile(r"(?:(?:oh|wait|and),? )*(?:also|plus|add|include|as well)\b|.*\b(?:too|as well)$", re.S)
+# A change that doesn't name the task. "Also open Spotify" is a new request: it isn't about the task's own work.
+ABOUT_IT = r"(?:b?cc|include|add|mention|attach|copy|put|write|say) .+|(?:.* )?(?:it|them|that|there)(?: .*)?"
+ASIDE = re.compile(rf"(?:(?:oh|wait|and),? )*(?:(?:also|plus),? (?:{ABOUT_IT})|(?:{ABOUT_IT}) (?:too|as well)|b?cc .+)"
+                   r"|(?:(?:oh|no|wait),? )*(?:actually|i meant|on second thought|no,? wait),? .+"
+                   r"|(?:(?:oh|no|wait),? )*(?:skip|leave out|never mind) the .+"
+                   r"|(?:(?:oh|no|wait),? )*(?:skip|leave out|(?:don't|do not) (?:include|add|attach|mention|send|b?cc)) .+"
+                   r"|(?:use|make it|send|write|say|put) .+ instead", re.S)
+QUESTION = re.compile(r"(?:.*\b(?:actually|also|plus|and|wait),? )?(?:what|who|when|where|why|how|which|is|are|was|do|does|did"
+                      r"|can|could|will|would|should)(?:'s|'re)? (?!not\b)")
 MEDIA = re.compile(r"\b(?:music|songs?|tracks?|playlist|video|sound|audio|volume)\b")
 KINDS = {"abort": "cancel", "stop": "cancel", "hold": "pause", "unpause": "resume", "continue": "resume",
          "continue with": "resume", "carry on with": "resume"}
@@ -95,6 +105,14 @@ def route(text: str, runner: Runner) -> tuple[str, str | None]:
     m = VERB.fullmatch(t)
     if m:
         return _steer(KINDS.get(m[1], m[1]), m[2] or "it", live, runner)
+    yours = [x for x in live if not x.work]  # a rule's steps are fixed: there's nothing in it to change
+    if yours and ASIDE.fullmatch(t) and not (text.rstrip().endswith("?") or QUESTION.match(t) or MEDIA.search(t)
+                                             or chat.talking()):
+        note = text.strip().rstrip(".!?")[-len(t):]
+        if len(yours) == 1:
+            return "redirect", _act("redirect", yours, runner, note)
+        return "ask", (f"Which task is that for? {'; '.join(_label(x) for x in yours)}. "
+                       f"Say it like \"task {yours[0].id}: {note}\".")
     return "new", None
 
 
