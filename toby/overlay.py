@@ -1221,8 +1221,8 @@ class Overlay:
             self.history_pos = len(self.history)
         if kind == "private":  # it starts or ends: what was said isn't left on the screen
             self._feed_clear()
-        if kind == "undo":
-            self._undo()
+        if kind.startswith("undo") and steered is None:
+            self._undo(kind[5:])
             return
         if steered is not None:  # about a task that's already going: answered here, no new task
             self._on_reply(steered, True)
@@ -1528,9 +1528,14 @@ class Overlay:
 
     def _undo(self, action_id: str = "") -> None:
         """Undo that change, or the last one, on a worker thread: it may need the network."""
-        inbox = self.inbox
-        threading.Thread(target=lambda: inbox.put(("reply", *buddy.undo(action_id))), daemon=True,
+        inbox, action_id = self.inbox, action_id or buddy.last_change()
+        threading.Thread(target=lambda: inbox.put(("undone", action_id, *buddy.undo(action_id))), daemon=True,
                          name="toby-undo").start()
+
+    def _on_undone(self, action_id: str, said: str, ok: bool) -> None:
+        if said.startswith("Undone: "):
+            orchestrator.undone(action_id, said.removeprefix("Undone: ").rstrip("."), self.runner)
+        self._on_reply(said, ok)
 
     def _answer_nudge(self, message: buddy.Message, never: bool) -> None:
         buddy.answer(message, never)

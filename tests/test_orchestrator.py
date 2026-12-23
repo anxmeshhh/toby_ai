@@ -8,7 +8,7 @@ from types import SimpleNamespace
 import pytest
 from test_overlay import hud_ov, ov, submit, texts, wait_until  # noqa: F401  (hud_ov and ov are fixtures)
 
-from toby import hud_pages, tasks, tools
+from toby import buddy, hud_pages, orchestrator, tasks, tools
 from toby.orchestrator import route
 
 
@@ -223,6 +223,45 @@ def test_everything_else_is_a_new_task(runner, idle, text):
     assert route(text, idle) == ("new", None)
 
 
+# ---- "undo that step" -----------------------------------------------------------------
+
+
+@pytest.fixture
+def changed(runner, tmp_path, monkeypatch):
+    """Task 1 made two changes, task 2 none. Returns what was undone."""
+    monkeypatch.setattr(buddy, "ACTIONS_FILE", tmp_path / "actions.json")
+    monkeypatch.setattr(buddy, "_actions", None)
+    monkeypatch.setattr(buddy, "_undos", {})
+    back = []
+    tasks._local.task = runner.get(1)
+    buddy.record("creating 'Notes'", lambda: back.append("notes"))
+    buddy.record("creating 'Summary'", lambda: back.append("summary"))
+    tasks._local.task = None
+    buddy.record("setting a timer", lambda: back.append("timer"))  # later, but not the task's
+    return back
+
+
+@pytest.mark.parametrize("text", ["undo that step", "Oops, undo the last step of task 1", "task 1: undo that",
+                                  "undo the last step of the mail one"])
+def test_undo_that_step(runner, changed, text):
+    kind, reply = route(text, runner)
+    assert reply is None and buddy.undo(kind[5:]) == ("Undone: creating 'Summary'.", True)
+    orchestrator.undone(kind[5:], "creating 'Summary'", runner)
+    assert changed == ["summary"]
+    assert "creating 'Summary'" in runner.get(1).inbox[0] and runner.get(1).changes[0]["kind"] == "drop"
+    assert not runner.get(2).inbox  # only the task that did it hears about it
+    buddy.undo(route("undo that step", runner)[0][5:])
+    assert changed == ["summary", "notes"]  # then the one before
+    assert route("undo that step", runner)[0] == "ask"  # none left: which task do you mean?
+
+
+def test_undo_a_step_of_a_task_that_changed_nothing(runner, idle, changed):
+    assert route("undo the last step of task 2", runner) == (
+        "undo", "There's nothing to undo in task 2, Write a document about foxes.")
+    assert route("undo that step", idle) == ("undo", None)  # no task: the last change
+    assert route("undo that", runner) == ("undo", None) and changed == []
+
+
 # ---- through the bar ------------------------------------------------------------------
 
 
@@ -242,6 +281,14 @@ def busy(ov, monkeypatch):  # noqa: F811
     ov.calls = calls
     yield ov
     gate.set()
+
+
+def test_undo_tells_the_running_task(busy, changed):
+    busy.runner.get(1).did.append(buddy.last_change())
+    submit(busy, "undo that")
+    assert wait_until(busy, lambda: changed == ["timer"] and busy.runner.get(1).changes)
+    assert "setting a timer" in busy.runner.get(1).changes[0]["note"]
+    assert wait_until(busy, lambda: busy.spoken == ["Undone: setting a timer."])
 
 
 @pytest.mark.parametrize("size", [(1920, 1080), (1536, 864)])

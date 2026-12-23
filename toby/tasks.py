@@ -80,6 +80,7 @@ class Task:
     retries: int = 0  # tool calls repeated after a network error
     inbox: list[str] = field(default_factory=list)  # redirect notes, read at the next checkpoint
     changes: list[dict] = field(default_factory=list)  # every redirect: {"kind", "note", "seen": the AI got it}
+    did: list[str] = field(default_factory=list)  # its changes in buddy's log, oldest first ("undo that step")
     window: int = field(default_factory=lambda: winapi.last_window)  # where you were when you asked
     resume: threading.Event = field(default_factory=threading.Event)  # cleared while paused
     on_pause: Callable = lambda: None  # the runner starts the next one in line

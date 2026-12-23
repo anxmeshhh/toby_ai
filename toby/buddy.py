@@ -351,6 +351,8 @@ def record(action: str, undo=None, *, tool: str = "", changed: bool = True, allo
         del _actions[:-KEEP_ACTIONS]
         _save_actions()
         if changed and ok:
+            if task:
+                task.did.append(entry["id"])
             _undos[entry["id"]] = (undo, entry["when"], action)
             while len(_undos) > KEEP_UNDOS:
                 del _undos[next(iter(_undos))]
@@ -367,6 +369,12 @@ def just_changed() -> tuple[str, str] | None:
             return None
         action_id, (back, when, what) = next(reversed(_undos.items()))
         return (action_id, what) if back and time.time() - when < OFFER_UNDO else None
+
+
+def last_change(among: list[str] | None = None) -> str:
+    """The id of the latest change that isn't undone yet, of these if given; "" if there is none."""
+    with _lock:
+        return next((i for i in reversed(_undos) if among is None or i in among), "")
 
 
 def undo(action_id: str = "") -> tuple[str, bool]:

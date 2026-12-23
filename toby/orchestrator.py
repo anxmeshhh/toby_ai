@@ -11,6 +11,7 @@
     "do task 4 before task 2"             → before, after, last: the order of what's waiting
     "not now", "back to work"             → out of a casual chat (chat.py)
     "just between us"                    → off the record, until "back on the record" (chat.py)
+    "undo that step", "undo the last step of task 2" → undo that task's last change, and tell the AI
     "undo that"                           → undo Toby's last change (the bar does it: it may take a moment)
     anything else                         → a new task
 
@@ -38,6 +39,7 @@ STATUS = re.compile(r"what(?: a|')?re you (?:working on|doing|up to)(?: right no
 TODAY = re.compile(r"what (?:did|have) you (?:do|done|been doing|been up to)(?: for me)?(?: so far)? today")
 UNDO = re.compile(r"(?:(?:oops|no|wait),? )?(?:undo(?: (?:that|it|this|the last (?:thing|one|change|action)"
                   r"|what you (?:just )?did))?|take that back|put (?:that|it) back)(?:,? please)?")
+UNDO_STEP = re.compile(rf"(?:(?:oops|no|wait|actually),? )*undo (?:that|this|the|your)(?: last)? step(?: (?:of|in|for|from) (?P<a>{REF}))?")
 ALL = r"everything|all|(?:all|both)(?: of)? (?:them|(?:the |my |your )?tasks)|both"
 EXCEPT = re.compile(rf"(?:{ALL})(?:,? (?:except|but|other than|apart from)(?: for)? (?P<keep>.+))?")
 VERB = re.compile(r"(cancel|stop|abort|pause|hold|resume|unpause|continue(?: with)?|carry on with)(?: (.+?))??"
@@ -66,8 +68,8 @@ KINDS = {"abort": "cancel", "stop": "cancel", "hold": "pause", "unpause": "resum
 
 
 def route(text: str, runner: Runner) -> tuple[str, str | None]:
-    """(kind, reply). kind "new" means: submit it as a task, nothing was steered; "undo": call buddy.undo().
-    Those two have no reply yet (None)."""
+    """(kind, reply). kind "new" means: submit it as a task, nothing was steered; "undo": call buddy.undo(), and
+    "undo <id>": undo that change. Those have no reply yet (None)."""
     t = normalize(text).replace("’", "'")
     live = [x for x in runner.active() if not x.cancelled.is_set()]
     private = chat.off_record()
@@ -81,6 +83,11 @@ def route(text: str, runner: Runner) -> tuple[str, str | None]:
     if TODAY.fullmatch(t):
         return "today", buddy.today()
     if UNDO.fullmatch(t):
+        return "undo", None
+    m = UNDO_STEP.fullmatch(t)
+    if m and (live or m["a"]):
+        return _undo_step(m["a"] or "it", live)
+    if m:
         return "undo", None
 
     m = FIRST.fullmatch(t)
@@ -98,6 +105,8 @@ def route(text: str, runner: Runner) -> tuple[str, str | None]:
         verb = VERB.fullmatch(m["note"])
         if verb and verb[2] in (None, "it", "that"):  # "task 2: stop"
             return _steer(KINDS.get(verb[1], verb[1]), m["a"] or m["b"], live, runner)
+        if UNDO.fullmatch(m["note"]) or UNDO_STEP.fullmatch(m["note"]):
+            return _undo_step(m["a"] or m["b"], live)
         if STATUS.fullmatch(m["note"]):
             return "status", status(live)
         note = text.strip().rstrip(".!?")[-len(m["note"]):]  # as you wrote it: normalize() lowercases
@@ -188,6 +197,21 @@ def _act(kind: str, found: list[Task], runner: Runner, note: str | Task) -> str:
         return {"pause": "That's already paused.", "resume": "That isn't paused."}.get(kind, "That isn't running.")
     word = {"cancel": "Cancelled", "pause": "Paused", "resume": "Carrying on with"}[kind]
     return f"{word} {'; '.join(_label(t) for t in done)}."
+
+
+def _undo_step(ref: str, live: list[Task]) -> tuple[str, str | None]:
+    found = _find("ask", ref, live, [t for t in live if buddy.last_change(t.did)])
+    if not isinstance(found, list):
+        return found
+    action = buddy.last_change(found[0].did)
+    return (f"undo {action}", None) if action else ("undo", f"There's nothing to undo in {_label(found[0])}.")
+
+
+def undone(action_id: str, what: str, runner: Runner) -> None:
+    """You undid something a running task did: the AI must know, or it builds on it or does it again."""
+    for t in runner.active():
+        if action_id in t.did:
+            runner.redirect(t.id, f"I undid this: {what}. Don't do it again", "drop")
 
 
 def _kind(note: str) -> str:
