@@ -1305,4 +1305,4 @@ from . import coding, connectors  # noqa: E402, F401  (last: they use the names 
 
 TOOLS.update(connectors.tools())
 
-from . import automations, focus, plans, watching, web  # noqa: E402, F401  (each adds its own tool)
+from . import automations, focus, plans, tidy, watching, web  # noqa: E402, F401  (each adds its own tool)

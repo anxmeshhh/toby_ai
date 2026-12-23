@@ -46,6 +46,7 @@ CASES: list[tuple[str, dict, str]] = [
     ("tell Claude to run the tests", {"tell_claude": {"message": "test"}}, ""),
     ("reply saying I'll come at 6", {"reply_here": {"text": "6"}}, ""),
     ("what's the latest stable version of Python? look it up", {"web_answer": {"question": "python"}}, "9.9"),
+    ("clean up my downloads folder", {"tidy_folder": {}}, ""),
     ("what's 15% of 240?", {}, "36"),
     ("who made you and what can you do, in one sentence?", {}, ""),
 ]
