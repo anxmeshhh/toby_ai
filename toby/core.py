@@ -58,6 +58,9 @@ def greeting(cfg: dict) -> str:
 REPEAT = re.compile(r"(do )?(that|it) again|again|repeat( that| it)?|one more time|same again")
 
 
+MEMORY_IN_CHAT = re.compile(r"^remember that\b|\b(?:know|remember) about me$")
+
+
 def normalize(text: str) -> str:
     """Lowercase, no end punctuation, no "hey toby," / "please" in front."""
     t = text.lower().strip().rstrip(".!?")
@@ -148,7 +151,8 @@ class Assistant:
         rewound = rewind.handle(t, self.cfg)  # first: "forget rewind" isn't about a remembered fact
         if rewound:
             return rewound
-        recall = self.memory_intent(text)
+        # in a chat, "remember when we…" and "forget about work" are just talk
+        recall = self.memory_intent(text) if not chat.talking() or MEMORY_IN_CHAT.search(t) else None
         if recall:
             return recall
         wanted = wrap.understand(t)
@@ -239,7 +243,9 @@ class Assistant:
         t = re.sub(r"^(hey |ok )?toby[, ]*", "", text.strip(), flags=re.I).rstrip("!?")
         m = re.fullmatch(r"(?:please )?remember (?:that )?(?!to )(.+)", t, re.I)
         if m:
-            blocked = self._blocked("memory", {"action": "remember"})
+            # you asked for exactly this, so only your own Ask setting makes it ask again
+            blocked = self._blocked("memory", {"action": "remember", "fact": m.group(1)},
+                                    approved=tools.permission("memory", self.cfg) == "auto")
             if blocked:
                 return self._said(blocked)
             told = m.group(1)

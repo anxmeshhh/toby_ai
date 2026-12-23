@@ -342,3 +342,23 @@ def test_answer_by_typing_or_saying_it(mentioned, said, kept, never):
 def test_yes_is_just_a_word_when_toby_did_not_ask(desk):
     chat.start("let's chat")
     assert orchestrator.route("yes", Runner(None, None)) == ("new", None) and memory.facts() == []
+
+
+def test_the_ai_cannot_save_a_fact_by_itself(assistant, events):
+    events.allow = False
+    assert "declined" in assistant.run_tool("memory", {"action": "remember", "fact": "Sam likes tea"})
+    assert memory.facts() == [] and "remembering: Sam likes tea" in events.log[0][1]
+    assistant.run_tool("memory", {"action": "list"})
+    assert events.kinds().count("confirm") == 1
+    assert "Got it" in assistant.handle("remember that I like tea")[0] and events.kinds().count("confirm") == 1
+
+
+def test_remember_when_and_forget_about_are_talk_in_a_chat(desk, assistant, ai):
+    memory.remember("work starts at nine")
+    ai.says("Hi.")
+    assistant.handle("let's chat")
+    for said in ("remember when we painted the kitchen", "I want to forget about work", "forget work"):
+        ai.says("I bet.")
+        assert assistant.handle(said)[0] == "I bet."
+    assert len(memory.facts()) == 1
+    assert "Got it" in assistant.handle("remember that my cat is called Tom")[0]

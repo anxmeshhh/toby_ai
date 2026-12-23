@@ -1222,10 +1222,11 @@ def set_timer(minutes: float, label: str = "timer") -> str:
 
 
 @tool("Remember a lasting fact about the user (preferences, paths, names), forget one, or list them. "
-      "Use when the user says remember/forget, or states something they'd want you to know next time.",
+      "Use only when the user asks you to remember, forget or list.",
       {"action": _str("What to do", enum=["remember", "forget", "list"]),
        "fact": _str("The fact, e.g. 'project folder is D:\\work'; for forget, a word it contains")}, ["action"],
-      describe=lambda a: {"remember": "remembering that", "forget": "forgetting that"}.get(a.get("action"),
+      confirm=lambda a: "write" if a.get("action") == "remember" else "read",  # never quietly: the user sees the words
+      describe=lambda a: {"remember": f"remembering: {a.get('fact', '')}", "forget": "forgetting that"}.get(a.get("action"),
                                                                                          "checking my memory"), risk="read")
 def memory(action: str, fact: str = "") -> str:
     from . import memory as mem
