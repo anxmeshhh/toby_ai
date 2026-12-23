@@ -1,7 +1,8 @@
-"""Read what a window shows and find its message box, through Windows UI Automation (what screen readers use).
+"""Read what a window shows, find its message box and press its buttons, through Windows UI Automation
+(what screen readers use).
 
-Text only: no screenshot. It runs when you ask about a window, never in the background,
-and password boxes are skipped.
+No screenshot, and no mouse: a button is asked to press itself. It runs when you ask about a window,
+never in the background, and password boxes are skipped.
 """
 
 from __future__ import annotations
@@ -82,6 +83,32 @@ def read(hwnd: int) -> str:
         return ""
 
 
+# ---- pages that are for you, not for Toby ----------------------------------------------
+
+# shortcut: English pages only; a login in any language is found by its password box
+CAPTCHA = re.compile(r"i(?:'|’)?m not a robot|\bcaptcha\b|(?:verify|confirm|check\w*|make sure)\b.{0,30}\b(?:you(?:'|’)?re|you are|if you are)"
+                     r" (?:a |not a )?(?:human|robot|bot)", re.I)
+CODE = re.compile(r"\benter\b.{0,40}\bcode\b|\bcode\b.{0,30}\b(?:we sent|sent to)\b|\b(?:two|2)[- ](?:factor|step) (?:auth|verif)|"
+                  r"open your authenticator|approve (?:the )?sign[- ]?in", re.I)
+SHORT_PAGE = 1500  # characters; a longer page is a mail or a chat that only talks about codes
+
+
+def needs_you(hwnd: int) -> str:
+    """Why this window waits for something only you should do, or ""."""
+    try:
+        names, auto = _automation()
+        if _find(names, auto, hwnd, names.UIA_IsPasswordPropertyId, True):
+            return "it asks for your password"
+        text = _read(names, auto, hwnd)
+    except Exception:
+        log.info("couldn't look for a login in window %s", hwnd, exc_info=True)
+        return ""
+    if len(text) > SHORT_PAGE:
+        return ""
+    return "it wants to know that you're human" if CAPTCHA.search(text) else \
+        "it asks for a code that only you have" if CODE.search(text) else ""
+
+
 # ---- message boxes ------------------------------------------------------------------
 
 # What WhatsApp, Teams, Gmail and Outlook call the box you write in ("Type a message to Mom").
@@ -112,8 +139,207 @@ def message_boxes(hwnd: int) -> list[Box]:
         return []
 
 
-def focus(box: Box) -> bool:
-    """Put the cursor in a box. True only when it's really there."""
+# ---- buttons, menus, tabs, tick boxes ------------------------------------------------
+
+KINDS = ("Button", "SplitButton", "MenuItem", "Hyperlink", "TabItem", "CheckBox", "RadioButton", "ListItem", "TreeItem",
+         "ComboBox")
+MOST_NAMES = 40
+
+
+class Control(NamedTuple):
+    name: str
+    kind: str  # one of KINDS
+    rect: tuple[int, int, int, int]  # left, top, right, bottom on the screen
+    element: Any  # only usable on the thread that found it
+    id: tuple = ()  # to find it again on another thread
+
+
+def same_name(name: str) -> str:
+    """"Save &As…" and "save as" are the same button."""
+    return " ".join(re.sub(r"\t.*|&|\.{3}|…", "", name).lower().split())
+
+
+def controls(hwnds: list[int], name: str = "") -> list[Control]:
+    """What can be pressed in these windows: everything with `name` in its name, or the first MOST_NAMES."""
+    names, auto = _automation()
+    kinds = {getattr(names, f"UIA_{kind}ControlTypeId"): kind for kind in KINDS}
+    wanted = auto.CreatePropertyCondition(names.UIA_IsOffscreenPropertyId, False)
+    if name:
+        ignore_case_and_part = names.PropertyConditionFlags_IgnoreCase | names.PropertyConditionFlags_MatchSubstring
+        wanted = auto.CreateAndCondition(wanted, auto.CreatePropertyConditionEx(
+            names.UIA_NamePropertyId, name, ignore_case_and_part))
+    found: list[Control] = []
+    for hwnd in hwnds:
+        try:
+            elements = auto.ElementFromHandle(hwnd).FindAll(names.TreeScope_Subtree, wanted)
+            for i in range(min(elements.Length, 1000)):
+                element = elements.GetElement(i)
+                kind, called = kinds.get(element.CurrentControlType), " ".join((element.CurrentName or "").split())
+                if kind and called and element.CurrentIsEnabled:
+                    r = element.CurrentBoundingRectangle
+                    found.append(Control(called, kind, (r.left, r.top, r.right, r.bottom), element,
+                                         tuple(element.GetRuntimeId() or ())))
+                    if not name and len(found) >= MOST_NAMES:
+                        return found
+        except Exception:  # that window just closed, or it doesn't answer
+            log.info("couldn't list the buttons of window %s", hwnd, exc_info=True)
+    return found
+
+
+def matching(name: str, found: list[Control]) -> list[Control]:
+    """The controls called `name`, else those with it in their name. A link inside a list row of the same name counts
+    once: pressing either does the same."""
+    exact = [c for c in found if same_name(c.name) == same_name(name)]
+    left: list[Control] = []
+    for c in exact or found:
+        inside = any(o.rect[0] <= c.rect[0] and o.rect[1] <= c.rect[1] and o.rect[2] >= c.rect[2] and o.rect[3] >= c.rect[3]
+                     and same_name(o.name) == same_name(c.name) for o in left)
+        if not inside:
+            left.append(c)
+    return left
+
+
+def _way(names, control: Control, kind: str):
+    """What the app lets you do with it ("Toggle", "Invoke"...), or None."""
+    pattern = control.element.GetCurrentPattern(getattr(names, f"UIA_{kind}PatternId"))
+    return pattern.QueryInterface(getattr(names, f"IUIAutomation{kind}Pattern")) if pattern else None
+
+
+def state(control: Control, did: str, hwnds: list[int]) -> tuple[Control, int] | None:
+    """For undo, right before or after a press(): the tick box or menu and how it is now, or the tab that's chosen
+    now. did: what press() says it does. None when there's no way to tell."""
+    try:
+        names, _ = _automation()
+        if did == "switched":
+            return control, _way(names, control, "Toggle").CurrentToggleState
+        if did == "opened":
+            return control, _way(names, control, "ExpandCollapse").CurrentExpandCollapseState
+        if did == "chose" and control.kind in ("TabItem", "RadioButton"):
+            row = [c for c in controls(hwnds) if c.kind == control.kind]
+            chosen = [c for c in row if (way := _way(names, c, "SelectionItem")) and way.CurrentIsSelected]
+            return (chosen[0], 1) if len(chosen) == 1 and any(c.id == control.id for c in row) else None
+    except Exception:
+        log.info("couldn't see how %r is set", control.name, exc_info=True)
+    return None
+
+
+def press_back(hwnds: list[int], did: str, before: tuple[Control, int], after: tuple[Control, int]) -> str:
+    """Undo a press(), only if everything is still as it was right after it. "" when that worked, else why not."""
+    try:
+        names, _ = _automation()
+        found = {c.id: c for wanted in (before[0], after[0]) for c in controls(hwnds, same_name(wanted.name))}
+        old, new = found.get(before[0].id), found.get(after[0].id)
+        if not old or not new:
+            return "it isn't on screen any more"
+        now = state(new, did, hwnds)
+        if not now or (now[0].id, now[1]) != (after[0].id, after[1]):
+            return "it was changed again since, so I left it alone"
+        if did == "chose":
+            _way(names, old, "SelectionItem").Select()
+        elif did == "opened":
+            _way(names, old, "ExpandCollapse").Collapse()
+        else:
+            for _ in range(2):  # a tick box can have three states
+                _way(names, old, "Toggle").Toggle()
+                if state(old, did, hwnds)[1] == before[1]:
+                    break
+        now = state(old, did, hwnds)
+        return "" if now and (now[0].id, now[1]) == (before[0].id, before[1]) else "the app didn't change it back; look at it"
+    except Exception:
+        log.warning("couldn't press it back", exc_info=True)
+        return "the app didn't answer; look at it"
+
+
+def kind_of_press(control: Control) -> str:
+    """What press() is going to say, without pressing."""
+    return _press(control, really=False)
+
+
+def press(control: Control) -> str:
+    """Ask the app to press it: "opened" a menu, "switched" a tick box, "chose" a tab or option, or "pressed".
+    "" when the app has no such way: then nothing happened. Any error comes after the app was asked."""
+    return _press(control, really=True)
+
+
+def _press(control: Control, really: bool) -> str:
+    names, _ = _automation()
+    menu = _way(names, control, "ExpandCollapse") if control.kind in ("MenuItem", "ComboBox", "TreeItem") else None
+    if menu and menu.CurrentExpandCollapseState != names.ExpandCollapseState_LeafNode:
+        if really:
+            menu.Expand()
+        return "opened"
+    for kind, act, did in (("Invoke", "Invoke", "pressed"), ("Toggle", "Toggle", "switched"),
+                           ("SelectionItem", "Select", "chose"), ("ExpandCollapse", "Expand", "opened"),
+                           ("LegacyIAccessible", "DoDefaultAction", "pressed")):
+        found = _way(names, control, kind)
+        if found and (kind != "LegacyIAccessible" or found.CurrentDefaultAction):
+            if really:
+                getattr(found, act)()
+            return did
+    return ""
+
+
+# ---- where the cursor is ---------------------------------------------------------------
+
+class Field(NamedTuple):
+    """Where the cursor is."""
+    name: str
+    text: str | None  # what's in it; None when the app doesn't share that
+    password: bool
+    locked: bool  # it can't be typed in, like a web page itself: there, letters are shortcuts
+    id: tuple = ()  # to find it again with put_text(); () when the app wouldn't let its text be replaced
+
+
+def _field(names, element) -> Field:
+    name = (element.CurrentName or "").strip()
+    if element.CurrentIsPassword:
+        return Field(name, None, True, False)
+    value = element.GetCurrentPattern(names.UIA_ValuePatternId)
+    if value:
+        value = value.QueryInterface(names.IUIAutomationValuePattern)
+        locked = bool(value.CurrentIsReadOnly)
+        # a plain box only: replacing the text of a whole document would lose its layout
+        plain = not locked and element.CurrentControlType == names.UIA_EditControlTypeId
+        return Field(name, value.CurrentValue or "", False, locked, tuple(element.GetRuntimeId()) if plain else ())
+    pattern = element.GetCurrentPattern(names.UIA_TextPatternId)
+    text = pattern.QueryInterface(names.IUIAutomationTextPattern).DocumentRange.GetText(MAX_CHARS) if pattern else None
+    return Field(name, text, False, False)
+
+
+def cursor() -> Field | None:
+    """The box that gets what's typed right now, or None if the app doesn't say."""
+    try:
+        names, auto = _automation()
+        field = _field(names, auto.GetFocusedElement())
+        if field.locked:  # a browser that only just started sharing may name the page instead of the box in it
+            time.sleep(0.6)
+            field = _field(names, auto.GetFocusedElement())
+        return field
+    except Exception:
+        log.info("couldn't see where the cursor is", exc_info=True)
+        return None
+
+
+def put_text(hwnd: int, box_id: tuple, expected: str, text: str) -> str:
+    """Replace the text of a box from cursor(), only if it's still `expected`. "" when that worked, else why not."""
+    try:
+        names, auto = _automation()
+        for element in _find(names, auto, hwnd, names.UIA_ControlTypePropertyId, names.UIA_EditControlTypeId):
+            if tuple(element.GetRuntimeId()) == box_id:
+                value = element.GetCurrentPattern(names.UIA_ValuePatternId).QueryInterface(names.IUIAutomationValuePattern)
+                if value.CurrentValue != expected:
+                    return "the text there has changed since, so I left it alone"
+                value.SetValue(text)
+                time.sleep(0.1)
+                return "" if (value.CurrentValue or "") == text else "the app didn't take the old text back; look at that box"
+    except Exception:
+        log.warning("couldn't put text back in window %s", hwnd, exc_info=True)
+        return "the app didn't answer; look at that box"
+    return "that box isn't on screen any more"
+
+
+def focus(box: Box | Control) -> bool:
+    """Put the cursor in a box, or on a button. True only when it's really there."""
     try:
         box.element.SetFocus()
         for _ in range(10):

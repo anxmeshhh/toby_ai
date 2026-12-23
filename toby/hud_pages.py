@@ -372,6 +372,7 @@ WHY = {"automation": "This runs by itself from now on. You can pause or delete i
        "coding_agents": "Each agent can change files in its own copy and run commands. Read every brief.",
        "tell_claude": "Claude Code can change files and run commands. Read the whole message.",
        "reply_here": "A sent message can't be taken back. Check who it goes to and every word.",
+       "click_button": "I press this button and no other. What it does is up to the app, so check its name.",
        "type_into": "I type exactly this, only into that window. Enter usually sends it, and that can't be undone.",
        "desktop_doc": "This replaces all of its text. You can undo it while I'm awake, but check the name first.",
        "power": "This can't be undone from here, so I always ask first.",
@@ -777,7 +778,8 @@ def live_tasks(h, t) -> None:
         _agents(h, h.pbox["agents"])
     ov, B, now = h.ov, h.pbox, time.time()
     all_tasks = list(ov.runner.tasks) if ov else []
-    groups = [("QUEUED", [x for x in all_tasks if x.status in ("queued", "paused") and not x.holds_slot]),
+    groups = [("QUEUED", sorted((x for x in all_tasks if x.status in ("queued", "paused") and not x.holds_slot),
+                                key=tasks.place)),
               ("RUNNING", [x for x in all_tasks if x.status in ("running", "paused") and x.holds_slot]),
               ("NEEDS YOU", [x for x in all_tasks if x.status == "waiting"]),
               ("WATCHING", tasks.watches.active()),
@@ -800,6 +802,8 @@ def live_tasks(h, t) -> None:
     x1, y1, x2, y2 = B["board"]
     h._badge(B["board"], f"{len(groups[1][1])} RUNNING", H.ACCENT)
     kept = living.items()
+    if ov:
+        _steer_all(h, ov.runner, x1 + 18, y2 - 26)
     for (label, items), (c0, c1) in zip(groups, cols(x1 + 14, x2 - 14, (0.2,) * 5, 14)):
         h._text(c0 + 4, y1 + 54, H.spaced(label), 7, H.DIM, font=h.font)
         kept_here = kept if label == "WATCHING" else []
@@ -819,7 +823,8 @@ def live_tasks(h, t) -> None:
             sh = 16 * (len(rows) + bool(more)) + 6 if rows else 0
             badge = "" if task.active else "NOT CONFIRMED" if verify.unsure(task) else "CHECKED" * bool(verify.confirmed(task))
             again = task.status in ("done", "failed") and not task.work and task.text != chat.HIDDEN
-            ch = (86 if needs else 66) + ph + sh + 26 * bool(badge or again)
+            extra = _steer_height(task)  # only while it's going; the badge and RE-RUN come after
+            ch = (86 if needs else 66) + ph + sh + extra + 26 * bool(badge or again)
             if y + ch > y2 - 30:
                 h._text(c0 + 4, y + 4, f"{len(items) - n} more", 8, H.DIM)
                 break
@@ -839,18 +844,19 @@ def live_tasks(h, t) -> None:
                 h._text(c0 + 12, y + 58, h.fit("Needs your OK", 9, c1 - c0 - 140), 9, H.AMBER, font=h.mono)
                 button(h, c1 - 12, y + 64, "REVIEW", lambda: h.set_page("approvals"), primary=False, width=80)
             if plan:
-                plan_list(h, plan, c0 + 12, y + (88 if needs else 58), c1 - 12, y + ch - sh - 6, size=8)
+                plan_list(h, plan, c0 + 12, y + (88 if needs else 58), c1 - 12, y + ch - extra - sh - 6, size=8)
             step_list(h, task, c0 + 12, y + (88 if needs else 58) + ph, c1 - 12)
             if again:
                 _again(h, c1 - 12, y + ch - 22, f"t{task.id}", task.text)
             if badge:
                 chip(h, c0 + 12, y + ch - 18, badge, H.MINT if badge == "CHECKED" else H.AMBER)
+            _steer_rows(h, ov.runner, task, c0 + 12, y + ch - extra, c1 - 12)
             if task.status == "running":  # a light runs along the card's foot while it works
                 p = (now - task.created) * 0.6 % 1.4 - 0.2
                 a, b = c0 + (c1 - c0) * max(0, p), c0 + (c1 - c0) * min(1, p + 0.25)
                 if b > a:
                     h.c.create_line(a, y + ch - 1, b, y + ch - 1, fill=H.ACCENT, width=2, tags="live")
-            if task.status in ("running", "queued"):
+            if task.status in ("running", "queued", "paused"):
                 tag = f"x_task:{task.id}"
                 h._text(c1 - 14, y + 8, "×", 11, H.DIM, "ne", tag=("live", tag))
                 h._bind_once(tag, lambda key=f"task:{task.id}": h.close_card(key))
@@ -859,6 +865,53 @@ def live_tasks(h, t) -> None:
             if label == "DONE":
                 here = {x.text.lower() for x in all_tasks}
                 _past_cards(h, [e for e in history.past() if e["text"].lower() not in here], c0, y, c1, y2 - 30)
+
+
+def _steer_all(h, runner, x, y) -> None:
+    """PAUSE ALL / RESUME ALL under the board, for whichever tasks that fits."""
+    live = [t for t in runner.active() if not t.cancelled.is_set()]
+    for label, fits in (("PAUSE ALL", any(t.resume.is_set() for t in live)),
+                        ("RESUME ALL", any(not t.resume.is_set() for t in live))):
+        if fits:
+            x = _link(h, x, y, label, f"steer_{label}", lambda label=label: _all(runner, label)) + 24
+
+
+def _all(runner, label: str) -> None:
+    for t in runner.active():
+        (runner.pause if label == "PAUSE ALL" else runner.resume)(t.id)
+
+
+NOTE_MARK = {"add": "+", "change": "↺", "drop": "–"}
+
+
+def _notes(task) -> list[dict]:
+    return task.changes[-3:] if task.active else []
+
+
+def _steer_height(task) -> int:
+    return 16 * len(_notes(task)) + (22 if task.active and task.status != "waiting" else 0)
+
+
+def _steer_rows(h, runner, task, x, y, x2) -> None:
+    """The card's foot: what you changed (bright until the AI has read it), then pause, resume or do it first."""
+    for c in _notes(task):
+        h._text(x, y, NOTE_MARK[c["kind"]], 9, H.ACCENT, font=h.mono)
+        h._text(x + 14, y, h.fit(c["note"], 9, x2 - x - 14), 9, H.DIM if c["seen"] else H.TEXT)
+        y += 16
+    if not task.active or task.status == "waiting":
+        return
+    paused = not task.resume.is_set()
+    x = _link(h, x, y + 4, "RESUME" if paused else "PAUSE", f"steer_{paused}:{task.id}",
+              lambda: (runner.resume if paused else runner.pause)(task.id)) + 16
+    if not task.started and runner.line()[0] is not task:
+        _link(h, x, y + 4, "DO FIRST", f"steer_first:{task.id}", lambda: runner.first(task.id))
+
+
+def _link(h, x, y, label, tag, action) -> float:
+    """A small clickable word; returns where it ends."""
+    h._text(x, y, H.spaced(label), 7, H.ACCENT, font=h.font, tag=("live", tag))
+    h._bind_once(tag, action)
+    return x + h.measure(H.spaced(label), 7, h.font)
 
 
 def _again(h, x2, y, key, text) -> None:

@@ -29,6 +29,8 @@ def rows(name: str, args: dict) -> list[tuple[str, str]]:
     if name == "reply_here":
         unsure = f"{given.pop('chat', '')} (you said so; I can't see which chat is open)"
         given = {"to": given.pop("to", "") or unsure, **given}  # who comes first
+    if name == "click_button" and given.get("path"):
+        given["button"] = " › ".join(given.pop("path"))  # the names as the app shows them
     if name.startswith("gmail_"):
         from .connectors import gmail
 

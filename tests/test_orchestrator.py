@@ -6,9 +6,9 @@ import time
 from types import SimpleNamespace
 
 import pytest
-from test_overlay import ov, submit, texts, wait_until  # noqa: F401  (ov is a fixture)
+from test_overlay import hud_ov, ov, submit, texts, wait_until  # noqa: F401  (hud_ov and ov are fixtures)
 
-from toby import tasks, tools
+from toby import buddy, hud_pages, orchestrator, tasks, tools
 from toby.orchestrator import route
 
 
@@ -64,6 +64,22 @@ def test_stop_everything(runner, idle):
     assert route("cancel all tasks", idle) == ("cancel", "Nothing running right now.")
 
 
+@pytest.mark.parametrize("text, held", [
+    ("pause everything except the mail one", [2, 3]), ("hold all but task 2", [1, 3]),
+    ("pause all my tasks except for 1 and 3 please", [2])])
+def test_everything_except(runner, text, held):
+    assert route(text, runner)[0] == "pause"
+    assert [t.id for t in runner.tasks if not t.resume.is_set()] == held
+
+
+def test_everything_except_never_guesses(runner):
+    assert route("cancel everything except the banana one", runner)[0] == "ask"
+    assert route("stop everything except the music", runner) == ("new", None)
+    assert route("cancel all but task 9", runner)[1].startswith("Task 9 isn't running")
+    assert not any(t.cancelled.is_set() for t in runner.tasks)
+    assert route("pause all but 1, 2 and 3", runner)[1] == "There's nothing else to pause."
+
+
 def test_pause_and_resume(runner):
     assert route("pause task 3", runner)[1].startswith("Paused task 3")
     assert runner.get(3).status == "paused"
@@ -84,6 +100,53 @@ def test_redirect_keeps_the_note_as_written(runner, text, note):
     assert runner.get(1).inbox == [note]
 
 
+@pytest.mark.parametrize("note, kind", [
+    ("also CC Sam", "add"), ("CC Sam too", "add"), ("add a table", "add"), ("And also Kim.", "add"),
+    ("skip the PDF", "drop"), ("actually, don't send it", "drop"), ("leave out the prices", "drop"),
+    ("make it blue", "change"), ("skip the PDF, send a link instead", "change"), ("use the May one", "change"),
+    ("don't answer them, just summarise", "change"), ("actually send it to Kim", "change")])
+def test_a_change_adds_drops_or_corrects(runner, note, kind):
+    route(f"task 1: {note}", runner)
+    assert [(c["kind"], c["seen"]) for c in runner.get(1).changes] == [(kind, False)]
+
+
+ASIDES = [("Also CC Sam.", "add"), ("hey Toby, also cc sam", "add"), ("cc Kim too", "add"), ("also send it to Kim", "add"),
+          ("add a table as well", "add"), ("actually skip the PDF", "drop"), ("skip the PDF", "drop"),
+          ("oh wait, don't attach the photos", "drop"), ("Actually, make it shorter", "change"),
+          ("no wait, use the May report", "change"), ("send it to Kim instead", "change")]
+
+
+@pytest.mark.parametrize("text, kind", ASIDES)
+def test_a_change_without_naming_the_task(runner, text, kind):
+    runner.cancel(2)
+    runner.cancel(3)
+    assert route(text, runner)[0] == "redirect"
+    change, = runner.get(1).changes
+    assert change["kind"] == kind and change["note"] in text
+
+
+@pytest.mark.parametrize("text, kind", ASIDES)
+def test_with_several_tasks_it_asks_which(runner, idle, text, kind):
+    said, reply = route(text, runner)
+    assert said == "ask" and "task 1," in reply and "task 2," in reply and "task 1: " in reply
+    assert not any(t.changes for t in runner.tasks)
+    assert route(text, idle) == ("new", None)  # nothing is going: it's about what you said before
+
+
+@pytest.mark.parametrize("text", ["also open spotify", "also, what's the weather?", "actually, how are you", "skip this song",
+                                  "also remind me at 5", "play jazz instead", "do that too?", "add milk to my list"])
+def test_a_separate_request_stays_separate(runner, text):
+    runner.cancel(2)
+    runner.cancel(3)
+    assert route(text, runner) == ("new", None) and not runner.get(1).changes
+
+
+def test_a_rule_that_runs_is_not_changed(runner):
+    for t in runner.tasks:
+        t.work = lambda _: ("", True)
+    assert route("also cc sam", runner) == ("new", None)
+
+
 def test_a_command_as_the_note_is_the_command(runner):
     assert route("task 2: stop", runner)[0] == "cancel"
     assert runner.get(2).cancelled.is_set() and not runner.get(2).inbox
@@ -95,6 +158,38 @@ def test_priority(runner):
         assert route(text, runner)[0] == "priority"
         assert max(runner.tasks, key=lambda t: t.priority).id == task_id
     assert route("do task 1 first", runner)[1].startswith("Already on it")
+
+
+def test_first_wakes_a_paused_task(runner):
+    runner.submit("find my resume")
+    runner.pause(1)
+    runner.pause(4)
+    assert route("do task 4 first", runner)[1].startswith("I'll do this one next: task 4")
+    assert runner.get(4).status == "queued" and runner.line()[0].id == 4
+    assert route("task 1 is urgent", runner)[1].startswith("Carrying on with task 1")
+    assert runner.get(1).resume.is_set()
+
+
+@pytest.mark.parametrize("text, order", [
+    ("do task 5 before task 3", [5, 3, 4]), ("put the resume one ahead of the weather one", [4, 3, 5]),
+    ("move task 3 after task 4", [4, 3, 5]), ("do the weather one last", [4, 5, 3]), ("move 3 to the end", [4, 5, 3]),
+    ("do 5 after 3", [3, 5, 4])])
+def test_reorder_what_is_waiting(runner, text, order):
+    runner.submit("find my resume")
+    runner.submit("make a poster")
+    kind, reply = route(text, runner)
+    assert kind in ("before", "after", "last") and reply.startswith("Okay, task")
+    runner.submit("a later request")
+    assert [t.id for t in runner.line()] == [*order, 6]  # new requests still go to the back
+
+
+def test_reorder_says_so_when_it_cannot(runner):
+    assert "has already started" in route("do task 3 before task 1", runner)[1]
+    assert "has already started" in route("do task 2 last", runner)[1]
+    assert route("do task 3 before task 3", runner)[1] == "That's the same task."
+    assert route("do task 3 before task 9", runner)[1].startswith("Task 9 isn't running.")
+    assert route("do task 3 before the holiday one", runner)[0] == "ask"
+    assert [t.priority for t in runner.tasks] == [0, 0, 0]
 
 
 @pytest.mark.parametrize("text", ["cancel it", "stop", "cancel the banana one", "the holiday one: skip it",
@@ -121,11 +216,50 @@ def test_finished_or_unknown_numbers(runner, idle):
 
 @pytest.mark.parametrize("text", [
     "open spotify", "hello", "what's up", "pause the music", "resume the song", "stop the timer", "hold on",
-    "cancel my mail subscription", "continue the story", "do my homework first", "stop 5 alarms",
+    "cancel my mail subscription", "continue the story", "do my homework first", "do my homework last", "put the vase before the lamp", "stop 5 alarms",
     "summarise today's mail into a doc", "how's my battery", "remember that task lists help me", "system status"])
 def test_everything_else_is_a_new_task(runner, idle, text):
     assert route(text, runner) == ("new", None)
     assert route(text, idle) == ("new", None)
+
+
+# ---- "undo that step" -----------------------------------------------------------------
+
+
+@pytest.fixture
+def changed(runner, tmp_path, monkeypatch):
+    """Task 1 made two changes, task 2 none. Returns what was undone."""
+    monkeypatch.setattr(buddy, "ACTIONS_FILE", tmp_path / "actions.json")
+    monkeypatch.setattr(buddy, "_actions", None)
+    monkeypatch.setattr(buddy, "_undos", {})
+    back = []
+    tasks._local.task = runner.get(1)
+    buddy.record("creating 'Notes'", lambda: back.append("notes"))
+    buddy.record("creating 'Summary'", lambda: back.append("summary"))
+    tasks._local.task = None
+    buddy.record("setting a timer", lambda: back.append("timer"))  # later, but not the task's
+    return back
+
+
+@pytest.mark.parametrize("text", ["undo that step", "Oops, undo the last step of task 1", "task 1: undo that",
+                                  "undo the last step of the mail one"])
+def test_undo_that_step(runner, changed, text):
+    kind, reply = route(text, runner)
+    assert reply is None and buddy.undo(kind[5:]) == ("Undone: creating 'Summary'.", True)
+    orchestrator.undone(kind[5:], "creating 'Summary'", runner)
+    assert changed == ["summary"]
+    assert "creating 'Summary'" in runner.get(1).inbox[0] and runner.get(1).changes[0]["kind"] == "drop"
+    assert not runner.get(2).inbox  # only the task that did it hears about it
+    buddy.undo(route("undo that step", runner)[0][5:])
+    assert changed == ["summary", "notes"]  # then the one before
+    assert route("undo that step", runner)[0] == "ask"  # none left: which task do you mean?
+
+
+def test_undo_a_step_of_a_task_that_changed_nothing(runner, idle, changed):
+    assert route("undo the last step of task 2", runner) == (
+        "undo", "There's nothing to undo in task 2, Write a document about foxes.")
+    assert route("undo that step", idle) == ("undo", None)  # no task: the last change
+    assert route("undo that", runner) == ("undo", None) and changed == []
 
 
 # ---- through the bar ------------------------------------------------------------------
@@ -147,6 +281,58 @@ def busy(ov, monkeypatch):  # noqa: F811
     ov.calls = calls
     yield ov
     gate.set()
+
+
+def test_undo_tells_the_running_task(busy, changed):
+    busy.runner.get(1).did.append(buddy.last_change())
+    submit(busy, "undo that")
+    assert wait_until(busy, lambda: changed == ["timer"] and busy.runner.get(1).changes)
+    assert "setting a timer" in busy.runner.get(1).changes[0]["note"]
+    assert wait_until(busy, lambda: busy.spoken == ["Undone: setting a timer."])
+
+
+@pytest.mark.parametrize("size", [(1920, 1080), (1536, 864)])
+def test_steering_on_the_tasks_page(runner, hud_ov, monkeypatch, size):  # noqa: F811
+    monkeypatch.setattr(hud_ov, "runner", runner)
+    runner.submit("find my resume")
+    h, clicks = hud_ov.hud, {}
+    monkeypatch.setattr(h, "_bind_once", clicks.__setitem__)
+
+    def draw():
+        clicks.clear()
+        h.page, h.size = "tasks", (*size, False, "tasks")
+        h.c.delete("all")
+        h._static(*size)
+        hud_pages.live_tasks(h, 0)
+        return [h.c.itemcget(i, "text") for i in h.c.find_withtag("live") if h.c.type(i) == "text"]
+
+    before = draw()
+    assert "steer_RESUME ALL" not in clicks and "steer_first:3" not in clicks  # 3 is first already
+    clicks["steer_first:4"]()
+    assert [t.id for t in runner.line()] == [4, 3]
+    shown = draw()
+    assert shown.index("find my resume") < shown.index("check the weather")  # listed in the order they'll start
+    clicks["steer_False:1"]()
+    draw()
+    assert not runner.get(1).resume.is_set()
+    clicks["steer_True:1"]()
+    assert runner.get(1).resume.is_set()
+    clicks["steer_PAUSE ALL"]()
+    assert not any(t.resume.is_set() for t in runner.tasks)
+    draw()
+    assert "steer_PAUSE ALL" not in clicks
+    clicks["steer_RESUME ALL"]()
+    assert all(t.resume.is_set() for t in runner.tasks)
+    assert "also CC Sam" not in before
+    for note in ("too old to show", "also CC Sam", "skip the PDF", "use the May report " * 9):
+        route(f"task 1: {note}", runner)
+    shown = draw()
+    assert "also CC Sam" in shown and "skip the PDF" in shown and "too old to show" not in shown
+    assert [shown[shown.index(n) - 1] for n in ("also CC Sam", "skip the PDF")] == ["+", "–"]
+    x1, y1, x2, y2 = h.pbox["board"]
+    for tag in ("steer_PAUSE ALL", "steer_False:1"):
+        box = h.c.bbox(tag)
+        assert x1 < box[0] and box[2] < x2 and y1 < box[1] and box[3] <= y2, (tag, box)
 
 
 def test_steering_through_the_bar_makes_no_task_and_no_ai_call(busy):

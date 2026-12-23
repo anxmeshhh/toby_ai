@@ -39,7 +39,7 @@ from tkinter import font as tkfont
 
 import psutil
 
-from . import __version__, away, buddy, config, details, focus, shield, steps, tasks, tools, web
+from . import __version__, away, buddy, config, details, driving, focus, shield, steps, tasks, tools, web
 
 BG, GRID, PANEL, LINE = "#05080c", "#0c1820", "#0a1219", "#1d3a48"
 SURFACE = "#0f1e28"  # the running task, the input, highlighted rows
@@ -1061,6 +1061,13 @@ class Hud:
 
     def strip(self) -> tuple[str, list] | None:
         """What Toby offers right now without being asked: (text, [(button, action)])."""
+        drive = driving.shown()
+        if drive:
+            if drive.handed:
+                return f"You're driving: {drive.yours}", [("GO ON", driving.go_on), ("STOP", driving.stop)]
+            if drive.yours:
+                return f"You're driving: {drive.yours}", [("STOP", driving.stop)]
+            return f"Toby is driving: {drive.what} (Esc stops it)", [("STOP", driving.stop)]
         if shield.on(self.cfg):
             return "Shield on: you're sharing your screen", [("SHOW ANYWAY", shield.show_anyway)]
         nudge = buddy.current() if self.ov else None
@@ -1363,9 +1370,10 @@ class Hud:
     def _roster(self, box, all_tasks) -> None:
         x1, y1, x2, y2 = box
         active = [x for x in all_tasks if x.holds_slot]
-        order = active + [x for x in all_tasks if x.status in ("queued", "paused") and not x.holds_slot] + \
+        order = active + sorted((x for x in all_tasks if x.status in ("queued", "paused") and not x.holds_slot),
+                                 key=tasks.place) + \
             [x for x in reversed(all_tasks) if not x.active]
-        self._badge(box, f"{len(active)} / {tasks.MAX_PARALLEL} WORKING", ACCENT)
+        self._badge(box, f"{sum(x.working for x in active)} / {tasks.MAX_PARALLEL} WORKING", ACCENT)
         if not all_tasks:
             note = self._text(x1 + 16, y1 + 56, "No tasks yet. Ask me a few things at once and they line up "
                               "here: working, queued, then done.", 9, DIM)
@@ -1510,9 +1518,10 @@ class Hud:
         ov = self.ov
         all_tasks = list(ov.runner.tasks)
         lanes = [("EXECUTING", [x for x in all_tasks if x.holds_slot], ACCENT),
-                 ("IN QUEUE", [x for x in all_tasks if x.status in ("queued", "paused") and not x.holds_slot], DIM),
+                 ("IN QUEUE", sorted((x for x in all_tasks if x.status in ("queued", "paused") and not x.holds_slot),
+                                     key=tasks.place), DIM),
                  ("READY", [x for x in reversed(all_tasks) if not x.active], MINT)]
-        busy = len(lanes[0][1])
+        busy = sum(x.working for x in lanes[0][1])
         self._badge(box, f"{busy} / {tasks.MAX_PARALLEL} SLOTS BUSY" if busy else MOOD_WORD.get(self.mood, "READY"),
                     ACCENT)
         bottom = y2 - 88  # room for the latest line and the input

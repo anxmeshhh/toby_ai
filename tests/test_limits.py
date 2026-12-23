@@ -111,6 +111,26 @@ def test_a_limit_as_a_change_to_a_task(task, assistant):
     assert assistant.run_tool("open_app", {"name": "spotify"}).startswith(tasks.CHANGED) and task.max_tokens == 500
 
 
+def test_a_change_at_the_last_moment_counts_too(assistant, monkeypatch):
+    done = []
+
+    def work(text):
+        mine = tasks.current()
+        mine.tokens = 600
+        mine.allowed.add("desktop_doc")
+        runner.redirect(1, "use at most 500 tokens")  # while the answer is being written
+        return "Sent to Kim.", True
+
+    monkeypatch.setattr(assistant.brain, "ask", lambda text: limits.check(tasks.current()) or "it went on")
+    runner = tasks.Runner(work, done.append, again=assistant.go_on)
+    runner.submit("mail Kim")
+    end = time.time() + 5
+    while not done and time.time() < end:
+        time.sleep(0.01)
+    assert done[0].reply.startswith("Sent to Kim.") and "I gave up after 600 tokens" in done[0].reply
+    assert done[0].max_tokens == 500 and not done[0].allowed
+
+
 def test_the_card_shows_what_it_costs(hud_ov, clock):
     t = tasks.Task(3, "find a flight", status="running", started=clock[0], tokens=1234)
     hud_ov.runner.tasks.append(t)

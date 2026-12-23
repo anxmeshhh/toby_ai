@@ -338,8 +338,8 @@ def _save_actions() -> None:
 
 
 def record(action: str, undo=None, *, tool: str = "", changed: bool = True, allowed: str = "",
-           ok: bool = True) -> None:
-    """Log something Toby did. undo: a function that puts it back, or None if nothing can.
+           ok: bool = True) -> str:
+    """Log something Toby did, and return its id for undo(). undo: a function that puts it back, or None if nothing can.
     allowed: "you" (you said yes), "auto" (your Auto setting) or "" (harmless, or you asked for it directly).
     changed: False for things that only look something up or open it."""
     task = tasks.current()
@@ -351,9 +351,12 @@ def record(action: str, undo=None, *, tool: str = "", changed: bool = True, allo
         del _actions[:-KEEP_ACTIONS]
         _save_actions()
         if changed and ok:
+            if task:
+                task.did.append(entry["id"])
             _undos[entry["id"]] = (undo, entry["when"], action)
             while len(_undos) > KEEP_UNDOS:
                 del _undos[next(iter(_undos))]
+    return entry["id"]
 
 
 def undoable(action_id: str) -> bool:
@@ -367,6 +370,12 @@ def just_changed() -> tuple[str, str] | None:
             return None
         action_id, (back, when, what) = next(reversed(_undos.items()))
         return (action_id, what) if back and time.time() - when < OFFER_UNDO else None
+
+
+def last_change(among: list[str] | None = None) -> str:
+    """The id of the latest change that isn't undone yet, of these if given; "" if there is none."""
+    with _lock:
+        return next((i for i in reversed(_undos) if among is None or i in among), "")
 
 
 def undo(action_id: str = "") -> tuple[str, bool]:

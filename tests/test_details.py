@@ -5,6 +5,7 @@
 import json
 import threading
 import tkinter as tk
+from types import SimpleNamespace as NS
 
 import pytest
 from test_overlay import hud_ov, ov, wait_until  # noqa: F401  (fixtures)
@@ -43,6 +44,11 @@ def test_typing_and_replying_name_the_real_window_and_the_button():
     assert rows["To"].startswith("Sam (you said so") and rows["Already in the box"] == "half a" and rows["Button"] == "Send"
     assert dict(details.rows("reply_here", {**reply, "to": "Family"}))["To"] == "Family"
     assert "Button" not in dict(details.rows("reply_here", {**reply, "text": "a\nb", "send": False}))
+
+
+def test_a_button_in_a_menu_is_named_once():
+    args = {"button": "file > delete", "path": ["File", "delete"], "win": NS(title="Notes")}
+    assert details.rows("click_button", args) == [("Button", "File › delete"), ("Window", "Notes")]
 
 
 def test_commands_and_power():
