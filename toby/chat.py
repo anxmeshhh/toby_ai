@@ -162,6 +162,25 @@ BECAUSE = {"curious": "nothing special: it was a quiet moment, and I was curious
            "your day": "you asked me to remember it, and the day in it is today."}
 
 
+COMMON = set("about after again also always because before being could does doing down each ever every from good have having here "
+             "into just know like likes made make many more most much need only other over please really same should some such take "
+             "than that their them then there these they thing things this those time today very want well were what when where "
+             "which while will with would your yours called".split())
+
+
+def _telling(text: str) -> set[str]:
+    return {w[:6] for w in re.findall(r"\w{3,}", text.lower())} - {w[:6] for w in COMMON} - {"you", "and", "the", "are", "for", "was"}
+
+
+def _from_memory(known: list[str], said: str) -> str:
+    """Which of these memories the answer used, judged by the words they share.
+    shortcut: a memory used in completely other words is missed; ask the model to name them if that happens often."""
+    used = [k.removeprefix("- ") for k in known if _telling(k) & _telling(said)]
+    if used:
+        return f"of what I remember about you: {'; '.join(used[:3])}. You can fix or delete that on the MEMORY page."
+    return "of what you just said. I don't see any of my memories in that answer."
+
+
 def why(t: str) -> str | None:
     """"Why did you say that?" (normalized text). None: something else, or Toby doesn't know what you mean."""
     if not WHY.fullmatch(t.replace("’", "'")) or not _because:
@@ -301,6 +320,7 @@ def said_something_else() -> None:
 def reply(text: str, brain) -> str | None:
     """Toby's answer in the open chat. None: you asked for something, so it's a normal request.
     "" when the chat ended while Toby was thinking."""
+    global _because
     with _turn:
         talk = talking()
         if not talk:
@@ -309,7 +329,8 @@ def reply(text: str, brain) -> str | None:
         talk.last = time.time()
         lines = [*talk.lines, {"who": "user", "said": text}]
         brain.check_budget()
-        answer = _read(brain.aside(PROMPT, _about(lines, brain.cfg, talk.private), max_tokens=800).message.content or "")
+        about = _about(lines, brain.cfg, talk.private)
+        answer = _read(brain.aside(PROMPT, about, max_tokens=800).message.content or "")
         if _talk is not talk:
             return ""
         if answer.get("request") is True and talk.private:
@@ -318,6 +339,7 @@ def reply(text: str, brain) -> str | None:
             close()
             return None
         talk.lines, talk.last = [*lines, {"who": "toby", "said": answer["say"]}][-KEEP_LINES:], time.time()
+        _because = _from_memory(about.get("memories", []), answer["say"])
         fact = "" if talk.private else " ".join(str(answer.get("remember") or "").split())[:200]
         talk.offer, talk.words = "" if fact.lower() in talk.offered else fact, text
         return answer["say"]

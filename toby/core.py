@@ -83,7 +83,7 @@ class Assistant:
         mine = tasks.current()
         if chat.off_record() or mine and mine.secret:  # no jobs, no commands, nothing kept
             try:
-                return chat.reply(text, self.brain) or "", True
+                return chat.why(normalize(text)) or chat.reply(text, self.brain) or "", True
             except BrainError as exc:
                 return str(exc), False
         repeat = bool(REPEAT.fullmatch(normalize(text)))

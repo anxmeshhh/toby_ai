@@ -712,3 +712,24 @@ def test_every_reason_can_be_explained(desk, monkeypatch):
     chat._meeting = "Budget", NOON
     kinds = {kind for moment in ("back", "job") for _, kind, _ in chat.reasons(moment, 1e6)}
     assert kinds == set(chat.BECAUSE)
+
+
+def test_why_a_chat_answer(desk, assistant, ai):
+    memory.remember("your sister is called Ana")
+    memory.remember("you like tea")
+    ai.says("Is Ana coming along?")
+    assistant.handle("let's chat")
+    said = assistant.handle("why did you say that?")[0]
+    assert "your sister is called Ana" in said and "tea" not in said and len(ai.seen) == 1
+    ai.says("Sounds like fun.")
+    assistant.handle("we're going to the beach")
+    assert "don't see any of my memories" in assistant.handle("why did you say that?")[0]
+    assert chat.talking()
+
+
+def test_why_off_the_record_used_no_memory(desk, assistant, ai):
+    memory.remember("your sister is called Ana")
+    chat.record("just between us")
+    ai.says("Ana sounds nice.")
+    assistant.handle("I like Ana")
+    assert "don't see any of my memories" in assistant.handle("why did you say that")[0]
