@@ -1378,7 +1378,8 @@ class Overlay:
         row = self._row()
         icon = tk.Label(row, text=SPIN[0], fg=ACCENT, bg=BG, font=(FONT, 11, "bold"), width=2, anchor="w")
         icon.pack(side="left")
-        text = tk.Label(row, text=desc + "…", fg=DIM, bg=BG, font=(FONT, 11), anchor="w")
+        text = tk.Label(row, text=desc + "…", fg=DIM, bg=BG, font=(FONT, 11), anchor="w", justify="left",
+                        wraplength=self.wrap - self._s(22))  # why it failed must be readable in full
         text.pack(side="left")
         self.actions[aid] = {"icon": icon, "text": text, "desc": desc, "running": True}
         self._set_bug("working")
@@ -1390,8 +1391,9 @@ class Overlay:
         if not a:
             return
         a["running"] = False
-        a["icon"].configure(text="✓" if ok else "✗", fg=OK if ok else ERR)
+        a["icon"].configure(text="✓" if ok else "✖", fg=OK if ok else ERR)
         a["text"].configure(text=a["desc"] + (f"  ·  {note}" if note else ""), fg=FG if ok else DIM)
+        self._resize()
         self.turn_ok = self.turn_ok and ok
         if not any(x["running"] for x in self.actions.values()):
             self._set_bug("thinking" if self.thinking_since else "idle")

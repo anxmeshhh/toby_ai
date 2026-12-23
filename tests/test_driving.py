@@ -6,7 +6,7 @@ import time
 import pytest
 from test_buddy import hud_ov  # noqa: F401
 from test_hands import CHAT, NOTES, desk, toby  # noqa: F401  (the pretend desktop)
-from test_overlay import ov, wait_until  # noqa: F401
+from test_overlay import ov, pump, texts  # noqa: F401
 
 from toby import driving, overlay, tasks, tools, uia, winapi
 
@@ -220,3 +220,20 @@ def test_a_shortcut_alone_needs_no_box_but_can_be_stopped(toby, desk, monkeypatc
         with pytest.raises(tools.ToolError, match="you stopped me"):
             tools.type_text(win, "", ("ctrl", "k"))
     assert desk.got[CHAT] == "<ctrl+k>"
+
+
+def test_a_failed_check_shows_why(ov, monkeypatch):  # noqa: F811
+    monkeypatch.setattr(ov, "confirm", lambda question: True)
+    monkeypatch.setitem(tools.TOOLS["type_into"], "prepare", None)
+    monkeypatch.setitem(tools.TOOLS["type_into"], "describe", lambda a: "typing hi")
+    reason = "I typed it, but it doesn't look right in the box, so I stopped there. " * 3
+
+    def fails(window, text):
+        raise tools.ToolError(reason)
+
+    monkeypatch.setitem(tools.TOOLS["type_into"], "fn", fails)
+    ov.assistant.run_tool("type_into", {"window": "notepad", "text": "hi"})
+    pump(ov)
+    assert "✖" in texts(ov) and reason in texts(ov)
+    row = next(iter(ov.actions.values()))["text"]
+    assert row.winfo_reqwidth() <= ov.width  # wrapped, not cut off
