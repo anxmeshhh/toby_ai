@@ -5,8 +5,8 @@ The schemas are sent to the AI; when the AI decides it needs one, it answers wit
 "tool call" (name + arguments) instead of text, Toby runs the function, and sends the
 result back so the AI can say what happened.
 
-Kept to few tools with short descriptions on purpose: every schema is sent with every
-AI request, and Groq's free tier only allows ~8K tokens a minute.
+Descriptions are short on purpose: Groq's free tier only allows ~8K tokens a minute. Each
+request carries only the skills that fit it (see `relevant`).
 """
 
 from __future__ import annotations
@@ -149,6 +149,58 @@ def needs_ok(name: str, args: dict, cfg: dict) -> bool:
 def schemas(cfg: dict) -> list[dict]:
     """What the AI is offered: every skill that isn't turned off."""
     return [t["schema"] for name, t in list(TOOLS.items()) if permission(name, cfg) != "off"]
+
+
+CORE = ("open_app", "run_command", "plan")  # sent with every request
+MORE = "more_skills"  # how the AI asks for a skill that wasn't sent; the brain answers it
+REQUEST_TOKENS = 1300  # about what the skills in one request may cost
+_skill_vectors: tuple = ((), None)  # (skill texts, their embeddings)
+
+
+def relevant(cfg: dict, request: str, named: str = "") -> list[dict]:
+    """The skills to send with this request: the core, those quoted in `named` (what the AI
+    called or asked for), then the closest in meaning while they fit. MORE lists the rest."""
+    offered = {s["function"]["name"]: s for s in schemas(cfg)}
+    send = [n for n in offered if n in CORE or re.search(rf"""["']{n}["'\\]""", named)]
+    size = sum(_tokens(offered[n]) for n in send) + _tokens(_more(list(offered)))
+    for name in _closest(request, offered):
+        if name not in send and size + _tokens(offered[name]) <= REQUEST_TOKENS:
+            send.append(name)
+            size += _tokens(offered[name])
+    rest = [n for n in offered if n not in send]
+    return [offered[n] for n in send] + ([_more(rest)] if rest else [])
+
+
+def _tokens(schema: dict) -> float:
+    return len(json.dumps(schema)) / 4
+
+
+def _more(names: list[str]) -> dict:
+    return {"type": "function", "function": {
+        "name": MORE, "description": "Load skills you need but don't have here, then call them. "
+                                     "Do this before saying you can't do something.",
+        "parameters": {"type": "object", "required": ["names"], "properties": {
+            "names": {"type": "array", "items": {"type": "string", "enum": names}}}}}}
+
+
+def _closest(request: str, offered: dict[str, dict]) -> list[str]:
+    """Skill names, best match for the request first: by meaning, or by shared words without the model."""
+    global _skill_vectors
+    from . import semantic
+
+    texts = tuple(f"{n.replace('_', ' ')}: {s['function']['description']}" for n, s in offered.items())
+    try:
+        if not texts or not semantic.available():
+            raise semantic.SemanticUnavailable
+        known, vectors = _skill_vectors
+        if known != texts:
+            vectors = semantic.embed(list(texts))
+            _skill_vectors = (texts, vectors)
+        scores = vectors @ semantic.embed([request])[0]
+    except semantic.SemanticUnavailable:
+        words = set(re.findall(r"\w{3,}", request.lower()))
+        scores = [len(words & set(re.findall(r"\w{3,}", t.lower()))) for t in texts]
+    return [n for _, n in sorted(zip(scores, offered), key=lambda pair: -pair[0])]
 
 
 def check_args(name: str, args: dict) -> tuple[dict, list[str]]:
