@@ -6,7 +6,7 @@ from urllib.parse import parse_qs, urlsplit
 
 import pytest
 
-from toby import connectors, tools
+from toby import connectors, tools, verify
 from toby.connectors import calendar as cal
 from toby.connectors import google, oauth
 
@@ -127,3 +127,10 @@ def test_undo_deletes_the_event_it_added(http, assistant, monkeypatch):
         method, url, *a, **k))
     assistant.run_tool("calendar_add", {"title": "Dentist", "start": f"{DAY}T15:00"})
     assert buddy.undo()[1] and urls[-1] == ("DELETE", f"{cal.API}/ev1")
+
+
+@pytest.mark.parametrize("answer, there", [({"id": "e1", "status": "confirmed"}, True), ({"status": "cancelled"}, False)])
+def test_a_new_event_is_looked_up_again(http, answer, there):
+    http.pages = [{"id": "e1"}, answer]
+    cal.calendar_add("Dentist", f"{DAY}T15:00")
+    assert verify.run() == [there] and http.calls[-1][0] == "GET"
