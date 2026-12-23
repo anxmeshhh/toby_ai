@@ -90,14 +90,30 @@ def _free(target: Path, taken: set[str]) -> Path:
     return path
 
 
+def _taken(photo: Path) -> str | None:
+    """The month a photo was taken, from the camera's own note inside it. None if it has none."""
+    from PIL import Image
+
+    try:
+        with Image.open(photo) as p:
+            exif = p.getexif()
+        when = exif.get_ifd(0x8769).get(0x9003) or exif.get(0x0132)  # when it was taken, else saved
+        return time.strftime("%Y-%m", time.strptime(str(when)[:19], "%Y:%m:%d %H:%M:%S"))
+    except Exception:  # not a photo, a damaged one, or no date
+        return None
+
+
 def plan(folder: Path, by: str) -> list[tuple[Path, Path]]:
     """Every move, as (from, to)."""
     files = _loose_files(folder)
+    if by == "photo date":
+        files = [(p, s) for p, s in files if KIND_OF.get(p.suffix.lower()) == "Pictures"
+                 and not s.st_file_attributes & ONLINE_ONLY]
     if len(files) > MOST:
         raise ToolError(f"{len(files)} files are too many to move at once; I can do {MOST}")
     copies, taken, moves = _copies(files), set(), []
     for p, s in sorted(files):
-        place = REVIEW if p in copies else (time.strftime("%Y-%m", time.localtime(s.st_mtime)) if by == "month"
+        place = REVIEW if p in copies else _taken(p) if by == "photo date" else (time.strftime("%Y-%m", time.localtime(s.st_mtime)) if by == "month"
                                             else KIND_OF.get(p.suffix.lower()))
         if place:
             moves.append((p, _free(folder / place / p.name, taken)))
@@ -105,8 +121,10 @@ def plan(folder: Path, by: str) -> list[tuple[Path, Path]]:
 
 
 def _prepare(a: dict) -> dict:
-    folder = _folder(a.get("folder", ""))
+    folder = _folder(a.get("folder") or ("pictures" if a.get("by") == "photo date" else "downloads"))
     moves = plan(folder, a.get("by", "type"))
+    if not moves and a.get("by") == "photo date":
+        raise ToolError(f"I found no loose photos in {folder.name} that say when they were taken")
     if not moves:
         raise ToolError(f"{folder.name} is already tidy: there's nothing I'd move")
     return {**a, "folder": str(folder), "moves": moves}
@@ -123,7 +141,7 @@ def _line(a: dict) -> str:
         parts[8:] = [f"the rest to {len(parts) - 8} more folders"]
     if copies:
         parts.append(f"{copies} exact cop{'ies' if copies > 1 else 'y'} to “{REVIEW}”")
-    return f"tidying {name} by moving {len(a['moves'])} files into subfolders ({', '.join(parts)}); nothing is deleted"
+    return f"tidying {name} by moving {len(a['moves'])} file{'s' * (len(a['moves']) != 1)} into subfolders ({', '.join(parts)}); nothing is deleted"
 
 
 def _undo(done: list[tuple[Path, Path]], made: list[Path]) -> None:
@@ -142,8 +160,8 @@ def _undo(done: list[tuple[Path, Path]], made: list[Path]) -> None:
         raise ToolError(f"{stuck} of {len(done)} files were moved, renamed or in use since; the rest are back")
 
 
-@tools.tool("Tidy a folder: sort loose files into subfolders by type or month, and set exact duplicates aside.",
-            {"folder": tools._str("Default: downloads"), "by": {"type": "string", "enum": ["type", "month"]}},
+@tools.tool("Tidy a folder: sort loose files into subfolders by type, month or the date photos were taken; set exact duplicates aside.",
+            {"folder": tools._str("Default: downloads, or pictures for photo date"), "by": {"type": "string", "enum": ["type", "month", "photo date"]}},
             confirm=True, risk="write", prepare=_prepare, describe=_line)
 def tidy_folder(folder: str = "downloads", by: str = "type", moves: list | None = None) -> str:
     done, made, failed = [], [], 0
@@ -162,6 +180,6 @@ def tidy_folder(folder: str = "downloads", by: str = "type", moves: list | None 
             failed += 1
     if not done:
         raise ToolError("none of the files could be moved; they may be open in an app")
-    return (f"moved {len(done)} files" + (f"; {failed} could not be moved (open in an app?)" if failed else "")
+    return (f"moved {len(done)} file{'s' * (len(done) != 1)}" + (f"; {failed} could not be moved (open in an app?)" if failed else "")
             + (f". The exact copies are in '{REVIEW}'" if any(new.parent.name == REVIEW for _, new in done) else "")
             + ". 'Undo that' puts them back while Toby keeps running")

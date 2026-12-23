@@ -1,9 +1,12 @@
 """Jobs on whole files, only ever inside pytest's temporary folder, on pictures made here."""
 
+import os
+import time
+
 import pytest
 from PIL import Image
 
-from toby import buddy, filework, semantic, tools
+from toby import buddy, filework, semantic, tidy, tools
 
 
 @pytest.fixture
@@ -76,3 +79,17 @@ def test_a_damaged_picture_leaves_nothing_behind(docs):
     with pytest.raises(tools.ToolError, match="damaged"):
         filework.convert_file("bad.png", "jpg")
     assert [p.name for p in docs.iterdir()] == ["bad.png"]
+
+
+def test_photos_by_the_date_they_were_taken(docs, assistant):
+    exif = Image.Exif()
+    exif.get_ifd(0x8769)[0x9003] = "2024:07:19 10:00:00"
+    Image.new("RGB", (8, 8), "red").save(docs / "beach.jpg", exif=exif)
+    Image.new("RGB", (8, 8), "blue").save(docs / "screenshot.png")
+    (docs / "letter.txt").write_text("x")
+    old = time.time() - 2 * tidy.RECENT
+    for p in docs.iterdir():
+        os.utime(p, (old, old))
+    assert "moved 1 file" in assistant.run_tool("tidy_folder", {"folder": "documents", "by": "photo date"})
+    assert sorted(p.name for p in docs.iterdir()) == ["2024-07", "letter.txt", "screenshot.png"]
+    assert buddy.undo()[1] and (docs / "beach.jpg").exists()
