@@ -128,6 +128,25 @@ def test_pause_running_task_waits_at_its_next_step():
     assert wait(lambda: done) and t.status == "done" and steps == [0, 1, 2]
 
 
+def test_a_paused_task_gives_its_place_to_the_next(monkeypatch):
+    monkeypatch.setattr(tasks, "MAX_PARALLEL", 1)
+    gate, done = threading.Event(), []
+
+    def work(text):
+        gate.wait(3)
+        tasks.current().checkpoint()
+        return "ok", True
+
+    r = tasks.Runner(work, done.append)
+    a, b = r.submit("a"), r.submit("b")
+    r.pause(a.id)
+    assert b.status == "queued"  # a still works until its next step
+    gate.set()
+    assert wait(lambda: done == [b]) and a.status == "paused"  # nothing had to be resumed for b to run
+    r.resume(a.id)
+    assert wait(lambda: done == [b, a]) and a.status == "done"
+
+
 def test_cancel_ends_a_pause():
     gate, done = threading.Event(), []
     r = tasks.Runner(lambda text: (gate.wait(3), tasks.current().checkpoint(), ("ok", True))[2], done.append)
@@ -158,6 +177,55 @@ def test_redirect_skips_the_next_tool_and_tells_the_ai(assistant, pc):
         assert pc.launched
     finally:
         tasks._local.task = None
+
+
+def test_the_ai_gets_every_change_each_time(assistant, pc):
+    r = tasks.Runner(lambda text: ("ok", True), lambda t: None)
+    task = tasks.Task(1, "mail the report to Kim")
+    r.tasks.append(task)
+    tasks._local.task = task
+    try:
+        r.redirect(1, "also CC Sam", "add")
+        first = assistant.run_tool("open_app", {"name": "notepad"})
+        r.redirect(1, "skip the PDF", "drop")
+        second = assistant.run_tool("open_app", {"name": "notepad"})
+    finally:
+        tasks._local.task = None
+    assert first.startswith(tasks.CHANGED) and "do this too" in first and "PDF" not in first
+    assert '1. "also CC Sam" (an extra' in second and '2. "skip the PDF" (leave this out' in second
+    assert all(c["seen"] for c in task.changes) and not pc.launched
+
+
+def late_change(answers, note="also CC Sam"):
+    """A task that you change while it writes its answer. Returns it, and what the AI was asked after that."""
+    asked, done = [], []
+
+    def work(text):
+        r.redirect(1, note, "add")
+        return "Sent to Kim.", True
+
+    r = tasks.Runner(work, done.append, again=lambda text: (asked.append(text), answers.pop(0))[1])
+    r.submit("mail Kim")
+    assert wait(lambda: done)
+    return done[0], asked
+
+
+def test_a_change_during_the_last_answer_is_not_lost():
+    task, asked = late_change([("Sent to Kim, and Sam too.", True)])
+    assert (task.status, task.reply) == ("done", "Sent to Kim, and Sam too.")
+    assert len(asked) == 1 and "Sent to Kim." in asked[0] and "also CC Sam" in asked[0]
+    assert task.changes[0]["seen"]
+
+
+def test_a_late_change_that_fails_still_says_what_was_done():
+    task, _ = late_change([("I can't reach Groq.", False)])
+    assert task.status == "failed" and task.reply.startswith("Sent to Kim.") and "can't reach Groq" in task.reply
+
+
+def test_go_on_is_never_taken_for_a_command(assistant, monkeypatch):
+    monkeypatch.setattr(assistant.brain, "ask", lambda text: "asked the AI")
+    before = assistant.last_request
+    assert assistant.go_on("open notepad") == ("asked the AI", True) and assistant.last_request == before
 
 
 def test_network_errors_are_retried_but_never_for_steps_that_ask(assistant, monkeypatch):
