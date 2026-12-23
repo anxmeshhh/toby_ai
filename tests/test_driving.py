@@ -1,11 +1,12 @@
 """Who has the keyboard, and stopping it at once. No real key or window is touched."""
 
 import threading
+import time
 
 import pytest
 from test_hands import CHAT, NOTES, desk, toby  # noqa: F401  (the pretend desktop)
 
-from toby import driving, tasks, tools
+from toby import driving, overlay, tasks, tools, winapi
 
 
 @pytest.fixture
@@ -55,3 +56,30 @@ def test_stop_also_reaches_the_job_that_waits_for_its_turn():
         assert driving.stop()
     other.join(5)
     assert said == ["you stopped me; I did nothing"] and driving.now() is None
+
+
+def test_esc_in_any_app_stops_it_but_not_one_from_before(monkeypatch):
+    taps = [True, False, False, True]  # the first was before Toby started
+    monkeypatch.setattr(winapi, "escape_pressed", lambda: bool(taps) and taps.pop(0))
+    with driving.hands("typing") as drive:
+        assert drive.stopped.wait(5) and not taps
+        with pytest.raises(tools.ToolError, match="you stopped me; I typed nothing"):
+            driving.check("typed nothing")
+
+
+def test_the_esc_watcher_ends_with_the_job():
+    with driving.hands("typing"):
+        assert any(t.name == "toby-escape" for t in threading.enumerate())
+    end = time.time() + 5
+    while any(t.name == "toby-escape" for t in threading.enumerate()):
+        assert time.time() < end
+
+
+def test_the_hotkey_only_stops_it(monkeypatch):
+    did = []
+    bar = type("Bar", (), {"hush": lambda self: False, "cfg": {"voice_input": False}, "_post": lambda self, m: did.append(m)})()
+    with driving.hands("typing") as drive:
+        overlay.Overlay._hotkey_pressed(bar)
+        assert drive.stopped.is_set() and not did
+    overlay.Overlay._hotkey_pressed(bar)
+    assert did == ["toggle"]

@@ -125,6 +125,7 @@ def pc(monkeypatch):
     monkeypatch.setattr(winapi, "last_window", 0)
     monkeypatch.setattr(winapi, "front_window", lambda: None)  # nobody at the keyboard, nothing open
     monkeypatch.setattr(winapi, "idle_seconds", lambda: 999.0)
+    monkeypatch.setattr(winapi, "escape_pressed", lambda: False)
     monkeypatch.setattr(winapi, "window_names", lambda: [])
     buddy.start(None)
     chat.reset()

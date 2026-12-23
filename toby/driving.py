@@ -7,7 +7,8 @@ There is one keyboard, so jobs that type or click take turns. Every skill that d
         ...
 
 check() raises a ToolError as soon as you stopped Toby. stop() also cancels the task, so the AI doesn't
-try again another way, and it stops the jobs that were waiting for their turn.
+try again another way, and it stops the jobs that were waiting for their turn. While Toby has the
+keyboard, Esc in any app and Toby's hotkey both call it.
 """
 
 from __future__ import annotations
@@ -18,9 +19,11 @@ import threading
 import time
 from dataclasses import dataclass, field
 
-from . import tasks
+from . import tasks, winapi
 
 log = logging.getLogger("toby.driving")
+
+LOOK = 0.02  # seconds between looks at Esc
 
 lock = threading.RLock()  # the keyboard and the clipboard: one user at a time
 
@@ -31,6 +34,7 @@ class Drive:
     task: tasks.Task | None
     since: float = 0.0  # when it got its turn; 0 = still waiting for it
     stopped: threading.Event = field(default_factory=threading.Event)
+    over: threading.Event = field(default_factory=threading.Event)
 
 
 _drives: list[Drive] = []
@@ -55,10 +59,20 @@ def hands(what: str):
         with lock:
             check("did nothing")  # you may have stopped it while it waited
             drive.since = time.time()
+            winapi.escape_pressed()  # forget an Esc from before
+            threading.Thread(target=_watch_escape, args=(drive,), daemon=True, name="toby-escape").start()
             yield drive
     finally:
+        drive.over.set()
         _drives.remove(drive)
         _mine.drive = None
+
+
+def _watch_escape(drive: Drive) -> None:
+    while not drive.over.wait(LOOK):
+        if winapi.escape_pressed():
+            stop()
+            return
 
 
 def check(done: str) -> None:

@@ -277,6 +277,11 @@ def modifier_held() -> bool:
     return any(user32.GetAsyncKeyState(vk) & 0x8000 for vk in (0x10, 0x11, 0x12, 0x5B, 0x5C))
 
 
+def escape_pressed() -> bool:
+    """Whether Esc is down, or was tapped since the last look, in any app."""
+    return bool(user32.GetAsyncKeyState(0x1B) & 0x8001)
+
+
 def check_can_type(hwnd: int) -> None:
     """Raises PermissionError for a window running as admin. Windows drops keys sent to those
     without any error, but it does refuse a message, so try a harmless one of our own first."""

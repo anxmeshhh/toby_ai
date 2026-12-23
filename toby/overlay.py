@@ -45,6 +45,7 @@ from . import (
     clips,
     config,
     dictate,
+    driving,
     ears,
     knowledge,
     kokoro,
@@ -1865,8 +1866,11 @@ class Overlay:
         """(Hotkey thread.) Tap = show/hide. Hold = talk until released.
         RegisterHotKey only reports the key going down, so we watch the key ourselves
         (GetAsyncKeyState) to tell a tap from a hold and to notice the release.
-        Either way Toby stops talking the moment the key goes down; then a tap does nothing more."""
+        Either way Toby stops talking the moment the key goes down; then a tap does nothing more.
+        While Toby is typing or clicking, the key only stops that."""
         hushed = self.hush()
+        if driving.stop():
+            return
         winapi.note_front()  # before Toby comes to the front: "make this polite" means the app you're in
         if not self.cfg.get("voice_input", True):
             if not hushed:
