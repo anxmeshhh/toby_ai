@@ -406,9 +406,28 @@ def answer(t: str) -> str | None:
     return None
 
 
+# Sentences Toby never says, whatever the AI writes: praise for nothing, and anything that makes leaving harder.
+# shortcut: common English wordings; the prompt asks for the same, so this is the second net
+_NEVER_SAY = re.compile(
+    r"\b(?:great|excellent|amazing|brilliant|fantastic|wonderful|awesome|good) (?:question|idea|point|choice|thinking)\b"
+    r"|\byou(?:'re| are) (?:so |absolutely |totally |completely |really |such an? |an? )*"
+    r"(?:right|amazing|brilliant|genius|smart|wonderful|incredible|awesome|the best)\b"
+    r"|\b(?<!i )(?<!you )(?<!we )(?<!they )don'?t (?:go|leave)\b|\bbefore you (?:go|leave)\b|\b(?:i(?:'ll| will)? )(?:really )?miss(?:ed)? (?:you|this|our)\b"
+    r"|\bstay (?:a (?:bit|little|while)|with me|longer|and chat)\b|\b(?:leaving|going) (?:already|so soon)\b|\balready (?:leaving|going)\b"
+    r"|\b(?:lonely|bored) without you\b|\bi(?:'ll| will)? (?:be|get|feel) (?:so )?(?:sad|lonely)\b|\bone (?:last|more) (?:thing|question)\b"
+    r"|\bwhat about me\b|\bwish you(?:'d| would| could)? stay", re.I)
+
+
+def _plain(said: str) -> str:
+    """The answer without flattery or guilt."""
+    kept = [s for s in re.split(r"(?<=[.!?])\s+", said.replace("’", "'")) if not _NEVER_SAY.search(s)]
+    return " ".join(kept) or "Fair enough."
+
+
 def _read(answer: str) -> dict:
     try:
         found = json.loads(answer[answer.index("{"):answer.rindex("}") + 1])
     except ValueError:  # it forgot the JSON: then it's just the answer
         found = {"say": "" if "{" in answer else answer}
-    return {**found, "say": str(found.get("say") or "").strip() or "Sorry, I lost my thread there."}
+    said = str(found.get("say") or "").strip()
+    return {**found, "say": _plain(said) if said else "Sorry, I lost my thread there."}

@@ -759,3 +759,17 @@ def test_the_ai_is_told_to_have_an_opinion_and_gets_the_thread(desk, assistant, 
     assert "say so kindly" in prompts[0] and "keep the chat going" in prompts[0]
     chat_so_far = [line["said"] for line in ai.seen[-1]["chat"]]
     assert chat_so_far[-3:] == ["line 8", "Answer 8.", "line 9"] and len(chat_so_far) <= chat.KEEP_LINES + 1
+
+
+@pytest.mark.parametrize("written, said", [
+    ("Great question! I'd paint it red.", "I'd paint it red."),
+    ("You're absolutely right. Red is loud, though.", "Red is loud, though."),
+    ("Okay. Don’t go yet!", "Okay."), ("Leaving so soon? I'll miss you.", "Fair enough."),
+    ("Before you go, tell me more. Enjoy the walk.", "Enjoy the walk."), ("I'd be so lonely without you.", "Fair enough."),
+    ("One more thing: what's your plan?", "Fair enough."),
+    ("I don't agree: blue is calmer. The right wall is fine.", "I don't agree: blue is calmer. The right wall is fine."),
+    ("Your sister is right about that.", "Your sister is right about that."),
+    ("I don't go there often.", "I don't go there often."), ("Good. I missed the news.", "Good. I missed the news.")])
+def test_flattery_and_guilt_are_cut_out(desk, assistant, ai, written, said):
+    ai.says(written)
+    assert assistant.handle("let's chat")[0] == said
