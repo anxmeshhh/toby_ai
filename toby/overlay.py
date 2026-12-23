@@ -22,6 +22,7 @@ How it runs:
 from __future__ import annotations
 
 import ctypes
+import functools
 import gc
 import itertools
 import json
@@ -42,18 +43,23 @@ from . import (
     config,
     ears,
     knowledge,
+    kokoro,
     memory,
+    moonshine,
     orchestrator,
+    orpheus,
     rewind,
     semantic,
     shield,
     tasks,
     tools,
+    turn,
+    wake,
     winapi,
     wrap,
 )
 from .core import Assistant, greeting
-from .voice import Voice
+from .voice import QUIET_END, QUIET_START, Voice, gentle, late
 from .widgets import Chip, InputBox
 
 log = logging.getLogger("toby")
@@ -81,6 +87,7 @@ PAD = 18
 SPIN = "⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏"
 EXIT_WORDS = {"exit", "quit", "bye toby", "goodbye toby", "go to sleep", "stop toby", "shutdown toby"}
 RECALL_DOC_MIN = 0.7  # documents must be clearly related to pop up on their own
+WAKE_WAIT = 6  # seconds Toby waits for you to go on after "Hey Jarvis"
 COLLAPSE_AFTER = 40  # seconds of quiet before the bar goes back to its welcome state
 WINDOW_FILE = config.HOME / "window.json"
 READY_SUBTITLE = "What can I do for you?"
@@ -139,6 +146,13 @@ def on_a_monitor(x: int, y: int) -> bool:
     return bool(user32.MonitorFromPoint(_POINT(x, y), 0))  # 0 = MONITOR_DEFAULTTONULL
 
 
+def _moved(at: str, minutes: int) -> str:
+    """"18:00" moved by some minutes, never past midnight."""
+    hour, minute = map(int, at.split(":"))
+    now = max(30, min(23 * 60 + 30, hour * 60 + minute + minutes))
+    return f"{now // 60:02}:{now % 60:02}"
+
+
 class Overlay:
     # ================================================================ build ===========
 
@@ -146,6 +160,8 @@ class Overlay:
         self.cfg = cfg
         self.inbox: queue.Queue = queue.Queue()
         self.voice: Voice | None = None
+        self.hello_due = False  # the greeting waits for the voice to load
+        self.sample_due = False  # and so does "Hear it"
         self.muted = False
         self.busy = False
         self.visible = True
@@ -168,7 +184,8 @@ class Overlay:
         self.related: list[list[tuple[str, str, str]]] = []  # recall results per request, read by the HUD
         self.runner = tasks.Runner(lambda text: self.assistant.handle(text), lambda t: self._post("task_done", t))
         self.confirm_lock = threading.Lock()  # Allow/Deny prompts from different tasks take turns
-        self.talk_source = ""  # "hold" (hotkey held) or "click" (mic button)
+        self.talk_source = ""  # "hold" (hotkey held), "click" (mic button) or "wake" ("Hey Jarvis")
+        self.wake: wake.Listener | None = None
         self.hotkey_vk = 0x20
         self.hotkey_label = "ctrl+space"
         self.bug_state, self.bug_since, self.bug_token = "sleeping", time.time(), 0
@@ -257,6 +274,8 @@ class Overlay:
         self.footer = footer
         self.brain_status = self._status_item(footer, "●", FAINT, "Checking AI…")
         self.voice_status = self._status_item(footer, "●", FAINT, "Voice")
+        self.wake_status = self._status_item(footer, "●", ACCENT, "")
+        self.wake_status["text"].master.pack_forget()  # only there while the mic is open
         self._status_item(footer, ICON_SHIELD, FAINT, "Asks before risky actions", icon_font=self.icon_font)
         self.hint = tk.Label(footer, text=self.hotkey_label, fg=FAINT, bg=BG, font=(FONT, 9))
         self.hint.pack(side="right")
@@ -536,13 +555,13 @@ class Overlay:
             self._submit(command)
         self._focus()
 
-    def _say(self, text: str, color: str = FG, speak: bool = True) -> None:
+    def _say(self, text: str, color: str = FG, speak: bool = True, sorry: bool = False) -> None:
         """Type a reply out letter by letter and speak it."""
         self._feed_open()
         lbl = self._line("", color=color, size=12)
         self.typing = {"label": lbl, "text": text, "i": 0, "step": max(1, len(text) // 70)}
         if speak:
-            self.speak(text)
+            self.speak(text, sorry=sorry)
         self._type_step()
 
     def _type_step(self) -> None:
@@ -581,10 +600,13 @@ class Overlay:
         return "break"
 
     def _on_escape(self, _ev=None) -> str:
+        hushed = self.hush()
         if self.recorder.recording:
             self._cancel_talk()
         elif self.pending_confirm:
             self._answer_confirm(False)
+        elif hushed:
+            pass  # the first Esc only silences Toby
         elif self.settings_open:
             self._welcome()
         else:
@@ -689,22 +711,49 @@ class Overlay:
         r = row("Voice")
         button(r, "on" if cfg["voice"] else "off", self._toggle_voice, OK if cfg["voice"] else DIM)
         if cfg["voice"]:
+            if len(self._engines()) > 1:
+                button(r, cfg["voice_engine"], self._toggle_engine)
+            if choices := self._choices():
+                key, _, kind = choices
+                button(r, kind(cfg[key]), self._toggle_kind)
             button(r, "‹", lambda: self._cycle_voice(-1))
             value(r, self._voice_label())
             button(r, "›", lambda: self._cycle_voice(1))
+            if cfg["voice_engine"] == "groq":
+                value(r, "what I say is sent to Groq · about 100 sentences a day", FAINT)
             r = row("Speed")
             button(r, "–", lambda: self._change_rate(-1))
             value(r, f"{cfg['voice_rate']:+d}")
             button(r, "+", lambda: self._change_rate(1))
-            button(r, "Say hello", lambda: self.speak("Hello. This is how I sound."))
+            button(r, "Hear it", self._hear_it)
+            r = row("Quiet hours")
+            at = cfg["quiet_hours"]
+            button(r, "on" if at else "off", lambda: self._set_quiet("" if at else QUIET_START), OK if at else DIM)
+            if at:
+                button(r, "–", lambda: self._set_quiet(_moved(at, -30)))
+                value(r, at)
+                button(r, "+", lambda: self._set_quiet(_moved(at, 30)))
+            value(r, f"until {QUIET_END}: a quieter, slower voice", FAINT)
 
         r = row("Talk to Toby")
         on = self.cfg.get("voice_input", True)
         button(r, "on" if on else "off", self._toggle_voice_input, OK if on else DIM)
         if on:
             used = config.usage_today().get("audio_seconds", 0) / 60
-            value(r, f"hold {self.hotkey_label or 'the hotkey'} · {used:.0f} of "
-                     f"{self.cfg.get('daily_audio_minutes', 30)} min today", FAINT)
+            offline = cfg["stt_offline"]
+            button(r, "on this PC" if offline else "with Groq", self._toggle_offline_ears)
+            value(r, f"hold {self.hotkey_label or 'the hotkey'} · " + (
+                "English only, nothing is sent" if offline else
+                f"{used:.0f} of {self.cfg.get('daily_audio_minutes', 30)} min today"), FAINT)
+            r = row("Hands-free")
+            handsfree = cfg["wake_word"]
+            button(r, "on" if handsfree else "off", self._toggle_wake, OK if handsfree else DIM)
+            value(r, f"say “{wake.phrase()}” · " + ("the mic stays open, the sound stays on this PC until then"
+                                                    if handsfree else "keeps the mic open"), FAINT)
+            r = row("Mic button")
+            itself = cfg["end_of_turn"]
+            button(r, "sends by itself" if itself else "click to send", self._toggle_end_of_turn)
+            value(r, "when you've finished your sentence" if itself else "click the mic again when you're done", FAINT)
 
         r = row("Main screen")
         main = self.cfg.get("main_screen", "hud")
@@ -835,9 +884,36 @@ class Overlay:
                 self._voices = []
         return self._voices
 
+    def _hear_it(self) -> None:
+        """Say a line in the chosen voice, as soon as that voice is there."""
+        self.sample_due = self.voice is None
+        self.hush()
+        self.speak("Hi there. This is how I sound.")
+
+    def _engines(self) -> list[str]:
+        return [*(["natural"] if kokoro.available() else []), *(["groq"] if config.api_key(self.cfg) else []), "windows"]
+
+    def _choices(self) -> tuple | None:
+        """(setting, voices, function that says female or male) of the engine you chose; None for Windows."""
+        if kokoro.chosen(self.cfg):
+            return "natural_voice", kokoro.VOICES, kokoro.kind
+        return ("groq_voice", orpheus.VOICES, orpheus.kind) if self.cfg["voice_engine"] == "groq" else None
+
+    def _toggle_engine(self) -> None:
+        engines, now = self._engines(), self.cfg["voice_engine"]
+        self.cfg["voice_engine"] = engines[(engines.index(now) + 1) % len(engines) if now in engines else 0]
+        self._apply_voice()
+        self._save_settings()
+
+    def _toggle_kind(self) -> None:
+        key, voices, kind = self._choices()
+        self.cfg[key] = next(v for v in voices if kind(v) != kind(self.cfg[key]))
+        self._apply_voice()
+        self._save_settings()
+
     def _voice_label(self) -> str:
-        name = self.cfg["voice_name"] or (self.voice.label if self.voice else "") or "Windows default"
-        return name.replace("Microsoft ", "").replace(" Desktop", "")
+        now = self.voice.label.replace("Microsoft ", "").replace(" Desktop", "") if self.voice else ""
+        return kokoro.label(self.cfg) or now or "Windows default"
 
     def _apply_voice(self) -> None:
         old, self.voice = self.voice, None
@@ -853,6 +929,14 @@ class Overlay:
         self._save_settings()
 
     def _cycle_voice(self, step: int) -> None:
+        if choices := self._choices():
+            key, voices, kind = choices
+            now = self.cfg[key]
+            same = [v for v in voices if kind(v) == kind(now)]
+            self.cfg[key] = same[(same.index(now) + step if now in same else 0) % len(same)]
+            self._apply_voice()
+            self._save_settings()
+            return
         names = self._voice_names()
         if not names:
             return
@@ -902,9 +986,11 @@ class Overlay:
         self._save_settings()
 
     def _move_wrap(self, minutes: int) -> None:
-        hour, minute = map(int, self.cfg["day_wrap"].split(":"))
-        now = max(30, min(23 * 60 + 30, hour * 60 + minute + minutes))
-        self._set_wrap(f"{now // 60:02}:{now % 60:02}")
+        self._set_wrap(_moved(self.cfg["day_wrap"], minutes))
+
+    def _set_quiet(self, at: str) -> None:
+        self.cfg["quiet_hours"] = at
+        self._save_settings()
 
     def _toggle_write_actions(self) -> None:
         self.cfg["write_actions"] = "ask" if self.cfg.get("write_actions") == "auto" else "auto"
@@ -935,6 +1021,64 @@ class Overlay:
     def _toggle_voice_input(self) -> None:
         self.cfg["voice_input"] = not self.cfg.get("voice_input", True)
         self.input.set_hint(ICON_MIC if self.cfg["voice_input"] else ICON_ENTER)
+        self._apply_wake()
+        self._save_settings()
+
+    def _toggle_offline_ears(self) -> None:
+        self.cfg["stt_offline"] = not self.cfg["stt_offline"]
+        if self.cfg["stt_offline"] and not moonshine.ready():
+            threading.Thread(target=moonshine.fetch, daemon=True, name="toby-moonshine").start()
+        self._save_settings()
+
+    def _toggle_wake(self) -> None:
+        self.cfg["wake_word"] = not self.cfg["wake_word"]
+        self._apply_wake()
+        self._save_settings()
+
+    def _apply_wake(self) -> None:
+        """Open or close the hands-free mic, as the settings say."""
+        if self.wake:
+            self.wake.close()
+            self.wake = None
+        if self.cfg["wake_word"] and self.cfg.get("voice_input", True):
+            self._show_wake(WARN, f"Getting ready for “{wake.phrase()}”")
+            threading.Thread(target=self._start_wake, daemon=True, name="toby-wake-init").start()
+        else:
+            self.wake_status["text"].master.pack_forget()
+
+    def _show_wake(self, color: str, text: str) -> None:
+        self._set_status(self.wake_status, color, text)
+        self.wake_status["text"].master.pack(side="left", padx=(0, self._s(16)))
+
+    def _start_wake(self) -> None:
+        """Worker thread: the models (16 MB, once), then the mic."""
+        try:
+            if not wake.ready():
+                kokoro.download(files=wake.FILES)
+            if not turn.ready():
+                turn.fetch()
+            listener = wake.Listener(lambda: self._post("wake"),
+                                     deaf=lambda: self.recorder.recording or bool(self.voice and self.voice.talking()))
+        except Exception:
+            log.exception("couldn't listen for the wake phrase")
+            self._post("wake_failed")
+        else:
+            self._post("wake_ready", listener)
+
+    def _on_wake_ready(self, listener) -> None:
+        if self.wake or self.quitting or not (self.cfg["wake_word"] and self.cfg.get("voice_input", True)):
+            listener.close()  # you changed your mind meanwhile
+            return
+        self.wake = listener
+        self._show_wake(ACCENT, f"Listening for “{wake.phrase()}”")
+        self._resize()
+
+    def _on_wake_failed(self) -> None:
+        if self.cfg["wake_word"] and not self.wake:
+            self._show_wake(WARN, f"Can't listen for “{wake.phrase()}”")
+
+    def _toggle_end_of_turn(self) -> None:
+        self.cfg["end_of_turn"] = not self.cfg["end_of_turn"]
         self._save_settings()
 
     def _cycle_hotkey(self, step: int) -> None:
@@ -1227,7 +1371,7 @@ class Overlay:
         self.thinking_since = None
         self._status(READY_SUBTITLE if not still else f"Still working on {still} more…")
         self._set_bug("talking")
-        self._say(reply, color=FG if ok else WARN)
+        self._say(reply, color=FG if ok else WARN, sorry=not ok)
         talk_time = min(4.0, 0.6 + len(reply) / 45)
         if not ok:
             self.root.after(int(talk_time * 1000), lambda: self._set_bug("error", 1.6))
@@ -1339,16 +1483,28 @@ class Overlay:
 
     def _on_voice_ready(self, voice: Voice) -> None:
         # Settings may have changed while this voice was starting: keep only the newest.
-        if not self.cfg["voice"] or voice.wanted != (self.cfg["voice_name"], self.cfg["voice_rate"]):
+        if not self.cfg["voice"] or voice.wanted != self._wanted_voice():
             voice.close()
             return
         if self.voice:
             self.voice.close()
         self.voice = voice
         self._update_voice_status()
+        if self.hello_due and not self.activity:  # not once you've started on something
+            self.speak(greeting(self.cfg))
+        self.hello_due = False
+        if self.sample_due:
+            self._hear_it()
+
+    def _on_voice_kept(self) -> None:
+        self._update_voice_status()
 
     def _on_voice_failed(self) -> None:
         self._set_status(self.voice_status, WARN, "Voice unavailable")
+
+    def _on_voice_progress(self, percent: int) -> None:
+        if self.cfg["voice"]:
+            self._set_status(self.voice_status, OK, f"Getting my natural voice, {percent}%")
 
     def _update_voice_status(self) -> None:
         if not self.cfg["voice"]:
@@ -1356,7 +1512,8 @@ class Overlay:
         elif self.muted:
             self._set_status(self.voice_status, WARN, "Muted")
         elif self.voice:
-            self._set_status(self.voice_status, OK, "Voice on")
+            stand_in = self.cfg["voice_engine"] != "windows" and self.voice.label not in ("Kokoro", "Orpheus")
+            self._set_status(self.voice_status, OK, "Voice on (Windows voice for now)" if stand_in else "Voice on")
         else:
             self._set_status(self.voice_status, FAINT, "Voice starting…")
 
@@ -1416,20 +1573,58 @@ class Overlay:
         self._feed_clear()
         self._feed_open()
         try:
-            self.recorder.start()
+            self.recorder.start(*[self.wake] if source == "wake" else [])
         except ears.EarsError as exc:
             self._line(str(exc), WARN, icon="!", icon_color=WARN)
             self._set_bug("error", 1.6)
             self._schedule_collapse()
             return
         self.talk_source = source
+        hands_free = source == "wake"
+        by_itself = source == "click" and self.cfg["end_of_turn"]  # while you hold the key, letting go is the end
+        if by_itself and not turn.ready():
+            by_itself = False
+            threading.Thread(target=turn.fetch, daemon=True, name="toby-turn-model").start()
+        by_itself = by_itself or hands_free
+        if by_itself:
+            skip = len(self.recorder.so_far()) if hands_free else 0  # "Hey Jarvis" itself is not the sentence
+            threading.Thread(target=self._wait_for_end, args=(self.recorder.started, skip), daemon=True,
+                             name="toby-turn").start()
         self.activity += 1
         self._set_bug("listening")
-        self._status("Listening… release to send" if source == "hold" else "Listening… click the mic to send",
-                     ACCENT)
+        self._status("Listening… release to send" if source == "hold" else "Listening… I'll send it when you're done"
+                     if by_itself else "Listening… click the mic to send", ACCENT)
         self.input.set_placeholder("")
         self.input.set_hint(ICON_MIC, ERR)
         self._resize()
+
+    def _on_wake(self) -> None:
+        """You said "Hey Jarvis". Not while you share your screen: it may have been someone in the meeting."""
+        if self.wake and not shield.silent(self.cfg):
+            self._on_talk_start("wake")
+
+    def _wait_for_end(self, started: float, skip: int = 0) -> None:
+        """Worker thread: listens along until you've finished your sentence."""
+        try:
+            while self.recorder.recording and self.recorder.started == started:
+                sound = self.recorder.so_far()[skip:]
+                if turn.finished(sound):
+                    self._post("talk_finished", started)
+                    return
+                if skip and len(sound) > WAKE_WAIT * 2 * ears.RATE and turn.quiet(sound) is None:
+                    self._post("talk_nothing", started)
+                    return
+                time.sleep(0.2)
+        except Exception:
+            log.exception("couldn't tell when you finished")  # clicking the mic still ends it
+
+    def _on_talk_finished(self, started: float) -> None:
+        if self.recorder.started == started:  # not a newer recording
+            self._on_talk_stop()
+
+    def _on_talk_nothing(self, started: float) -> None:
+        if self.recorder.started == started:
+            self._cancel_talk()
 
     def _cancel_talk(self) -> None:
         self.recorder.stop()
@@ -1469,6 +1664,8 @@ class Overlay:
     def _on_heard(self, text: str) -> None:
         self.busy = bool(self.runner.active())
         self.thinking_since = None
+        if self.talk_source == "wake":
+            text = wake.without_phrase(text)
         if not text:
             self._status(READY_SUBTITLE)
             self._set_bug("idle")
@@ -1485,41 +1682,78 @@ class Overlay:
         self._status(READY_SUBTITLE)
         self._line(message, WARN, icon="!", icon_color=WARN)
         self._set_bug("error", 1.6)
-        self.speak(message)
+        self.speak(message, sorry=True)
         self._schedule_collapse()
 
     # ================================================================ voice ===========
 
-    def speak(self, text: str) -> None:
+    def speak(self, text: str, sorry: bool = False) -> None:
+        """`sorry`: something went wrong, so say it gently."""
+        if self.recorder.recording:  # never talk over you; the text is on screen
+            return
         if self.voice and not self.muted and not shield.silent(self.cfg):
-            self.voice.say(text)
+            quiet = late(self.cfg)
+            self.voice.say(gentle(text) if sorry else text, slower=sorry + 2 * quiet, volume=60 if quiet else 100)
+
+    def hush(self) -> bool:
+        """Stop talking at once (any thread). True if Toby was talking."""
+        voice = self.voice
+        talking = bool(voice and voice.talking())
+        if talking:
+            voice.stop()
+        return talking
+
+    def _wanted_voice(self) -> tuple:
+        return tuple(self.cfg[k] for k in ("voice_engine", "natural_voice", "groq_voice", "voice_name", "voice_rate"))
 
     def _start_voice(self) -> None:
         if not self.cfg["voice"]:
             return
-        wanted = (self.cfg["voice_name"], self.cfg["voice_rate"])  # read before the slow start-up
-        v = Voice(True, *wanted)
-        v.wanted = wanted
-        if v.ok:
-            self._post("voice_ready", v)
-        else:
-            log.warning("voice unavailable: %s", v.error)
+        wanted = engine, natural, expressive, name, rate = self._wanted_voice()  # read before the slow start-up
+
+        def start(*args, **options) -> bool:
+            v = Voice(True, *args, **options)
+            v.wanted = wanted
+            if v.ok:
+                self._post("voice_ready", v)
+            else:
+                log.warning("voice unavailable: %s", v.error)
+            return v.ok
+
+        if engine == "groq" and start(expressive, rate, engine=functools.partial(orpheus.Orpheus, cfg=dict(self.cfg))):
+            return
+        use_natural = engine == "natural" and kokoro.available()
+        if use_natural and kokoro.downloaded() and start(natural, rate, engine=kokoro.Natural):
+            return
+        if not start(name, rate):  # the Windows voice, also while the natural one is on its way
             self._post("voice_failed")
+        if use_natural and not kokoro.downloaded():
+            try:
+                kokoro.download(lambda percent: self._post("voice_progress", percent))
+            except OSError as exc:
+                log.warning("couldn't get the natural voice: %s", exc)
+                self._post("voice_kept")
+            else:
+                start(natural, rate, engine=kokoro.Natural)
 
     # ================================================================ hotkey ==========
 
     def _hotkey_pressed(self) -> None:
         """(Hotkey thread.) Tap = show/hide. Hold = talk until released.
         RegisterHotKey only reports the key going down, so we watch the key ourselves
-        (GetAsyncKeyState) to tell a tap from a hold and to notice the release."""
+        (GetAsyncKeyState) to tell a tap from a hold and to notice the release.
+        Either way Toby stops talking the moment the key goes down; then a tap does nothing more."""
+        hushed = self.hush()
         winapi.note_front()  # before Toby comes to the front: "make this polite" means the app you're in
         if not self.cfg.get("voice_input", True):
-            self._post("toggle")
+            if not hushed:
+                self._post("toggle")
             return
         vk = self.hotkey_vk
         held = ears.wait_for_release(lambda: bool(user32.GetAsyncKeyState(vk) & 0x8000),
                                      on_hold=lambda: self._post("talk_start", "hold"))
-        self._post("talk_stop" if held else "toggle")
+        if held or not hushed:
+            self._post("talk_stop" if held else "toggle")
 
     def _register_hotkey(self) -> None:
         """(Hotkey thread only.) Register the chosen hotkey; if another app already owns
@@ -1595,6 +1829,7 @@ class Overlay:
         def hello_now():
             self._set_bug("happy", 1.4)
             self._status(READY_SUBTITLE)
+            self.hello_due = self.voice is None
             self.speak(greeting(self.cfg))
 
         self.root.after(700, lambda: self._set_bug("idle"))
@@ -1609,6 +1844,8 @@ class Overlay:
             self.hud.close()
         if self.pending_confirm:
             self._answer_confirm(False)
+        if self.wake:
+            self.wake.close()
         if not self.visible:
             self.show()
         self._feed_clear()
@@ -1644,6 +1881,7 @@ class Overlay:
         threading.Thread(target=self._hotkey_thread, daemon=True, name="toby-hotkey").start()
         threading.Thread(target=self._check_brain, daemon=True, name="toby-brain-check").start()
         self._update_voice_status()
+        self._apply_wake()
         self.root.after(3500, self._rotate_example)
         # Python's cycle collector runs on whichever thread is allocating; if that's a
         # worker and it frees an old HUD's Tk objects, Tk aborts the process. So collect
