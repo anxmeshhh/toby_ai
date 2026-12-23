@@ -56,6 +56,7 @@ from . import (
     rewind,
     semantic,
     shield,
+    showme,
     tasks,
     tools,
     turn,
@@ -190,7 +191,8 @@ class Overlay:
         self.related: list[list[tuple[str, str, str]]] = []  # recall results per request, read by the HUD
         self.runner = tasks.Runner(lambda text: self.assistant.handle(text), lambda t: self._post("task_done", t))
         self.confirm_lock = threading.Lock()  # Allow/Deny prompts from different tasks take turns
-        self.driving: driving.Drive | None = None  # the job shown in the "Toby is driving" row
+        self.driving: driving.Drive | showme.Recording | None = None  # what the "Toby is driving" row shows now
+        self.shown_steps: showme.Recording | None = None  # what you're showing Toby, or just showed it
         self.driving_opened = False  # the bar came up only for that
         self.dictating = False  # you're talking to another app: Toby neither speaks nor listens for its name
         self.dictation_opened = False  # the bar came up only to show that Toby is listening
@@ -507,22 +509,29 @@ class Overlay:
         self.root.after(40, self._tick)
 
     def _show_driving(self) -> None:
-        """Who has your keyboard, with a STOP button. The bar comes up for it, without taking the keyboard."""
+        """Who has your keyboard, or that your clicks are noted, with a STOP button. The bar comes up for it,
+        without taking the keyboard."""
         at_work = driving.now()
         self.outline.show(at_work.aim if at_work else None)
-        drive = driving.shown()
+        job, rec = driving.shown(), showme.recording()
+        if self.shown_steps and not rec:
+            done, self.shown_steps = self.shown_steps, None
+            buddy.notify(showme.summary(done), "show_me", asked=True, urgent=True, quiet=True)
+        self.shown_steps = rec
+        drive = job or rec
+        step = (job.step or job.what) if job else showme.progress(rec) if rec else ""
         if drive is self.driving:
-            if drive and self.drive_step.cget("text") != (drive.step or drive.what):
-                self.drive_step.configure(text=drive.step or drive.what)
+            if drive and self.drive_step.cget("text") != step:
+                self.drive_step.configure(text=step)
             return
         self.driving = drive
         for child in self.drive_row.winfo_children():
             child.destroy()
         if drive:
-            Chip(self.drive_row, "STOP  esc", driving.stop, bg=BG, fill="#2a1818", hover="#3a1f1f", fg=ERR,
+            Chip(self.drive_row, "STOP  esc" if job else "STOP", driving.stop if job else showme.stop, bg=BG, fill="#2a1818", hover="#3a1f1f", fg=ERR,
                  font=(FONT, 10), height=self._s(28), padx=self._s(14)).pack(side="right")
-            tk.Label(self.drive_row, text="●  Toby is driving", fg=ACCENT, bg=BG, font=(FONT_SEMIBOLD, 10)).pack(side="left")
-            self.drive_step = tk.Label(self.drive_row, text=drive.step or drive.what, fg=DIM, bg=BG, font=(FONT, 10),
+            tk.Label(self.drive_row, text="●  Toby is driving" if job else "●  Recording steps", fg=ACCENT if job else ERR, bg=BG, font=(FONT_SEMIBOLD, 10)).pack(side="left")
+            self.drive_step = tk.Label(self.drive_row, text=step, fg=DIM, bg=BG, font=(FONT, 10),
                                        anchor="w")
             self.drive_step.pack(side="left", padx=(self._s(8), 0))
             self.drive_row.pack(fill="x", padx=self._s(PAD), pady=(self._s(12), 0), after=self.header)
@@ -535,6 +544,12 @@ class Overlay:
                 self.hide()
             self.driving_opened = False
         self._resize()
+
+    def show_me(self) -> None:
+        """The SHOW ME button: note your clicks from now on, and get out of their way."""
+        self.shown_steps = showme.start(self.cfg)
+        if self.hud_open() and not self.hud.mini:
+            self.hud.toggle_mini(focus=False)
 
     # ================================================================ feed ============
 

@@ -39,7 +39,7 @@ from tkinter import font as tkfont
 
 import psutil
 
-from . import __version__, buddy, config, driving, focus, shield, tasks, tools, web
+from . import __version__, buddy, config, driving, focus, shield, showme, tasks, tools, web
 
 BG, GRID, PANEL, LINE = "#05080c", "#0c1820", "#0a1219", "#1d3a48"
 SURFACE = "#0f1e28"  # the running task, the input, highlighted rows
@@ -1037,6 +1037,9 @@ class Hud:
         drive = driving.shown()
         if drive:
             return f"Toby is driving: {drive.step or drive.what} (Esc stops it)", [("STOP", driving.stop)]
+        rec = showme.recording()
+        if rec:
+            return f"Recording steps: {showme.progress(rec)}", [("STOP", showme.stop)]
         if shield.on(self.cfg):
             return "Shield on: you're sharing your screen", [("SHOW ANYWAY", shield.show_anyway)]
         nudge = buddy.current() if self.ov else None

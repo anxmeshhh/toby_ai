@@ -6,8 +6,10 @@ import threading
 from types import SimpleNamespace as NS
 
 import pytest
+from test_driving import labels, quiet_bar  # noqa: F401
+from test_overlay import hud_ov, ov, pump, texts  # noqa: F401
 
-from toby import config, showme, uia, winapi
+from toby import buddy, config, showme, uia, winapi
 
 KINDS = {f"UIA_{k}ControlTypeId": k for k in ("Button", "SplitButton", "MenuItem", "TabItem", "CheckBox", "RadioButton")}
 
@@ -93,3 +95,45 @@ def test_where_the_main_button_is_held(monkeypatch, swapped, held, wanted):
     monkeypatch.setattr(winapi, "user32", NS(GetSystemMetrics=lambda n: swapped, GetCursorPos=cursor,
                                              GetAsyncKeyState=lambda vk: -32768 if vk == held else 0))
     assert winapi.mouse_down() == wanted
+
+
+# ---- the button and the sign (E8.2) ------------------------------------------------------
+
+@pytest.fixture
+def idle_mouse(monkeypatch):
+    monkeypatch.setattr(showme, "_now", None)
+    monkeypatch.setattr(winapi, "mouse_down", lambda: None)
+    yield
+    showme.stop()
+
+
+def test_the_bar_shows_that_steps_are_recorded(ov, quiet_bar, idle_mouse):  # noqa: F811
+    buddy.start(ov._on_buddy, ov.cfg)
+    ov.visible, ov.cfg["show_me"] = False, True
+    ov.show_me()
+    ov._show_driving()
+    assert labels(ov.drive_row) == ["●  Recording steps", "0 noted"] and quiet_bar == ["up"]
+    showme.recording().steps += [showme.Step("excel.exe", "button", "Export")]
+    showme.recording().missed = 1
+    ov._show_driving()
+    assert labels(ov.drive_row)[1] == "1 noted, 1 can't be"
+    showme.stop()
+    ov._show_driving()
+    pump(ov)
+    assert not ov.drive_row.winfo_children()
+    assert "I noted: “Export” in excel. 1 other click, like on a file or a link" in texts(ov)
+
+
+def test_the_show_me_button_is_there_only_when_turned_on(hud_ov, idle_mouse, monkeypatch):  # noqa: F811
+    monkeypatch.setitem(hud_ov.cfg, "hud_after_open", "full")
+    h = hud_ov.hud
+    h.set_page("skills")
+    h._frame()
+    assert not h.c.find_withtag("show_me")
+    hud_ov.cfg["show_me"] = True
+    h._frame()
+    assert h.c.find_withtag("show_me") and h.c.tag_bind("show_me", "<Button-1>")
+    hud_ov.show_me()
+    assert h.mini and h.strip()[0] == "Recording steps: 0 noted"
+    h._strip_click("STOP")
+    assert showme.recording() is None

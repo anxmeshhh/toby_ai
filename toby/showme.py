@@ -63,6 +63,20 @@ def stop() -> Recording | None:
     return _now
 
 
+def progress(rec: Recording) -> str:
+    return f"{len(rec.steps)} noted" + (f", {rec.missed} can't be" if rec.missed else "")
+
+
+def summary(rec: Recording) -> str:
+    """What was noted, for you to check."""
+    if not rec.steps:
+        return "I noted no steps. I can only note named buttons, menus, tabs and tick boxes."
+    said = "I noted: " + ", then ".join(f"“{s.name}” in {s.app.removesuffix('.exe')}" for s in rec.steps) + "."
+    if rec.missed:
+        said += f" {rec.missed} other click{'s' * (rec.missed > 1)}, like on a file or a link, can't be repeated."
+    return said
+
+
 def _watch(rec: Recording) -> None:
     end, was_down = time.monotonic() + MINUTES * 60, True  # the click on "Show me" itself doesn't count
     while time.monotonic() < end and len(rec.steps) < MOST and not rec.over.wait(LOOK):

@@ -291,6 +291,10 @@ def _recipes(h, box) -> None:
     y2 -= y - first + 30
     have = recipes.saved()
     h._badge(box, f"{len(have)} RECIPES", H.ACCENT)
+    if h.cfg.get("show_me") and h.ov:
+        left = _links(h, x2 - 18, y1 + 50, [("show_me", "SHOW ME", h.ov.show_me)])
+        h._text(x1 + 18, y1 + 48, h.fit("Do a job once, and I'll note the buttons you click.", 9, left - x1 - 24), 9, H.DIM)
+        y1 += 24
     if not have:
         lines(h, x1 + 18, y1 + 48, "When a job with a few steps works, I remember the steps. Next time it's faster, "
               "and needs no AI.", 9, H.DIM, x2 - x1 - 36)
