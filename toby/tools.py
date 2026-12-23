@@ -1231,4 +1231,4 @@ from . import coding, connectors  # noqa: E402, F401  (last: they use the names 
 
 TOOLS.update(connectors.tools())
 
-from . import automations, plans, watching  # noqa: E402, F401  (they add the `automation`, `plan` and `watch` tools)
+from . import automations, focus, plans, watching  # noqa: E402, F401  (each adds its own tool)

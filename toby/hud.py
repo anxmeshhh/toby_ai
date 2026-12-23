@@ -38,7 +38,7 @@ from tkinter import font as tkfont
 
 import psutil
 
-from . import __version__, buddy, config, shield, tasks, tools
+from . import __version__, buddy, config, focus, shield, tasks, tools
 
 BG, GRID, PANEL, LINE = "#05080c", "#0c1820", "#0a1219", "#1d3a48"
 SURFACE = "#0f1e28"  # the running task, the input, highlighted rows
@@ -1024,6 +1024,9 @@ class Hud:
         if change:
             action_id, what = change
             return what[:1].upper() + what[1:], [("UNDO", lambda: self.ov._undo(action_id))]
+        session = focus.current()
+        if session:
+            return f"Focus: {countdown(focus.left(session))} until your break", [("STOP", focus.stop)]
         return None
 
     def _strip_click(self, label: str) -> None:

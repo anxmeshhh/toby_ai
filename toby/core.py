@@ -131,6 +131,17 @@ class Assistant:
             nice = f"{amount} {'second' if unit.startswith('sec') else 'hour' if unit in ('hour', 'hr') else 'minute'}"
             return f"Timer set for {nice}{'' if amount == '1' else 's'}."
 
+        if re.fullmatch(r"(stop|end|cancel|quit) (the |my )?focus(ing)?( mode| time| session)?", t):
+            return self._said(self.run_tool("focus", {"action": "stop"}), "Okay, focus is over.")
+        m = re.fullmatch(r"(?:start )?focus(?: mode)? (?:for )?(\d+) ?(min|minute|hour|hr)s?", t)
+        if m:
+            minutes = int(m[1]) * (60 if m[2] in ("hour", "hr") else 1)
+            result = self.run_tool("focus", {"action": "start", "minutes": minutes})
+            if result.startswith("error: ") and "declined" not in result:
+                reason = result.removeprefix("error: ").rstrip(".")
+                return f"{reason[:1].upper()}{reason[1:]}."
+            return self._said(result, f"Focusing for {m[1]} {m[2]}{'' if m[1] == '1' else 's'}. "
+                              "I'll keep quiet until your break.")
         m = re.fullmatch(r"(?:open|launch|start)\s+(.+)", t)
         if not m:
             return self.meaning_intent(t)

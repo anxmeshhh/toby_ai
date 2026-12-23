@@ -13,6 +13,7 @@ Everything lives in %USERPROFILE%\\.toby (outside the repo, so your API key is n
   actions.json everything Toby did, when, and who allowed it
   agents.json  the coding agents Toby started (pro mode)
   automations.json  your rules: "whenever X, do Y"
+  focus.json   the apps and sites you blocked last time you focused
   buddy.json   suggestions made today, and the ones you answered Not now
 """
 
