@@ -23,6 +23,7 @@ class Messenger(NamedTuple):
     name: str  # as in tools.MESSENGERS, and in the Start menu
     web: str  # used when the app isn't installed
     search: re.Pattern  # what it calls its search box
+    keys: tuple[str, ...] = ()  # what opens the search box, if it isn't always there
 
 
 class Row(NamedTuple):
@@ -183,6 +184,22 @@ def _chat_open(app: Messenger, win: winapi.Window) -> str:
     return tools._open_chat(app.name, win._replace(title=winapi.title(win.hwnd)), boxes[0]) if len(boxes) == 1 else ""
 
 
+def _search(app: Messenger, win: winapi.Window) -> uia.Box:
+    def look() -> uia.Box | None:
+        return search_box(win.hwnd, app.search)
+
+    box = _until(look, 1 if app.keys else 15)
+    for _ in range(5 if app.keys else 0):  # an app that's still starting misses the first press
+        if box:
+            break
+        tools.type_text(win, "", app.keys)
+        box = _until(look, 3)
+    if not box:
+        raise ToolError(f"I can't find the search box in {app.name}. If it's asking you to log in, do that first, "
+                        "then ask again")
+    return box
+
+
 def open_chat(app: Messenger, person: str) -> tuple[winapi.Window, str]:
     """Search `person` in the app and open that chat: (its window, the name it's listed under).
     Presses no Enter anywhere, so nothing can be sent on the way."""
@@ -191,10 +208,7 @@ def open_chat(app: Messenger, person: str) -> tuple[winapi.Window, str]:
         raise ToolError("who is it for?")
     with tools._hands:
         win = _window(app)
-        box = _until(lambda: search_box(win.hwnd, app.search), 15)
-        if not box:
-            raise ToolError(f"I can't find the search box in {app.name}. If it's asking you to log in, do that first, "
-                            "then ask again")
+        box = _search(app, win)
         tools.bring_to_front(win)
         if not uia.focus(box):
             raise ToolError(f"I couldn't put the cursor in {app.name}'s search box, so I typed nothing")
@@ -213,14 +227,14 @@ def open_chat(app: Messenger, person: str) -> tuple[winapi.Window, str]:
         tools._still_in_front(win, "opened no chat")
         for _ in presses(row):
             if _until(lambda: _same(_chat_open(app, win), row.name), 2.5):
-                return win, row.name
+                return win._replace(title=winapi.title(win.hwnd)), row.name  # it can show the chat's name now
         raise ToolError(f"I couldn't make sure that “{row.name}” is the open chat in {app.name}, so I wrote nothing. "
                         "Ask the user to open it and say \"reply …\"")
 
 
-from . import whatsapp  # noqa: E402  (last: it uses Messenger)
+from . import discord, teams, whatsapp  # noqa: E402  (last: they use Messenger)
 
-APPS = {m.name: m for m in (whatsapp.APP,)}
+APPS = {m.name: m for m in (whatsapp.APP, teams.APP, discord.APP)}
 
 
 # ---- the skill -----------------------------------------------------------------------

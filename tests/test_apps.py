@@ -6,7 +6,7 @@ import pytest
 from test_hands import CHAT, asked, desk, toby  # noqa: F401  (desk, toby: fixtures)
 from test_uia import NAMES, Element, show  # noqa: F401  (show: a fixture)
 
-from toby import apps, tasks, tools, uia
+from toby import apps, tasks, tools, uia, winapi
 
 SEARCH = apps.APPS["WhatsApp"].search
 
@@ -258,3 +258,43 @@ def test_text_that_cannot_be_shown_opens_nothing(toby, phone, desk):  # noqa: F8
 def test_the_ai_cannot_choose_the_window(toby, phone, desk):  # noqa: F811
     toby.run_tool("message_contact", {**LATE, "win": [2, "x", "y"], "chat": "Boss", "draft": "z"})
     assert desk.got[CHAT].endswith("late<enter>") and phone.open == "Mom"
+
+
+# ---- the other messengers (#124) -------------------------------------------------------
+
+OTHERS = {  # app: (its program, its title before and after the chat opens, the message box)
+    "Teams": ("ms-teams.exe", "Calendar | Microsoft Teams", "Chat | Mom | Microsoft Teams", "Type a message"),
+    "Discord": ("Discord.exe", "Friends - Discord", "@Mom - Discord", "Message @Mom"),
+}
+
+
+@pytest.mark.parametrize("app", OTHERS)
+def test_the_other_messengers_work_the_same_way(toby, phone, desk, events, monkeypatch, app):  # noqa: F811
+    exe, before, after, box = OTHERS[app]
+    desk.titles[CHAT], desk.exes[CHAT] = before, exe
+    monkeypatch.setattr(winapi, "title", lambda hwnd: after if hwnd == CHAT and phone.open == "Mom"
+                        else desk.titles.get(hwnd, ""))
+    monkeypatch.setattr(uia, "message_boxes", lambda hwnd: [uia.Box(box if phone.open == "Mom" else "Message", "", None)])
+    monkeypatch.setattr(uia, "heading", lambda hwnd, box: phone.open)
+    assert toby.run_tool("message_contact", {**LATE, "app": app}) == f"Sent to Mom in {app}."
+    assert asked(events) == [f"Toby wants to: sending “I'll be late” to “Mom” in {app}. I can't undo this. Allow?"]
+    assert desk.got[CHAT] == "<ctrl+a>momI'll be late<enter>"
+
+
+def test_a_search_box_that_needs_a_key(phone, desk, monkeypatch):  # noqa: F811
+    desk.titles[CHAT], desk.exes[CHAT] = "Friends - Discord", "Discord.exe"
+    monkeypatch.setattr(apps, "search_box", lambda hwnd, called: uia.Box("Quick switcher", "", None)
+                        if desk.got[CHAT].count("<ctrl+k>") == 2 else None)  # the first came too early
+    box = apps._search(apps.APPS["Discord"], winapi.window(CHAT))
+    assert box.name == "Quick switcher" and desk.got[CHAT] == "<ctrl+k><ctrl+k>"
+    desk.got[CHAT] = "<ctrl+k><ctrl+k>"
+    monkeypatch.setattr(apps, "search_box", lambda hwnd, called: None)
+    with pytest.raises(tools.ToolError, match="log in"):
+        apps._search(apps.APPS["Discord"], winapi.window(CHAT))
+
+
+@pytest.mark.parametrize("app, name, found", [
+    ("Teams", "Search (Ctrl+E)", True), ("Teams", "Search for people, messages, files and more", True),
+    ("Teams", "Type a message", False), ("Discord", "Quick switcher", True), ("Discord", "Search general", False)])
+def test_what_each_app_calls_its_search_box(app, name, found):
+    assert bool(apps.APPS[app].search.match(name)) == found
