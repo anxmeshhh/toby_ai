@@ -90,6 +90,9 @@ for _lib, _name, _result, _args in (
                                                 *[ctypes.c_int] * 4, wintypes.HWND, wintypes.HMENU,
                                                 wintypes.HINSTANCE, wintypes.LPVOID]),
     (user32, "DestroyWindow", wintypes.BOOL, [wintypes.HWND]),
+    (user32, "SystemParametersInfoW", wintypes.BOOL, [wintypes.UINT, wintypes.UINT, ctypes.c_void_p, wintypes.UINT]),
+    (user32, "SendMessageTimeoutW", ctypes.c_ssize_t, [wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPCWSTR,
+                                                       wintypes.UINT, wintypes.UINT, ctypes.c_void_p]),
     (kernel32, "GetCurrentThreadId", wintypes.DWORD, []),
     (kernel32, "GetTickCount", wintypes.DWORD, []),
     (kernel32, "GlobalAlloc", wintypes.HGLOBAL, [wintypes.UINT, ctypes.c_size_t]),
@@ -262,6 +265,25 @@ def check_can_type(hwnd: int) -> None:
     """Raises PermissionError for a window running as admin. Windows drops keys sent to those
     without any error, but it does refuse a message, so try a harmless one of our own first."""
     _check(user32.PostMessageW(hwnd, user32.RegisterWindowMessageW("TobyCanType"), 0, 0))
+
+
+# ---- Windows settings (pc_settings.py) -------------------------------------------------
+
+def settings_changed() -> None:
+    """Tell open windows to look at their settings again, so dark mode shows right away."""
+    everyone, setting_change, skip_stuck_ones = 0xFFFF, 0x001A, 2
+    user32.SendMessageTimeoutW(everyone, setting_change, 0, "ImmersiveColorSet", skip_stuck_ones, 100, None)
+
+
+def mouse_speed() -> int:
+    """1 (slowest) to 20 (fastest)."""
+    speed = ctypes.c_int()
+    _check(user32.SystemParametersInfoW(0x70, 0, ctypes.byref(speed), 0))
+    return speed.value
+
+
+def set_mouse_speed(speed: int) -> None:
+    _check(user32.SystemParametersInfoW(0x71, 0, speed, 3))  # 3 = keep it after a restart, and tell apps
 
 
 # ---- what you're doing right now (buddy.py) -------------------------------------------
