@@ -362,6 +362,7 @@ def test_saved_position_off_screen_is_ignored(ov, monkeypatch):
 class FakeRecorder:
     def __init__(self, seconds=1.5, fail=None):
         self.recording, self.level, self._seconds, self.fail = False, 0.0, seconds, fail
+        self.started = 0.0
 
     @property
     def seconds(self):
@@ -371,6 +372,10 @@ class FakeRecorder:
         if self.fail:
             raise ears.EarsError(self.fail)
         self.recording, self.level = True, 0.6
+        self.started += 1
+
+    def so_far(self):
+        return b"so far"
 
     def stop(self):
         self.recording, self.level = False, 0.0

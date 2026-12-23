@@ -69,18 +69,18 @@ def available() -> bool:
     return all(importlib.util.find_spec(m) for m in ("onnxruntime", "misaki", "num2words", "en_core_web_sm"))
 
 
-def downloaded() -> bool:
-    return all((folder() / name).is_file() for name in FILES)
+def downloaded(files: dict | None = None) -> bool:
+    return all((folder() / name).is_file() for name in files or FILES)
 
 
-def download(progress=lambda percent: None) -> None:
-    """Get what's missing, once. Raises OSError if it can't."""
+def download(progress=lambda percent: None, files: dict | None = None) -> None:
+    """Get what's missing, once. Raises OSError if it can't. `files`: another voice model's (see turn.py)."""
     with _fetching:
-        missing = {n: f for n, f in FILES.items() if not (folder() / n).is_file()}
+        missing = {n: f for n, f in (files or FILES).items() if not (folder() / n).is_file()}
         total, done, told = sum(size for _, size, _ in missing.values()), 0, -1
         folder().mkdir(parents=True, exist_ok=True)
         if missing and shutil.disk_usage(folder()).free < total + SPARE:
-            raise OSError("not enough free disk space for the natural voice")
+            raise OSError("not enough free disk space for the voice files")
         for name, (url, _, sha) in missing.items():
             part, seen = folder() / (name + ".part"), hashlib.sha256()
             try:

@@ -52,6 +52,11 @@ class Recorder:
         with self._lock:
             return sum(len(c) for c in self._chunks) / 2 / RATE
 
+    def so_far(self) -> bytes:
+        """What was recorded until now; the mic stays on."""
+        with self._lock:
+            return b"".join(self._chunks)
+
     def start(self) -> None:
         try:
             import sounddevice as sd

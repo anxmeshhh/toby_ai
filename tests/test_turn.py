@@ -2,6 +2,7 @@
 
 import numpy as np
 import pytest
+from test_overlay import ov, talk, wait_until  # noqa: F401  (fixtures)
 
 from toby import ears, turn
 
@@ -60,3 +61,57 @@ def test_the_sound_is_prepared_like_whisper_does_it():
     bands = turn.features(tone)
     assert bands[:, 750].argmax() in (26, 27, 28)  # 1000 Hz, a third of the way up
     assert bands[:, 100].max() < bands[:, 750].max()  # short sound sits at the end, silence in front
+
+
+# ---- click-to-talk ---------------------------------------------------------------------
+
+
+@pytest.fixture
+def ending(monkeypatch):
+    """The model is there. ["done"] = True means you've finished your sentence."""
+    box = {"done": False, "looked": 0}
+
+    def finished(pcm):
+        box["looked"] += 1
+        return box["done"]
+
+    monkeypatch.setattr(turn, "ready", lambda: True)
+    monkeypatch.setattr(turn, "finished", finished)
+    return box
+
+
+def test_click_to_talk_sends_by_itself(ov, talk, ending):  # noqa: F811
+    ov._on_talk_start("click")
+    assert "when you're done" in ov.subtitle.cget("text")
+    assert wait_until(ov, lambda: ending["looked"] > 1) and ov.recorder.recording
+    ending["done"] = True
+    assert wait_until(ov, lambda: not ov.recorder.recording)
+    assert wait_until(ov, lambda: "open spotify" in ov.history)
+
+
+def test_holding_the_key_never_ends_by_itself(ov, talk, ending):  # noqa: F811
+    ending["done"] = True
+    ov._on_talk_start("hold")
+    wait_until(ov, lambda: ending["looked"], timeout=0.5)
+    assert ov.recorder.recording and not ending["looked"]
+    ov._cancel_talk()
+
+
+def test_a_late_answer_does_not_end_the_next_recording(ov, talk):  # noqa: F811
+    ov._on_talk_start("click")  # without the model: as before, you click to send
+    assert "click the mic" in ov.subtitle.cget("text")
+    first = ov.recorder.started
+    ov._cancel_talk()
+    ov._on_talk_start("click")
+    ov._on_talk_finished(first)
+    assert ov.recorder.recording
+    ov._cancel_talk()
+
+
+def test_a_broken_model_leaves_the_mic_to_you(ov, talk, monkeypatch):  # noqa: F811
+    monkeypatch.setattr(turn, "ready", lambda: True)
+    ov._on_talk_start("click")  # there is no model file here, so asking it fails
+    monkeypatch.setattr(turn, "finished", lambda pcm: 1 / 0)
+    ov._wait_for_end(ov.recorder.started)
+    assert ov.recorder.recording
+    ov._cancel_talk()

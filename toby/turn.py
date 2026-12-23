@@ -21,6 +21,10 @@ SURE = 0.8  # it is a little eager: at 0.5 it often took a cut-off sentence for 
 _STEP = RATE // 20 * 2  # bytes in 50 ms
 
 
+def ready() -> bool:
+    return kokoro.downloaded(FILES)
+
+
 def quiet(pcm: bytes) -> float | None:
     """Seconds of quiet at the end, or None if nobody has said anything yet."""
     levels = [loudness(pcm[i:i + _STEP]) for i in range(0, len(pcm) - _STEP + 1, _STEP)]

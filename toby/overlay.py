@@ -50,6 +50,7 @@ from . import (
     shield,
     tasks,
     tools,
+    turn,
     winapi,
     wrap,
 )
@@ -1490,13 +1491,32 @@ class Overlay:
             self._schedule_collapse()
             return
         self.talk_source = source
+        by_itself = source == "click" and turn.ready()  # while you hold the key, letting go is the end
+        if by_itself:
+            threading.Thread(target=self._wait_for_end, args=(self.recorder.started,), daemon=True,
+                             name="toby-turn").start()
         self.activity += 1
         self._set_bug("listening")
-        self._status("Listening… release to send" if source == "hold" else "Listening… click the mic to send",
-                     ACCENT)
+        self._status("Listening… release to send" if source == "hold" else "Listening… I'll send it when you're done"
+                     if by_itself else "Listening… click the mic to send", ACCENT)
         self.input.set_placeholder("")
         self.input.set_hint(ICON_MIC, ERR)
         self._resize()
+
+    def _wait_for_end(self, started: float) -> None:
+        """Worker thread: listens along until you've finished your sentence."""
+        try:
+            while self.recorder.recording and self.recorder.started == started:
+                if turn.finished(self.recorder.so_far()):
+                    self._post("talk_finished", started)
+                    return
+                time.sleep(0.2)
+        except Exception:
+            log.exception("couldn't tell when you finished")  # clicking the mic still ends it
+
+    def _on_talk_finished(self, started: float) -> None:
+        if self.recorder.started == started:  # not a newer recording
+            self._on_talk_stop()
 
     def _cancel_talk(self) -> None:
         self.recorder.stop()
