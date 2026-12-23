@@ -181,6 +181,12 @@ def answer(message: Message, never: bool) -> None:
             _nudge = None
 
 
+def replied() -> None:
+    """You answered the suggestion on screen in words, so its buttons aren't needed any more."""
+    global _nudge
+    _nudge = None
+
+
 def accept(message: Message) -> str:
     """You pressed the suggestion's own button. Returns what to say; '' if it was already answered."""
     global _nudge

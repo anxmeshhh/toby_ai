@@ -16,6 +16,7 @@ Everything lives in %USERPROFILE%\\.toby (outside the repo, so your API key is n
   focus.json   the apps and sites you blocked last time you focused
   recipes.json jobs that worked, so they need no AI next time
   rewind/      which windows you were in, encrypted, 7 days; only if you turned Rewind on
+  chat.json    when Toby last started a chat, and how many today
   setups.json  the window setups you saved ("study mode")
   buddy.json   suggestions made today, and the ones you answered Not now
   handoff.json ids of the notes from your phone that are done
@@ -62,6 +63,9 @@ DEFAULTS = {
     "permissions": {},  # per skill, over the defaults: {"close_app": "auto"}; "ask", "auto" or "off"
     "pro_mode": False,  # skills for developers, like starting a team of coding agents
     "nudge_budget": 3,  # suggestions you didn't ask for, per day; 0 = none
+    "chattiness": "off",  # Toby starting a casual chat: "off", "sometimes" or "chatty" (chat.py)
+    "quiet_from": "21:00",  # no chats from Toby between these two; the same time twice = no quiet hours
+    "quiet_to": "08:00",
     "day_wrap": "",  # when to give the end-of-day wrap, like "18:00"; "" = off
     "rewind": False,  # remember which windows you were in, encrypted, for 7 days (rewind.py)
     "rewind_pages": False,  # also page names from browsers whose private windows can't be told apart

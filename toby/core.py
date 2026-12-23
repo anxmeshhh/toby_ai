@@ -24,7 +24,7 @@ import subprocess
 import threading
 import time
 
-from . import buddy, config, leaving, memory, plans, recipes, rewind, setups, tasks, tools, wrap
+from . import buddy, chat, config, leaving, memory, plans, recipes, rewind, setups, tasks, tools, wrap
 from .brain import Brain, BrainError
 
 log = logging.getLogger("toby")
@@ -88,6 +88,10 @@ class Assistant:
             local = self.quick_intent(text)
             if local:
                 return local, True
+            if chat.start(normalize(text)) or not repeat and chat.talking():
+                said = chat.reply(text, self.brain)
+                if said is not None:
+                    return said, True
             learned, left = self._from_recipe(text, repeat)
             if learned:
                 return learned, True
@@ -218,6 +222,8 @@ class Assistant:
     def meaning_intent(self, t: str) -> str | None:
         """Common commands matched by meaning ("make it quieter", "open the thing I write
         code in"), still without the AI. Only confident matches; the rest go to the AI."""
+        if chat.talking():  # "I love quiet mornings" in a chat isn't a command
+            return None
         from . import intents
 
         hit = intents.match(t)

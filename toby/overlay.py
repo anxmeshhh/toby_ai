@@ -39,6 +39,7 @@ from . import (
     automations,
     buddy,
     bug,
+    chat,
     config,
     ears,
     knowledge,
@@ -740,6 +741,19 @@ class Overlay:
             value(r, kind.replace("_", " "))
             button(r, "Allow again", lambda k=kind: self._allow_nudge(k))
 
+        r = row("Chat")
+        level = cfg.get("chattiness", "off")
+        button(r, level.title(), self._cycle_chat, DIM if level == "off" else OK)
+        value(r, {"off": "Toby never starts a chat; \"let's chat\" still works", "sometimes": "Toby may start a chat "
+                  "once a day, at a quiet moment", "chatty": "up to 3 chats a day, at quiet moments"}.get(level, ""), FAINT)
+        if level != "off":
+            r = row("Quiet hours")
+            for key in ("quiet_from", "quiet_to"):
+                button(r, "–", lambda k=key: self._move_quiet(k, -30))
+                value(r, cfg.get(key, ""))
+                button(r, "+", lambda k=key: self._move_quiet(k, 30))
+                value(r, "to" if key == "quiet_from" else "no chats from Toby then", FAINT)
+
         r = row("Day wrap")
         at = cfg.get("day_wrap", "")
         button(r, "on" if at else "off", lambda: self._set_wrap("" if at else wrap.DEFAULT), OK if at else DIM)
@@ -879,6 +893,18 @@ class Overlay:
 
     def _change_nudges(self, step: int) -> None:
         self.cfg["nudge_budget"] = max(0, min(10, self.cfg.get("nudge_budget", 3) + step))
+        self._save_settings()
+
+    def _cycle_chat(self) -> None:
+        levels = list(chat.LEVELS)
+        now = self.cfg.get("chattiness")
+        self.cfg["chattiness"] = levels[(levels.index(now) + 1) % len(levels) if now in levels else 0]
+        self._save_settings()
+
+    def _move_quiet(self, key: str, minutes: int) -> None:
+        hour, minute = map(int, self.cfg[key].split(":"))
+        now = (hour * 60 + minute + minutes) % (24 * 60)
+        self.cfg[key] = f"{now // 60:02}:{now % 60:02}"
         self._save_settings()
 
     def _allow_nudge(self, kind: str) -> None:
@@ -1176,7 +1202,7 @@ class Overlay:
         self.related.append(found)
 
     def _on_task_done(self, task: tasks.Task) -> None:
-        if task.status == "cancelled" or task.work:
+        if task.status == "cancelled" or task.work or not task.reply:  # no reply: you left the chat meanwhile
             self.busy = bool(self.runner.active())
             if task.status == "cancelled":
                 self._line(f"Cancelled: {task.text}", DIM, icon="–", icon_color=DIM)
@@ -1190,6 +1216,8 @@ class Overlay:
         self._on_reply(buddy.finished(task), task.ok)
         self._offer_tip(task)
         self._buddy_break()
+        if task.steps:
+            chat.job_done()
 
     def _on_automation(self, rule: dict) -> None:
         """A rule's trigger happened: its steps become a task, unless the last run is still going."""
@@ -1295,6 +1323,8 @@ class Overlay:
 
     def _answer_nudge(self, message: buddy.Message, never: bool) -> None:
         buddy.answer(message, never)
+        if message.kind == "chat":
+            chat.close()
         self._close_nudge("Okay, never again. You can change that in /settings." if never else "Okay, not today.")
 
     def _accept_nudge(self, message: buddy.Message) -> None:
@@ -1321,6 +1351,7 @@ class Overlay:
             self._buddy_break(False)
             try:
                 rewind.tick(self.cfg)
+                chat.tick(self.cfg, bool(self.runner.active()))
                 if wrap.due(self.cfg):
                     threading.Thread(target=wrap.deliver, args=(self.cfg, wrap.still_open(self.runner)), daemon=True,
                                      name="toby-wrap").start()

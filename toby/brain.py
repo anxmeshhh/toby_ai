@@ -161,11 +161,12 @@ class Brain:
             notice(f"Main brain is {why}, using {short_name(backup)} for a bit")
         return backup
 
-    def _complete(self, convo: list[dict]):
-        used = config.usage_today()["tokens"]
-        if used >= self.cfg["daily_token_budget"]:
+    def check_budget(self) -> None:
+        if config.usage_today()["tokens"] >= self.cfg["daily_token_budget"]:
             raise BrainError("I've used today's AI token budget. Simple commands still work; the rest resets tomorrow.")
 
+    def _complete(self, convo: list[dict]):
+        self.check_budget()
         now = dt.datetime.now().strftime("%A %d %B %Y, %I:%M %p")
         messages = [{"role": "system", "content": SYSTEM.format(
             now=now, user=config.user_name(self.cfg) or "unknown", memory=memory_block(next((m["content"] for m in reversed(convo) if m["role"] == "user"), "")))},
