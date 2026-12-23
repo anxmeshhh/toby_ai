@@ -59,7 +59,7 @@ KEEP_TURNS = 6  # user messages kept in history
 FULL_TURNS = 2  # of those, the latest ones keep their tool calls and results
 MAX_TOOL_OUTPUT = 1500
 LONG_OUTPUT = {"clipboard": tools.CLIPBOARD_CHARS + 100, "read_window": tools.WINDOW_CHARS + 400,
-               "web_answer": 3000, "ask_file": 5000}  # the text itself is what the user asked about
+               "web_answer": 3000, "ask_file": 5000, "look_at_window": 3000}  # the text itself is what the user asked about
 
 # When a model is rate-limited or overloaded, use this one for a while instead.
 BACKUP = {

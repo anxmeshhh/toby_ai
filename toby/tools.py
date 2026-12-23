@@ -48,6 +48,8 @@ notify = print
 rewrite_text = None
 # Also set by the Assistant: look_up(question) has Groq search the web; returns its message.
 look_up = None
+# And see(jpeg, question): Groq's picture model answers about one picture.
+see = None
 
 
 def tool(description: str, params: dict | None = None, required: list[str] | None = None,
@@ -1307,4 +1309,4 @@ from . import coding, connectors  # noqa: E402, F401  (last: they use the names 
 
 TOOLS.update(connectors.tools())
 
-from . import automations, clips, filework, focus, pc_settings, plans, tidy, watching, web  # noqa: E402, F401  (each adds its own tool)
+from . import automations, clips, filework, focus, looking, pc_settings, plans, tidy, watching, web  # noqa: E402, F401  (each adds its own tool)

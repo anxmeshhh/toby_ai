@@ -283,7 +283,7 @@ def check_can_type(hwnd: int) -> None:
     _check(user32.PostMessageW(hwnd, user32.RegisterWindowMessageW("TobyCanType"), 0, 0))
 
 
-# ---- a picture of one window (see.py) --------------------------------------------------
+# ---- a picture of one window (looking.py) --------------------------------------------------
 
 def forbids_pictures(hwnd: int) -> bool:
     """Whether the app asked Windows to keep its window out of screenshots."""

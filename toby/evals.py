@@ -51,11 +51,13 @@ CASES: list[tuple[str, dict, str]] = [
     ("find the address I copied this morning", {"clips": {"action": "find"}}, "baker"),
     ("what's the total in my electricity bill pdf?", {"ask_file": {"file": "bill"}}, "1,840"),
     ("convert holiday.png to jpg", {"convert_file": {"file": "holiday", "to": "jpg"}}, ""),
+    ("what does the chart in the window I'm looking at show?", {"look_at_window": {}}, "march"),
     ("what's 15% of 240?", {}, "36"),
     ("who made you and what can you do, in one sentence?", {}, ""),
 ]
 
 FAKE_RESULTS = {
+    "look_at_window": "What the picture of “Report - Excel” shows:\nA bar chart of sales; the highest bar is March.",
     "ask_file": "All the text of electricity bill.pdf:\nTotal due: Rs 1,840 by 4 January",
     "clips": "4. Mon 21 Dec 09:12, in WhatsApp: 12 Baker Street, London",
     "web_answer": "The latest stable version is 9.9.\n\nSources (already on the user's screen):\n"

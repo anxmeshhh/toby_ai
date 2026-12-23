@@ -75,6 +75,7 @@ class Assistant:
         self._did = threading.local()  # .steps: what the AI did for this thread's request, to learn from
         tools.rewrite_text = self.brain.rewrite
         tools.look_up = self.brain.look_up
+        tools.see = self.brain.see
 
     def handle(self, text: str) -> tuple[str, bool]:
         """Returns (reply, ok). ok is False when something went wrong."""
