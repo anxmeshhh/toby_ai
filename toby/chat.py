@@ -59,6 +59,7 @@ class Talk:
     lines: list[dict] = field(default_factory=list)  # {"who": "toby" / "user", "said"}
     last: float = field(default_factory=lambda: time.time())
     offer: str = ""  # something to remember, until Toby asked
+    words: str = ""  # what you said just before it
     offered: set[str] = field(default_factory=set)
 
 
@@ -194,7 +195,7 @@ def reply(text: str, brain) -> str | None:
             return None
         talk.lines, talk.last = [*lines, {"who": "toby", "said": answer["say"]}][-KEEP_LINES:], time.time()
         fact = " ".join(str(answer.get("remember") or "").split())[:200]
-        talk.offer = "" if fact.lower() in talk.offered else fact
+        talk.offer, talk.words = "" if fact.lower() in talk.offered else fact, text
         return answer["say"]
 
 
@@ -203,13 +204,13 @@ def offer() -> None:
     talk = talking()
     if not talk or not talk.offer:
         return
-    fact, talk.offer = talk.offer, ""
+    fact, words, talk.offer = talk.offer, talk.words, ""
     talk.offered.add(fact.lower())
     if any(f["fact"].lower() == fact.lower().strip(" .") for f in memory.facts()):
         return
 
     def yes() -> str:
-        if memory.remember(fact):
+        if memory.remember(fact, said=words):
             buddy.record(f"remembering {fact.strip(' .')}", lambda: memory.forget(fact, exact=True), tool="memory",
                          allowed="you")
         return "Got it, I'll remember that."

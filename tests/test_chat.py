@@ -362,3 +362,16 @@ def test_remember_when_and_forget_about_are_talk_in_a_chat(desk, assistant, ai):
         assert assistant.handle(said)[0] == "I bet."
     assert len(memory.facts()) == 1
     assert "Got it" in assistant.handle("remember that my cat is called Tom")[0]
+
+
+# ---- what Toby learned ----------------------------------------------------------------------------
+
+def test_a_memory_keeps_when_and_what_you_said(mentioned):
+    submit(mentioned, "yes")
+    (fact,) = memory.facts()
+    assert fact == {"fact": "Your sister is called Ana", "added": dt.date.today().isoformat(), "said": "let's chat"}
+
+
+def test_remember_that_keeps_your_words_too(assistant):
+    assistant.handle("Toby, remember that my cat is called Tom")
+    assert memory.facts()[0]["said"] == "Toby, remember that my cat is called Tom"

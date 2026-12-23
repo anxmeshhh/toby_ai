@@ -250,7 +250,7 @@ class Assistant:
                 return self._said(blocked)
             told = m.group(1)
             fact = re.sub(r"^my ", "your ", told.strip(" ."), flags=re.I)
-            if not memory.remember(told):
+            if not memory.remember(told, said=text):
                 return f"I already know {fact}."
             buddy.record(f"remembering {fact}", lambda: memory.forget(told, exact=True), tool="memory")
             return "Got it, I'll remember that."

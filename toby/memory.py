@@ -34,15 +34,15 @@ def _save(items: list[dict]) -> None:
     MEMORY_FILE.write_text(json.dumps(items[-MAX_FACTS:], indent=2, ensure_ascii=False), "utf-8")
 
 
-def remember(fact: str) -> bool:
-    """Save a fact. Returns False if it was already known (or empty)."""
+def remember(fact: str, said: str = "") -> bool:
+    """Save a fact, with the words of yours it came from. Returns False if it was already known (or empty)."""
     fact = " ".join(fact.split()).strip(" .")
     if not fact:
         return False
     items = facts()
     if any(f["fact"].lower() == fact.lower() for f in items):
         return False
-    items.append({"fact": fact, "added": dt.date.today().isoformat()})
+    items.append({"fact": fact, "added": dt.date.today().isoformat(), "said": " ".join(said.split())[:300]})
     _save(items)
     _index_add([fact], [{"kind": "fact", "added": items[-1]["added"]}])
     return True
