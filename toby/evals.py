@@ -46,6 +46,7 @@ CASES: list[tuple[str, dict, str]] = [
     ("tell Claude to run the tests", {"tell_claude": {"message": "test"}}, ""),
     ("click export in excel", {"click_button": {"button": "export", "window": "excel"}}, ""),
     ("reply saying I'll come at 6", {"reply_here": {"text": "6"}}, ""),
+    ("open WhatsApp, go to Mom and type I'll be late", {"message_contact": {"to": "mom", "text": "late"}}, ""),
     ("what's the latest stable version of Python? look it up", {"web_answer": {"question": "python"}}, "9.9"),
     ("clean up my downloads folder", {"tidy_folder": {}}, ""),
     ("switch to dark mode", {"pc_setting": {"setting": "dark_mode", "change": "on"}}, ""),
