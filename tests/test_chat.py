@@ -241,6 +241,17 @@ def test_easy_outs_end_it_at_once(cfg, desk, shown, said, answer):
     job(cfg, desk)
     assert orchestrator.route(said, Runner(None, None)) == ("chat", answer)
     assert not chat.talking() and not buddy.current()
+    cfg["nudge_budget"] = 10
+    desk.later(4 * 3600)
+    job(cfg, desk)
+    assert len(shown) == 1  # Toby started it, so that was it for today
+
+
+def test_leaving_a_chat_you_started_changes_nothing_else(cfg, desk, shown):
+    chat.start("let's chat")
+    orchestrator.route("back to work", Runner(None, None))
+    job(cfg, desk)
+    assert len(shown) == 1
 
 
 @pytest.mark.parametrize("said", ["not now", "stop", "I'm busy painting", "later I went home", "work was fine",

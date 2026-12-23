@@ -165,6 +165,13 @@ def current() -> Message | None:
     return nudge if nudge and time.time() - nudge.shown < NUDGE_SECONDS else None
 
 
+def quiet_today(kind: str) -> None:
+    with _lock:
+        state = _state()
+        state["quiet"].append(kind)
+        _save(state)
+
+
 def answer(message: Message, never: bool) -> None:
     """You pressed Not now or Never."""
     global _nudge
@@ -174,9 +181,7 @@ def answer(message: Message, never: bool) -> None:
             cfg["nudge_never"] = sorted({*cfg.get("nudge_never", []), message.kind})
             config.save(cfg)
         else:
-            state = _state()
-            state["quiet"].append(message.kind)
-            _save(state)
+            quiet_today(message.kind)
         if _nudge is message:
             _nudge = None
 

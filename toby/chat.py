@@ -8,7 +8,8 @@
 
 While a chat is open, what you type goes to the AI without any skills, so a chat can't do anything on the
 PC by itself. If you ask for something to be done, that's a normal request, and the chat is over.
-"Not now", "having lunch" or "back to work" ends it at once: no question, no guilt.
+"Not now", "having lunch" or "back to work" ends it at once: no question, no guilt. If Toby had started
+it, it doesn't start another one that day.
 The conversation itself is only kept in memory, until the chat ends.
 """
 
@@ -162,6 +163,8 @@ def leave(t: str) -> str | None:
         return None
     close()
     buddy.replied()
+    if talk.mine:
+        buddy.quiet_today("chat")
     if re.search("lunch|dinner|breakfast", m["how"]):
         return "Enjoy."
     return None if "night" in m["how"] else "Bye." if "bye" in m["how"] else "Okay."  # good night has its own answer
