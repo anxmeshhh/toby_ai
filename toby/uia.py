@@ -112,6 +112,41 @@ def message_boxes(hwnd: int) -> list[Box]:
         return []
 
 
+class Field(NamedTuple):
+    """Where the cursor is."""
+    name: str
+    text: str | None  # what's in it; None when the app doesn't share that
+    password: bool
+    locked: bool  # it can't be typed in, like a web page itself: there, letters are shortcuts
+
+
+def _field(names, element) -> Field:
+    name = (element.CurrentName or "").strip()
+    if element.CurrentIsPassword:
+        return Field(name, None, True, False)
+    value = element.GetCurrentPattern(names.UIA_ValuePatternId)
+    if value:
+        value = value.QueryInterface(names.IUIAutomationValuePattern)
+        return Field(name, value.CurrentValue or "", False, bool(value.CurrentIsReadOnly))
+    pattern = element.GetCurrentPattern(names.UIA_TextPatternId)
+    text = pattern.QueryInterface(names.IUIAutomationTextPattern).DocumentRange.GetText(MAX_CHARS) if pattern else None
+    return Field(name, text, False, False)
+
+
+def cursor() -> Field | None:
+    """The box that gets what's typed right now, or None if the app doesn't say."""
+    try:
+        names, auto = _automation()
+        field = _field(names, auto.GetFocusedElement())
+        if field.locked:  # a browser that only just started sharing may name the page instead of the box in it
+            time.sleep(0.6)
+            field = _field(names, auto.GetFocusedElement())
+        return field
+    except Exception:
+        log.info("couldn't see where the cursor is", exc_info=True)
+        return None
+
+
 def focus(box: Box) -> bool:
     """Put the cursor in a box. True only when it's really there."""
     try:

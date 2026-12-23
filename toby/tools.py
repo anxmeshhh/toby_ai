@@ -507,11 +507,22 @@ def _still_in_front(win: winapi.Window, done: str) -> None:
         raise ToolError(f"'{win.title}' isn't the window in front, so I {done}")
 
 
+def _check_box(win: winapi.Window) -> uia.Field | None:
+    """The box the cursor is in, right before typing. Stops if it's no place to type."""
+    box = None if is_terminal(win) else uia.cursor()
+    if box and box.password:
+        raise ToolError("the cursor is in a password box, and I never type in those")
+    if box and box.locked:
+        raise ToolError(f"the cursor isn't in a box to type in, in {_app_name(win)}. Click in it first, then ask again")
+    return box
+
+
 def type_text(win: winapi.Window, text: str, send: tuple[str, ...] = ()) -> None:
     """Type into `win` and nowhere else, then press the `send` keys. Checks the window again
     before every few characters and before sending."""
     with driving.hands(f"typing into {_app_name(win)}"):
         bring_to_front(win)
+        _check_box(win)
         for i, line in enumerate(text.split("\n")):
             if i:
                 _still_in_front(win, "stopped typing part-way")

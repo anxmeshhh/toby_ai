@@ -8,7 +8,7 @@ from test_buddy import hud_ov  # noqa: F401
 from test_hands import CHAT, NOTES, desk, toby  # noqa: F401  (the pretend desktop)
 from test_overlay import ov, wait_until  # noqa: F401
 
-from toby import driving, overlay, tasks, tools, winapi
+from toby import driving, overlay, tasks, tools, uia, winapi
 
 
 @pytest.fixture
@@ -142,3 +142,20 @@ def test_the_hud_shows_it_too_and_its_stop_works(hud_ov, quiet_bar):  # noqa: F8
         hud_ov.hud._strip_click("STOP")
         assert drive.stopped.is_set()
     assert hud_ov.hud.strip() is None
+
+
+# ---- check before and after (E3) ---------------------------------------------------
+
+@pytest.mark.parametrize("box, says", [
+    (uia.Field("Password", None, True, False), "password box"),
+    (uia.Field("Inbox", "https://mail.example.com", False, True), "isn't in a box"),
+])
+def test_types_nothing_in_a_password_box_or_outside_a_box(toby, desk, monkeypatch, box, says):  # noqa: F811
+    monkeypatch.setattr(uia, "cursor", lambda: box)
+    out = toby.run_tool("type_into", {"window": "notepad", "text": "hi"})
+    assert out.startswith("error:") and says in out and not desk.got[NOTES]
+
+
+def test_a_terminal_has_no_box_to_look_at(toby, desk, monkeypatch):  # noqa: F811
+    monkeypatch.setattr(uia, "cursor", lambda: pytest.fail("looked"))
+    assert toby.run_tool("type_into", {"window": "work", "text": "dir"}).startswith("Typed")

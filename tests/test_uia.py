@@ -6,6 +6,8 @@ import pytest
 
 from toby import uia
 
+REAL_CURSOR = uia.cursor  # conftest turns it off for every test
+
 NAMES = NS(UIA_IsOffscreenPropertyId="offscreen", UIA_IsTextPatternAvailablePropertyId="has_text",
            UIA_ControlTypePropertyId="type", UIA_TextControlTypeId="label", UIA_TextPatternId="text",
            UIA_EditControlTypeId="edit", UIA_ValuePatternId="value", IUIAutomationValuePattern="value",
@@ -114,3 +116,44 @@ def test_focus_is_only_true_when_the_cursor_is_there(show):
     uia.time.sleep = lambda s: None
     assert not uia.focus(box)
     assert not uia.focus(uia.Box("x", "", None))
+
+
+@pytest.fixture
+def cursor_in(monkeypatch):
+    """cursor_in(first, second): the element that has the cursor at each look."""
+    def put(*looks):
+        looks = list(looks)
+        monkeypatch.setattr(uia.time, "sleep", lambda s: None)
+        monkeypatch.setattr(uia, "_automation",
+                            lambda: (NAMES, NS(GetFocusedElement=lambda: looks.pop(0) if len(looks) > 1 else looks[0])))
+        return REAL_CURSOR()
+    return put
+
+
+def box(value=None, text=None, name="", password=False, read_only=False):
+    """An element with a value, with only text (like a document), or with neither."""
+    patterns = {"value": NS(QueryInterface=lambda k: NS(CurrentValue=value, CurrentIsReadOnly=read_only)),
+                "text": NS(QueryInterface=lambda k: NS(DocumentRange=NS(GetText=lambda limit: text[:limit])))}
+    has = {"value": value is not None, "text": text is not None}
+    return NS(CurrentName=name, CurrentIsPassword=password, GetCurrentPattern=lambda k: patterns[k] if has[k] else None)
+
+
+def test_sees_the_box_the_cursor_is_in(cursor_in):
+    assert cursor_in(box("half a word", name="Search")) == ("Search", "half a word", False, False)
+    assert cursor_in(box(text="a document")).text == "a document"
+    assert cursor_in(box()).text is None  # the app doesn't say what's in it
+
+
+def test_a_password_is_never_read(cursor_in):
+    assert cursor_in(box("hunter2", password=True)) == ("", None, True, False)
+
+
+def test_a_browser_gets_a_second_look(cursor_in):
+    page = box("https://mail.example.com", read_only=True)
+    assert cursor_in(page).locked
+    assert cursor_in(page, box("", name="Message Body")) == ("Message Body", "", False, False)
+
+
+def test_no_answer_means_unknown(monkeypatch):
+    monkeypatch.setattr(uia, "_automation", lambda: (NAMES, NS(GetFocusedElement=lambda: None)))
+    assert REAL_CURSOR() is None
