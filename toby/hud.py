@@ -39,7 +39,7 @@ from tkinter import font as tkfont
 
 import psutil
 
-from . import __version__, buddy, config, details, focus, shield, steps, tasks, tools, web
+from . import __version__, away, buddy, config, details, focus, shield, steps, tasks, tools, web
 
 BG, GRID, PANEL, LINE = "#05080c", "#0c1820", "#0a1219", "#1d3a48"
 SURFACE = "#0f1e28"  # the running task, the input, highlighted rows
@@ -1173,6 +1173,7 @@ class Hud:
             self._text(L["bottom"][0] + 16, L["bottom"][1] + 56, self._hidden_note(), 10,
                        AMBER if self.ov and self.ov.pending_confirm else DIM)
             return
+        self._while_away((lb[0][2], gy + int(h * 0.085), rb[0][0]))
         self._timers(lb[1])
         self._roster(rb[1], all_tasks)
         self._activity(rb[2])
@@ -1231,6 +1232,26 @@ class Hud:
         word = MOOD_WORD.get(self.mood, "READY")
         sub = f"{word}  ·  {need} NEED{'S' * (need == 1)} YOU" if need else word
         self._text(cx, cy + R * 0.25, spaced(sub), 7, AMBER if need else ACCENT, "center", font=self.font)
+
+    def _while_away(self, place) -> None:
+        """What happened while you were away, under the greeting, until you close it or an hour later."""
+        r = away.report
+        if not r or time.time() - r.back > 3600:
+            return
+        left, y, right = place
+        x1, x2 = left + (right - left) * 0.12, right - (right - left) * 0.12
+        rows = r.lines[:6]
+        bottom = y + 42 + 20 * (len(rows) + (len(r.lines) > 6))
+        self.c.create_rectangle(x1, y, x2, bottom, fill=SURFACE, outline=ACCENT, tags="live")
+        self._text(x1 + 14, y + 10, spaced(f"WHILE YOU WERE AWAY  ·  {ago(r.back - r.since).upper()}"), 8, ACCENT, font=self.font)
+        self._text(x2 - 12, y + 6, "×", 12, DIM, "ne", tag=("live", "away_x"))
+        self._bind_once("away_x", lambda: setattr(away, "report", None))
+        for n, (kind, what) in enumerate(rows):
+            color = {"Needs your OK": AMBER, "Didn't work": RED, "Done, but not confirmed": AMBER}.get(kind, MINT)
+            end = self.c.bbox(self._text(x1 + 14, y + 32 + 20 * n, kind, 9, color))[2]
+            self._text(end + 10, y + 32 + 20 * n, self.fit(what, 9, x2 - end - 24), 9, TEXT)
+        if len(r.lines) > 6:
+            self._text(x1 + 14, y + 32 + 20 * len(rows), f"and {len(r.lines) - 6} more on the Tasks page", 9, DIM)
 
     def _limits(self, box) -> None:
         from . import memory

@@ -1,11 +1,14 @@
 """While you were away."""
 
+# ruff: noqa: F811  (pytest fixtures are used by name)
+
 import time
 from types import SimpleNamespace as NS
 
 import pytest
+from test_overlay import hud_ov, ov  # noqa: F401  (fixtures)
 
-from toby import away, buddy, chat, tasks, winapi
+from toby import away, buddy, chat, hud, shield, tasks, winapi
 
 
 @pytest.fixture
@@ -98,3 +101,30 @@ def test_it_waits_while_you_share_your_screen(back, monkeypatch):
     monkeypatch.setattr(buddy, "sharing_screen", lambda: False)
     buddy.pump()
     assert len(back.said) == 1
+
+
+# ---- the card on Home -------------------------------------------------------------------------------------
+
+def test_the_card_on_home(hud_ov, monkeypatch):
+    h = hud_ov.hud
+    lines = [("Needs your OK", "tidy up"), *[("Done", f"job {n}") for n in range(7)]]
+    monkeypatch.setattr(away, "report", away.Report(time.time() - 1500, time.time(), lines))
+
+    def seen():
+        h._frame()
+        return [h.c.itemcget(i, "text") for i in h.c.find_all() if h.c.type(i) == "text"]
+
+    texts = seen()
+    assert hud.spaced("WHILE YOU WERE AWAY  ·  25M") in texts and "tidy up" in texts and "job 4" in texts
+    assert "job 5" not in texts and "and 2 more on the Tasks page" in texts
+    monkeypatch.setattr(shield, "on", lambda cfg: True)
+    assert "tidy up" not in seen()  # others can see your screen
+    monkeypatch.setattr(shield, "on", lambda cfg: False)
+    away.report.back -= 3601
+    assert "tidy up" not in seen()  # old news
+    away.report.back = time.time()
+    clicks = {}
+    monkeypatch.setattr(h, "_bind_once", lambda tag, act: clicks.__setitem__(tag, act))
+    seen()
+    clicks["away_x"]()
+    assert away.report is None and "tidy up" not in seen()
