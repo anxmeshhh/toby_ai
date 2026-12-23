@@ -32,6 +32,7 @@ import threading
 import time
 import tkinter as tk
 import tkinter.font as tkfont
+import webbrowser
 from ctypes import wintypes
 
 from . import (
@@ -49,6 +50,7 @@ from . import (
     shield,
     tasks,
     tools,
+    web,
     winapi,
     wrap,
 )
@@ -1028,6 +1030,10 @@ class Overlay:
     def _on_result(self, name: str, args: dict, result: str) -> None:
         self.results.append((name, args, result))
         self.result_times.append(time.time())
+        for title, url in web.links(result) if name == "web_answer" else ():
+            link = self._line(title, ACCENT, icon="↗", icon_color=ACCENT, size=10)
+            link.configure(cursor="hand2")
+            link.bind("<Button-1>", lambda e, u=url: webbrowser.open(u))
 
     def notice(self, text: str) -> None:
         self._post("line", text, DIM, "↻")

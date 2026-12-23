@@ -45,11 +45,14 @@ CASES: list[tuple[str, dict, str]] = [
     ("what's this error on my screen?", {"read_window": {}}, "requests"),
     ("tell Claude to run the tests", {"tell_claude": {"message": "test"}}, ""),
     ("reply saying I'll come at 6", {"reply_here": {"text": "6"}}, ""),
+    ("what's the latest stable version of Python? look it up", {"web_answer": {"question": "python"}}, "9.9"),
     ("what's 15% of 240?", {}, "36"),
     ("who made you and what can you do, in one sentence?", {}, ""),
 ]
 
 FAKE_RESULTS = {
+    "web_answer": "The latest stable version is 9.9.\n\nSources (already on the user's screen):\n"
+                  "- Download Python | https://www.python.org/downloads/",
     "read_window": "Window: PS C:\\work\nModuleNotFoundError: No module named 'requests'",
     "clipboard": "Hi all, the budget meeting moves from Tuesday to Friday at 3 pm, same room.",
     "system_status": "battery 76% (not charging), CPU 12%, memory 61% of 16 GB, disk C: 40 GB free",

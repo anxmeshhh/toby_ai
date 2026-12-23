@@ -30,6 +30,7 @@ import sys
 import threading
 import time
 import tkinter as tk
+import webbrowser
 from collections import deque
 from ctypes import wintypes
 from dataclasses import dataclass, field
@@ -38,7 +39,7 @@ from tkinter import font as tkfont
 
 import psutil
 
-from . import __version__, buddy, config, focus, shield, tasks, tools
+from . import __version__, buddy, config, focus, shield, tasks, tools, web
 
 BG, GRID, PANEL, LINE = "#05080c", "#0c1820", "#0a1219", "#1d3a48"
 SURFACE = "#0f1e28"  # the running task, the input, highlighted rows
@@ -246,6 +247,9 @@ def card_for_result(name: str, args: dict, result: str) -> tuple[str, str, list[
             return "info", "No files found", [first[:80]], []
         title = f"Found {len(paths)} file{'s' * (len(paths) != 1)}"
         return "info", title, [os.path.basename(p) for p in paths[:4]], paths[:4]
+    if name == "web_answer":
+        pages = web.links(result)
+        return "info", "From the web", [title for title, _ in pages] or [first[:80]], [url for _, url in pages]
     if name == "notes":
         return ("done", "Note saved", [str(args.get("text", ""))[:80]], []) if args.get("action") == "add" else None
     if name == "memory" and args.get("action") == "remember":
@@ -557,6 +561,9 @@ class Hud:
             if made:
                 kind, title, lines, links = made
                 self.upsert(Card(f"r{self.results_seen}", kind, title, lines, links))
+                if name == "web_answer":
+                    for title, url in web.links(str(result))[1:]:  # the card itself logged the first one
+                        self.log("FOUND", title, TEXT, url)
                 if name in OPENERS and kind == "done":
                     self.step_aside()
             self.results_seen += 1
@@ -580,7 +587,10 @@ class Hud:
             card.gone = time.time()
 
     def open_link(self, path: str) -> None:
-        """Show a found file in Explorer, selected, rather than running it."""
+        """Open a web page, or show a found file in Explorer, selected, rather than running it."""
+        if path.startswith(("https://", "http://")):
+            webbrowser.open(path)
+            return
         subprocess.Popen(["explorer", "/select,", path])
 
     # ------------------------------------------------------------------ input ------

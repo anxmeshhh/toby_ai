@@ -46,6 +46,8 @@ notify = print
 
 # Set by the Assistant: rewrite_text(text, how) asks the AI, without tools.
 rewrite_text = None
+# Also set by the Assistant: look_up(question) has Groq search the web; returns its message.
+look_up = None
 
 
 def tool(description: str, params: dict | None = None, required: list[str] | None = None,
@@ -1303,4 +1305,4 @@ from . import coding, connectors  # noqa: E402, F401  (last: they use the names 
 
 TOOLS.update(connectors.tools())
 
-from . import automations, focus, plans, watching  # noqa: E402, F401  (each adds its own tool)
+from . import automations, focus, plans, watching, web  # noqa: E402, F401  (each adds its own tool)
