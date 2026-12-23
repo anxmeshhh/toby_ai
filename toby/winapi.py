@@ -412,3 +412,86 @@ def put_clipboard(formats: list[tuple[int, bytes]]) -> None:
             kernel32.GlobalFree(handle)
         if owner:
             user32.DestroyWindow(owner)
+
+
+# ---- save my setup (setups.py) --------------------------------------------------------
+
+dwmapi = ctypes.WinDLL("dwmapi")
+dwmapi.DwmGetWindowAttribute.argtypes = [wintypes.HWND, wintypes.DWORD, wintypes.LPVOID, wintypes.DWORD]
+user32.GetWindow.restype, user32.GetWindow.argtypes = wintypes.HWND, [wintypes.HWND, wintypes.UINT]
+STATES = {"normal": 4, "maximized": 3, "minimized": 7}  # how to show it; 4 and 7 leave your window in front
+
+
+class AppWindow(NamedTuple):
+    hwnd: int
+    title: str
+    exe: str
+    path: str
+
+
+def app_windows() -> list[AppWindow]:
+    """The windows you'd see on the taskbar of this desktop, front to back: no dialogs, no little
+    tool windows, and not the invisible ones of suspended Store apps."""
+    found = []
+    for w in windows():
+        hidden, pid = wintypes.DWORD(), wintypes.DWORD()
+        dwmapi.DwmGetWindowAttribute(w.hwnd, 14, ctypes.byref(hidden), 4)  # 14 = cloaked
+        tool = user32.GetWindowLongW(w.hwnd, -20) & 0x80  # -20 = extended style, 0x80 = tool window
+        if hidden.value or tool or user32.GetWindow(w.hwnd, 4):  # 4 = its owner: a dialog has one
+            continue
+        user32.GetWindowThreadProcessId(w.hwnd, ctypes.byref(pid))
+        try:
+            path = psutil.Process(pid.value).exe()
+        except (psutil.Error, OSError):
+            path = ""
+        found.append(AppWindow(*w, path))
+    return found
+
+
+def title_of(hwnd: int) -> str:
+    return _names(hwnd)[0]
+
+
+def layout(hwnd: int) -> tuple[str, list[int]]:
+    """("normal" / "maximized" / "minimized", [left, top, right, bottom]) for arrange()."""
+    where = placement(hwnd)
+    state = {2: "minimized", 3: "maximized"}.get(where.showCmd, "normal")
+    rect = where.rcNormalPosition
+    if state == "normal":  # a snapped window's placement still says where it was before snapping
+        rect, info = wintypes.RECT(), MonitorInfo(cbSize=ctypes.sizeof(MonitorInfo))
+        _check(user32.GetWindowRect(hwnd, ctypes.byref(rect)))
+        _check(user32.GetMonitorInfoW(user32.MonitorFromWindow(hwnd, 2), ctypes.byref(info)))
+        # placements are measured from the corner of the work area, not of the screen
+        dx, dy = info.rcWork.left - info.rcMonitor.left, info.rcWork.top - info.rcMonitor.top
+        rect = wintypes.RECT(rect.left - dx, rect.top - dy, rect.right - dx, rect.bottom - dy)
+    return state, [rect.left, rect.top, rect.right, rect.bottom]
+
+
+def arrange(hwnd: int, state: str, rect: list[int]) -> None:
+    """Put a window at a place from layout(). If that screen is gone, Windows moves it onto one that's there."""
+    where = placement(hwnd)
+    where.showCmd, where.rcNormalPosition = STATES[state], wintypes.RECT(*rect)
+    put_back(hwnd, where)
+
+
+def explorer_folders() -> dict[int, list[str]]:
+    """{window: the folder of each of its tabs} for the open File Explorer windows."""
+    import comtypes
+    from comtypes.client import CreateObject
+
+    found: dict[int, list[str]] = {}
+    comtypes.CoInitialize()
+    try:
+        shown = CreateObject("Shell.Application", dynamic=True).Windows()
+        for i in range(shown.Count):
+            try:
+                w = shown.Item(i)
+                found.setdefault(int(w.HWND), []).append(str(w.Document.Folder.Self.Path))
+            except (OSError, AttributeError, comtypes.COMError):
+                continue  # it's just opening or closing
+        del shown
+    except (OSError, comtypes.COMError):
+        pass  # Explorer isn't answering: its windows are then saved without a folder
+    finally:
+        comtypes.CoUninitialize()
+    return found

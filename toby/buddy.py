@@ -65,6 +65,12 @@ class Message:
     asked: bool
     tip: str = ""  # the key of a tip
     shown: float = 0.0
+    quiet: bool = False
+    until: float = 0.0
+    button: tuple | None = None  # (label, function() -> what to say): your yes to a suggestion
+
+    def stale(self) -> bool:
+        return bool(self.until) and time.time() > self.until
 
 
 _lock = threading.RLock()
@@ -106,6 +112,17 @@ def _state() -> dict:
 def _save(state: dict) -> None:
     config.ensure_home()
     STATE_FILE.write_text(json.dumps(state), "utf-8")
+
+
+def once_today(key: str) -> bool:
+    """True the first time today that this is asked for `key`."""
+    with _lock:
+        state = _state()
+        if state.setdefault("once", {}).get(key) == state["date"]:
+            return False
+        state["once"][key] = state["date"]
+        _save(state)
+        return True
 
 
 # ---- is this a good moment? -----------------------------------------------------------
@@ -164,6 +181,16 @@ def answer(message: Message, never: bool) -> None:
             _nudge = None
 
 
+def accept(message: Message) -> str:
+    """You pressed the suggestion's own button. Returns what to say; '' if it was already answered."""
+    global _nudge
+    with _lock:
+        if _nudge is not message or not message.button:
+            return ""
+        _nudge = None
+    return message.button[1]()
+
+
 def _deliver(message: Message) -> None:
     global _nudge
     message.shown = time.time()
@@ -180,13 +207,17 @@ def _deliver(message: Message) -> None:
 
 # ---- speaking up ------------------------------------------------------------------------
 
-def notify(text: str, kind: str, *, asked: bool = False, urgent: bool = False) -> bool:
+def notify(text: str, kind: str, *, asked: bool = False, urgent: bool = False, quiet: bool = False,
+           until: float = 0.0, button: tuple | None = None) -> bool:
     """Show a message now, or hold it until a natural break. True if it was shown now, False if
     it's held, or dropped because you said Not now or Never or today's budget is spent.
     kind: what it's about ("mail", "tip"); a newer unasked message replaces a held one of its kind.
     asked: you asked for this one (a watch you set), so it's free and can't be turned off here.
-    urgent: don't wait (a timer going off)."""
-    return _speak(Message(text, kind, asked), urgent)
+    urgent: don't wait (a timer going off).
+    quiet: only show it, never say it aloud.
+    until: a time after which it's no use any more, so a held one is dropped.
+    button: (label, function() -> what to say) to say yes to a suggestion. It runs on the UI thread, so keep it quick."""
+    return _speak(Message(text, kind, asked, quiet=quiet, until=until, button=button), urgent)
 
 
 def tip(key: str, text: str) -> bool:
@@ -225,7 +256,8 @@ def pump(natural_break: bool = False) -> None:
         switched, _front = bool(_front and now != _front), now
         if _do_not_disturb() if natural_break or switched else is_busy():
             return
-        _held[:] = [m for m in _held if m.asked or _welcome(m)]  # the budget may be spent by now
+        _held[:] = [m for m in _held if (m.asked or _welcome(m))  # the budget may be spent by now
+                    and not m.stale()]
         suggestion = None if current() else next((m for m in _held if not m.asked), None)
         for message in [m for m in _held if m.asked] + ([suggestion] if suggestion else []):
             _held.remove(message)
@@ -236,7 +268,7 @@ def goodbye() -> list[str]:
     """Toby is going to sleep: the held messages you asked for, so they aren't lost.
     Kept back while someone else can see your screen."""
     with _lock:
-        texts = [] if sharing_screen() else [m.text for m in _held if m.asked]
+        texts = [] if sharing_screen() else [m.text for m in _held if m.asked and not m.stale()]
         _held.clear()
         return texts
 
@@ -245,7 +277,7 @@ def goodbye() -> list[str]:
 
 # Tools that leave a way back through can_undo(). Sensitive steps that aren't here say so when Toby asks.
 CAN_UNDO = {"desktop_doc", "window_control", "clipboard", "calendar_add", "set_timer", "notes", "memory",
-            "rewrite_selection", "automation", "focus"}
+            "window_setup", "rewrite_selection", "automation", "focus"}
 _actions: list[dict] | None = None  # the log, read from disk once
 # shortcut: the ways back live in memory (they can hold a document's old text), so they are gone when Toby stops
 _undos: dict[str, tuple] = {}  # this session's changes, oldest first: id → (how to undo it or None, when, what)
@@ -347,16 +379,22 @@ def undo(action_id: str = "") -> tuple[str, bool]:
 ALLOWED = {"you": "You said yes", "auto": "Your Auto setting", "": "No need to ask"}
 
 
+def _is_today(when: float) -> bool:
+    return dt.date.fromtimestamp(when) == dt.date.today()
+
+
+def done_today() -> list[dict]:
+    """The actions of today that worked and weren't undone."""
+    return [a for a in actions() if _is_today(a["when"]) and a["ok"] and not a["undone"]]
+
+
 def _times(n: int) -> str:
     return {1: "once", 2: "twice"}.get(n, f"{n} times")
 
 
 def summary(decisions: list[dict], who: str = "") -> str:
     """Today in one paragraph. decisions: your Allow/Deny answers, as config.decisions() gives them."""
-    def is_today(when: float) -> bool:
-        return dt.date.fromtimestamp(when) == dt.date.today()
-
-    log_today = [a for a in actions() if is_today(a["when"])]
+    log_today = [a for a in actions() if _is_today(a["when"])]
     done = [a for a in log_today if a["ok"]]
     if not log_today:
         return "Nothing yet today. What can I do for you?"
@@ -374,7 +412,7 @@ def summary(decisions: list[dict], who: str = "") -> str:
         parts.append(f"You had me undo something {_times(undone)}.")
     if failed:
         parts.append(f"{failed} thing{'s' * (failed != 1)} didn't work.")
-    answers = [bool(d.get("ok")) for d in decisions if is_today(d.get("answered", 0))]
+    answers = [bool(d.get("ok")) for d in decisions if _is_today(d.get("answered", 0))]
     if answers:
         said = [f"{word} {_times(answers.count(ok))}" for word, ok in (("yes", True), ("no", False)) if ok in answers]
         parts.append(f"When I asked, you said {' and '.join(said)}.")

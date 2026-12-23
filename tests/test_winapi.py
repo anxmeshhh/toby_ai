@@ -8,7 +8,7 @@ import pytest
 from toby import winapi
 
 # the real ones: conftest swaps them for fakes
-from toby.winapi import front_window, idle_seconds, note_front, window_names
+from toby.winapi import app_windows, front_window, idle_seconds, note_front, window_names
 
 
 def test_windows_skips_hidden_untitled_desktop_and_toby(monkeypatch):
@@ -291,3 +291,48 @@ def test_a_window_goes_back_where_it_was(monkeypatch):
     fake.IsHungAppWindow = lambda h: True
     with pytest.raises(TimeoutError):
         winapi.put_back(7, where)
+
+
+def test_only_real_app_windows(monkeypatch):
+    #        hwnd: (cloaked, extended style, owner)
+    fake = {1: (0, 0, 0), 2: (2, 0, 0), 3: (0, 0x80, 0), 4: (0, 0, 1)}
+    monkeypatch.setattr(winapi, "windows", lambda: [winapi.Window(h, f"w{h}", "a.exe") for h in fake])
+
+    def cloaked(hwnd, what, ref, size):
+        ref._obj.value = fake[hwnd][0]
+
+    monkeypatch.setattr(winapi, "dwmapi", SimpleNamespace(DwmGetWindowAttribute=cloaked))
+    monkeypatch.setattr(winapi, "user32", SimpleNamespace(
+        GetWindowLongW=lambda h, i: fake[h][1], GetWindow=lambda h, i: fake[h][2],
+        GetWindowThreadProcessId=lambda h, ref: 0))
+    monkeypatch.setattr(winapi.psutil, "Process", lambda pid: SimpleNamespace(exe=lambda: "C:/a.exe"))
+    assert app_windows() == [(1, "w1", "a.exe", "C:/a.exe")]
+
+
+@pytest.mark.parametrize("shown, state, rect", [
+    (1, "normal", [0, 0, 960, 1000]),  # snapped: where it is now, measured from the work area (taskbar on top: 40)
+    (3, "maximized", [5, 5, 50, 50]), (2, "minimized", [5, 5, 50, 50])])
+def test_a_layout_goes_out_and_back(monkeypatch, shown, state, rect):
+    put = []
+
+    def get(hwnd, ref):
+        ref._obj.showCmd, ref._obj.rcNormalPosition = shown, winapi.wintypes.RECT(5, 5, 50, 50)
+        return True
+
+    def where(hwnd, ref):
+        r = ref._obj
+        r.left, r.top, r.right, r.bottom = 0, 40, 960, 1040
+        return True
+
+    def monitor(handle, ref):
+        ref._obj.rcMonitor = winapi.wintypes.RECT(0, 0, 1920, 1080)
+        ref._obj.rcWork = winapi.wintypes.RECT(0, 40, 1920, 1080)
+        return True
+
+    monkeypatch.setattr(winapi, "user32", SimpleNamespace(
+        GetWindowPlacement=get, GetWindowRect=where, MonitorFromWindow=lambda h, f: 1, GetMonitorInfoW=monitor,
+        IsHungAppWindow=lambda h: False, SetWindowPlacement=lambda h, ref: put.append(ref._obj) or True))
+    assert winapi.layout(7) == (state, rect)
+    winapi.arrange(7, state, rect)
+    r = put[0].rcNormalPosition
+    assert put[0].showCmd == winapi.STATES[state] and [r.left, r.top, r.right, r.bottom] == rect

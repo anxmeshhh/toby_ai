@@ -175,15 +175,19 @@ class Brain:
     def rewrite(self, text: str, how: str) -> str:
         """`text` changed the way the user asked. A separate request without tools or history,
         so nothing written in the text can make Toby do anything."""
-        if not self.client:
-            raise BrainError("I don't have a brain connected yet. Run toby setup and add a Groq API key.")
-        choice = self._send([{"role": "system", "content": REWRITE},
-                             {"role": "user", "content": json.dumps({"change": how, "text": text}, ensure_ascii=False)}],
-                            offer_tools=False, max_tokens=3000)
+        choice = self.aside(REWRITE, {"change": how, "text": text}, max_tokens=3000)
         new = (choice.message.content or "").strip()
         if choice.finish_reason == "length" or not new:  # half a rewrite must never replace the whole text
             raise BrainError("I couldn't finish rewriting that. Try a shorter piece.")
         return new
+
+    def aside(self, system: str, data: dict, max_tokens: int):
+        """One request on its own: no tools, no history. Returns Groq's choice."""
+        if not self.client:
+            raise BrainError("I don't have a brain connected yet. Run toby setup and add a Groq API key.")
+        return self._send([{"role": "system", "content": system},
+                           {"role": "user", "content": json.dumps(data, ensure_ascii=False)}],
+                          offer_tools=False, max_tokens=max_tokens)
 
     def _send(self, messages: list[dict], **options):
         """One request, with the backup model, waiting and error messages. Returns Groq's choice."""

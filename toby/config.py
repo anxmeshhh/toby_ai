@@ -14,11 +14,17 @@ Everything lives in %USERPROFILE%\\.toby (outside the repo, so your API key is n
   agents.json  the coding agents Toby started (pro mode)
   automations.json  your rules: "whenever X, do Y"
   focus.json   the apps and sites you blocked last time you focused
+  recipes.json jobs that worked, so they need no AI next time
+  rewind/      which windows you were in, encrypted, 7 days; only if you turned Rewind on
+  setups.json  the window setups you saved ("study mode")
   buddy.json   suggestions made today, and the ones you answered Not now
+  handoff.json ids of the notes from your phone that are done
+  reminders.json, promises.json  reminders you said yes to, and promises Toby may still offer one for
 """
 
 from __future__ import annotations
 
+import copy
 import datetime as dt
 import json
 import os
@@ -56,7 +62,15 @@ DEFAULTS = {
     "permissions": {},  # per skill, over the defaults: {"close_app": "auto"}; "ask", "auto" or "off"
     "pro_mode": False,  # skills for developers, like starting a team of coding agents
     "nudge_budget": 3,  # suggestions you didn't ask for, per day; 0 = none
+    "day_wrap": "",  # when to give the end-of-day wrap, like "18:00"; "" = off
+    "rewind": False,  # remember which windows you were in, encrypted, for 7 days (rewind.py)
+    "rewind_pages": False,  # also page names from browsers whose private windows can't be told apart
+    "rewind_exclude": [],  # apps Rewind leaves out, besides password managers
     "nudge_never": [],  # kinds of suggestion you answered Never
+    "meeting_prep": 0,  # a card before each meeting: 0 = off, else when you turned it on
+    "promises": 0,  # offer reminders for promises in mail you send: 0 = off, else when you turned it on
+    "handoff": 0,  # do what you mail yourself from your phone: 0 = off, else when you turned it on
+    "handoff_tag": "toby:",  # how the subject of such a mail starts
     "screen_shield": True,  # cover private things on the HUD, and stay silent, while you share your screen
     "voice_input": True,  # hold the hotkey to talk (Groq Whisper)
     "stt_model": "whisper-large-v3-turbo",
@@ -146,6 +160,23 @@ def _read_json(path: Path, default):
         return json.loads(path.read_text("utf-8"))
     except (OSError, ValueError):
         return default
+
+
+_cache: dict[Path, tuple] = {}
+
+
+def cached_json(path: Path) -> dict:
+    """A JSON object from disk, read again only when the file changed: the HUD asks for every frame.
+    {} when there is none, or it's damaged."""
+    try:
+        stat = path.stat()
+        version = stat.st_mtime_ns, stat.st_size
+        if _cache.get(path, (None,))[0] != version:
+            data = json.loads(path.read_text("utf-8"))
+            _cache[path] = version, data if isinstance(data, dict) else {}
+    except (OSError, ValueError):
+        return {}
+    return copy.deepcopy(_cache[path][1])
 
 
 def usage_history() -> dict:

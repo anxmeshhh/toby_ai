@@ -134,3 +134,10 @@ def test_auto_works_for_drafts_but_never_for_sending(http, assistant, events):
     assistant.cfg.update(write_actions="auto", permissions={"gmail_send": "auto"})  # even in an edited settings file
     assistant.run_tool("gmail_send", args)
     assert "confirm" in events.kinds()
+
+
+def test_message_in_pieces(http):
+    long = "https://x.com/" + "a" * 90
+    http.answers = [{**mail(text=long), "internalDate": "1800000000000"}]
+    m = gmail.message("m1")
+    assert (m["to"], m["subject"], m["labels"], m["when"], m["text"]) == ("me@x.com", "Lunch?", ["UNREAD"], 1.8e9, long)

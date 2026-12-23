@@ -127,6 +127,11 @@ def permission(name: str, cfg: dict) -> str:
     return _chosen(name, cfg) or ("ask" if asks(skill_risk(name), cfg) else "auto")
 
 
+def may_alone(name: str, cfg: dict) -> bool:
+    """Whether Toby may use this skill without being asked to: it's connected and on Auto."""
+    return name in TOOLS and permission(name, cfg) == "auto"
+
+
 def set_permission(name: str, mode: str, cfg: dict) -> None:
     if mode not in ("ask", "auto", "off"):
         raise ValueError(f"unknown permission {mode!r}")
@@ -1277,6 +1282,21 @@ def notes(action: str, text: str = "") -> str:
     if not config.NOTES_FILE.exists():
         return "no notes yet"
     return "\n".join(config.NOTES_FILE.read_text("utf-8").splitlines()[-10:])
+
+
+# ==== setups (setups.py) =============================================================
+
+@tool("Save the open windows as a named setup ('study mode'), or bring it back.",
+      {"action": {"type": "string", "enum": ["save", "restore", "list", "rename", "delete"]},
+       "name": {"type": "string"}, "new_name": {"type": "string"}}, ["action"],
+      confirm=lambda a: "write" if a.get("action") == "delete" else "read",
+      describe=lambda a: "looking up your setups" if a.get("action") == "list" else
+      {"save": "saving your windows as", "restore": "bringing back", "rename": "renaming the setup"}.get(
+          a.get("action"), "deleting the setup") + f" {a.get('name', '')}", risk="read")
+def window_setup(action: str, name: str = "", new_name: str = "") -> str:
+    from . import setups
+
+    return setups.run(action, name, new_name)
 
 
 from . import coding, connectors  # noqa: E402, F401  (last: they use the names above)
