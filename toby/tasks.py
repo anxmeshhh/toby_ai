@@ -52,6 +52,11 @@ def current() -> Task | None:
     return getattr(_local, "task", None)
 
 
+def place(task: Task) -> tuple[int, int]:
+    """Sort key: the order in which waiting tasks start."""
+    return -task.priority, task.id
+
+
 @dataclass
 class Task:
     id: int
@@ -198,7 +203,7 @@ class Runner:
     def move(self, task_id: int, other: int | None = None, after: bool = False) -> bool:
         """Put a waiting task just before (or after) another waiting one, or last. False if one has started."""
         with self.lock:
-            line = self._line()
+            line = self.line()
             ids = [t.id for t in line]
             if task_id not in ids or task_id == other or other is not None and other not in ids:
                 return False
@@ -208,14 +213,14 @@ class Runner:
                 x.priority = place
         return True
 
-    def _line(self) -> list[Task]:
-        """Everything that hasn't started, in the order it will. The caller holds the lock."""
-        return sorted((t for t in self.tasks if t.active and not t.started), key=lambda t: (-t.priority, t.id))
+    def line(self) -> list[Task]:
+        """Everything that hasn't started, in the order it will."""
+        return sorted((t for t in list(self.tasks) if t.active and not t.started), key=place)
 
     def _pump(self) -> None:
         with self.lock:
             free = MAX_PARALLEL - sum(t.working for t in self.tasks)
-            queue = [t for t in self._line() if t.status == "queued"]
+            queue = [t for t in self.line() if t.status == "queued"]
             starting = queue[:max(0, free)]
             for t in starting:
                 t.status, t.started = "running", time.time()

@@ -6,9 +6,9 @@ import time
 from types import SimpleNamespace
 
 import pytest
-from test_overlay import ov, submit, texts, wait_until  # noqa: F401  (ov is a fixture)
+from test_overlay import hud_ov, ov, submit, texts, wait_until  # noqa: F401  (hud_ov and ov are fixtures)
 
-from toby import tasks, tools
+from toby import hud_pages, tasks, tools
 from toby.orchestrator import route
 
 
@@ -118,7 +118,7 @@ def test_first_wakes_a_paused_task(runner):
     runner.pause(1)
     runner.pause(4)
     assert route("do task 4 first", runner)[1].startswith("I'll do this one next: task 4")
-    assert runner.get(4).status == "queued" and runner._line()[0].id == 4
+    assert runner.get(4).status == "queued" and runner.line()[0].id == 4
     assert route("task 1 is urgent", runner)[1].startswith("Carrying on with task 1")
     assert runner.get(1).resume.is_set()
 
@@ -133,7 +133,7 @@ def test_reorder_what_is_waiting(runner, text, order):
     kind, reply = route(text, runner)
     assert kind in ("before", "after", "last") and reply.startswith("Okay, task")
     runner.submit("a later request")
-    assert [t.id for t in runner._line()] == [*order, 6]  # new requests still go to the back
+    assert [t.id for t in runner.line()] == [*order, 6]  # new requests still go to the back
 
 
 def test_reorder_says_so_when_it_cannot(runner):
@@ -195,6 +195,44 @@ def busy(ov, monkeypatch):  # noqa: F811
     ov.calls = calls
     yield ov
     gate.set()
+
+
+@pytest.mark.parametrize("size", [(1920, 1080), (1536, 864)])
+def test_steering_on_the_tasks_page(runner, hud_ov, monkeypatch, size):  # noqa: F811
+    monkeypatch.setattr(hud_ov, "runner", runner)
+    runner.submit("find my resume")
+    h, clicks = hud_ov.hud, {}
+    monkeypatch.setattr(h, "_bind_once", clicks.__setitem__)
+
+    def draw():
+        clicks.clear()
+        h.page, h.size = "tasks", (*size, False, "tasks")
+        h.c.delete("all")
+        h._static(*size)
+        hud_pages.live_tasks(h, 0)
+        return [h.c.itemcget(i, "text") for i in h.c.find_withtag("live") if h.c.type(i) == "text"]
+
+    draw()
+    assert "steer_RESUME ALL" not in clicks and "steer_first:3" not in clicks  # 3 is first already
+    clicks["steer_first:4"]()
+    assert [t.id for t in runner.line()] == [4, 3]
+    shown = draw()
+    assert shown.index("find my resume") < shown.index("check the weather")  # listed in the order they'll start
+    clicks["steer_False:1"]()
+    draw()
+    assert not runner.get(1).resume.is_set()
+    clicks["steer_True:1"]()
+    assert runner.get(1).resume.is_set()
+    clicks["steer_PAUSE ALL"]()
+    assert not any(t.resume.is_set() for t in runner.tasks)
+    draw()
+    assert "steer_PAUSE ALL" not in clicks
+    clicks["steer_RESUME ALL"]()
+    assert all(t.resume.is_set() for t in runner.tasks)
+    x1, y1, x2, y2 = h.pbox["board"]
+    for tag in ("steer_RESUME ALL", "steer_True:1"):
+        box = h.c.bbox(tag)
+        assert x1 < box[0] and box[2] < x2 and y1 < box[1] and box[3] <= y2, (tag, box)
 
 
 def test_steering_through_the_bar_makes_no_task_and_no_ai_call(busy):
