@@ -43,8 +43,7 @@ toby logs        what Toby has been doing (-f to follow, -n 100 for more)
   phone handoff, promises, meeting prep). The whole Buddy track is done. Toby also sends the
   AI only the skills a request needs, which saves tokens.
   Newest: **V** (a natural voice), **H** (handy helpers) and **C** (Toby starts the chat).
-- **Next:** 6e hands on any app (E1 to E10, first WhatsApp by name, #35) → 6d watch and steer
-  (D1 to D10) → Phase 7 more platforms → the "Later" items.
+- **Next:** Phase 7 more platforms → the "Later" items.
 - **Waiting on you:** accepting Groq's terms for its Orpheus voice, so its samples can be made
   (V1, #75), and trying the new skills by hand. Everything new has only been tested with
   stand-ins, never with a real microphone, real windows, mail or Claude Code sessions. Also `toby index` and `toby eval`.
@@ -280,7 +279,7 @@ next phase. Boxes are ticked as work lands.
 
 ### At a glance
 
-9 phases, a Buddy track and phases V, C and H: 1 to 5, the Buddy track, C and H are done, V waits only for the Groq samples, 6 is under way, the rest is to do. The codes (V4, E2) are in the issue titles. This tree is updated with every pull request.
+9 phases, a Buddy track and phases V, C and H: 1 to 6, the Buddy track, C and H are done, V waits only for the Groq samples, 7 to 9 are to do. The codes (V4, E2) are in the issue titles. This tree is updated with every pull request.
 ✅ done (merged) · 👀 built, waiting for review · 🔨 being built · ⬜ to do
 
 ```
@@ -296,7 +295,7 @@ TOBY
 │
 └── ⏳ TO DO
     │
-    ├── Phase 6  TOBY THE AGENT
+    ├── Phase 6  TOBY THE AGENT                      ✅ all of it is merged
     │   ├── 6a  Steerable tasks                          ✅ merged, PR #31 (alpha)
     │   │   ├── ✅ Task engine v2: pause, redirect, priority, retry   #2 #3
     │   │   ├── ✅ Orchestrator: "cancel task 2", "what are you doing?" #4
@@ -315,30 +314,30 @@ TOBY
     │   │   ├── ✅ Setup guide per platform                             #13
     │   │   ├── ✅ Gmail: read, search, draft, send (asks)              #14
     │   │   └── ✅ Calendar: agenda, free time, add events              #15
-    │   ├── 6d  Watch and steer
-    │   │   ├── ⬜ D1 Living summaries                               #16
-    │   │   ├── ⬜ D2 Steer better                                   #17
-    │   │   ├── ⬜ D3 Progress you can trust                         #112
-    │   │   ├── ⬜ D4 Change your mind mid-task                      #113
-    │   │   ├── ⬜ D5 Check the result                               #114
-    │   │   ├── ⬜ D6 While you were away                            #115
-    │   │   ├── ⬜ D7 Ask by risk, exact details                     #116
-    │   │   ├── ⬜ D8 Learning doc                                   #18
-    │   │   ├── ⬜ D9 Do that again                                  #117
-    │   │   └── ⬜ D10 Limits per task                               #118
-    │   └── 6e  Hands on any app
+    │   ├── 6d  Watch and steer                          ✅ merged, PR #131 (alpha), PR #130 (beta)
+    │   │   ├── ✅ D1 Living summaries (5 tasks)                     #16
+    │   │   ├── ✅ D2 Steer better (5 tasks)                         #17
+    │   │   ├── ✅ D3 Progress you can trust (3 tasks)               #112
+    │   │   ├── ✅ D4 Change your mind mid-task (6 tasks)            #113
+    │   │   ├── ✅ D5 Check the result (4 tasks)                     #114
+    │   │   ├── ✅ D6 While you were away (3 tasks)                  #115
+    │   │   ├── ✅ D7 Ask by risk, exact details (4 tasks)           #116
+    │   │   ├── ✅ D8 Learning docs: lessons 13 and 14 (4 tasks)     #18
+    │   │   ├── ✅ D9 Do that again (3 tasks)                        #117
+    │   │   └── ✅ D10 Limits per task (3 tasks)                     #118
+    │   └── 6e  Hands on any app                         ✅ merged, PR #133 (gamma), PR #129, #132 (theta)
     │       ├── ✅ Type into any app; Enter only after you OK it     #34 (B2)
     │       ├── ✅ Tell a running Claude Code session what to do     #36 (B5)
-    │       ├── ⬜ E1 WhatsApp by name                               #35
-    │       ├── ⬜ E2 Use the app's own buttons                      #119
-    │       ├── ⬜ E3 Check before and after                         #120
-    │       ├── ⬜ E4 "Your turn" handoff                            #121
-    │       ├── ⬜ E5 Kill switch                                    #122
-    │       ├── ⬜ E6 App recipes                                    #123
-    │       ├── ⬜ E7 More messengers                                #124
-    │       ├── ⬜ E8 Show me once (later)                           #125
-    │       ├── ⬜ E9 Show me first                                  #126
-    │       └── ⬜ E10 Undo app actions                              #127
+    │       ├── ✅ E1 WhatsApp by name (3 tasks)                     #35
+    │       ├── ✅ E2 Use the app's own buttons (3 tasks)            #119
+    │       ├── ✅ E3 Check before and after (4 tasks)               #120
+    │       ├── ✅ E4 "Your turn" handoff (4 tasks)                  #121
+    │       ├── ✅ E5 Kill switch (3 tasks)                          #122
+    │       ├── ✅ E6 App recipes (2 tasks)                          #123
+    │       ├── ✅ E7 More messengers (3 tasks)                      #124
+    │       ├── ✅ E8 Show me once (opt-in) (3 tasks)                #125
+    │       ├── ✅ E9 Show me first (2 tasks)                        #126
+    │       └── ✅ E10 Undo app actions (3 tasks)                    #127
     │
     ├── Buddy track  A FRIEND, NOT A POP-UP
     │   ├── B1  Buddy foundation                         ✅ merged, PR #64 (alpha)
@@ -444,7 +443,7 @@ B1 Foundation ──► B2 Works where you are ──► B3 Has your back ──
 
 The order from here:
 
-V Toby's voice ✅ ──► C Toby starts the chat ✅ ──► 6e Hands on any app ──► 6d Watch & steer ──► 7 ──► Later
+V Toby's voice ✅ ──► C Toby starts the chat ✅ ──► 6e Hands on any app ✅ ──► 6d Watch & steer ✅ ──► 7 ──► Later
 H Handy helpers ✅
 ```
 Every platform in Phase 7 uses the safe login from 6c, so 6c comes first.
@@ -529,7 +528,7 @@ Every platform in Phase 7 uses the safe login from 6c, so 6c comes first.
 - [x] Motion and type from the reference video: Chakra Petch, Saira and JetBrains Mono bundled (OFL, loaded only for Toby); tab icons; frame brackets; tasks circle the core as labelled markers; click the core for a roll call of Toby's parts; every waiting request gets its own Approve/Deny row that slides away when answered; detail titles decode into place; running task cards carry a moving light
 - [ ] Next UI changes: you decide
 
-### Phase 6: Toby the agent (many jobs, steerable)
+### Phase 6: Toby the agent (many jobs, steerable) ✅
 
 Toby gets its own connectors and a task engine you can steer while it works. Every
 platform is reached directly from your PC, only after you connect it and only with the
@@ -568,40 +567,41 @@ Each action has a risk level:
 - [x] Google Calendar: agenda, find free time, add events
 - [x] Smart links: Toby opens Gmail, Outlook, Calendar, WhatsApp, Spotify or Maps already filled in; you press Send
 
-**Phases 6d and 6e: how they'll look.** Every feature shows in the UI: steps on the Tasks page, a
-"Toby is driving" chip with STOP in the bar, a while-you-were-away card and recipes on the Skills
-page, all in the new look planned as Phase U.
+**Phases 6d and 6e on screen.** Every feature shows in the UI: steps on the Tasks page, a
+"Toby is driving" sign with STOP in the bar, a while-you-were-away card and recipes on the Skills
+page. A new look for all of it is planned as Phase U.
 The research behind them: [UFO2](https://arxiv.org/abs/2504.14603) (use an app's own buttons),
 [InterruptBench](https://arxiv.org/abs/2604.00892) (AI agents struggle when you change your mind
 mid-task) and [human supervision of computer use](https://learn.microsoft.com/microsoft-copilot-studio/human-supervision-computer-use)
 (the agent pauses, asks a person, then goes on). Toby's own rule goes further: you do the logins and
 CAPTCHAs, and you and Toby never act at the same time.
 
-**Phase 6d: watch and steer**
-- [ ] D1: Living summaries: keep a Desktop doc up to date (mail, a folder, a page) (#16)
-- [ ] D2: Steer better: reorder tasks, "do X first", pause everything (#17)
-- [ ] D3: Progress you can trust: every step shown as done, failed or now (#112)
-- [ ] D4: Change your mind mid-task: "also CC Sam", "skip the PDF", "undo that step" (#113)
-- [ ] D5: Check the result: make sure it really happened (#114)
-- [ ] D6: While you were away: a card with what got done (#115)
-- [ ] D7: Ask by risk, exact details: shows who, what and how much before anything that can't be undone (#116)
-- [ ] D8: Learning doc: for 6d and 6e (#18)
-- [ ] D9: Do that again: run a past task again, changed if you like (#117)
-- [ ] D10: Limits per task: time and AI usage, "give up after 10 minutes" (#118)
+**Phase 6d: watch and steer** ✅
+- [x] D1: Living summaries: keep a Desktop doc up to date (mail, a folder, a page) (5 tasks, #16, PR #130)
+- [x] D2: Steer better: reorder tasks, "do X first", pause everything (5 tasks, #17, PR #131)
+- [x] D3: Progress you can trust: every step shown as done, failed or now (3 tasks, #112, PR #130)
+- [x] D4: Change your mind mid-task: "also CC Sam", "skip the PDF", "undo that step" (6 tasks, #113, PR #131)
+- [x] D5: Check the result: make sure it really happened (4 tasks, #114, PR #130)
+- [x] D6: While you were away: a card with what got done (3 tasks, #115, PR #130)
+- [x] D7: Ask by risk, exact details: shows who, what and how much before anything that can't be undone (4 tasks, #116, PR #130)
+- [x] D8: Learning docs: [13 Watch and steer](docs/learn/13-watch-and-steer.md) and
+  [14 Hands on any app](docs/learn/14-hands-on-any-app.md) (4 tasks, #18)
+- [x] D9: Do that again: run a past task again, changed if you like (3 tasks, #117, PR #130)
+- [x] D10: Limits per task: time and AI usage, "give up after 10 minutes" (3 tasks, #118, PR #130)
 
-**Phase 6e: hands on any app**
+**Phase 6e: hands on any app** ✅
 - [x] Type into any app: find the window, type, and press Enter only after you OK it (#34, built inside B2, PR #65)
 - [x] Tell a running Claude Code session what to do, or start a new one (#36, built inside B5, PR #69)
-- [ ] E1: WhatsApp by name: "go to Mom and type I'll be late", sent after you OK it (#35)
-- [ ] E2: Use the app's own buttons: "File > Save As", without screenshots (#119)
-- [ ] E3: Check before and after: right app, right chat, right box; then: did it really send? (#120)
-- [ ] E4: "Your turn" handoff: at logins, CAPTCHAs or doubt, you take over (#121)
-- [ ] E5: Kill switch: Esc stops typing, clicking and sending at once (#122)
-- [ ] E6: App recipes: proven paths per app (#123)
-- [ ] E7: More messengers: Telegram, Teams, Discord, Signal (#124)
-- [ ] E8: Show me once (later): you do it once, Toby saves the steps (opt-in) (#125)
-- [ ] E9: Show me first: outlines the button before using it (#126)
-- [ ] E10: Undo app actions: where the app allows it (#127)
+- [x] E1: WhatsApp by name: "go to Mom and type I'll be late", sent after you OK it (3 tasks, #35, PR #129)
+- [x] E2: Use the app's own buttons: "File > Save As", without screenshots (3 tasks, #119, PR #133)
+- [x] E3: Check before and after: right app, right chat, right box; then: did it really send? (4 tasks, #120, PR #133)
+- [x] E4: "Your turn" handoff: at logins, CAPTCHAs or doubt, you take over (4 tasks, #121, PR #133)
+- [x] E5: Kill switch: Esc stops typing, clicking and sending at once (3 tasks, #122, PR #133)
+- [x] E6: App recipes: proven paths per app (2 tasks, #123, PR #129)
+- [x] E7: More messengers: Telegram, Teams, Discord, Signal (3 tasks, #124, PR #129)
+- [x] E8: Show me once: you do it once, Toby saves the steps (opt-in) (3 tasks, #125, PR #132)
+- [x] E9: Show me first: outlines the button before using it (2 tasks, #126, PR #132)
+- [x] E10: Undo app actions: where the app allows it (3 tasks, #127, PR #133)
 
 ### Buddy track: a friend, not a pop-up
 
@@ -723,8 +723,10 @@ Toby is built by an orchestrator and three AI agents working in parallel, each o
 phase: see [docs/agents](docs/agents/README.md). What Phase 6 teaches is in
 [docs/learn/08-toby-the-agent.md](docs/learn/08-toby-the-agent.md), and the Buddy foundation
 in [docs/learn/09-buddy-foundation.md](docs/learn/09-buddy-foundation.md). The newest lessons:
-[10 Toby's voice](docs/learn/10-toby-s-voice.md), [11 Handy helpers](docs/learn/11-handy-helpers.md)
-and [12 Toby starts the chat](docs/learn/12-toby-starts-the-chat.md).
+[10 Toby's voice](docs/learn/10-toby-s-voice.md), [11 Handy helpers](docs/learn/11-handy-helpers.md),
+[12 Toby starts the chat](docs/learn/12-toby-starts-the-chat.md),
+[13 Watch and steer](docs/learn/13-watch-and-steer.md)
+and [14 Hands on any app](docs/learn/14-hands-on-any-app.md).
 
 - The plan lives on the GitHub Project board **Toby roadmap** (To do, In progress,
   Review, Done). Each phase is a milestone and each checkbox above is an issue.
