@@ -745,3 +745,17 @@ def test_why_a_normal_answer(assistant):
     assistant.brain.ask = lambda text: "Paris."
     assistant.handle("what is the capital of France")
     assert "don't see any of my memories" in assistant.handle("why did you say that?")[0]
+
+
+# ---- an opinion, not a yes-man ----------------------------------------------------------------------------
+
+def test_the_ai_is_told_to_have_an_opinion_and_gets_the_thread(desk, assistant, ai, monkeypatch):
+    prompts, aside = [], type(assistant.brain).aside
+    monkeypatch.setattr("toby.brain.Brain.aside", lambda self, system, data, max_tokens: prompts.append(system)
+                        or aside(self, system, data, max_tokens))
+    for i in range(10):
+        ai.says(f"Answer {i}.")
+        assistant.handle("let's chat" if not i else f"line {i}")
+    assert "say so kindly" in prompts[0] and "keep the chat going" in prompts[0]
+    chat_so_far = [line["said"] for line in ai.seen[-1]["chat"]]
+    assert chat_so_far[-3:] == ["line 8", "Answer 8.", "line 9"] and len(chat_so_far) <= chat.KEEP_LINES + 1
