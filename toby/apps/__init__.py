@@ -13,7 +13,7 @@ import unicodedata
 import webbrowser
 from typing import Any, NamedTuple
 
-from .. import setups, tasks, tools, uia, winapi
+from .. import driving, setups, tools, uia, winapi
 from ..tools import ToolError
 
 log = logging.getLogger("toby.apps")
@@ -123,9 +123,7 @@ STEP = 0.25  # seconds between looks
 def _until(look, seconds: float):
     """Keep looking until there is something, at most this long."""
     for _ in range(int(seconds / STEP)):
-        task = tasks.current()
-        if task and task.cancelled.is_set():
-            raise ToolError("cancelled; I sent nothing")
+        driving.check("sent nothing")
         found = look()
         if found:
             return found
@@ -196,6 +194,9 @@ def _search(app: Messenger, win: winapi.Window) -> uia.Box:
             break
         tools.type_text(win, "", app.keys)
         box = _until(look, 3)
+    if not box:  # an app that was still starting may show its login only now
+        tools.your_window_first(win, "wrote nothing")
+        box = _until(look, 3)
     if not box:
         raise ToolError(f"I can't find the search box in {app.name}. If it's asking you to log in, do that first, "
                         "then ask again")
@@ -208,8 +209,9 @@ def open_chat(app: Messenger, person: str) -> tuple[winapi.Window, str]:
     person = " ".join(tools._typable(person).split())
     if not re.search(r"\w", person):
         raise ToolError("who is it for?")
-    with tools._hands:
+    with driving.hands(f"finding {person} in {app.name}"):
         win = _window(app)
+        tools.your_window_first(win, "wrote nothing")
         box = _search(app, win)
         tools.bring_to_front(win)
         if not uia.focus(box):
@@ -227,7 +229,7 @@ def open_chat(app: Messenger, person: str) -> tuple[winapi.Window, str]:
 
         row = pick(app, person, _until(settled, 5) or [])
         tools._still_in_front(win, "opened no chat")
-        for _ in presses(row):
+        for _ in presses(row):  # each is asked for only when the one before opened nothing
             if _until(lambda: _same(_chat_open(app, win), row.name), 2.5):
                 return win._replace(title=winapi.title(win.hwnd)), row.name  # it can show the chat's name now
         raise ToolError(f"I couldn't make sure that “{row.name}” is the open chat in {app.name}, so I wrote nothing. "

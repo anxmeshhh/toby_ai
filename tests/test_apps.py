@@ -6,7 +6,7 @@ import pytest
 from test_hands import CHAT, asked, desk, toby  # noqa: F401  (desk, toby: fixtures)
 from test_uia import NAMES, Element, show  # noqa: F401  (show: a fixture)
 
-from toby import apps, tasks, tools, uia, winapi
+from toby import apps, driving, tasks, tools, uia, winapi
 
 SEARCH = apps.APPS["WhatsApp"].search
 
@@ -179,6 +179,23 @@ def test_cancelling_stops_the_search(phone, desk):  # noqa: F811
     finally:
         tasks._local.task = None
     assert phone.pressed == []
+
+
+def test_stop_ends_the_search_too(phone, monkeypatch):
+    monkeypatch.setattr(apps, "rows", lambda hwnd, box: driving.stop() and [])
+    with pytest.raises(tools.ToolError, match="you stopped me"):
+        open_chat("Mom")
+    assert phone.pressed == []
+
+
+@pytest.mark.parametrize("late", [False, True])
+def test_a_login_is_your_turn(phone, desk, monkeypatch, late):  # noqa: F811
+    """late: the login shows only after Toby looked for the search box in vain."""
+    phone.box, turns, looks = False, [], iter(["", "it asks for your password"])
+    monkeypatch.setattr(uia, "needs_you", lambda hwnd: "" if phone.box else
+                        next(looks, "") if late else "it asks for your password")
+    monkeypatch.setattr(driving, "your_turn", lambda why, done: turns.append((why, done)) or setattr(phone, "box", True))
+    assert open_chat("Mom")[1] == "Mom" and turns == [("WhatsApp: it asks for your password", "wrote nothing")]
 
 
 def test_presses_go_on_when_a_part_cannot_do_it(monkeypatch):

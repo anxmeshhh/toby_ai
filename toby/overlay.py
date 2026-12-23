@@ -45,6 +45,7 @@ from . import (
     clips,
     config,
     dictate,
+    driving,
     ears,
     knowledge,
     kokoro,
@@ -187,8 +188,11 @@ class Overlay:
         self.confirm_waiting: list[dict] = []  # Allow/Deny questions not answered yet (first one is on screen)
         self.decisions: list[dict] = config.decisions()  # answered ones
         self.related: list[list[tuple[str, str, str]]] = []  # recall results per request, read by the HUD
-        self.runner = tasks.Runner(lambda text: self.assistant.handle(text), lambda t: self._post("task_done", t))
+        self.runner = tasks.Runner(lambda text: self.assistant.handle(text), lambda t: self._post("task_done", t),
+                                   again=lambda text: self.assistant.go_on(text))
         self.confirm_lock = threading.Lock()  # Allow/Deny prompts from different tasks take turns
+        self.driving: tuple | None = None  # what the "Toby is driving" row shows: (the job, why it's your turn)
+        self.driving_opened = False  # the bar came up only for that
         self.dictating = False  # you're talking to another app: Toby neither speaks nor listens for its name
         self.dictation_opened = False  # the bar came up only to show that Toby is listening
         self.talk_source = ""  # "hold" (hotkey held), "click" (mic button) or "wake" ("Hey Jarvis")
@@ -245,6 +249,8 @@ class Overlay:
         self.gear.bind("<Enter>", lambda e: self.gear.configure(fg=FG))
         self.gear.bind("<Leave>", lambda e: self.gear.configure(fg=FAINT))
         self.gear.bind("<Button-1>", lambda e: self._show_settings())
+
+        self.drive_row = tk.Frame(self.shell, bg=BG)  # only there while Toby types or clicks
 
         # -- input field ---------------------------------------------------------------
         self.input = InputBox(self.shell, bg=BG, fill=SURFACE, outline=LINE, focus_outline="#2f5d70", fg=FG,
@@ -386,13 +392,16 @@ class Overlay:
             self.hud.win.lift()
             self.hud.focus()
             return
+        self._appear()
+        if focus:
+            self._focus()
+
+    def _appear(self) -> None:
         self.visible = True
         self.root.deiconify()
         self.root.lift()
         self.root.attributes("-topmost", True)
         self._fade(0.97)
-        if focus:
-            self._focus()
 
     def _focus(self, _ev=None) -> None:
         """Make the bar the active window so typing goes into it.
@@ -493,7 +502,39 @@ class Overlay:
                     a["icon"].configure(text=frame)
         if self.recorder.recording and self.recorder.seconds >= ears.MAX_SECONDS:
             self._on_talk_stop()
+        self._show_driving()
         self.root.after(40, self._tick)
+
+    def _show_driving(self) -> None:
+        """Who has your keyboard, with a STOP button. The bar comes up for it, without taking the keyboard."""
+        drive = driving.shown()
+        sign = (drive, drive.yours) if drive else None
+        if sign == self.driving:
+            return
+        self.driving = sign
+        for child in self.drive_row.winfo_children():
+            child.destroy()
+        if drive:
+            chip = {"bg": BG, "font": (FONT, 10), "height": self._s(28), "padx": self._s(14)}
+            Chip(self.drive_row, "STOP" if drive.handed else "STOP  esc", driving.stop, fill="#2a1818", hover="#3a1f1f",
+                 fg=ERR, **chip).pack(side="right")
+            if drive.handed:
+                Chip(self.drive_row, "GO ON", driving.go_on, fill="#15261c", hover="#1c3426", fg=OK, **chip).pack(
+                    side="right", padx=(0, self._s(8)))
+            tk.Label(self.drive_row, text="●  You're driving" if drive.yours else "●  Toby is driving",
+                     fg=WARN if drive.yours else ACCENT, bg=BG, font=(FONT_SEMIBOLD, 10)).pack(side="left")
+            tk.Label(self.drive_row, text=drive.yours or drive.what, fg=DIM, bg=BG, font=(FONT, 10), anchor="w").pack(
+                side="left", padx=(self._s(8), 0))
+            self.drive_row.pack(fill="x", padx=self._s(PAD), pady=(self._s(12), 0), after=self.header)
+            if not self.visible and not self.driving_opened and not (self.hud_open() and self.hud.mini):  # the app covers a full-screen HUD
+                self.driving_opened = True
+                self._appear()
+        else:
+            self.drive_row.pack_forget()
+            if self.driving_opened and not self.pending_confirm:
+                self.hide()
+            self.driving_opened = False
+        self._resize()
 
     # ================================================================ feed ============
 
@@ -1213,6 +1254,9 @@ class Overlay:
             self._line(text, DIM, icon="›", icon_color=ACCENT)
         if self.voice:
             self.voice.stop()
+        if driving.go_on(text):
+            self._on_reply("Okay. I'll look at the screen again and go on.", True)
+            return
         private = chat.off_record()
         kind, steered = orchestrator.route(text, self.runner)
         if private and self.history[-1:] == [text]:  # not in what the up arrow brings back
@@ -1220,8 +1264,8 @@ class Overlay:
             self.history_pos = len(self.history)
         if kind == "private":  # it starts or ends: what was said isn't left on the screen
             self._feed_clear()
-        if kind == "undo":
-            self._undo()
+        if kind.startswith("undo") and steered is None:
+            self._undo(kind[5:])
             return
         if steered is not None:  # about a task that's already going: answered here, no new task
             self._on_reply(steered, True)
@@ -1279,6 +1323,9 @@ class Overlay:
         if task and task.steps:
             task.steps[-1][1] = ok
         self._post("action_end", aid, ok, note)
+
+    def step_undo(self, aid: int, action_id: str) -> None:
+        self._post("step_undo", aid, action_id)
 
     def confirm(self, question: str) -> bool:
         task = tasks.current()
@@ -1344,7 +1391,8 @@ class Overlay:
         row = self._row()
         icon = tk.Label(row, text=SPIN[0], fg=ACCENT, bg=BG, font=(FONT, 11, "bold"), width=2, anchor="w")
         icon.pack(side="left")
-        text = tk.Label(row, text=desc + "…", fg=DIM, bg=BG, font=(FONT, 11), anchor="w")
+        text = tk.Label(row, text=desc + "…", fg=DIM, bg=BG, font=(FONT, 11), anchor="w", justify="left",
+                        wraplength=self.wrap - self._s(22))  # why it failed must be readable in full
         text.pack(side="left")
         self.actions[aid] = {"icon": icon, "text": text, "desc": desc, "running": True}
         self._set_bug("working")
@@ -1356,11 +1404,30 @@ class Overlay:
         if not a:
             return
         a["running"] = False
-        a["icon"].configure(text="✓" if ok else "✗", fg=OK if ok else ERR)
+        a["icon"].configure(text="✓" if ok else "✖", fg=OK if ok else ERR)
         a["text"].configure(text=a["desc"] + (f"  ·  {note}" if note else ""), fg=FG if ok else DIM)
+        self._resize()
         self.turn_ok = self.turn_ok and ok
         if not any(x["running"] for x in self.actions.values()):
             self._set_bug("thinking" if self.thinking_since else "idle")
+
+    def _on_step_undo(self, aid: int, action_id: str) -> None:
+        """UNDO behind a step in another app, or that there's no way back. action_id: '' = none."""
+        a = self.actions.get(aid)
+        if not a:
+            return
+        link = tk.Label(a["text"].master, text="UNDO" if action_id else "can't undo", fg=ACCENT if action_id else FAINT,
+                        bg=BG, font=(FONT, 9))
+        a["text"].configure(wraplength=self.wrap - self._s(22 + 80))  # room for it
+        link.pack(side="left", padx=(self._s(10), 0))
+        if action_id:
+            link.configure(cursor="hand2")
+            link.bind("<Button-1>", lambda e: self._undo_step(link, action_id))
+        self._resize()
+
+    def _undo_step(self, link: tk.Label, action_id: str) -> None:
+        link.destroy()  # once is enough
+        self._undo(action_id)
 
     def _on_confirm(self, question: str, done: threading.Event, box: dict) -> None:
         if not self.visible:
@@ -1527,9 +1594,14 @@ class Overlay:
 
     def _undo(self, action_id: str = "") -> None:
         """Undo that change, or the last one, on a worker thread: it may need the network."""
-        inbox = self.inbox
-        threading.Thread(target=lambda: inbox.put(("reply", *buddy.undo(action_id))), daemon=True,
+        inbox, action_id = self.inbox, action_id or buddy.last_change()
+        threading.Thread(target=lambda: inbox.put(("undone", action_id, *buddy.undo(action_id))), daemon=True,
                          name="toby-undo").start()
+
+    def _on_undone(self, action_id: str, said: str, ok: bool) -> None:
+        if said.startswith("Undone: "):
+            orchestrator.undone(action_id, said.removeprefix("Undone: ").rstrip("."), self.runner)
+        self._on_reply(said, ok)
 
     def _answer_nudge(self, message: buddy.Message, never: bool) -> None:
         buddy.answer(message, never)
@@ -1865,8 +1937,11 @@ class Overlay:
         """(Hotkey thread.) Tap = show/hide. Hold = talk until released.
         RegisterHotKey only reports the key going down, so we watch the key ourselves
         (GetAsyncKeyState) to tell a tap from a hold and to notice the release.
-        Either way Toby stops talking the moment the key goes down; then a tap does nothing more."""
+        Either way Toby stops talking the moment the key goes down; then a tap does nothing more.
+        While Toby is typing or clicking, the key only stops that."""
         hushed = self.hush()
+        if driving.stop(by_key=True):
+            return
         winapi.note_front()  # before Toby comes to the front: "make this polite" means the app you're in
         if not self.cfg.get("voice_input", True):
             if not hushed:

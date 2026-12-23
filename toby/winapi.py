@@ -250,14 +250,18 @@ def close(hwnd: int) -> None:
 
 # ---- keyboard -----------------------------------------------------------------------
 
-VK = {"enter": 0x0D, "shift": 0x10, "ctrl": 0x11}
+VK = {"enter": 0x0D, "shift": 0x10, "ctrl": 0x11, "space": 0x20}
 KEY_UP, UNICODE = 2, 4
+last_sent = 0.0  # when Toby last pressed a key itself; Windows counts that as input too
 
 
 def _send(keys: list[tuple[int, int, int]]) -> None:
     """Send (virtual key, character, flags) events to whatever window is in front."""
+    global last_sent
     events = (Input * len(keys))(*[Input(1, _InputUnion(ki=KeyInput(*k))) for k in keys])  # 1 = keyboard
-    _check(user32.SendInput(len(keys), events, ctypes.sizeof(Input)) == len(keys))
+    sent = user32.SendInput(len(keys), events, ctypes.sizeof(Input))
+    last_sent = time.time()
+    _check(sent == len(keys))
 
 
 def type_chars(text: str) -> None:
@@ -276,6 +280,11 @@ def press(*keys: str) -> None:
 def modifier_held() -> bool:
     """Whether Shift, Ctrl, Alt or a Windows key is down: typing then would trigger shortcuts."""
     return any(user32.GetAsyncKeyState(vk) & 0x8000 for vk in (0x10, 0x11, 0x12, 0x5B, 0x5C))
+
+
+def escape_pressed() -> bool:
+    """Whether Esc is down, or was tapped since the last look, in any app."""
+    return bool(user32.GetAsyncKeyState(0x1B) & 0x8001)
 
 
 def mouse_down() -> tuple[int, int] | None:
@@ -546,6 +555,29 @@ class AppWindow(NamedTuple):
     title: str
     exe: str
     path: str
+
+
+MENU_CLASSES = ("#32768", "Xaml_WindowedPopupClass", "Microsoft.UI.Content.PopupWindowSiteBridge")  # old and new menus
+
+
+def family(hwnd: int) -> list[int]:
+    """A window with its open menus and dialogs, those first: Windows keeps them as windows of their own."""
+    found, pid = [], wintypes.DWORD()
+    user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
+
+    @ENUM_PROC
+    def each(other, _):
+        if other == hwnd or not user32.IsWindowVisible(other):
+            return True
+        its = wintypes.DWORD()
+        user32.GetWindowThreadProcessId(other, ctypes.byref(its))
+        owner = user32.GetWindow(other, 4)  # 4 = its owner
+        if owner == hwnd or owner in found or its.value == pid.value and window_class(other) in MENU_CLASSES:
+            found.append(other)
+        return True
+
+    _check(user32.EnumWindows(each, 0))
+    return [*found, hwnd]
 
 
 def app_windows() -> list[AppWindow]:
