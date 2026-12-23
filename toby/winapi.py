@@ -178,6 +178,10 @@ def show(hwnd: int, how: str) -> None:
     _check(user32.ShowWindowAsync(hwnd, SHOW[how]))
 
 
+def minimized(hwnd: int) -> bool:
+    return bool(user32.IsIconic(hwnd))
+
+
 def focus(hwnd: int) -> bool:
     """Bring a window to the front. False if Windows refused."""
     if user32.IsIconic(hwnd):

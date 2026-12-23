@@ -641,6 +641,53 @@ def test_every_hud_page_draws(hud_ov, monkeypatch, page):
     assert wait_until(hud_ov, lambda: not hud_ov.busy)
 
 
+def test_tasks_page_shows_coding_agents_in_pro_mode(hud_ov, monkeypatch):
+    from toby import coding
+
+    state = {"branch": "toby/dark-mode-1", "path": "p", "brief": "colors", "commit": "Add colors", "commits": 2,
+             "active": time.time(), "gone": False}
+    monkeypatch.setattr(coding, "states", lambda: [state])
+    h = hud_ov.hud
+
+    def shown():
+        h._frame()
+        return [h.c.itemcget(i, "text") for i in h.c.find_all() if h.c.type(i) == "text"]
+
+    h.set_page("tasks")
+    assert "toby/dark-mode-1" not in shown()
+    hud_ov._toggle_pro()
+    texts = shown()
+    assert "toby/dark-mode-1" in texts and hud.spaced("BUSY") in texts and "2 commits, last: Add colors" in texts
+
+
+def test_a_rule_runs_quietly_and_the_tasks_page_pauses_it(hud_ov, monkeypatch):
+    from toby import automations, buddy
+
+    rule = {"id": "r1", "trigger": "time", "value": "09:00", "steps": [{"tool": "open_web", "args": {"query": "lofi"}}],
+            "does": "lofi", "paused": False}
+    automations._save([rule])
+    said, results = [], iter(["opened", "error: no browser"])
+    monkeypatch.setattr(buddy, "notify", lambda text, kind, asked: said.append(text))
+    monkeypatch.setattr(hud_ov.assistant, "run_tool", lambda name, args: next(results))
+    for _ in range(2):
+        hud_ov._on_automation(rule)
+        assert wait_until(hud_ov, lambda: not hud_ov.busy and not hud_ov.runner.active())
+    assert wait_until(hud_ov, lambda: said) and said == ["My rule “every day at 09:00” stopped: no browser"]
+
+    h = hud_ov.hud
+    clicks = {}
+    monkeypatch.setattr(h, "_clickable", clicks.__setitem__)
+    h.set_page("tasks")
+    h._frame()
+    texts = [h.c.itemcget(i, "text") for i in h.c.find_all() if h.c.type(i) == "text"]
+    assert "every day at 09:00: lofi" in texts and hud.spaced("PAUSE") in texts
+    clicks["rule_pause:r1"]()
+    assert automations.rules()[0]["paused"]
+    clicks["rule_delete:r1"]()
+    assert automations.rules() == []
+    assert buddy.undo()[1] and automations.rules()[0]["paused"]  # back as it was
+
+
 def test_connections_page_connects_and_disconnects(hud_ov, monkeypatch, vault):
     import json
 
@@ -858,7 +905,7 @@ def test_permissions_panel_changes_the_settings(hud_ov, monkeypatch):
     h._frame()
     shown = [h.c.itemcget(i, "text") for i in h.c.find_all() if h.c.type(i) == "text"]
     assert hud.spaced("PERMISSIONS") in shown and "Closing chrome" in shown
-    for name in tools.TOOLS:
+    for name in tools.names(hud_ov.cfg):
         assert name.replace("_", " ").capitalize() in shown
         assert (f"perm_{name}_auto" in clicks) == (tools.skill_risk(name) != "sensitive")
         assert h.c.tag_bind(f"perm_{name}_off")  # really clickable

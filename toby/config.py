@@ -11,6 +11,9 @@ Everything lives in %USERPROFILE%\\.toby (outside the repo, so your API key is n
   usage.json   AI tokens used today (Toby stops calling the AI past the daily budget)
   notes.md     notes you ask Toby to take
   actions.json everything Toby did, when, and who allowed it
+  agents.json  the coding agents Toby started (pro mode)
+  automations.json  your rules: "whenever X, do Y"
+  focus.json   the apps and sites you blocked last time you focused
   recipes.json jobs that worked, so they need no AI next time
   rewind/      which windows you were in, encrypted, 7 days; only if you turned Rewind on
   setups.json  the window setups you saved ("study mode")
@@ -57,6 +60,7 @@ DEFAULTS = {
     "hud_after_open": "corner",  # after Toby opens an app/site/file: "corner" (shrink), "full" (stay), "hide"  # what the hotkey opens: "hud" (full screen) or "bar" (small floating bar)
     "write_actions": "ask",  # steps that change something (close an app, edit a file): "ask" first or "auto"
     "permissions": {},  # per skill, over the defaults: {"close_app": "auto"}; "ask", "auto" or "off"
+    "pro_mode": False,  # skills for developers, like starting a team of coding agents
     "nudge_budget": 3,  # suggestions you didn't ask for, per day; 0 = none
     "day_wrap": "",  # when to give the end-of-day wrap, like "18:00"; "" = off
     "rewind": False,  # remember which windows you were in, encrypted, for 7 days (rewind.py)

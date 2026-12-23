@@ -1,6 +1,6 @@
 """How Toby speaks up when you didn't ask it anything: quietly, rarely, at a good moment.
 
-    buddy.is_busy()          you're typing, in a full-screen app or game, or sharing your screen
+    buddy.is_busy()          you're typing, focusing, in a full-screen app or game, or sharing your screen
     buddy.sharing_screen()   someone else can see your screen right now
     buddy.notify(text, kind) the one way Toby speaks up unasked. Held while you're busy, and
                              shown at the next natural break: you pause, switch apps, a task
@@ -79,6 +79,7 @@ _held: list[Message] = []
 _front = 0  # the front window at the last look, to notice you switching apps
 _nudge: Message | None = None  # the suggestion on screen
 _named = float("-inf")  # when Toby last used your name
+focus_until = 0.0  # you're focusing until then (focus.py): only urgent messages get through
 _cfg: dict | None = None  # the bar's settings; None = read them from disk
 
 
@@ -132,7 +133,9 @@ def sharing_screen() -> bool:
 
 
 def _do_not_disturb() -> bool:
-    """Full screen or sharing: not even a natural break makes this a good moment."""
+    """Focusing, full screen or sharing: not even a natural break makes this a good moment."""
+    if time.time() < focus_until:
+        return True
     front = winapi.front_window()
     return bool(front and front.full_screen) or sharing_screen()
 
@@ -274,7 +277,7 @@ def goodbye() -> list[str]:
 
 # Tools that leave a way back through can_undo(). Sensitive steps that aren't here say so when Toby asks.
 CAN_UNDO = {"desktop_doc", "window_control", "clipboard", "calendar_add", "set_timer", "notes", "memory",
-            "window_setup", "rewrite_selection"}
+            "window_setup", "rewrite_selection", "automation", "focus"}
 _actions: list[dict] | None = None  # the log, read from disk once
 # shortcut: the ways back live in memory (they can hold a document's old text), so they are gone when Toby stops
 _undos: dict[str, tuple] = {}  # this session's changes, oldest first: id → (how to undo it or None, when, what)

@@ -36,6 +36,7 @@ from ctypes import wintypes
 
 from . import (
     ahead,
+    automations,
     buddy,
     bug,
     config,
@@ -722,6 +723,11 @@ class Overlay:
         value(r, "Toby closes apps and edits files on its own" if auto else
               "Toby asks before closing apps or editing files", FAINT)
 
+        r = row("Pro mode")
+        pro = cfg.get("pro_mode")
+        button(r, "on" if pro else "off", self._toggle_pro, OK if pro else DIM)
+        value(r, "for developers: Toby can start teams of coding agents", FAINT)
+
         r = row("Suggestions")
         budget, never = cfg.get("nudge_budget", 3), cfg.get("nudge_never", [])
         button(r, "–", lambda: self._change_nudges(-1))
@@ -902,6 +908,12 @@ class Overlay:
 
     def _toggle_write_actions(self) -> None:
         self.cfg["write_actions"] = "ask" if self.cfg.get("write_actions") == "auto" else "auto"
+        self._save_settings()
+
+    def _toggle_pro(self) -> None:
+        self.cfg["pro_mode"] = not self.cfg.get("pro_mode")
+        if self.hud_open():
+            self.hud.size = (0, 0)  # redraw: the Tasks page has an extra panel
         self._save_settings()
 
     def _toggle_shield(self) -> None:
@@ -1164,9 +1176,13 @@ class Overlay:
         self.related.append(found)
 
     def _on_task_done(self, task: tasks.Task) -> None:
-        if task.status == "cancelled":
+        if task.status == "cancelled" or task.work:
             self.busy = bool(self.runner.active())
-            self._line(f"Cancelled: {task.text}", DIM, icon="–", icon_color=DIM)
+            if task.status == "cancelled":
+                self._line(f"Cancelled: {task.text}", DIM, icon="–", icon_color=DIM)
+            elif not task.ok:  # a rule ran: you didn't ask just now, so only a problem is worth saying
+                buddy.notify(task.reply, "automation", asked=True)
+            self._schedule_collapse()
             if not self.busy:
                 self._status(READY_SUBTITLE)
                 self._set_bug("idle")
@@ -1174,6 +1190,12 @@ class Overlay:
         self._on_reply(buddy.finished(task), task.ok)
         self._offer_tip(task)
         self._buddy_break()
+
+    def _on_automation(self, rule: dict) -> None:
+        """A rule's trigger happened: its steps become a task, unless the last run is still going."""
+        text, run_tool = f"Rule: {automations.when(rule)}", self.assistant.run_tool
+        if not any(t.text == text for t in self.runner.active()):
+            self.runner.submit(text, work=lambda _: automations.perform(rule, run_tool))
 
     def _offer_tip(self, task: tasks.Task) -> None:
         """You did something the long way: mention the trick (buddy.tip keeps it to one a day)."""
@@ -1613,6 +1635,7 @@ class Overlay:
         tools.notify = self.notify
         inbox = self.inbox  # only the inbox: worker threads must never hold a window
         buddy.start(lambda message: inbox.put(("buddy", message)), self.cfg)
+        automations.start(lambda rule: inbox.put(("automation", rule)))
         ahead.start(self.cfg, lambda text: inbox.put(("handoff", text)))
         threading.Thread(target=self._start_voice, daemon=True, name="toby-voice-init").start()
         threading.Thread(target=tools.app_index, daemon=True, name="toby-apps").start()

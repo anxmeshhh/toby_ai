@@ -29,7 +29,7 @@ def test_only_fitting_skills_are_sent_and_the_rest_are_listed():
     names = sent("control volume and media playback")
     assert set(tools.CORE) < set(names) and "media_keys" in names and names[-1] == tools.MORE
     rest = tools.relevant({}, "control volume and media playback")[-1]["function"]["parameters"]["properties"]["names"]
-    assert set(rest["items"]["enum"]) == set(tools.TOOLS) - set(names)
+    assert set(rest["items"]["enum"]) == set(tools.names({})) - set(names)
 
 
 def test_named_skills_are_always_sent_unless_off():
@@ -38,7 +38,9 @@ def test_named_skills_are_always_sent_unless_off():
     assert "watch" in sent(request, named='{"names": ["watch"]}')
     assert "watch" not in sent(request, named="watch this")  # a plain word is not a skill
     cfg = {"permissions": {"watch": "off"}}
-    assert "watch" not in str(tools.relevant(cfg, request, '"watch"'))
+    *_, more = offered = tools.relevant(cfg, request, '"watch"')
+    assert "watch" not in [s["function"]["name"] for s in offered]
+    assert "watch" not in more["function"]["parameters"]["properties"]["names"]["items"]["enum"]
 
 
 def test_skills_are_matched_by_words_without_the_model(monkeypatch):
@@ -463,7 +465,7 @@ def test_off_hides_the_skill_from_the_ai():
     cfg = {}
     tools.set_permission("open_web", "off", cfg)
     offered = [s["function"]["name"] for s in tools.schemas(cfg)]
-    assert "open_web" not in offered and len(offered) == len(tools.TOOLS) - 1
+    assert "open_web" not in offered and len(offered) == len(tools.names({})) - 1
 
 
 # ---- clipboard ---------------------------------------------------------------------

@@ -43,6 +43,7 @@ CASES: list[tuple[str, dict, str]] = [
     ("type good morning into notepad", {"type_into": {"window": "notepad", "text": "good morning"}}, ""),
     ("make the text I selected more polite", {"rewrite_selection": {"how": "polite"}}, ""),
     ("what's this error on my screen?", {"read_window": {}}, "requests"),
+    ("tell Claude to run the tests", {"tell_claude": {"message": "test"}}, ""),
     ("reply saying I'll come at 6", {"reply_here": {"text": "6"}}, ""),
     ("what's 15% of 240?", {}, "36"),
     ("who made you and what can you do, in one sentence?", {}, ""),

@@ -152,9 +152,9 @@ def test_no_question_when_fewer_than_two_steps_would_ask(did, task, assistant, e
 
 
 @pytest.mark.parametrize("steps, problem", [
-    ([], "must be a list"), ("send it", "must be a list"), ([{"tool": "teleport"}], "no tool called teleport"),
+    ([], "steps is required"), ("send it", "must be a list"), ([{"tool": "teleport"}], "no tool called teleport"),
     ([{"tool": "plan", "args": {"steps": []}}], "no tool called plan"), ([JOB[0]] * 11, "at most 10"),
-    ([{"tool": "power", "args": {"action": "explode"}}], "must be one of"), (["open word"], "no tool"),
+    ([{"tool": "power", "args": {"action": "explode"}}], "must be one of"), (["open word"], "must be a list of objects"),
     ([{"tool": "open_app", "args": "{bad"}], "args must be"),
 ])
 def test_bad_plans_are_explained_to_the_ai(did, task, assistant, events, steps, problem):

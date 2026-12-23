@@ -38,7 +38,7 @@ from tkinter import font as tkfont
 
 import psutil
 
-from . import __version__, buddy, config, shield, tasks, tools
+from . import __version__, buddy, config, focus, shield, tasks, tools
 
 BG, GRID, PANEL, LINE = "#05080c", "#0c1820", "#0a1219", "#1d3a48"
 SURFACE = "#0f1e28"  # the running task, the input, highlighted rows
@@ -56,7 +56,8 @@ FPS_MS = 33
 EVENT_SECONDS = 45  # how long a result counts as fresh
 TASK_SECONDS = 25  # mini mode: a finished task stays listed this long
 MINI_W = 400
-OPENERS = ("open_app", "open_web", "open_path", "vscode_open", "compose", "type_into", "rewrite_selection", "reply_here")  # results that put something on screen
+OPENERS = ("open_app", "open_web", "open_path", "vscode_open", "compose", "type_into", "rewrite_selection", "reply_here",
+           "tell_claude", "coding_agents")  # results that put something on screen
 
 # how fast the core turns in each of Toby's moods, and what it says
 MOODS = {"idle": 0.4, "thinking": 3.0, "working": 2.2, "talking": 1.4, "listening": 0.8, "happy": 1.2,
@@ -1026,6 +1027,9 @@ class Hud:
         if change:
             action_id, what = change
             return what[:1].upper() + what[1:], [("UNDO", lambda: self.ov._undo(action_id))]
+        session = focus.current()
+        if session:
+            return f"Focus: {countdown(focus.left(session))} until your break", [("STOP", focus.stop)]
         return None
 
     def _strip_click(self, label: str) -> None:
