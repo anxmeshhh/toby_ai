@@ -251,12 +251,16 @@ def close(hwnd: int) -> None:
 
 VK = {"enter": 0x0D, "shift": 0x10, "ctrl": 0x11, "space": 0x20}
 KEY_UP, UNICODE = 2, 4
+last_sent = 0.0  # when Toby last pressed a key itself; Windows counts that as input too
 
 
 def _send(keys: list[tuple[int, int, int]]) -> None:
     """Send (virtual key, character, flags) events to whatever window is in front."""
+    global last_sent
     events = (Input * len(keys))(*[Input(1, _InputUnion(ki=KeyInput(*k))) for k in keys])  # 1 = keyboard
-    _check(user32.SendInput(len(keys), events, ctypes.sizeof(Input)) == len(keys))
+    sent = user32.SendInput(len(keys), events, ctypes.sizeof(Input))
+    last_sent = time.time()
+    _check(sent == len(keys))
 
 
 def type_chars(text: str) -> None:

@@ -9,6 +9,8 @@ There is one keyboard, so jobs that type or click take turns. Every skill that d
 check() raises a ToolError as soon as you stopped Toby. stop() also cancels the task, so the AI doesn't
 try again another way, and it stops the jobs that were waiting for their turn. While Toby has the
 keyboard, Esc in any app and Toby's hotkey both call it.
+
+check() also waits while you use the mouse or keyboard yourself, and goes on when you've stopped.
 """
 
 from __future__ import annotations
@@ -24,6 +26,8 @@ from . import tasks, winapi
 log = logging.getLogger("toby.driving")
 
 LOOK = 0.02  # seconds between looks at Esc
+QUIET, PATIENCE = 1.5, 60  # seconds without you touching anything before Toby goes on; and how long it waits for that
+OWN = 0.15  # seconds; input this soon after Toby's own key press is that key press
 SHOW_AFTER = 0.3  # seconds; quicker jobs would only make the sign on screen flicker
 
 lock = threading.RLock()  # the keyboard and the clipboard: one user at a time
@@ -34,6 +38,9 @@ class Drive:
     what: str  # "typing into Notepad"
     task: tasks.Task | None
     since: float = 0.0  # when it got its turn; 0 = still waiting for it
+    yours: str = ""  # why it's holding still for you now; "" = Toby is driving
+    holds: int = 0  # how often it held still: you may have moved the cursor meanwhile
+    quiet_from: float = 0.0  # what you did before this doesn't count
     stopped: threading.Event = field(default_factory=threading.Event)
     over: threading.Event = field(default_factory=threading.Event)
 
@@ -65,7 +72,7 @@ def hands(what: str):
     try:
         with lock:
             check("did nothing")  # you may have stopped it while it waited
-            drive.since = time.time()
+            drive.since = drive.quiet_from = time.time()
             winapi.escape_pressed()  # forget an Esc from before
             threading.Thread(target=_watch_escape, args=(drive,), daemon=True, name="toby-escape").start()
             yield drive
@@ -91,6 +98,28 @@ def check(done: str) -> None:
         raise ToolError(f"you stopped me; I {done}")
     if task and task.cancelled.is_set():
         raise ToolError(f"cancelled; I {done}")
+    if drive and drive.since and not drive.yours and _you_acted(drive):
+        _hold_still(drive, done)
+
+
+def _you_acted(drive: Drive) -> bool:
+    return time.time() - winapi.idle_seconds() > max(drive.quiet_from, winapi.last_sent) + OWN
+
+
+def _hold_still(drive: Drive, done: str) -> None:
+    from .tools import ToolError
+
+    drive.yours, end = "I'll go on when you stop", time.time() + PATIENCE
+    try:
+        while winapi.idle_seconds() < QUIET:
+            check(done)
+            if time.time() > end:
+                raise ToolError(f"you were using the PC yourself, so I {done}. Ask the user when it suits them")
+            time.sleep(0.05)
+    finally:
+        drive.yours = ""
+    drive.holds += 1
+    drive.quiet_from = time.time()
 
 
 def note(how: str) -> None:

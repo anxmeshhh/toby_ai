@@ -560,15 +560,25 @@ NOT_SEEN = "I typed it, but can't see it in the box, so I didn't send it"
 def type_text(win: winapi.Window, text: str, send: tuple[str, ...] = ()) -> bool | None:
     """Type into `win` and nowhere else, then press the `send` keys. Checks the window again
     before every few characters and before sending. Returns whether it's really there, or sent; None: can't tell."""
-    with driving.hands(f"typing into {_app_name(win)}"):
+    with driving.hands(f"typing into {_app_name(win)}") as drive:
         bring_to_front(win)
         before = _check_box(win) if text else None  # a shortcut alone, like Ctrl+K, needs no box
+        holds = drive.holds
+
+        def same_box() -> None:
+            nonlocal holds
+            _still_in_front(win, "stopped typing part-way")
+            if drive.holds != holds:  # you did something meanwhile, maybe in another box
+                holds, box = drive.holds, uia.cursor()
+                if before and (not box or box.name != before.name):
+                    raise ToolError("you moved the cursor to another box, so I stopped typing part-way")
+
         for i, line in enumerate(text.split("\n")):
             if i:
-                _still_in_front(win, "stopped typing part-way")
+                same_box()
                 winapi.press("shift", "enter")  # a new line; Enter alone would send it in a chat
             for start in range(0, len(line), 20):
-                _still_in_front(win, "stopped typing part-way")
+                same_box()
                 winapi.type_chars(line[start:start + 20])
                 time.sleep(0.01)
         seen = _arrived(before, text)

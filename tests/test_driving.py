@@ -337,3 +337,63 @@ def test_no_key_goes_to_another_window(toby, desk, monkeypatch):  # noqa: F811
     monkeypatch.setattr(uia, "focus", lambda control: setattr(desk, "front", CHAT) or True)
     assert "I didn't press “Bold”" in toby.run_tool("click_button", {"button": "bold"})
     assert not any(desk.got.values())
+
+
+# ---- your turn (E4) ----------------------------------------------------------------
+
+@pytest.fixture
+def you(monkeypatch):
+    """you.did(): you just touched the mouse. After `busy` more looks you've been still long enough."""
+    class You:
+        busy = 0
+
+        def did(self, busy=3):
+            self.busy = busy
+
+        def idle(self):
+            self.busy = max(0, self.busy - 1)
+            return -driving.OWN - 1 if self.busy else 999.0  # "in the future": certainly after Toby's own keys
+
+    y = You()
+    monkeypatch.setattr(winapi, "idle_seconds", y.idle)
+    return y
+
+
+def test_waits_while_you_use_the_mouse(toby, desk, you):  # noqa: F811
+    seen = []
+    desk.on_type = lambda: (seen.append(driving.now().holds), you.did() if len(seen) == 1 else None)
+    assert toby.run_tool("type_into", {"window": "notepad", "text": "a" * 60}) == "Typed into Notepad."
+    assert seen == [0, 1, 1] and desk.got[NOTES] == "a" * 60
+
+
+def test_stops_typing_when_you_moved_to_another_box(toby, desk, you, monkeypatch):  # noqa: F811
+    at = {"name": "Message"}
+    monkeypatch.setattr(uia, "cursor", lambda: uia.Field(at["name"], None, False, False))
+
+    def click_elsewhere():
+        at["name"] = "Search"
+        you.did()
+
+    desk.on_type = click_elsewhere
+    assert "another box, so I stopped typing" in toby.run_tool("type_into", {"window": "notepad", "text": "a" * 60})
+    assert desk.got[NOTES] == "a" * 20
+
+
+def test_does_not_wait_for_ever(you, monkeypatch):
+    monkeypatch.setattr(driving, "PATIENCE", 0)
+    with driving.hands("typing") as drive:
+        you.did(10_000)
+        with pytest.raises(tools.ToolError, match="using the PC yourself, so I typed nothing"):
+            driving.check("typed nothing")
+        assert not drive.yours
+        driving.stop()
+        with pytest.raises(tools.ToolError, match="you stopped me"):
+            driving.check("typed nothing")
+
+
+def test_its_own_keys_are_not_yours(monkeypatch):
+    monkeypatch.setattr(winapi, "idle_seconds", lambda: 0.0)
+    with driving.hands("typing") as drive:
+        monkeypatch.setattr(winapi, "last_sent", time.time())
+        driving.check("typed nothing")
+        assert not drive.holds
