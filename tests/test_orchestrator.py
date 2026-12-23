@@ -97,6 +97,16 @@ def test_priority(runner):
     assert route("do task 1 first", runner)[1].startswith("Already on it")
 
 
+def test_first_wakes_a_paused_task(runner):
+    runner.submit("find my resume")
+    runner.pause(1)
+    runner.pause(4)
+    assert route("do task 4 first", runner)[1].startswith("I'll do this one next: task 4")
+    assert runner.get(4).status == "queued" and runner._line()[0].id == 4
+    assert route("task 1 is urgent", runner)[1].startswith("Carrying on with task 1")
+    assert runner.get(1).resume.is_set()
+
+
 @pytest.mark.parametrize("text, order", [
     ("do task 5 before task 3", [5, 3, 4]), ("put the resume one ahead of the weather one", [4, 3, 5]),
     ("move task 3 after task 4", [4, 3, 5]), ("do the weather one last", [4, 5, 3]), ("move 3 to the end", [4, 5, 3]),

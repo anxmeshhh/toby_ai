@@ -188,6 +188,13 @@ class Runner:
         t.priority = priority
         return True
 
+    def first(self, task_id: int) -> bool:
+        """Next in line, and awake if it was paused."""
+        # the place comes before the wake-up, so it can't start from the back of the line
+        moved = self.prioritise(task_id, max((t.priority for t in self.active()), default=0) + 1)
+        self.resume(task_id)
+        return moved
+
     def move(self, task_id: int, other: int | None = None, after: bool = False) -> bool:
         """Put a waiting task just before (or after) another waiting one, or last. False if one has started."""
         with self.lock:

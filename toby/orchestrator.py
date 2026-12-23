@@ -137,9 +137,10 @@ def _find(kind: str, ref: str, live: list[Task], fits: list[Task]) -> list[Task]
 def _act(kind: str, found: list[Task], runner: Runner, note: str | Task) -> str:
     if kind == "priority":
         t = found[0]
+        woke = _paused(t)
+        runner.first(t.id)
         if t.started:
-            return f"Already on it: {_label(t)}."
-        runner.prioritise(t.id, max(x.priority for x in runner.active()) + 1)
+            return f"{'Carrying on with' if woke else 'Already on it:'} {_label(t)}."
         return f"I'll do this one next: {_label(t)}."
     if kind in ("before", "after", "last"):
         t, other = found[0], note or None
