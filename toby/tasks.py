@@ -57,7 +57,7 @@ class Task:
     text: str
     spoken: bool = False
     status: str = "queued"  # queued, running, waiting, paused, done, failed, cancelled
-    steps: list[list] = field(default_factory=list)  # [description, ok: True/False/None while running, why not]: see steps.py
+    steps: list[list] = field(default_factory=list)  # [description, ok: True/False/None while running, why not, checked]: see steps.py
     reply: str = ""
     ok: bool = True
     created: float = field(default_factory=time.time)
