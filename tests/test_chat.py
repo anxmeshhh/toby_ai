@@ -327,3 +327,18 @@ def test_what_toby_knows_is_not_asked_again(desk, shown, ai, assistant):
     assistant.handle("let's chat")
     chat.offer()
     assert shown == []
+
+
+@pytest.mark.parametrize("said, kept, never", [
+    ("yes", True, False), ("Yes please!", True, False), ("sure, remember that", True, False), ("no", False, False),
+    ("no thanks", False, False), ("Don't.", False, False), ("never", False, True), ("no, never ask me again", False, True)])
+def test_answer_by_typing_or_saying_it(mentioned, said, kept, never):
+    submit(mentioned, said)
+    assert not mentioned.runner.active() and not buddy.current()  # at once, without the AI
+    assert bool(memory.facts()) is kept and mentioned.cfg["nudge_never"] == (["remember"] if never else [])
+    assert chat.talking()  # the chat goes on
+
+
+def test_yes_is_just_a_word_when_toby_did_not_ask(desk):
+    chat.start("let's chat")
+    assert orchestrator.route("yes", Runner(None, None)) == ("new", None) and memory.facts() == []

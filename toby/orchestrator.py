@@ -52,9 +52,9 @@ def route(text: str, runner: Runner) -> tuple[str, str | None]:
     Those two have no reply yet (None)."""
     t = normalize(text).replace("’", "'")
     live = [x for x in runner.active() if not x.cancelled.is_set()]
-    left = chat.leave(t)
-    if left:
-        return "chat", left
+    said = chat.answer(t) or chat.leave(t)
+    if said:
+        return "chat", said
     if STATUS.fullmatch(t):
         return "status", status(live)
     if TODAY.fullmatch(t):
