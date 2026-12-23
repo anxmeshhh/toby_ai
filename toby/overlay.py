@@ -41,6 +41,7 @@ from . import (
     buddy,
     bug,
     config,
+    dictate,
     ears,
     knowledge,
     memory,
@@ -170,6 +171,7 @@ class Overlay:
         self.related: list[list[tuple[str, str, str]]] = []  # recall results per request, read by the HUD
         self.runner = tasks.Runner(lambda text: self.assistant.handle(text), lambda t: self._post("task_done", t))
         self.confirm_lock = threading.Lock()  # Allow/Deny prompts from different tasks take turns
+        self.dictation_opened = False  # the bar came up only to show that Toby is listening
         self.talk_source = ""  # "hold" (hotkey held) or "click" (mic button)
         self.hotkey_vk = 0x20
         self.hotkey_label = "ctrl+space"
@@ -708,6 +710,11 @@ class Overlay:
             value(r, f"hold {self.hotkey_label or 'the hotkey'} · {used:.0f} of "
                      f"{self.cfg.get('daily_audio_minutes', 30)} min today", FAINT)
 
+        r = row("Dictate")
+        dictating = cfg.get("dictation")
+        button(r, "On" if dictating else "Off", self._toggle_dictation, OK if dictating else DIM)
+        value(r, f"hold {dictate.LABEL}, talk, and it's typed at your cursor", FAINT)
+
         r = row("Main screen")
         main = self.cfg.get("main_screen", "hud")
         button(r, "HUD" if main == "hud" else "Bar", self._toggle_main_screen)
@@ -933,6 +940,18 @@ class Overlay:
         if tag != self.cfg.get("handoff_tag"):
             self.cfg["handoff_tag"] = tag
             self._save_settings(redraw)
+
+    def _toggle_dictation(self) -> None:
+        self.cfg["dictation"] = not self.cfg.get("dictation")
+        self._apply_dictation()
+        self._save_settings()
+
+    def _apply_dictation(self) -> None:
+        inbox = self.inbox  # not self: the key's thread must never hold a window
+        if self.cfg.get("dictation"):
+            dictate.start(self.cfg, lambda state, text: inbox.put(("dictation", state, text)))
+        else:
+            dictate.stop()
 
     def _toggle_voice_input(self) -> None:
         self.cfg["voice_input"] = not self.cfg.get("voice_input", True)
@@ -1494,6 +1513,29 @@ class Overlay:
         self.speak(message)
         self._schedule_collapse()
 
+    def _on_dictation(self, state: str, text: str) -> None:
+        """How a dictation into another app is going. Never takes the keyboard."""
+        if state == "listening":
+            if self.voice:
+                self.voice.stop()
+            self.dictation_opened = not self.visible and not self.hud_open()
+            if self.dictation_opened:
+                self.show(focus=False)
+            self._status("Dictating… let go to type it", ACCENT)
+        elif state == "writing":
+            self._status("Writing it down…")
+        else:
+            self._status(READY_SUBTITLE if not self.busy else "Working on it…")
+            if state == "problem":
+                if not self.visible and not self.hud_open():
+                    self.show(focus=False)
+                self._feed_open()
+                self._line(text, WARN, icon="!", icon_color=WARN)
+            elif self.dictation_opened:
+                self.hide()
+        self.activity += 1
+        self._schedule_collapse()
+
     # ================================================================ voice ===========
 
     def speak(self, text: str) -> None:
@@ -1647,6 +1689,7 @@ class Overlay:
         threading.Thread(target=tools.app_index, daemon=True, name="toby-apps").start()
         threading.Thread(target=lambda: (semantic.warm_up(), knowledge.refresh_in_background()), daemon=True,
                          name="toby-semantic").start()
+        self._apply_dictation()
         threading.Thread(target=self._hotkey_thread, daemon=True, name="toby-hotkey").start()
         threading.Thread(target=self._check_brain, daemon=True, name="toby-brain-check").start()
         self._update_voice_status()
