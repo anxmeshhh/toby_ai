@@ -61,6 +61,22 @@ def forget(about: str, exact: bool = False) -> list[str]:
     return gone
 
 
+def delete(fact: str) -> list[dict]:
+    """Remove exactly this fact. Returns what was removed, for put_back()."""
+    gone = [f for f in facts() if f["fact"] == fact]
+    forget(fact, exact=True)
+    return gone
+
+
+def put_back(gone: list[dict]) -> None:
+    """Undo a delete: the facts come back with their date and your words, where they were by date."""
+    items = facts()
+    gone = [g for g in gone if g["fact"] not in {f["fact"] for f in items}]
+    if gone:
+        _save(sorted(items + gone, key=lambda f: f.get("added", "")))
+        _index_add([g["fact"] for g in gone], [{"kind": "fact", "added": g.get("added", "")} for g in gone])
+
+
 def _index_add(texts: list[str], metas: list[dict]) -> None:
     """Also store it for search by meaning (optional: skipped if unavailable)."""
     if not semantic.available():

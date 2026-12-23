@@ -375,3 +375,37 @@ def test_a_memory_keeps_when_and_what_you_said(mentioned):
 def test_remember_that_keeps_your_words_too(assistant):
     assistant.handle("Toby, remember that my cat is called Tom")
     assert memory.facts()[0]["said"] == "Toby, remember that my cat is called Tom"
+
+
+def page_text(h):
+    h.c.update_idletasks()
+    return " | ".join(h.c.itemcget(i, "text") for i in h.c.find_all() if h.c.type(i) == "text")
+
+
+
+def test_memory_page_shows_everything_and_deletes(hud_ov, monkeypatch):  # noqa: F811
+    h, clicks = hud_ov.hud, {}
+    monkeypatch.setattr(h, "_bind_once", clicks.setdefault)
+    h.set_page("memory")
+    h._frame()
+    assert "Nothing yet" in page_text(h)
+    memory.remember("your cat is called Tom", said="my cat Tom is asleep")
+    memory.remember("you like tea & cake")
+    h._frame()
+    shown = page_text(h)
+    assert "your cat is called Tom" in shown and "you said: my cat Tom is asleep" in shown and "you like tea & cake" in shown
+    before = memory.facts()
+    clicks["memdel_" + "your cat is called Tom".encode().hex()]()
+    assert [f["fact"] for f in memory.facts()] == ["you like tea & cake"]
+    assert "Tom" not in buddy.ACTIONS_FILE.read_text("utf-8")
+    assert buddy.undo()[1] and sorted(memory.facts(), key=str) == sorted(before, key=str)  # with its date and your words
+
+
+def test_a_hundred_long_facts_still_fit(hud_ov):  # noqa: F811
+    h = hud_ov.hud
+    for i in range(100):
+        memory.remember(f"fact {i} " + "very long " * 60)
+    h.set_page("memory")
+    h._frame()
+    x1, _y1, x2, y2 = h.c.bbox("live")
+    assert x2 <= h.size[0] and y2 <= h.size[1] and "fact 99" in page_text(h)

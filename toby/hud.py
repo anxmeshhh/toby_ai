@@ -63,7 +63,8 @@ OPENERS = ("open_app", "open_web", "open_path", "vscode_open", "compose", "type_
 MOODS = {"idle": 0.4, "thinking": 3.0, "working": 2.2, "talking": 1.4, "listening": 0.8, "happy": 1.2,
          "error": 0.4, "sleeping": 0.1}
 PAGE_TITLES = [("overview", "OVERVIEW"), ("skills", "SKILLS"), ("approvals", "APPROVALS"), ("tasks", "TASKS"),
-               ("schedule", "SCHEDULE"), ("usage", "USAGE"), ("connections", "CONNECTIONS"), ("log", "LOG")]
+               ("schedule", "SCHEDULE"), ("usage", "USAGE"), ("connections", "CONNECTIONS"), ("log", "LOG"),
+               ("memory", "MEMORY")]
 PAGE_KEYS = [p for p, _ in PAGE_TITLES]
 MOOD_WORD = {"idle": "READY", "happy": "DONE", "thinking": "THINKING", "working": "WORKING", "talking": "SPEAKING",
              "listening": "LISTENING", "error": "PROBLEM", "sleeping": "SLEEPING"}
@@ -859,8 +860,11 @@ class Hud:
     def _tabs(self, x1: float, x2: float, y1: float, y2: float) -> None:
         """The header's page tabs; the current one is lit and underlined."""
         S, x = "static", x1
-        words = [self.measure(spaced(title), 8, self.font) for _, title in PAGE_TITLES]
-        room = (x2 - x1 - sum(words)) / len(words)  # tabs are as wide as their word, plus this
+        for write in (spaced, str):  # small screens: without the wide letter-spacing
+            words = [self.measure(write(title), 8, self.font) for _, title in PAGE_TITLES]
+            room = (x2 - x1 - sum(words)) / len(words)  # tabs are as wide as their word, plus this
+            if room >= 12:
+                break
         icon = 20 if room >= 26 else 0  # small screens: words only
         pad = min(60, room)
         self.tab_x: dict[str, float] = {}
@@ -871,7 +875,7 @@ class Hud:
             if on:
                 self.c.create_line(x + 10, y2 - 2, x + width - 14, y2 - 2, fill=ACCENT, width=2, tags=S)
             cy, color = (y1 + y2) / 2, TITLE if on else DIM
-            label = spaced(title)
+            label = write(title)
             lx = x + (width - 4 - word - icon) / 2
             if icon:
                 self._tab_icon(page, lx + 6, cy, color, (S, tag))
@@ -907,6 +911,8 @@ class Hud:
             for dy in (-5, 0, 5):
                 c.create_line(x - 6, y + dy, x - 4, y + dy, fill=color, **k)
                 c.create_line(x - 1, y + dy, x + 7, y + dy, fill=color, **k)
+        elif page == "memory":  # a bookmark
+            c.create_line(x - 4, y - 6, x + 4, y - 6, x + 4, y + 6, x, y + 2, x - 4, y + 6, x - 4, y - 6, fill=color, **k)
         else:  # usage
             for i, hgt in enumerate((5, 10, 7)):
                 c.create_line(x - 4 + i * 4, y + 6, x - 4 + i * 4, y + 6 - hgt, fill=color, width=2, **k)

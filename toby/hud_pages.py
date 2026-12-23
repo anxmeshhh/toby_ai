@@ -14,6 +14,7 @@
     CONNECTIONS  your accounts: connected or not, what Toby may do there, Connect / Disconnect
     LOG        today in one paragraph, and everything Toby did: when, for what, who allowed it,
                UNDO while that's possible; Export
+    MEMORY     what Toby learned about you: when, and what you said; DELETE with UNDO
 
 Each page has `static_<page>(h, box)` (panels, drawn once) and `live_<page>(h, t)`
 (everything that changes, drawn every frame). `h` is the Hud; colors are read from
@@ -1120,7 +1121,44 @@ def live_log(h, t) -> None:
             h._text(cx[4], y, H.spaced(word), 7, color, "e", font=h.font)
 
 
+# ------------------------------------------------------------------ memory -----------
+
+def static_memory(h, C) -> None:
+    h.pbox = {"facts": C}
+    h._panel(C, "WHAT I LEARNED ABOUT YOU")
+
+
+def live_memory(h, t) -> None:
+    _facts(h, h.pbox["facts"])
+
+
+def _facts(h, box) -> None:
+    """Everything Toby remembers, newest first: when, what you said, and Delete."""
+    from . import memory
+
+    x1, y1, x2, y2 = box
+    have = memory.facts()
+    h._badge(box, f"{len(have)} FACTS", H.ACCENT)
+    if not have:
+        lines(h, x1 + 18, y1 + 48, "Nothing yet. Say \"remember that …\", or let me ask during a chat.", 9, H.DIM,
+              x2 - x1 - 36)
+
+    def delete(fact):
+        gone = memory.delete(fact)
+        if gone:  # the log is on disk too, so it doesn't repeat what you deleted
+            buddy.record("deleting a memory", lambda: memory.put_back(gone), tool="memory")
+
+    room = max(1, int((y2 - y1 - 56) // 40))
+    # shortcut: shows as many as fit, newest first; "forget …" and memory.json reach the rest
+    for i, f in enumerate(reversed(have[-room:])):
+        y, fact = y1 + 48 + i * 40, f["fact"]
+        left = _links(h, x2 - 18, y + 2, [(f"memdel_{fact.encode().hex()}", "DELETE", lambda w=fact: delete(w))])
+        h._text(x1 + 18, y, h.fit(fact, 10, left - x1 - 30), 10, H.TEXT)
+        source = f"{f.get('added', '')}   you said: {f['said']}" if f.get("said") else f.get("added", "")
+        h._text(x1 + 18, y + 18, h.fit(source, 8, x2 - x1 - 36), 8, H.DIM)
+
+
 STATIC = {"skills": static_skills, "approvals": static_approvals, "tasks": static_tasks, "schedule": static_schedule,
-          "usage": static_usage, "connections": static_connections, "log": static_log}
+          "usage": static_usage, "connections": static_connections, "log": static_log, "memory": static_memory}
 LIVE = {"skills": live_skills, "approvals": live_approvals, "tasks": live_tasks, "schedule": live_schedule,
-        "usage": live_usage, "connections": live_connections, "log": live_log}
+        "usage": live_usage, "connections": live_connections, "log": live_log, "memory": live_memory}
