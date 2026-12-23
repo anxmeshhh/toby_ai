@@ -1,7 +1,8 @@
-"""Read what a window shows and find its message box, through Windows UI Automation (what screen readers use).
+"""Read what a window shows, find its message box and press its buttons, through Windows UI Automation
+(what screen readers use).
 
-Text only: no screenshot. It runs when you ask about a window, never in the background,
-and password boxes are skipped.
+No screenshot, and no mouse: a button is asked to press itself. It runs when you ask about a window,
+never in the background, and password boxes are skipped.
 """
 
 from __future__ import annotations
@@ -111,6 +112,89 @@ def message_boxes(hwnd: int) -> list[Box]:
         log.warning("couldn't look for a message box in window %s", hwnd, exc_info=True)
         return []
 
+
+# ---- buttons, menus, tabs, tick boxes ------------------------------------------------
+
+KINDS = ("Button", "SplitButton", "MenuItem", "Hyperlink", "TabItem", "CheckBox", "RadioButton", "ListItem", "TreeItem",
+         "ComboBox")
+MOST_NAMES = 40
+
+
+class Control(NamedTuple):
+    name: str
+    kind: str  # one of KINDS
+    rect: tuple[int, int, int, int]  # left, top, right, bottom on the screen
+    element: Any  # only usable on the thread that found it
+
+
+def same_name(name: str) -> str:
+    """"Save &As…" and "save as" are the same button."""
+    return " ".join(re.sub(r"\t.*|&|\.{3}|…", "", name).lower().split())
+
+
+def controls(hwnds: list[int], name: str = "") -> list[Control]:
+    """What can be pressed in these windows: everything with `name` in its name, or the first MOST_NAMES."""
+    names, auto = _automation()
+    kinds = {getattr(names, f"UIA_{kind}ControlTypeId"): kind for kind in KINDS}
+    wanted = auto.CreatePropertyCondition(names.UIA_IsOffscreenPropertyId, False)
+    if name:
+        ignore_case_and_part = names.PropertyConditionFlags_IgnoreCase | names.PropertyConditionFlags_MatchSubstring
+        wanted = auto.CreateAndCondition(wanted, auto.CreatePropertyConditionEx(
+            names.UIA_NamePropertyId, name, ignore_case_and_part))
+    found: list[Control] = []
+    for hwnd in hwnds:
+        try:
+            elements = auto.ElementFromHandle(hwnd).FindAll(names.TreeScope_Subtree, wanted)
+            for i in range(min(elements.Length, 1000)):
+                element = elements.GetElement(i)
+                kind, called = kinds.get(element.CurrentControlType), " ".join((element.CurrentName or "").split())
+                if kind and called and element.CurrentIsEnabled:
+                    r = element.CurrentBoundingRectangle
+                    found.append(Control(called, kind, (r.left, r.top, r.right, r.bottom), element))
+                    if not name and len(found) >= MOST_NAMES:
+                        return found
+        except Exception:  # that window just closed, or it doesn't answer
+            log.info("couldn't list the buttons of window %s", hwnd, exc_info=True)
+    return found
+
+
+def matching(name: str, found: list[Control]) -> list[Control]:
+    """The controls called `name`, else those with it in their name. A link inside a list row of the same name counts
+    once: pressing either does the same."""
+    exact = [c for c in found if same_name(c.name) == same_name(name)]
+    left: list[Control] = []
+    for c in exact or found:
+        inside = any(o.rect[0] <= c.rect[0] and o.rect[1] <= c.rect[1] and o.rect[2] >= c.rect[2] and o.rect[3] >= c.rect[3]
+                     and same_name(o.name) == same_name(c.name) for o in left)
+        if not inside:
+            left.append(c)
+    return left
+
+
+def press(control: Control) -> str:
+    """Ask the app to press it: "opened" a menu, "switched" a tick box, "chose" a tab or option, or "pressed".
+    "" when the app has no such way: then nothing happened. Any error comes after the app was asked."""
+    names, _ = _automation()
+
+    def way(kind: str):
+        pattern = control.element.GetCurrentPattern(getattr(names, f"UIA_{kind}PatternId"))
+        return pattern.QueryInterface(getattr(names, f"IUIAutomation{kind}Pattern")) if pattern else None
+
+    menu = way("ExpandCollapse") if control.kind in ("MenuItem", "ComboBox", "TreeItem") else None
+    if menu and menu.CurrentExpandCollapseState != names.ExpandCollapseState_LeafNode:
+        menu.Expand()
+        return "opened"
+    for kind, act, did in (("Invoke", "Invoke", "pressed"), ("Toggle", "Toggle", "switched"),
+                           ("SelectionItem", "Select", "chose"), ("ExpandCollapse", "Expand", "opened"),
+                           ("LegacyIAccessible", "DoDefaultAction", "pressed")):
+        found = way(kind)
+        if found and (kind != "LegacyIAccessible" or found.CurrentDefaultAction):
+            getattr(found, act)()
+            return did
+    return ""
+
+
+# ---- where the cursor is ---------------------------------------------------------------
 
 class Field(NamedTuple):
     """Where the cursor is."""

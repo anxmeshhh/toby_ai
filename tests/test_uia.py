@@ -157,3 +157,83 @@ def test_a_browser_gets_a_second_look(cursor_in):
 def test_no_answer_means_unknown(monkeypatch):
     monkeypatch.setattr(uia, "_automation", lambda: (NAMES, NS(GetFocusedElement=lambda: None)))
     assert REAL_CURSOR() is None
+
+
+# ---- buttons (E2) ------------------------------------------------------------------
+
+class Thing:
+    """A button, menu, tab... `ways`: what the app lets you do with it."""
+
+    def __init__(self, name, kind="Button", ways=("Invoke",), rect=(0, 0, 10, 10), on=True, leaf=False):
+        self.CurrentName, self.CurrentControlType, self.CurrentIsEnabled = name, kind, on
+        self.CurrentBoundingRectangle = NS(**dict(zip(("left", "top", "right", "bottom"), rect)))
+        self.ways, self.did = ways, []
+        self.CurrentExpandCollapseState = 3 if leaf else 0
+        self.CurrentDefaultAction = "Press"
+
+    def GetCurrentPattern(self, kind):
+        return self if kind in self.ways else None
+
+    def QueryInterface(self, kind):
+        return self
+
+    def __getattr__(self, act):  # Invoke(), Toggle(), Select()...
+        if act not in ("Invoke", "Toggle", "Select", "Expand", "DoDefaultAction"):
+            raise AttributeError(act)
+        return lambda: self.did.append(act)
+
+
+@pytest.fixture
+def window_with(monkeypatch):
+    """window_with(*things): what the pretend window contains."""
+    def put(*things):
+        names = NS(TreeScope_Subtree=7, UIA_IsOffscreenPropertyId="offscreen", UIA_NamePropertyId="name",
+                   PropertyConditionFlags_IgnoreCase=1, PropertyConditionFlags_MatchSubstring=2,
+                   ExpandCollapseState_LeafNode=3, **{f"UIA_{k}ControlTypeId": k for k in uia.KINDS},
+                   **{f"{a}{k}Pattern{b}": k for k in ("Invoke", "Toggle", "SelectionItem", "ExpandCollapse",
+                                                       "LegacyIAccessible") for a, b in (("UIA_", "Id"), ("IUIAutomation", ""))})
+
+        def named(prop, name, flags):
+            assert flags == 3
+            return [name.lower()]
+
+        auto = NS(CreatePropertyCondition=lambda p, v: [], CreateAndCondition=lambda a, b: a + b,
+                  CreatePropertyConditionEx=named, ElementFromHandle=lambda hwnd: NS(
+                      FindAll=lambda scope, wanted: Items(t for t in things if all(n in t.CurrentName.lower() for n in wanted))))
+        monkeypatch.setattr(uia, "_automation", lambda: (names, auto))
+    return put
+
+
+def test_finds_buttons_by_name(window_with):
+    window_with(Thing("File", "MenuItem"), Thing("Save As...", "MenuItem"), Thing("Save", "Button"), Thing("a file", "Image"),
+                Thing("Save copy", on=False))
+    assert [c.name for c in uia.controls([1])] == ["File", "Save As...", "Save"]
+    assert [c.name for c in uia.matching("save", uia.controls([1], "save"))] == ["Save"]
+    assert [c.name for c in uia.matching("save as", uia.controls([1], "save as"))] == ["Save As..."]
+    assert [c.name for c in uia.matching("sav", uia.controls([1], "sav"))] == ["Save As...", "Save"]  # Toby asks which
+
+
+def test_a_button_in_a_row_of_the_same_name_is_one_button(window_with):
+    window_with(Thing("Export", "ListItem", rect=(0, 0, 100, 20)), Thing("Export", rect=(5, 5, 50, 15)))
+    assert len(uia.matching("export", uia.controls([1], "export"))) == 1
+    window_with(Thing("Export", rect=(0, 0, 100, 20)), Thing("Export", rect=(0, 50, 100, 70)))
+    assert len(uia.matching("export", uia.controls([1], "export"))) == 2
+
+
+@pytest.mark.parametrize("thing, act, did", [
+    (Thing("Export"), "Invoke", "pressed"),
+    (Thing("File", "MenuItem", ("Invoke", "ExpandCollapse")), "Expand", "opened"),
+    (Thing("Exit", "MenuItem", ("Invoke", "ExpandCollapse"), leaf=True), "Invoke", "pressed"),
+    (Thing("Bold", "CheckBox", ("Toggle",)), "Toggle", "switched"),
+    (Thing("Home", "TabItem", ("SelectionItem", "LegacyIAccessible")), "Select", "chose"),
+    (Thing("Old", "Button", ("LegacyIAccessible",)), "DoDefaultAction", "pressed"),
+])
+def test_presses_each_kind_its_own_way(window_with, thing, act, did):
+    window_with(thing)
+    assert uia.press(uia.controls([1])[0]) == did and thing.did == [act]
+
+
+def test_a_button_without_any_way_is_left_alone(window_with):
+    thing = Thing("Odd", ways=())
+    window_with(thing)
+    assert uia.press(uia.controls([1])[0]) == "" and not thing.did
