@@ -58,6 +58,7 @@ from toby import (  # noqa: E402  (must come after TOBY_HOME and the keyring are
     shield,
     tasks,
     tools,
+    turn,
     uia,
     watching,
     winapi,
@@ -138,11 +139,13 @@ def pc(monkeypatch):
 def vault(monkeypatch):
     """Nothing connected, and no network for connectors. Returns what's in the fake Credential Manager."""
     def no_network(request, timeout=None):
-        raise AssertionError(f"tests must not use the network: {request.full_url}")
+        raise AssertionError(f"tests must not use the network: {request}")
 
     monkeypatch.setattr(oauth, "urlopen", no_network)
     monkeypatch.setattr(watching, "urlopen", no_network)
     monkeypatch.setattr(kokoro, "available", lambda: False)  # never load or download the voice model
+    monkeypatch.setattr(kokoro, "urlopen", no_network)
+    monkeypatch.setattr(turn, "fetch", lambda: None)
     FakeKeyring.saved.clear()
     google._access.clear()
     yield FakeKeyring.saved

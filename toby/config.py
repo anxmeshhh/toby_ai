@@ -77,6 +77,7 @@ DEFAULTS = {
     "handoff_tag": "toby:",  # how the subject of such a mail starts
     "screen_shield": True,  # cover private things on the HUD, and stay silent, while you share your screen
     "voice_input": True,  # hold the hotkey to talk (Groq Whisper)
+    "end_of_turn": True,  # after a click on the mic, send by itself when you've finished (turn.py)
     "stt_model": "whisper-large-v3-turbo",
     "daily_audio_minutes": 30,  # voice-input limit per day (Groq free tier allows far more)
 }

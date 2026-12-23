@@ -4,7 +4,9 @@ import numpy as np
 import pytest
 from test_overlay import ov, talk, wait_until  # noqa: F401  (fixtures)
 
-from toby import ears, turn
+from toby import ears, kokoro, turn
+
+fetch = turn.fetch  # the real one; conftest keeps it from running
 
 
 def sound(*parts):
@@ -115,3 +117,27 @@ def test_a_broken_model_leaves_the_mic_to_you(ov, talk, monkeypatch):  # noqa: F
     ov._wait_for_end(ov.recorder.started)
     assert ov.recorder.recording
     ov._cancel_talk()
+
+
+def test_the_model_is_fetched_once_for_next_time(ov, talk, monkeypatch):  # noqa: F811
+    fetched = []
+    monkeypatch.setattr(turn, "fetch", lambda: fetched.append(1))
+    ov._on_talk_start("hold")
+    ov._cancel_talk()
+    ov._toggle_end_of_turn()
+    ov._on_talk_start("click")
+    ov._cancel_talk()
+    assert not fetched  # not needed for either
+    ov._toggle_end_of_turn()
+    ov._on_talk_start("click")
+    assert wait_until(ov, lambda: fetched) and "click the mic" in ov.subtitle.cget("text")
+    ov._cancel_talk()
+
+
+def test_no_internet_is_no_problem(monkeypatch):
+    def offline(url, timeout=None):
+        raise OSError("offline")
+
+    monkeypatch.setattr(kokoro, "urlopen", offline)
+    fetch()
+    assert not turn.ready()

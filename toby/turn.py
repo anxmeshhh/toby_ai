@@ -8,9 +8,12 @@ kind of input: a mel spectrogram, made here with numpy.
 from __future__ import annotations
 
 import functools
+import logging
 
 from . import kokoro
 from .ears import RATE, loudness
+
+log = logging.getLogger("toby.turn")
 
 FILES = {"turn.onnx": (
     "https://huggingface.co/pipecat-ai/smart-turn-v3/resolve/f766f81d3cfdf7737ac64aad813d91bbfd56bf93/"
@@ -23,6 +26,14 @@ _STEP = RATE // 20 * 2  # bytes in 50 ms
 
 def ready() -> bool:
     return kokoro.downloaded(FILES)
+
+
+def fetch() -> None:
+    """(Worker thread.) Get the model for next time."""
+    try:
+        kokoro.download(files=FILES)
+    except OSError as exc:  # no internet, full disk: you click to send, as before
+        log.warning("couldn't get the end-of-sentence model: %s", exc)
 
 
 def quiet(pcm: bytes) -> float | None:

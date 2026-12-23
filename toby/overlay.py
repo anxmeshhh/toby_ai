@@ -731,6 +731,10 @@ class Overlay:
             used = config.usage_today().get("audio_seconds", 0) / 60
             value(r, f"hold {self.hotkey_label or 'the hotkey'} · {used:.0f} of "
                      f"{self.cfg.get('daily_audio_minutes', 30)} min today", FAINT)
+            r = row("Mic button")
+            itself = cfg["end_of_turn"]
+            button(r, "sends by itself" if itself else "click to send", self._toggle_end_of_turn)
+            value(r, "when you've finished your sentence" if itself else "click the mic again when you're done", FAINT)
 
         r = row("Main screen")
         main = self.cfg.get("main_screen", "hud")
@@ -990,6 +994,10 @@ class Overlay:
     def _toggle_voice_input(self) -> None:
         self.cfg["voice_input"] = not self.cfg.get("voice_input", True)
         self.input.set_hint(ICON_MIC if self.cfg["voice_input"] else ICON_ENTER)
+        self._save_settings()
+
+    def _toggle_end_of_turn(self) -> None:
+        self.cfg["end_of_turn"] = not self.cfg["end_of_turn"]
         self._save_settings()
 
     def _cycle_hotkey(self, step: int) -> None:
@@ -1491,7 +1499,10 @@ class Overlay:
             self._schedule_collapse()
             return
         self.talk_source = source
-        by_itself = source == "click" and turn.ready()  # while you hold the key, letting go is the end
+        by_itself = source == "click" and self.cfg["end_of_turn"]  # while you hold the key, letting go is the end
+        if by_itself and not turn.ready():
+            by_itself = False
+            threading.Thread(target=turn.fetch, daemon=True, name="toby-turn-model").start()
         if by_itself:
             threading.Thread(target=self._wait_for_end, args=(self.recorder.started,), daemon=True,
                              name="toby-turn").start()
