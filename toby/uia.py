@@ -83,6 +83,32 @@ def read(hwnd: int) -> str:
         return ""
 
 
+# ---- pages that are for you, not for Toby ----------------------------------------------
+
+# shortcut: English pages only; a login in any language is found by its password box
+CAPTCHA = re.compile(r"i(?:'|’)?m not a robot|\bcaptcha\b|(?:verify|confirm|check\w*|make sure)\b.{0,30}\b(?:you(?:'|’)?re|you are|if you are)"
+                     r" (?:a |not a )?(?:human|robot|bot)", re.I)
+CODE = re.compile(r"\benter\b.{0,40}\bcode\b|\bcode\b.{0,30}\b(?:we sent|sent to)\b|\b(?:two|2)[- ](?:factor|step) (?:auth|verif)|"
+                  r"open your authenticator|approve (?:the )?sign[- ]?in", re.I)
+SHORT_PAGE = 1500  # characters; a longer page is a mail or a chat that only talks about codes
+
+
+def needs_you(hwnd: int) -> str:
+    """Why this window waits for something only you should do, or ""."""
+    try:
+        names, auto = _automation()
+        if _find(names, auto, hwnd, names.UIA_IsPasswordPropertyId, True):
+            return "it asks for your password"
+        text = _read(names, auto, hwnd)
+    except Exception:
+        log.info("couldn't look for a login in window %s", hwnd, exc_info=True)
+        return ""
+    if len(text) > SHORT_PAGE:
+        return ""
+    return "it wants to know that you're human" if CAPTCHA.search(text) else \
+        "it asks for a code that only you have" if CODE.search(text) else ""
+
+
 # ---- message boxes ------------------------------------------------------------------
 
 # What WhatsApp, Teams, Gmail and Outlook call the box you write in ("Type a message to Mom").

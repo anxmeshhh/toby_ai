@@ -501,6 +501,16 @@ def bring_to_front(win: winapi.Window) -> None:
     raise ToolError("a Ctrl, Shift, Alt or Windows key is being held down, so I typed nothing")
 
 
+def your_window_first(win: winapi.Window, done: str) -> None:
+    """Bring `win` to the front. If it shows a login, a CAPTCHA or a code, hand over, then look again."""
+    bring_to_front(win)
+    asked: set[str] = set()
+    while not is_terminal(win) and (why := uia.needs_you(win.hwnd)) and why not in asked:
+        asked.add(why)  # you said "go on" and it's still there: then it's no reason to ask again
+        driving.your_turn(f"{_app_name(win)}: {why}", done)
+        bring_to_front(win)
+
+
 def _still_in_front(win: winapi.Window, done: str) -> None:
     driving.check(done)
     if winapi.front() != win.hwnd:
@@ -618,7 +628,9 @@ def _typing_line(a: dict) -> str:
       confirm=_typing_is_risky, describe=_typing_line, risk="write", prepare=_prepare_typing)
 def type_into(window: str, text: str, press_enter: bool = False, win: winapi.Window | None = None) -> str:
     win = win or find_window(window)
-    type_text(win, text, ("enter",) if press_enter else ())
+    with driving.hands(f"typing into {_app_name(win)}"):
+        your_window_first(win, "typed nothing")
+        type_text(win, text, ("enter",) if press_enter else ())
     return f"{'Sent in' if press_enter else 'Typed into'} {_app_name(win)}."
 
 
@@ -682,7 +694,7 @@ def click_button(button: str, window: str = "", win: winapi.Window | None = None
         win, path = ready["win"], ready["path"]
     done: list[str] = []
     with driving.hands(f"clicking in {_app_name(win)}"):
-        bring_to_front(win)
+        your_window_first(win, "pressed nothing")
         for name in path:
             so_far = f"pressed only “{' › '.join(done)}”" if done else "pressed nothing"
             control = find_button(win, name, wait=2 if done else 0)

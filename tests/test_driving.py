@@ -465,3 +465,34 @@ def test_go_on_in_the_bar(ov):  # noqa: F811
     job.thread.join(5)
     assert job.said == ["went on"] and not ov.runner.tasks
     assert ov.spoken == ["Okay. I'll look at the screen again and go on."]
+
+
+@pytest.fixture
+def login(monkeypatch):
+    """The window asks for a password until you did your part. Records each handoff."""
+    page, turns = {"why": "it asks for your password"}, []
+
+    def your_turn(why, done):
+        turns.append((why, done))
+        page["why"] = page.get("after", "")
+
+    monkeypatch.setattr(uia, "needs_you", lambda hwnd: page["why"])
+    monkeypatch.setattr(driving, "your_turn", your_turn)
+    return page, turns
+
+
+def test_hands_over_at_a_login_and_then_goes_on(toby, desk, login, monkeypatch):  # noqa: F811
+    page, turns = login
+    assert toby.run_tool("type_into", {"window": "notepad", "text": "hi"}) == "Typed into Notepad."
+    assert turns == [("Notepad: it asks for your password", "typed nothing")] and desk.got[NOTES] == "hi"
+    page["why"], page["after"] = "it asks for your password", "it asks for a code that only you have"
+    b = Buttons(monkeypatch, "Next")
+    toby.run_tool("click_button", {"button": "next"})  # still there after the second time: it's your call
+    assert [why for why, _ in turns[1:]] == ["Notepad: it asks for your password", "Notepad: it asks for a code that only you have"]
+    assert b.pressed == ["Next"]
+
+
+def test_another_page_after_your_turn_is_looked_at_again(toby, desk, login, monkeypatch):  # noqa: F811
+    monkeypatch.setattr(driving, "your_turn", lambda why, done: desk.titles.update({NOTES: "Inbox - Mail"}))
+    assert "isn't open there any more, so I typed nothing" in toby.run_tool("type_into", {"window": "notepad", "text": "hi"})
+    assert not desk.got[NOTES]

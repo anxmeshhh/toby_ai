@@ -6,11 +6,11 @@ import pytest
 
 from toby import uia
 
-REAL_CURSOR = uia.cursor  # conftest turns it off for every test
+REAL_CURSOR, REAL_NEEDS_YOU = uia.cursor, uia.needs_you  # conftest turns these off for every test
 
 NAMES = NS(UIA_IsOffscreenPropertyId="offscreen", UIA_IsTextPatternAvailablePropertyId="has_text",
            UIA_ControlTypePropertyId="type", UIA_TextControlTypeId="label", UIA_TextPatternId="text",
-           UIA_EditControlTypeId="edit", UIA_ValuePatternId="value", IUIAutomationValuePattern="value",
+           UIA_EditControlTypeId="edit", UIA_ValuePatternId="value", UIA_IsPasswordPropertyId="password", IUIAutomationValuePattern="value",
            IUIAutomationTextPattern="text", TreeScope_Subtree=7)
 
 
@@ -22,7 +22,7 @@ class Items(list):
 class Element:
     def __init__(self, text=None, name="", password=False, offscreen=False, gone=False):
         self.text, self.name, self.CurrentIsPassword, self.gone = text, name, password, gone
-        self.props = {"offscreen": offscreen, "has_text": text is not None, "type": "label" if name else "other"}
+        self.props = {"offscreen": offscreen, "password": password, "has_text": text is not None, "type": "label" if name else "other"}
 
     @property
     def CurrentName(self):
@@ -237,3 +237,25 @@ def test_a_button_without_any_way_is_left_alone(window_with):
     thing = Thing("Odd", ways=())
     window_with(thing)
     assert uia.press(uia.controls([1])[0]) == "" and not thing.did
+
+
+@pytest.mark.parametrize("page, why", [
+    ("Verify you are human by completing the action below.", "human"), ("I'm not a robot", "human"),
+    ("Enter the 6-digit code we sent to your phone", "code"), ("Two-factor authentication", "code"),
+    ("Enter your zip code", "code"),  # a wrong guess only costs you a "go on"
+    ("Shopping list: eggs, code review at 5", ""),
+    ("Your verification code is 1234. " * 100 + "enter the code", ""),  # a chat about codes
+])
+def test_notices_pages_that_are_for_you(show, page, why):
+    show(Element(page))
+    assert why in REAL_NEEDS_YOU(1) and bool(why) == bool(REAL_NEEDS_YOU(1))
+
+
+def test_a_password_box_means_a_login_in_any_language(show):
+    show(Element("Anmelden"), Element("", password=True))
+    assert REAL_NEEDS_YOU(1) == "it asks for your password"
+
+
+def test_a_window_that_cannot_be_read_is_no_login(monkeypatch):
+    monkeypatch.setattr(uia, "_automation", lambda: (NAMES, None))
+    assert REAL_NEEDS_YOU(1) == ""
