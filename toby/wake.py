@@ -14,6 +14,7 @@ import logging
 import queue
 import re
 import threading
+from types import SimpleNamespace
 
 from . import kokoro
 from .ears import RATE, EarsError
@@ -78,7 +79,7 @@ class Model:
 
 
 class Listener:
-    """Keeps the mic open and calls heard(what was said just now) on its own thread.
+    """Keeps the mic open and calls heard() on its own thread.
     While deaf() is True (Toby is talking or already listening) it doesn't look for the phrase."""
 
     def __init__(self, heard, deaf=lambda: False):
@@ -86,6 +87,8 @@ class Listener:
 
         self.heard, self.deaf = heard, deaf
         self.borrower = None  # gets the sound too: the recorder, after the phrase
+        self.recent: collections.deque[bytes] = collections.deque(maxlen=KEEP)
+        self.lock = threading.Lock()  # guards the two above
         self.model = Model()
         self.steps: queue.Queue[bytes | None] = queue.Queue()
         try:
@@ -100,17 +103,25 @@ class Listener:
         self.steps.put(bytes(data))
 
     def _listen(self) -> None:
-        recent: collections.deque[bytes] = collections.deque(maxlen=KEEP)
         while (step := self.steps.get()) is not None:
-            recent.append(step)
-            if borrower := self.borrower:
-                borrower(step, STEP, None, None)
+            with self.lock:
+                self.recent.append(step)
+                if self.borrower:
+                    self.borrower(step, STEP, None, None)
             if self.deaf():
                 self.model.forget()
             elif self.model.hear(step) > SURE:
                 self.model.forget()
-                self.heard(b"".join(recent))
-                recent.clear()
+                self.heard()
+
+    def lend(self, borrower):
+        """The mic for a recorder (see ears.py), starting with the last moment. Used like a sounddevice stream."""
+        with self.lock:
+            for step in self.recent:
+                borrower(step, STEP, None, None)
+            self.borrower = borrower
+        return SimpleNamespace(start=lambda: None, close=lambda: None,
+                               stop=lambda: setattr(self, "borrower", None))
 
     def close(self) -> None:
         self.borrower = None

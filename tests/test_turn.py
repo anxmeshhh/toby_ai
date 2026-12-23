@@ -27,6 +27,7 @@ def model(monkeypatch):
         return box["chance"]
 
     monkeypatch.setattr(turn, "chance", chance)
+    monkeypatch.setattr(turn, "ready", lambda: True)
     return box
 
 
@@ -53,6 +54,11 @@ def test_the_model_is_only_asked_when_you_pause(model):
 
 def test_a_long_silence_always_ends_it(model):
     assert turn.finished(sound(("talk", 1), ("quiet", 3.2)))
+
+
+def test_without_the_model_a_clear_pause_ends_it():
+    assert not turn.finished(sound(("talk", 1), ("quiet", 1.2)))
+    assert turn.finished(sound(("talk", 1), ("quiet", 1.7)))
 
 
 def test_the_sound_is_prepared_like_whisper_does_it():

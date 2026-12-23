@@ -51,6 +51,7 @@ from . import (
     tasks,
     tools,
     turn,
+    wake,
     winapi,
     wrap,
 )
@@ -83,6 +84,7 @@ PAD = 18
 SPIN = "⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏"
 EXIT_WORDS = {"exit", "quit", "bye toby", "goodbye toby", "go to sleep", "stop toby", "shutdown toby"}
 RECALL_DOC_MIN = 0.7  # documents must be clearly related to pop up on their own
+WAKE_WAIT = 6  # seconds Toby waits for you to go on after "Hey Jarvis"
 COLLAPSE_AFTER = 40  # seconds of quiet before the bar goes back to its welcome state
 WINDOW_FILE = config.HOME / "window.json"
 READY_SUBTITLE = "What can I do for you?"
@@ -179,7 +181,8 @@ class Overlay:
         self.related: list[list[tuple[str, str, str]]] = []  # recall results per request, read by the HUD
         self.runner = tasks.Runner(lambda text: self.assistant.handle(text), lambda t: self._post("task_done", t))
         self.confirm_lock = threading.Lock()  # Allow/Deny prompts from different tasks take turns
-        self.talk_source = ""  # "hold" (hotkey held) or "click" (mic button)
+        self.talk_source = ""  # "hold" (hotkey held), "click" (mic button) or "wake" ("Hey Jarvis")
+        self.wake: wake.Listener | None = None
         self.hotkey_vk = 0x20
         self.hotkey_label = "ctrl+space"
         self.bug_state, self.bug_since, self.bug_token = "sleeping", time.time(), 0
@@ -1492,19 +1495,22 @@ class Overlay:
         self._feed_clear()
         self._feed_open()
         try:
-            self.recorder.start()
+            self.recorder.start(*[self.wake] if source == "wake" else [])
         except ears.EarsError as exc:
             self._line(str(exc), WARN, icon="!", icon_color=WARN)
             self._set_bug("error", 1.6)
             self._schedule_collapse()
             return
         self.talk_source = source
+        hands_free = source == "wake"
         by_itself = source == "click" and self.cfg["end_of_turn"]  # while you hold the key, letting go is the end
         if by_itself and not turn.ready():
             by_itself = False
             threading.Thread(target=turn.fetch, daemon=True, name="toby-turn-model").start()
+        by_itself = by_itself or hands_free
         if by_itself:
-            threading.Thread(target=self._wait_for_end, args=(self.recorder.started,), daemon=True,
+            skip = len(self.recorder.so_far()) if hands_free else 0  # "Hey Jarvis" itself is not the sentence
+            threading.Thread(target=self._wait_for_end, args=(self.recorder.started, skip), daemon=True,
                              name="toby-turn").start()
         self.activity += 1
         self._set_bug("listening")
@@ -1514,12 +1520,21 @@ class Overlay:
         self.input.set_hint(ICON_MIC, ERR)
         self._resize()
 
-    def _wait_for_end(self, started: float) -> None:
+    def _on_wake(self) -> None:
+        """You said "Hey Jarvis". Not while you share your screen: it may have been someone in the meeting."""
+        if self.wake and not shield.silent(self.cfg):
+            self._on_talk_start("wake")
+
+    def _wait_for_end(self, started: float, skip: int = 0) -> None:
         """Worker thread: listens along until you've finished your sentence."""
         try:
             while self.recorder.recording and self.recorder.started == started:
-                if turn.finished(self.recorder.so_far()):
+                sound = self.recorder.so_far()[skip:]
+                if turn.finished(sound):
                     self._post("talk_finished", started)
+                    return
+                if skip and len(sound) > WAKE_WAIT * 2 * ears.RATE and turn.quiet(sound) is None:
+                    self._post("talk_nothing", started)
                     return
                 time.sleep(0.2)
         except Exception:
@@ -1528,6 +1543,10 @@ class Overlay:
     def _on_talk_finished(self, started: float) -> None:
         if self.recorder.started == started:  # not a newer recording
             self._on_talk_stop()
+
+    def _on_talk_nothing(self, started: float) -> None:
+        if self.recorder.started == started:
+            self._cancel_talk()
 
     def _cancel_talk(self) -> None:
         self.recorder.stop()
@@ -1567,6 +1586,8 @@ class Overlay:
     def _on_heard(self, text: str) -> None:
         self.busy = bool(self.runner.active())
         self.thinking_since = None
+        if self.talk_source == "wake":
+            text = wake.without_phrase(text)
         if not text:
             self._status(READY_SUBTITLE)
             self._set_bug("idle")
@@ -1743,6 +1764,8 @@ class Overlay:
             self.hud.close()
         if self.pending_confirm:
             self._answer_confirm(False)
+        if self.wake:
+            self.wake.close()
         if not self.visible:
             self.show()
         self._feed_clear()

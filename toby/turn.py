@@ -19,6 +19,7 @@ FILES = {"turn.onnx": (
     "https://huggingface.co/pipecat-ai/smart-turn-v3/resolve/f766f81d3cfdf7737ac64aad813d91bbfd56bf93/"
     "smart-turn-v3.2-cpu.onnx", 8679182, "2bb026316b14a660486a75b1733cd3fbab8c2fd0314dc9af7be49f8cca967e4f")}
 PAUSE = 0.7  # seconds of quiet before it's worth asking
+NO_MODEL = 1.5  # seconds of quiet that end it when there is no model to ask
 GIVE_UP = 3.0  # seconds of quiet that end it, whatever the model thinks
 SURE = 0.8  # it is a little eager: at 0.5 it often took a cut-off sentence for a finished one
 _STEP = RATE // 20 * 2  # bytes in 50 ms
@@ -51,6 +52,8 @@ def finished(pcm: bytes) -> bool:
     still = quiet(pcm)
     if still is None or still < PAUSE:
         return False
+    if not ready():
+        return still >= NO_MODEL
     return still >= GIVE_UP or chance(pcm) > SURE
 
 

@@ -6,8 +6,9 @@ from types import SimpleNamespace as NS
 
 import numpy as np
 import pytest
+from test_overlay import ov, talk, texts, wait_until  # noqa: F401  (fixtures)
 
-from toby import ears, kokoro, wake
+from toby import ears, kokoro, overlay, shield, turn, wake
 
 QUIET, HEY = bytes(2 * wake.STEP), b"\x01\x40" * wake.STEP
 
@@ -61,30 +62,38 @@ def mic(monkeypatch):
     return box
 
 
-def test_the_phrase_is_heard_with_what_was_said_just_before(mic):
+def test_the_phrase_is_heard(mic):
     heard = []
-    listener = wake.Listener(heard.append)
+    listener = wake.Listener(lambda: heard.append(1))
     for step in (QUIET, HEY, QUIET, HEY, HEY):
         mic.say(step)
-    assert soon(lambda: heard) and heard == [QUIET + HEY + QUIET + HEY + HEY]
+    assert soon(lambda: heard)
     mic.say(HEY)  # starts over: one step alone is not the phrase
     mic.say(QUIET)
     listener.close()
     assert not mic.open and soon(lambda: listener.steps.empty()) and len(heard) == 1
 
 
-def test_only_the_last_moment_is_kept(mic):
-    heard = []
-    listener = wake.Listener(heard.append)
+def test_a_recording_starts_with_the_last_moment(mic):
+    listener = wake.Listener(lambda: None)
+    recorder = ears.Recorder()
     for step in [QUIET] * 100 + [HEY, HEY]:
         mic.say(step)
-    assert soon(lambda: heard) and len(heard[0]) == wake.KEEP * 2 * wake.STEP
+    assert soon(lambda: listener.steps.empty())
+    time.sleep(0.05)
+    recorder.start(listener)
+    before = recorder.so_far()
+    assert len(before) == wake.KEEP * 2 * wake.STEP and before.endswith(HEY + HEY)  # no more than that is kept
+    mic.say(HEY)
+    assert soon(lambda: recorder.so_far() == before + HEY)
+    recorder.stop()
+    assert mic.open and listener.borrower is None  # still listening for the phrase
     listener.close()
 
 
 def test_deaf_while_toby_talks(mic):
     heard, passed = [], []
-    listener = wake.Listener(heard.append, deaf=lambda: True)
+    listener = wake.Listener(lambda: heard.append(1), deaf=lambda: True)
     listener.borrower = lambda step, *_: passed.append(step)
     mic.say(HEY)
     mic.say(HEY)
@@ -113,3 +122,40 @@ def test_your_own_phrase_replaces_the_built_in_one():
 ])
 def test_the_phrase_is_not_part_of_the_request(text, left):
     assert wake.without_phrase(text) == left
+
+
+# ---- what Toby does then ---------------------------------------------------------------
+
+
+@pytest.fixture
+def called(ov, talk, monkeypatch):  # noqa: F811
+    """You have just said "Hey Jarvis"."""
+    ov.wake = NS(close=lambda: None)
+    talk["text"] = "Hey Jarvis, open Spotify."
+    yield ov
+    ov.wake = None
+
+
+def test_hey_jarvis_open_spotify(called, monkeypatch):
+    done = []
+    monkeypatch.setattr(turn, "finished", lambda sound: bool(done))
+    called._on_wake()
+    assert called.recorder.lender is called.wake and "when you're done" in called.subtitle.cget("text")
+    done.append(1)
+    assert wait_until(called, lambda: "open Spotify." in called.history)
+
+
+def test_nothing_said_after_the_phrase(called, monkeypatch):
+    monkeypatch.setattr(overlay, "WAKE_WAIT", 0)
+    monkeypatch.setattr(turn, "finished", lambda sound: False)
+    monkeypatch.setattr(turn, "quiet", lambda sound: None)
+    called.recorder.so_far = iter([b"hey jarvis"] + [b"hey jarvis, er"] * 1000).__next__
+    called._on_wake()
+    assert wait_until(called, lambda: not called.recorder.recording)
+    assert not called.busy and called.subtitle.cget("text") == overlay.READY_SUBTITLE
+
+
+def test_not_while_you_share_your_screen(called, monkeypatch):
+    monkeypatch.setattr(shield, "silent", lambda cfg: True)
+    called._on_wake()
+    assert not called.recorder.recording

@@ -57,14 +57,16 @@ class Recorder:
         with self._lock:
             return b"".join(self._chunks)
 
-    def start(self) -> None:
+    def start(self, lender=None) -> None:
+        """`lender`: a wake.Listener whose mic is already open."""
         try:
             import sounddevice as sd
         except ImportError:
             raise EarsError("Voice input needs the sounddevice package: pip install sounddevice") from None
         self._chunks, self.level, self.started = [], 0.0, time.time()
         try:
-            self._stream = sd.RawInputStream(samplerate=RATE, channels=1, dtype="int16", callback=self._on_audio)
+            self._stream = lender.lend(self._on_audio) if lender else sd.RawInputStream(
+                samplerate=RATE, channels=1, dtype="int16", callback=self._on_audio)
             self._stream.start()
         except Exception as exc:  # no device, device busy, permission off in Windows privacy settings
             self._stream = None

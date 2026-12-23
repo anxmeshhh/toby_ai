@@ -368,7 +368,8 @@ class FakeRecorder:
     def seconds(self):
         return self._seconds if self.recording else 0.0
 
-    def start(self):
+    def start(self, lender=None):
+        self.lender = lender
         if self.fail:
             raise ears.EarsError(self.fail)
         self.recording, self.level = True, 0.6
