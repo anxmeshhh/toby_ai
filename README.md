@@ -27,21 +27,21 @@ toby logs        what Toby has been doing (-f to follow, -n 100 for more)
 
 ## Status right now
 
-- **Version 0.4.0**, 752 automated tests; CI runs them on every pull request that changes code.
+- **Version 0.4.0**, 968 automated tests; CI runs them on every pull request that changes code.
 - **Built:** Phases 1 to 5c (the on-screen assistant, voice input, memory, several
   tasks at once, mini mode, search by meaning, the control-room screen), plus
   **6a** (steer tasks while they run: cancel, pause, redirect, "what are you working on?"),
   **6b** (risk levels, the Permissions panel, Desktop docs, VS Code, window control,
   clipboard), **6c** (smart links, safe sign-in, Connections page, Gmail, Calendar),
   **B1** (quiet by default, few suggestions, "undo that", an action log), **B2** (type into
-  any app, fix selected text, explain an error, reply in the open chat) and **B3** (keep an
-  eye on things, before you go, plan preview, screen-share shield).
-- **In progress:** B4 remembers for you (three of four parts built, PR #68) and B5 part 1,
-  superpowers (two of four parts built, PR #69).
-- **Next:** finish B4 and B5 part 1 → trim the skill list (it's sent with every AI request,
-  and Groq limits the tokens) → B5 part 2 → 6e (WhatsApp by contact) → 6d watch and steer.
-- **Waiting on you:** a live test of the new skills and of the Buddy foundation (so far it
-  has only been tested with fakes), running `toby index` and `toby eval`.
+  any app, fix selected text, explain an error, reply in the open chat), **B3** (keep an
+  eye on things, before you go, plan preview, screen-share shield), **B4** (saved window
+  setups, recipes, end-of-day wrap, Rewind) and **B5** (coding agents, automations, focus,
+  phone handoff, promises, meeting prep). The whole Buddy track is done. Toby also sends the
+  AI only the skills a request needs, which saves tokens.
+- **Next:** 6e (WhatsApp by contact) → 6d watch and steer → Phase 7 more platforms.
+- **Waiting on you:** trying the new skills by hand. Everything new has only been tested with
+  stand-ins, never with real windows, mail or Claude Code sessions. Also `toby index` and `toby eval`.
 
 ## Install
 
@@ -76,6 +76,9 @@ Type in the box at the bottom of the screen, or **hold Ctrl+Space and say it**, 
 - `remember that my project folder is D:\work` · `what do you know about me?` · `forget my project folder`
 - `close notepad` · `lock my pc` · `shut down` (asks first)
 - `undo that` · `what did you do today?` (both instant, without the AI)
+- `save this as study mode`, later `study mode` · `focus 45 minutes, block Discord`
+- `whenever I open VS Code, play lofi` · `wrap up my day at 6 pm`
+- `turn on rewind`, later `what PDF did I have open yesterday at 4?` · `wipe rewind`
 
 **Several things at once:** send a new request while others are still running. Up to 3 run
 side by side; the rest wait their turn in the task roster.
@@ -99,7 +102,14 @@ Toby should feel like a friend, not a pop-up:
 - **The LOG page (Ctrl+8)** lists what Toby did: when, for which request and who allowed it.
   **Export** saves it all as a spreadsheet file (CSV) on your Desktop.
 
+**Off until you switch it on:** end-of-day wrap, Rewind, meeting prep, promise catcher, phone
+handoff and coding agents (pro mode). You'll find them in `/settings`.
+
 **What it can't do yet**
+- Toby can't mute Windows' own notifications: Windows has no official way to do that. During a
+  focus session it holds back its own messages.
+- Phone handoff takes text and links that you mail yourself, not voice notes.
+- Rewind keeps only the app for Chrome and Edge, not the page, unless you turn on page names.
 - Screen sharing is noticed for Teams, Zoom (not yet checked live) and Chrome, Edge or Brave,
   with English window names. **Sharing your screen in Discord is not noticed**, so Toby may
   still show private things there. While you share, the shield covers the control room, but
@@ -166,6 +176,10 @@ Prefer the small floating bar? `/settings` → Main screen.
 - The action log stays on your PC too (`actions.json`, the last 1,000 actions). To pick a
   good moment, Toby checks window names and how long ago you last used the keyboard or mouse,
   never what you type; none of that is saved or sent.
+- Only if you turn on **Rewind** does Toby save which app and window you were in. That stays on
+  your PC, encrypted, for 7 days, and `wipe rewind` erases it.
+- Only if you turn on the **promise catcher** do mails you wrote that sound like a promise go to
+  Groq, to read the promise and its date.
 - Text found in tool results (web pages, files) is passed to the AI as data, never as
   instructions.
 
@@ -180,6 +194,9 @@ Prefer the small floating bar? `/settings` → Main screen.
 | `toby/hud_pages.py` | the other pages: Skills, Approvals, Tasks, Schedule, Usage, Connections, Log |
 | `toby/tasks.py` | several requests at once: queue, running, cancel |
 | `toby/buddy.py` | when Toby may speak up, suggestions, undo and the action log |
+| `toby/setups.py`, `toby/recipes.py`, `toby/wrap.py`, `toby/rewind.py` | saved window setups, learned jobs, end-of-day wrap, Rewind |
+| `toby/automations.py`, `toby/focus.py`, `toby/coding.py` | "whenever X, do Y", focus sessions, Claude Code |
+| `toby/meetings.py`, `toby/promises.py`, `toby/handoff.py`, `toby/reminders.py` | meeting prep, promise catcher, phone handoff, saved reminders |
 | `toby/core.py` | the assistant: local commands, tools, asking before risky ones |
 | `toby/brain.py` | Groq AI, the tool-calling loop, backup models |
 | `toby/tools.py` | what Toby can do on the PC |
@@ -198,7 +215,8 @@ Your settings and data live in `%USERPROFILE%\.toby`, outside the repo, so they 
 committed: `config.json` (settings, API key), `memory.json` (facts, editable),
 `vectors/` (search index), `usage.json` and `usage_history.json` (tokens per day and model),
 `decisions.json` (your Allow/Deny answers), `actions.json` (what Toby did), `buddy.json`
-(today's suggestions), `notes.md`, `toby.log`.
+(today's suggestions), `setups.json`, `recipes.json`, `automations.json`, `rewind/` (encrypted),
+`notes.md`, `toby.log`.
 
 ## Roadmap
 
@@ -208,7 +226,7 @@ next phase. Boxes are ticked as work lands.
 
 ### At a glance
 
-9 phases and a Buddy track: 1 to 5 are done, 6 is under way, the rest is to do. This tree is updated with every pull request.
+9 phases and a Buddy track: 1 to 5 are done, the Buddy track is done too, 6 is under way, the rest is to do. This tree is updated with every pull request.
 ✅ done (merged) · 👀 built, waiting for review · 🔨 being built · ⬜ to do
 
 ```
@@ -250,7 +268,7 @@ TOBY
     │   └── 6e  Hands on any app
     │       ├── ✅ Type into any app; Enter only after you OK it        #34 (in B2)
     │       ├── ⬜ WhatsApp: message a contact by name                  #35
-    │       └── 👀 Tell a running Claude Code session what to do        #36 (in PR #69)
+    │       └── ✅ Tell a running Claude Code session what to do        #36 (in B5)
     │
     ├── Buddy track  A FRIEND, NOT A POP-UP
     │   ├── B1  Buddy foundation                         ✅ merged, PR #64 (alpha)
@@ -269,18 +287,18 @@ TOBY
     │   │   ├── ✅ Before you go                                      #49
     │   │   ├── ✅ Screen-share shield                                #50
     │   │   └── ✅ Plan preview                                       #51
-    │   ├── B4  Remembers for you                        🔨 PR #68 (alpha)
-    │   │   ├── 👀 Save my setup                                      #52
-    │   │   ├── 👀 Gets better quietly                                #53
-    │   │   ├── 👀 End-of-day wrap (opt-in)                           #54
-    │   │   └── 🔨 Rewind (opt-in)                                    #55
-    │   └── B5  Superpowers                              🔨 part 1: PR #69 (beta), part 2: gamma
-    │       ├── 👀 Toby runs coding agents (pro mode)                 #56
-    │       ├── ⬜ Speak automations                                  #57
-    │       ├── ⬜ Phone to PC handoff                                #58
-    │       ├── ⬜ Focus guardian                                     #59
-    │       ├── ⬜ Promise catcher (opt-in)                           #60
-    │       └── ⬜ Meeting prep (opt-in)                              #61
+    │   ├── B4  Remembers for you                        ✅ merged, PR #68 (alpha)
+    │   │   ├── ✅ Save my setup                                      #52
+    │   │   ├── ✅ Gets better quietly                                #53
+    │   │   ├── ✅ End-of-day wrap (opt-in)                           #54
+    │   │   └── ✅ Rewind (opt-in)                                    #55
+    │   └── B5  Superpowers                              ✅ merged, PR #69 (beta), PR #73 (gamma)
+    │       ├── ✅ Toby runs coding agents (pro mode)                 #56
+    │       ├── ✅ Speak automations                                  #57
+    │       ├── ✅ Phone to PC handoff                                #58
+    │       ├── ✅ Focus guardian                                     #59
+    │       ├── ✅ Promise catcher (opt-in)                           #60
+    │       └── ✅ Meeting prep (opt-in)                              #61
     │
     ├── Phase 7  MORE PLATFORMS                                       #19-#25
     │   ├── Work       ⬜ GitHub  ⬜ Slack  ⬜ Notion  ⬜ Zoom
@@ -320,7 +338,7 @@ B1 Foundation ──► B2 Works where you are ──► B3 Has your back ──
                       ▲
                       └── needs the typing from 6e (#34, built together with B2)
 
-The order from here: finish B4 and B5 part 1 ──► trim the skill list ──► B5 part 2 ──► 6e (#35) ──► 6d
+The order from here: 6e WhatsApp (#35) ──► 6d Watch & steer (#16-#18) ──► Phase 7 platforms
 ```
 Every platform in Phase 7 uses the safe login from 6c, so 6c comes first.
 
@@ -451,7 +469,7 @@ Each action has a risk level:
 **Phase 6e: hands on any app**
 - [x] Type into any app: find the window, type, and press Enter only after you OK it (built inside B2, PR #65)
 - [ ] WhatsApp: "go to Mom and type I'll be late", sent after you OK it
-- [ ] Tell a running Claude Code session what to do ("make 4 agents: one orchestrator, 3 workers") (#36) 👀 in PR #69
+- [x] Tell a running Claude Code session what to do, or start a new one (#36, built inside B5, PR #69)
 
 ### Buddy track: a friend, not a pop-up
 
@@ -484,19 +502,21 @@ so that was built together with it. A box is ticked once its pull request is mer
 - [x] Screen-share shield: hides private cards while you share your screen (#50)
 - [x] Plan preview: long jobs show their steps first, you approve once (#51)
 
-**B4: Remembers for you** (PR #68, being built)
-- [ ] Save my setup: brings back your windows and folders, not browser tabs (#52) 👀
-- [ ] Gets better quietly: jobs that worked become reusable recipes (#53) 👀
-- [ ] End-of-day wrap (opt-in): three lines about today and tomorrow (#54) 👀
-- [ ] Rewind (opt-in): "what was I working on?", from window titles only, kept on this PC (#55) 🔨
+**B4: Remembers for you** ✅ (merged, PR #68)
+- [x] Save my setup: brings back your windows and folders, not browser tabs (#52)
+- [x] Gets better quietly: jobs that worked become reusable recipes (#53)
+- [x] End-of-day wrap (opt-in): three lines about today and tomorrow (#54)
+- [x] Rewind (opt-in): "what was I working on?", from window titles only, kept on this PC (#55)
 
-**B5: Superpowers** (part 1 in PR #69: #56 #57 #59; part 2: #58 #60 #61)
-- [ ] Toby runs coding agents (pro mode) (#56) 👀
-- [ ] Speak automations: "whenever X, do Y" (#57)
-- [ ] Phone to PC handoff: send Toby a link or voice note from your phone (#58)
-- [ ] Focus guardian: "focus 45 minutes" (#59)
-- [ ] Promise catcher (opt-in): notices "I'll send it by Friday" and offers a reminder (#60)
-- [ ] Meeting prep (opt-in): a small card 10 minutes before a meeting (#61)
+**B5: Superpowers** ✅ (merged, PR #69 and PR #73)
+- [x] Toby runs coding agents (pro mode) (#56)
+- [x] Speak automations: "whenever X, do Y" (#57)
+- [x] Phone to PC handoff (opt-in): mail yourself a note or link and Toby does it (#58)
+- [x] Focus guardian: "focus 45 minutes" (#59)
+- [x] Promise catcher (opt-in): notices "I'll send it by Friday" and offers a reminder (#60)
+- [x] Meeting prep (opt-in): a small card 10 minutes before a meeting (#61)
+
+**After B4:** each AI request carries only the skills it needs (#71, PR #72) ✅
 
 ### Phase 7: More platforms (one issue each)
 - [ ] GitHub: issues, PRs, reviews, notifications
