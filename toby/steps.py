@@ -32,3 +32,9 @@ def shown(task, most: int) -> tuple[list[list], int]:
     by_need = sorted(range(len(task.steps)), key=lambda i: (any(task.steps[i] is b for b in bad), i), reverse=True)
     keep = sorted(by_need[:most])
     return [task.steps[i] for i in keep], len(task.steps) - len(keep)
+
+
+def trouble(task) -> str:
+    """"1 step didn't work", or ""."""
+    n = len(problems(task))
+    return f"{n} step{'s' * (n != 1)} didn't work" if n else ""

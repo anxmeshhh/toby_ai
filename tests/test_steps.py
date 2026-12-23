@@ -7,7 +7,7 @@ import threading
 import pytest
 from test_overlay import hud_ov, ov  # noqa: F401  (fixtures)
 
-from toby import steps, tasks, tools
+from toby import hud, steps, tasks, tools
 
 
 @pytest.fixture
@@ -80,3 +80,14 @@ def test_the_tasks_page_lists_the_steps(hud_ov):
     assert [m for m in seen if m in ("✔", "✖", "⏳")].count("✖") == 3 and "✔" in seen and "⏳" in seen
     assert "one" in seen and "two: gone" in seen and "four" in seen
     assert "six: no net" in seen and "five" not in seen  # finished: only what didn't work
+
+
+def test_the_small_views_say_it_too():
+    t = tasks.Task(1, "x", status="done", reply="All set.", steps=[["a", False, "gone"]])
+    assert hud.task_detail(t) == "1 step didn't work · All set."
+    t.steps.append(["a", True, ""])
+    assert hud.task_detail(t) == "All set."
+    going = tasks.Task(2, "x", status="running", steps=[["opening it", None]])
+    assert hud.task_detail(going) == "Opening it…"
+    going.steps[0][1:] = [True, ""]
+    assert hud.task_detail(going) == "Thinking…"  # not still "Opening it…" once that's over

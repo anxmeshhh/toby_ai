@@ -39,7 +39,7 @@ from tkinter import font as tkfont
 
 import psutil
 
-from . import __version__, buddy, config, focus, shield, tasks, tools, web
+from . import __version__, buddy, config, focus, shield, steps, tasks, tools, web
 
 BG, GRID, PANEL, LINE = "#05080c", "#0c1820", "#0a1219", "#1d3a48"
 SURFACE = "#0f1e28"  # the running task, the input, highlighted rows
@@ -295,9 +295,10 @@ class Card:
 def task_detail(task) -> str:
     """One line about a task: its current step, its answer, or its state."""
     if task.status in ("done", "failed"):
-        return task.reply.split("\n")[0] or tasks.STATUS_WORDS[task.status]
+        answer = task.reply.split("\n")[0] or tasks.STATUS_WORDS[task.status]
+        return f"{steps.trouble(task)} · {answer}" if steps.trouble(task) else answer
     if task.status == "running" and task.last_step:
-        return task.last_step[:1].upper() + task.last_step[1:] + "…"
+        return task.last_step[:1].upper() + task.last_step[1:] + "…" if task.steps[-1][1] is None else "Thinking…"
     return tasks.STATUS_WORDS[task.status]
 
 
