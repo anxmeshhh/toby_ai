@@ -45,7 +45,7 @@ class FakeKeyring(KeyringBackend):
 
 keyring.set_keyring(FakeKeyring())
 
-from toby import buddy, config, connectors, tools, uia, winapi  # noqa: E402  (must come after TOBY_HOME and the keyring are set)
+from toby import buddy, config, connectors, leaving, shield, tasks, tools, uia, watching, winapi  # noqa: E402  (must come after TOBY_HOME and the keyring are set)
 from toby.connectors import google, oauth  # noqa: E402
 
 FAKE_APPS = [
@@ -90,6 +90,7 @@ def pc(monkeypatch):
         user32=SimpleNamespace(LockWorkStation=lock))))
     monkeypatch.setattr(winapi, "user32", None)  # no test can reach the real windows or clipboard
     monkeypatch.setattr(winapi, "kernel32", None)
+    monkeypatch.setattr(leaving, "_folder", lambda: config.HOME)  # not the real Downloads folder
     monkeypatch.setattr(uia, "_automation", None)  # and no test can read a real window
     monkeypatch.setattr(winapi, "note_front", lambda: None)
     monkeypatch.setattr(winapi, "last_window", 0)
@@ -97,6 +98,7 @@ def pc(monkeypatch):
     monkeypatch.setattr(winapi, "idle_seconds", lambda: 999.0)
     monkeypatch.setattr(winapi, "window_names", lambda: [])
     buddy.start(None)
+    shield.reset()
     return log
 
 
@@ -107,11 +109,14 @@ def vault(monkeypatch):
         raise AssertionError(f"tests must not use the network: {request.full_url}")
 
     monkeypatch.setattr(oauth, "urlopen", no_network)
+    monkeypatch.setattr(watching, "urlopen", no_network)
     FakeKeyring.saved.clear()
     google._access.clear()
     yield FakeKeyring.saved
     FakeKeyring.saved.clear()
     connectors.refresh()
+    for w in tasks.watches.active():
+        tasks.watches.cancel(w.id)
 
 
 @pytest.fixture

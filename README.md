@@ -27,17 +27,19 @@ toby logs        what Toby has been doing (-f to follow, -n 100 for more)
 
 ## Status right now
 
-- **Version 0.4.0**, 577 automated tests; CI runs them on every pull request that changes code.
+- **Version 0.4.0**, 752 automated tests; CI runs them on every pull request that changes code.
 - **Built:** Phases 1 to 5c (the on-screen assistant, voice input, memory, several
   tasks at once, mini mode, search by meaning, the control-room screen), plus
   **6a** (steer tasks while they run: cancel, pause, redirect, "what are you working on?"),
   **6b** (risk levels, the Permissions panel, Desktop docs, VS Code, window control,
-  clipboard), **6c** (smart links, safe sign-in, Connections page, Gmail, Calendar) and
-  **B1**, the Buddy foundation (quiet by default, few suggestions, "undo that", an action log).
-- **In progress:** B2 works where you are (all built, waiting for review in PR #65) and
-  B3 has your back (three of four parts built, PR #63).
-- **Next:** finish B2 and B3 → 6e (WhatsApp by contact, telling Claude Code what to do) →
-  6d watch and steer → B4 remembers for you.
+  clipboard), **6c** (smart links, safe sign-in, Connections page, Gmail, Calendar),
+  **B1** (quiet by default, few suggestions, "undo that", an action log), **B2** (type into
+  any app, fix selected text, explain an error, reply in the open chat) and **B3** (keep an
+  eye on things, before you go, plan preview, screen-share shield).
+- **In progress:** B4 remembers for you (three of four parts built, PR #68) and B5 part 1,
+  superpowers (two of four parts built, PR #69).
+- **Next:** finish B4 and B5 part 1 → trim the skill list (it's sent with every AI request,
+  and Groq limits the tokens) → B5 part 2 → 6e (WhatsApp by contact) → 6d watch and steer.
 - **Waiting on you:** a live test of the new skills and of the Buddy foundation (so far it
   has only been tested with fakes), running `toby index` and `toby eval`.
 
@@ -100,7 +102,8 @@ Toby should feel like a friend, not a pop-up:
 **What it can't do yet**
 - Screen sharing is noticed for Teams, Zoom (not yet checked live) and Chrome, Edge or Brave,
   with English window names. **Sharing your screen in Discord is not noticed**, so Toby may
-  still show a message there.
+  still show private things there. While you share, the shield covers the control room, but
+  not the small question bar: what you ask there can still be seen.
 - Undo works until Toby stops. Sent mail, closed apps and PowerShell commands can't be undone;
   for sending mail and PowerShell, Toby says so before you approve.
 
@@ -245,9 +248,9 @@ TOBY
     │   │   ├── ⬜ Pause / reorder from the HUD and by voice            #17
     │   │   └── ⬜ Learning doc                                         #18
     │   └── 6e  Hands on any app
-    │       ├── 👀 Type into any app; Enter only after you OK it        #34 (in PR #65)
+    │       ├── ✅ Type into any app; Enter only after you OK it        #34 (in B2)
     │       ├── ⬜ WhatsApp: message a contact by name                  #35
-    │       └── ⬜ Tell a running Claude Code session what to do        #36
+    │       └── 👀 Tell a running Claude Code session what to do        #36 (in PR #69)
     │
     ├── Buddy track  A FRIEND, NOT A POP-UP
     │   ├── B1  Buddy foundation                         ✅ merged, PR #64 (alpha)
@@ -257,22 +260,22 @@ TOBY
     │   │   ├── ✅ Personal touch                                     #42
     │   │   ├── ✅ Undo that                                          #43
     │   │   └── ✅ "What did you do today?"                           #44
-    │   ├── B2  Works where you are                      👀 PR #65 (beta)
-    │   │   ├── 👀 Fix this, anywhere                                 #45
-    │   │   ├── 👀 What's this error?                                 #46
-    │   │   └── 👀 Reply in context                                   #47
-    │   ├── B3  Has your back                            🔨 PR #63 (gamma)
-    │   │   ├── 👀 Keep an eye on it                                  #48
-    │   │   ├── 👀 Before you go                                      #49
-    │   │   ├── 🔨 Screen-share shield                                #50
-    │   │   └── 👀 Plan preview                                       #51
-    │   ├── B4  Remembers for you
-    │   │   ├── ⬜ Save my setup                                      #52
-    │   │   ├── ⬜ Gets better quietly                                #53
-    │   │   ├── ⬜ End-of-day wrap (opt-in)                           #54
-    │   │   └── ⬜ Rewind (opt-in)                                    #55
-    │   └── B5  Superpowers
-    │       ├── ⬜ Toby runs coding agents (pro mode)                 #56
+    │   ├── B2  Works where you are                      ✅ merged, PR #65 (beta)
+    │   │   ├── ✅ Fix this, anywhere                                 #45
+    │   │   ├── ✅ What's this error?                                 #46
+    │   │   └── ✅ Reply in context                                   #47
+    │   ├── B3  Has your back                            ✅ merged, PR #63 (gamma)
+    │   │   ├── ✅ Keep an eye on it                                  #48
+    │   │   ├── ✅ Before you go                                      #49
+    │   │   ├── ✅ Screen-share shield                                #50
+    │   │   └── ✅ Plan preview                                       #51
+    │   ├── B4  Remembers for you                        🔨 PR #68 (alpha)
+    │   │   ├── 👀 Save my setup                                      #52
+    │   │   ├── 👀 Gets better quietly                                #53
+    │   │   ├── 👀 End-of-day wrap (opt-in)                           #54
+    │   │   └── 🔨 Rewind (opt-in)                                    #55
+    │   └── B5  Superpowers                              🔨 part 1: PR #69 (beta), part 2: gamma
+    │       ├── 👀 Toby runs coding agents (pro mode)                 #56
     │       ├── ⬜ Speak automations                                  #57
     │       ├── ⬜ Phone to PC handoff                                #58
     │       ├── ⬜ Focus guardian                                     #59
@@ -317,7 +320,7 @@ B1 Foundation ──► B2 Works where you are ──► B3 Has your back ──
                       ▲
                       └── needs the typing from 6e (#34, built together with B2)
 
-The order from here: finish B2 and B3 ──► 6e (#35, #36) ──► 6d ──► B4
+The order from here: finish B4 and B5 part 1 ──► trim the skill list ──► B5 part 2 ──► 6e (#35) ──► 6d
 ```
 Every platform in Phase 7 uses the safe login from 6c, so 6c comes first.
 
@@ -446,9 +449,9 @@ Each action has a risk level:
 - [ ] Learning doc for Phase 6
 
 **Phase 6e: hands on any app**
-- [ ] Type into any app: find the window, type, and press Enter only after you OK it (👀 built inside B2, in PR #65)
+- [x] Type into any app: find the window, type, and press Enter only after you OK it (built inside B2, PR #65)
 - [ ] WhatsApp: "go to Mom and type I'll be late", sent after you OK it
-- [ ] Tell a running Claude Code session what to do ("make 4 agents: one orchestrator, 3 workers")
+- [ ] Tell a running Claude Code session what to do ("make 4 agents: one orchestrator, 3 workers") (#36) 👀 in PR #69
 
 ### Buddy track: a friend, not a pop-up
 
@@ -459,7 +462,7 @@ well timed and rare. It also follows the lesson of Windows Recall: people don't 
 helper that records them without asking first.
 
 B1 came first because everything after it uses these rules. B2 also needs the typing from 6e,
-so that is being built together with it. A box is ticked once its pull request is merged.
+so that was built together with it. A box is ticked once its pull request is merged.
 
 **B1: Buddy foundation** ✅ (merged, PR #64)
 - [x] Quiet by default: never interrupts while you type, play, share your screen or use full screen (#39)
@@ -470,25 +473,25 @@ so that is being built together with it. A box is ticked once its pull request i
 - [x] "What did you do today?": a friendly summary and an action log you can export (#44)
 - [x] Learning doc: `docs/learn/09-buddy-foundation.md`
 
-**B2: Works where you are** (PR #65, waiting for review)
-- [ ] Fix this, anywhere: select text in any app and say what to do with it (#45) 👀
-- [ ] What's this error?: reads the error on screen, then explains or fixes it (#46) 👀
-- [ ] Reply in context: knows which chat or mail you're in (#47) 👀
+**B2: Works where you are** ✅ (merged, PR #65)
+- [x] Fix this, anywhere: select text in any app and say what to do with it (#45)
+- [x] What's this error?: reads the error on screen, then explains or fixes it (#46)
+- [x] Reply in context: knows which chat or mail you're in (#47)
 
-**B3: Has your back** (PR #63, being built)
-- [ ] Keep an eye on it: watches what you ask and stays silent until it happens (#48) 👀
-- [ ] Before you go: at goodnight or shutdown, mentions only what matters (#49) 👀
-- [ ] Screen-share shield: hides private cards while you share your screen (#50) 🔨
-- [ ] Plan preview: long jobs show their steps first, you approve once (#51) 👀
+**B3: Has your back** ✅ (merged, PR #63)
+- [x] Keep an eye on it: watches what you ask and stays silent until it happens (#48)
+- [x] Before you go: at goodnight or shutdown, mentions only what matters (#49)
+- [x] Screen-share shield: hides private cards while you share your screen (#50)
+- [x] Plan preview: long jobs show their steps first, you approve once (#51)
 
-**B4: Remembers for you**
-- [ ] Save my setup: brings back your windows, folders and tabs (#52)
-- [ ] Gets better quietly: jobs that worked become reusable recipes (#53)
-- [ ] End-of-day wrap (opt-in): three lines about today and tomorrow (#54)
-- [ ] Rewind (opt-in): "what was I working on?", from window titles only, kept on this PC (#55)
+**B4: Remembers for you** (PR #68, being built)
+- [ ] Save my setup: brings back your windows and folders, not browser tabs (#52) 👀
+- [ ] Gets better quietly: jobs that worked become reusable recipes (#53) 👀
+- [ ] End-of-day wrap (opt-in): three lines about today and tomorrow (#54) 👀
+- [ ] Rewind (opt-in): "what was I working on?", from window titles only, kept on this PC (#55) 🔨
 
-**B5: Superpowers**
-- [ ] Toby runs coding agents (pro mode) (#56)
+**B5: Superpowers** (part 1 in PR #69: #56 #57 #59; part 2: #58 #60 #61)
+- [ ] Toby runs coding agents (pro mode) (#56) 👀
 - [ ] Speak automations: "whenever X, do Y" (#57)
 - [ ] Phone to PC handoff: send Toby a link or voice note from your phone (#58)
 - [ ] Focus guardian: "focus 45 minutes" (#59)
