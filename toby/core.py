@@ -21,9 +21,10 @@ import datetime as dt
 import logging
 import re
 import subprocess
+import threading
 import time
 
-from . import buddy, config, leaving, memory, plans, tasks, tools
+from . import buddy, config, leaving, memory, plans, recipes, rewind, setups, tasks, tools, wrap
 from .brain import Brain, BrainError
 
 log = logging.getLogger("toby")
@@ -68,14 +69,16 @@ class Assistant:
     def __init__(self, cfg: dict, events):
         self.cfg = cfg
         self.events = events
-        self.brain = Brain(cfg, self.run_tool, events)
+        self.brain = Brain(cfg, self._ai_step, events)
         self.brain.preview = self.preview
         self.last_request = ""
+        self._did = threading.local()  # .steps: what the AI did for this thread's request, to learn from
         tools.rewrite_text = self.brain.rewrite
 
     def handle(self, text: str) -> tuple[str, bool]:
         """Returns (reply, ok). ok is False when something went wrong."""
-        if REPEAT.fullmatch(normalize(text)):
+        repeat = bool(REPEAT.fullmatch(normalize(text)))
+        if repeat:
             if not self.last_request:
                 return "There's nothing to repeat yet.", True
             text = self.last_request
@@ -85,11 +88,48 @@ class Assistant:
             local = self.quick_intent(text)
             if local:
                 return local, True
-            reply = self.brain.ask(text)
+            learned, left = self._from_recipe(text, repeat)
+            if learned:
+                return learned, True
+            self._did.steps = []
+            reply = self.brain.ask(left or text)
         except BrainError as exc:
             return str(exc), False
+        if not left:
+            recipes.learn(text, self._did.steps)
         memory.remember_chat(text, reply)
         return reply, True
+
+    # ---- recipes: jobs that worked before ------------------------------------------
+
+    def _ai_step(self, name: str, args: dict) -> str:
+        result = self.run_tool(name, args)
+        getattr(self._did, "steps", []).append((name, args, result))
+        return result
+
+    def _from_recipe(self, text: str, repeat: bool) -> tuple[str, str]:
+        """(reply, "") if a recipe did the whole job, else ("", what to ask the AI instead, if some of it is done)."""
+        found = recipes.find(text, repeat)
+        if not found:
+            return "", ""
+        key, recipe = found
+        done = []
+        for name, args in recipe["steps"]:
+            what = tools.TOOLS[name]["describe"](args)
+            result = self.run_tool(name, dict(args))
+            if result.startswith(("error: You turned off", "error: the user declined")):
+                return self._said(result), ""
+            if result.startswith("error: the user cancelled"):
+                return "Cancelled.", ""
+            if result.startswith(("error", tasks.CHANGED)):
+                if result.startswith("error"):
+                    recipes.count(key, False)
+                note = [f"already done, don't repeat: {'; '.join(done)}"] if done else []
+                note += [result if result.startswith(tasks.CHANGED) else f"this didn't work just now: {what}"]
+                return "", f"{text}\n({'. '.join(note)})"
+            done.append(what)
+        recipes.count(key, True)
+        return f"Done, the same way as last time: {', then '.join(done)}.", ""
 
     # ---- simple commands, no AI ---------------------------------------------------
 
@@ -101,9 +141,20 @@ class Assistant:
         talk = self.small_talk(t)
         if talk:
             return talk
+        rewound = rewind.handle(t, self.cfg)  # first: "forget rewind" isn't about a remembered fact
+        if rewound:
+            return rewound
         recall = self.memory_intent(text)
         if recall:
             return recall
+        wanted = wrap.understand(t)
+        if wanted:
+            return self._wrap(*wanted)
+        setup = setups.understand(t)
+        if setup:
+            result = self.run_tool("window_setup", setup)
+            said = self._said(result, result[:1].upper() + result[1:] + ".")
+            return said or f"I couldn't do that: {result.removeprefix('error: ')}."
         if t in ("time", "what time is it", "what's the time", "whats the time"):
             return f"It's {dt.datetime.now():%I:%M %p}.".replace(" 0", " ")
         if t in ("date", "what's the date", "whats the date", "what day is it", "today's date"):
@@ -143,6 +194,15 @@ class Assistant:
         if found:
             return self._said(self.run_tool("open_app", {"name": target}), f"Opening {found[0]}.")
         return self.meaning_intent(t)
+
+    def _wrap(self, what: str, at: str) -> str:
+        if what == "ask":
+            return "What time? Say it like \"wrap up my day at 6 pm\"."
+        if what == "now":
+            return wrap.lines(self.cfg, wrap.still_open(getattr(self.events, "runner", None)))
+        said = wrap.set_time(self.cfg, at)
+        config.save(self.cfg)
+        return said
 
     def meaning_intent(self, t: str) -> str | None:
         """Common commands matched by meaning ("make it quieter", "open the thing I write

@@ -34,7 +34,23 @@ import tkinter as tk
 import tkinter.font as tkfont
 from ctypes import wintypes
 
-from . import ahead, buddy, bug, config, ears, knowledge, memory, orchestrator, semantic, shield, tasks, tools, winapi
+from . import (
+    ahead,
+    buddy,
+    bug,
+    config,
+    ears,
+    knowledge,
+    memory,
+    orchestrator,
+    rewind,
+    semantic,
+    shield,
+    tasks,
+    tools,
+    winapi,
+    wrap,
+)
 from .core import Assistant, greeting
 from .voice import Voice
 from .widgets import Chip, InputBox
@@ -718,6 +734,28 @@ class Overlay:
             value(r, kind.replace("_", " "))
             button(r, "Allow again", lambda k=kind: self._allow_nudge(k))
 
+        r = row("Day wrap")
+        at = cfg.get("day_wrap", "")
+        button(r, "on" if at else "off", lambda: self._set_wrap("" if at else wrap.DEFAULT), OK if at else DIM)
+        if at:
+            button(r, "–", lambda: self._move_wrap(-30))
+            value(r, at)
+            button(r, "+", lambda: self._move_wrap(30))
+        else:
+            value(r, "three lines at the end of the day: done, still open, tomorrow", FAINT)
+
+        r = row("Rewind")
+        on = cfg.get("rewind", False)
+        button(r, "on" if on else "off", lambda: self._set_rewind(not on), OK if on else DIM)
+        button(r, "Wipe now", self._wipe_rewind)
+        value(r, "keeps window names for 7 days, encrypted" if on else "remembers which windows you were in", FAINT)
+        if on:
+            pages = cfg.get("rewind_pages", False)
+            r = row("Page names")
+            button(r, "on" if pages else "off", self._toggle_pages, OK if pages else DIM)
+            value(r, "Chrome and Edge pages too, maybe also private ones" if pages else
+                  "Chrome and Edge pages aren't kept", WARN if pages else FAINT)
+
         r = row("Screen shield")
         shielded = self.cfg.get("screen_shield", True)
         button(r, "On" if shielded else "Off", self._toggle_shield)
@@ -840,6 +878,27 @@ class Overlay:
     def _allow_nudge(self, kind: str) -> None:
         self.cfg["nudge_never"] = [k for k in self.cfg.get("nudge_never", []) if k != kind]
         self._save_settings()
+
+    def _set_rewind(self, on: bool) -> None:
+        self._line(rewind.turn(on, self.cfg), DIM, icon="◆", icon_color=ACCENT)
+        if self.settings_open:
+            self._show_settings()
+
+    def _wipe_rewind(self) -> None:
+        self._line(rewind.wipe(), DIM, icon="◆", icon_color=ACCENT)
+
+    def _toggle_pages(self) -> None:
+        self.cfg["rewind_pages"] = not self.cfg.get("rewind_pages", False)
+        self._save_settings()
+
+    def _set_wrap(self, at: str) -> None:
+        wrap.set_time(self.cfg, at)
+        self._save_settings()
+
+    def _move_wrap(self, minutes: int) -> None:
+        hour, minute = map(int, self.cfg["day_wrap"].split(":"))
+        now = max(30, min(23 * 60 + 30, hour * 60 + minute + minutes))
+        self._set_wrap(f"{now // 60:02}:{now % 60:02}")
 
     def _toggle_write_actions(self) -> None:
         self.cfg["write_actions"] = "ask" if self.cfg.get("write_actions") == "auto" else "auto"
@@ -1131,6 +1190,9 @@ class Overlay:
         elif name.startswith("calendar_") and self.result_times[-1] > task.started and not self.cfg.get("meeting_prep"):
             buddy.tip("meeting_prep", "I can show you a quiet card before each meeting: who's coming, your last mails "
                                       "with them and related files. Turn on Meeting prep in /settings.")
+        elif not self.cfg.get("day_wrap") and time.localtime().tm_hour >= 16 and len(buddy.done_today()) >= 3:
+            buddy.tip("wrap", "Want three lines at the end of each day: what got done, what's still open, and "
+                              "tomorrow's first thing? Say \"wrap up my day at 6 pm\".")
         elif buddy.just_changed():
             buddy.tip("undo", "By the way, if I ever get something wrong, just say \"undo that\".")
         elif len(typed) >= 5 and self.cfg.get("voice_input", True) and self.hotkey_label \
@@ -1235,6 +1297,13 @@ class Overlay:
             if self.voice and shield.silent(self.cfg):  # sharing may have started mid-sentence
                 self.voice.stop()
             self._buddy_break(False)
+            try:
+                rewind.tick(self.cfg)
+                if wrap.due(self.cfg):
+                    threading.Thread(target=wrap.deliver, args=(self.cfg, wrap.still_open(self.runner)), daemon=True,
+                                     name="toby-wrap").start()
+            except Exception:  # e.g. the disk is full: try again next second
+                log.exception("rewind or the day wrap failed")
             self.root.after(1000, self._pump_buddy)
 
     def _buddy_break(self, natural_break: bool = True) -> None:
@@ -1523,6 +1592,10 @@ class Overlay:
         self._feed_clear()
         self.chips.pack_forget()
         self._status("Going to sleep…")
+        try:
+            rewind.flush()
+        except OSError:
+            log.exception("couldn't save rewind")
         waiting = buddy.goodbye()
         for text in waiting:
             self._line(text, FG, icon="◆", icon_color=ACCENT)

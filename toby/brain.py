@@ -2,7 +2,7 @@
 
 How one request flows:
   1. Your message is added to the conversation history.
-  2. Toby sends system prompt + history + tool schemas to Groq.
+  2. Toby sends system prompt + history + the tool schemas that fit the request to Groq.
   3. The AI either answers with text (done), or with tool calls.
   4. For each tool call Toby runs the tool (asking you first if it's risky) and adds
      the result to the history, then goes back to step 2 so the AI can continue.
@@ -10,7 +10,8 @@ How one request flows:
 
 Keeping requests small (Groq's free tier counts tokens per minute):
   - only the last few exchanges are sent, and for older ones only what you said and
-    what Toby answered (the tool chatter in between is dropped).
+    what Toby answered (the tool chatter in between is dropped);
+  - only the skills that fit the request are sent; the AI can ask for the others.
 
 Staying up when Groq is busy:
   - every Groq model has its own rate limit, so when the main model is maxed out or
@@ -116,10 +117,12 @@ class Brain:
             changed = False  # you redirected the task: the rest of this batch was planned before that
             calls = [(call, _arguments(call)) for call in msg.tool_calls]
             if self.preview:
-                self.preview([(call.function.name, args) for call, args in calls])
+                self.preview([(call.function.name, args) for call, args in calls if call.function.name != tools.MORE])
             for call, args in calls:
                 if changed:
                     result = "note: not run, the user just changed this task. Call it again only if it still fits."
+                elif isinstance(args, dict) and call.function.name == tools.MORE:
+                    result = "loaded. Call them now."  # _call sends every skill named in this conversation
                 elif isinstance(args, dict):
                     result = self.run_tool(call.function.name, args)
                 else:
@@ -220,6 +223,8 @@ class Brain:
             except groq.BadRequestError as exc:
                 if not retried and "tool_use_failed" in str(exc):
                     retried = True
+                    if options.get("offer_tools", True):
+                        options["named"] = str(exc)  # it may have called a skill that wasn't sent: add it
                     continue  # the model wrote a malformed tool call; one retry usually fixes it
                 if "context_length" in str(exc) or "too large" in str(exc).lower():
                     self.history.clear()  # start fresh so the next request fits
@@ -242,9 +247,14 @@ class Brain:
         return resp.choices[0]
 
 
-    def _call(self, model: str, messages: list[dict], offer_tools: bool = True, max_tokens: int = 1024):
+    def _call(self, model: str, messages: list[dict], offer_tools: bool = True, max_tokens: int = 1024,
+              named: str = ""):
         kwargs = dict(model=model, messages=messages, temperature=0.3, max_tokens=max_tokens)
-        offered = offer_tools and tools.schemas(self.cfg)  # read every time: Permissions apply right away
+        offered = None
+        if offer_tools:  # read every time: Permissions apply right away
+            request = next((m["content"] for m in reversed(messages) if m["role"] == "user"), "")
+            called = json.dumps([m["tool_calls"] for m in messages if m.get("tool_calls")])
+            offered = tools.relevant(self.cfg, request, called + named)
         if offered:
             kwargs.update(tools=offered, tool_choice="auto")
         if "gpt-oss" in model:
