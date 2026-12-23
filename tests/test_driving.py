@@ -159,3 +159,38 @@ def test_types_nothing_in_a_password_box_or_outside_a_box(toby, desk, monkeypatc
 def test_a_terminal_has_no_box_to_look_at(toby, desk, monkeypatch):  # noqa: F811
     monkeypatch.setattr(uia, "cursor", lambda: pytest.fail("looked"))
     assert toby.run_tool("type_into", {"window": "work", "text": "dir"}).startswith("Typed")
+
+
+class Screen:
+    """What the box with the cursor in it shows. `app` changes the text on its way in."""
+
+    def __init__(self, desk, monkeypatch, name="", app=lambda text: text):  # noqa: F811
+        self.desk, self.name, self.app, self.old, self.sent = desk, name, app, "", True
+        monkeypatch.setattr(uia, "cursor", lambda: uia.Field(self.name, self.text(), False, False))
+
+    def text(self):
+        typed, enter, _ = "".join(self.desk.got.values()).partition("<enter>")
+        return self.old + ("" if enter and self.sent else self.app(typed))
+
+
+def test_checks_that_the_text_arrived(toby, desk, monkeypatch):  # noqa: F811
+    screen = Screen(desk, monkeypatch, app=lambda t: t.replace("'", "\u2019"))
+    screen.old = "I'll be late. "  # the same words were there already
+    win = tools.find_window("notepad")
+    assert tools.type_text(win, "I'll be late") is True
+    monkeypatch.setattr(uia, "cursor", lambda: uia.Field("", None, False, False))
+    assert tools.type_text(win, "more") is None
+
+
+def test_does_not_send_what_it_cannot_see(toby, desk, monkeypatch):  # noqa: F811
+    Screen(desk, monkeypatch, app=lambda t: "")
+    out = toby.run_tool("type_into", {"window": "mom", "text": "on my way", "press_enter": True})
+    assert "can't see it in the box, so I didn't send it" in out and desk.got[CHAT] == "on my way"
+    # without Enter nothing is at stake, and some editors never show their text
+    assert toby.run_tool("type_into", {"window": "notepad", "text": "hi"}) == "Typed into Notepad."
+
+
+def test_stops_when_the_app_changed_the_words(toby, desk, monkeypatch):  # noqa: F811
+    Screen(desk, monkeypatch, app=lambda t: t.replace("duck", "luck"))
+    out = toby.run_tool("type_into", {"window": "mom", "text": "good duck", "press_enter": True})
+    assert "doesn't look right" in out and desk.got[CHAT] == "good duck"

@@ -517,12 +517,36 @@ def _check_box(win: winapi.Window) -> uia.Field | None:
     return box
 
 
-def type_text(win: winapi.Window, text: str, send: tuple[str, ...] = ()) -> None:
+def _words_only(text: str) -> str:
+    return re.sub(r"[\W_]+", "", text).casefold()  # apps change quotes, dashes and spaces on their own
+
+
+def _arrived(before: uia.Field | None, text: str) -> bool | None:
+    """Whether `text` is in the box now. None: can't tell, because the app doesn't share what's in it."""
+    wanted, now = _words_only(text), before
+    if not before or before.text is None or not wanted:
+        return None
+    for _ in range(15):  # apps take a moment to show it
+        now = uia.cursor()
+        if not now or now.text is None or len(now.text) >= uia.MAX_CHARS:  # longer than what I get to see
+            return None
+        if _words_only(now.text).count(wanted) > _words_only(before.text).count(wanted):
+            return True
+        time.sleep(0.1)
+    if now.text != before.text:
+        raise ToolError("I typed it, but it doesn't look right in the box, so I stopped there. Ask the user to look at it")
+    return False
+
+
+NOT_SEEN = "I typed it, but can't see it in the box, so I didn't send it"
+
+
+def type_text(win: winapi.Window, text: str, send: tuple[str, ...] = ()) -> bool | None:
     """Type into `win` and nowhere else, then press the `send` keys. Checks the window again
-    before every few characters and before sending."""
+    before every few characters and before sending. Returns whether the text is really there; None: can't tell."""
     with driving.hands(f"typing into {_app_name(win)}"):
         bring_to_front(win)
-        _check_box(win)
+        before = _check_box(win)
         for i, line in enumerate(text.split("\n")):
             if i:
                 _still_in_front(win, "stopped typing part-way")
@@ -531,10 +555,14 @@ def type_text(win: winapi.Window, text: str, send: tuple[str, ...] = ()) -> None
                 _still_in_front(win, "stopped typing part-way")
                 winapi.type_chars(line[start:start + 20])
                 time.sleep(0.01)
+        seen = _arrived(before, text)
         if send:
+            if seen is False:
+                raise ToolError(NOT_SEEN)
             time.sleep(0.15)  # let the app take in the text first
             _still_in_front(win, "typed it but didn't send it")
             winapi.press(*send)
+        return seen
 
 
 def _prepare_typing(a: dict) -> dict:
@@ -770,8 +798,10 @@ def reply_here(text: str, chat: str = "", send: bool = True, win: winapi.Window 
             raise ToolError("the text in the message box changed, so I typed nothing")
         if not uia.focus(box):  # outside the box, letters are shortcuts: in Gmail they archive and delete
             raise ToolError("I couldn't put the cursor in the message box, so I typed nothing")
-        type_text(win, text)
+        seen = type_text(win, text)
         if send:
+            if seen is False:
+                raise ToolError(NOT_SEEN)
             time.sleep(0.15)
             same_chat("typed it but didn't send it")
             _still_in_front(win, "typed it but didn't send it")
