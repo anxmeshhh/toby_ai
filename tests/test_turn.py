@@ -1,0 +1,62 @@
+"""Knowing when you've finished speaking, with made-up sound and a pretend model."""
+
+import numpy as np
+import pytest
+
+from toby import ears, turn
+
+
+def sound(*parts):
+    """("talk", 1.0), ("quiet", 0.5) … as 16 kHz, 16-bit audio, with a little room noise."""
+    rng, out = np.random.default_rng(0), []
+    for kind, seconds in parts:
+        out.append(rng.normal(0, 0.1 if kind == "talk" else 0.001, int(seconds * ears.RATE)))
+    return (np.concatenate(out).clip(-1, 1) * 32767).astype("<i2").tobytes()
+
+
+@pytest.fixture
+def model(monkeypatch):
+    """The pretend model's opinion, and how often it was asked."""
+    box = {"chance": 0.0, "asked": 0}
+
+    def chance(pcm):
+        box["asked"] += 1
+        return box["chance"]
+
+    monkeypatch.setattr(turn, "chance", chance)
+    return box
+
+
+def test_quiet_at_the_end():
+    assert turn.quiet(sound(("talk", 1), ("quiet", 0.6))) == pytest.approx(0.6, abs=0.06)
+    assert turn.quiet(sound(("quiet", 1), ("talk", 1))) == pytest.approx(0, abs=0.06)
+    assert turn.quiet(sound(("quiet", 4))) is None and turn.quiet(b"") is None
+    assert turn.quiet(sound(("quiet", 1), ("talk", 0.05), ("quiet", 1))) is None  # a click isn't speech
+
+
+def test_a_pause_in_the_middle_does_not_end_it(model):
+    model["chance"] = 0.1
+    assert not turn.finished(sound(("talk", 1), ("quiet", 0.8))) and model["asked"] == 1
+    model["chance"] = 0.9
+    assert turn.finished(sound(("talk", 1), ("quiet", 0.8)))
+
+
+def test_the_model_is_only_asked_when_you_pause(model):
+    model["chance"] = 0.9
+    assert not turn.finished(sound(("talk", 2), ("quiet", 0.2)))
+    assert not turn.finished(sound(("quiet", 5)))
+    assert model["asked"] == 0
+
+
+def test_a_long_silence_always_ends_it(model):
+    assert turn.finished(sound(("talk", 1), ("quiet", 3.2)))
+
+
+def test_the_sound_is_prepared_like_whisper_does_it():
+    seen = turn.features(sound(("talk", 10)))
+    assert seen.shape == (80, 800) and seen.dtype == np.float32
+    assert seen.max() - seen.min() <= 2.0001  # 80 dB at most, squeezed
+    tone = (np.sin(2 * np.pi * 1000 * np.arange(ears.RATE) / ears.RATE) * 9000).astype("<i2").tobytes()
+    bands = turn.features(tone)
+    assert bands[:, 750].argmax() in (26, 27, 28)  # 1000 Hz, a third of the way up
+    assert bands[:, 100].max() < bands[:, 750].max()  # short sound sits at the end, silence in front
