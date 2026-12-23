@@ -3,6 +3,7 @@
 import datetime as dt
 import hashlib
 import json
+import queue
 import threading
 import time
 from types import SimpleNamespace
@@ -12,6 +13,7 @@ from test_overlay import hud_ov, ov, stub_window_manager, submit, texts, wait_un
 
 from toby import buddy, chat, config, memory, orchestrator, winapi
 from toby.brain import memory_block
+from toby.overlay import find_related
 from toby.tasks import Runner
 
 NOON = dt.datetime(2030, 3, 5, 12, 0)
@@ -509,3 +511,15 @@ def test_a_chat_gets_personal_memories_unless_its_about_work(desk, assistant, ai
 def test_a_search_by_meaning_keeps_to_the_box(know):
     found = [it["text"] for it in memory.related("allergic to nuts", min_score=0.0, k=9, only={"", "work"})]
     assert "you like tea" in found and "you are allergic to nuts" not in found
+
+
+def test_earlier_conversations_and_cards_keep_to_the_box():
+    memory.remember_chat("find a doctor for my back", "Here are three.")
+    memory.remember_chat("find a room for the meeting", "Room 4 is free.")
+    work = [it["text"] for it in memory.related("find a", min_score=0.0, only=memory.boxes("find a file"))]
+    assert len(work) == 1 and "Room 4" in work[0]
+    for text, shows in (("find a doctor for my back please", True), ("find a room please", False)):
+        inbox = queue.Queue()
+        find_related(text, inbox)
+        found = inbox.get_nowait()[1] if not inbox.empty() else []
+        assert any("three" in card[1] for card in found) is shows

@@ -166,10 +166,10 @@ def related(query: str, k: int = 3, min_score: float | None = None, only: set[st
     """Facts and past chats that mean something close to `query`. only: the boxes that may be used."""
     if not semantic.available():
         return []
-    now = {f["fact"]: box(f) for f in facts()}
+    now = {f["fact"]: box(f) for f in facts()}  # a conversation has no choice of yours, so its words decide
 
     def may(it: dict) -> bool:
-        return only is None or it.get("kind") != "fact" or now.get(it["text"]) in only
+        return only is None or (now.get(it["text"]) if it.get("kind") == "fact" else box({"fact": it["text"]})) in only
 
     try:
         found = semantic.index("memory").search(query, k=k, min_score=RELATED_MIN if min_score is None else min_score,

@@ -118,7 +118,7 @@ def find_related(text: str, inbox) -> None:
     """Worker thread: memories and documents related to a request, for the HUD's recall cards."""
     found = []
     try:
-        for it in memory.related(text, k=2):
+        for it in memory.related(text, k=2, only=memory.boxes(text)):
             if it.get("kind") == "chat" and it["text"].lower().startswith(f"you said: {text.lower()}"):
                 continue  # the same request again isn't a memory worth showing
             found.append(("chat" if it.get("kind") == "chat" else "fact", it["text"], ""))
