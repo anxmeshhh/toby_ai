@@ -77,6 +77,7 @@ for _lib, _name, _result, _args in (
     (user32, "GetClassNameW", ctypes.c_int, [wintypes.HWND, wintypes.LPWSTR, ctypes.c_int]),
     (user32, "RegisterWindowMessageW", wintypes.UINT, [wintypes.LPCWSTR]),
     (user32, "GetAsyncKeyState", ctypes.c_short, [ctypes.c_int]),
+    (user32, "GetCursorPos", wintypes.BOOL, [ctypes.POINTER(wintypes.POINT)]),
     (user32, "SendInput", wintypes.UINT, [wintypes.UINT, ctypes.POINTER(Input), ctypes.c_int]),
     (user32, "GetWindowPlacement", wintypes.BOOL, [wintypes.HWND, ctypes.POINTER(Placement)]),
     (user32, "SetWindowPlacement", wintypes.BOOL, [wintypes.HWND, ctypes.POINTER(Placement)]),
@@ -275,6 +276,16 @@ def press(*keys: str) -> None:
 def modifier_held() -> bool:
     """Whether Shift, Ctrl, Alt or a Windows key is down: typing then would trigger shortcuts."""
     return any(user32.GetAsyncKeyState(vk) & 0x8000 for vk in (0x10, 0x11, 0x12, 0x5B, 0x5C))
+
+
+def mouse_down() -> tuple[int, int] | None:
+    """Where the mouse is while its main button is held, else None."""
+    main = 0x02 if user32.GetSystemMetrics(23) else 0x01  # 23 = SM_SWAPBUTTON, for left-handed mice
+    if not user32.GetAsyncKeyState(main) & 0x8000:
+        return None
+    at = wintypes.POINT()
+    _check(user32.GetCursorPos(ctypes.byref(at)))
+    return at.x, at.y
 
 
 def check_can_type(hwnd: int) -> None:
