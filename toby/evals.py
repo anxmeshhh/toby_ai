@@ -50,6 +50,7 @@ CASES: list[tuple[str, dict, str]] = [
     ("switch to dark mode", {"pc_setting": {"setting": "dark_mode", "change": "on"}}, ""),
     ("find the address I copied this morning", {"clips": {"action": "find"}}, "baker"),
     ("what's the total in my electricity bill pdf?", {"ask_file": {"file": "bill"}}, "1,840"),
+    ("convert holiday.png to jpg", {"convert_file": {"file": "holiday", "to": "jpg"}}, ""),
     ("what's 15% of 240?", {}, "36"),
     ("who made you and what can you do, in one sentence?", {}, ""),
 ]

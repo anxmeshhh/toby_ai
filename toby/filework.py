@@ -1,18 +1,23 @@
-"""Ask about one whole file: "what's the total in invoice.pdf?"
+"""Jobs on one whole file: "what's the total in invoice.pdf?", "convert this photo to jpg".
 
-Toby finds the parts of the file that fit your question, on this PC, and only those go to the AI.
-Only your own folders, never the rest of the PC.
+Reading: Toby finds the parts of the file that fit your question, on this PC, and only those go to the
+AI. Converting always makes a new file next to the old one; nothing is replaced. Sorting photos by the
+date they were taken is in tidy.py. Only your own folders, never the rest of the PC.
 """
 
 from __future__ import annotations
 
+import os
 import re
 from pathlib import Path
 
-from . import knowledge, semantic, tidy, tools
+from . import buddy, knowledge, semantic, tidy, tools
 from .tools import ToolError
 
 READABLE = {*knowledge.TEXT_SUFFIXES, ".json", ".log"}
+PICTURES = {".jpg": "JPEG", ".jpeg": "JPEG", ".png": "PNG", ".webp": "WEBP", ".bmp": "BMP", ".gif": "GIF",
+            ".tif": "TIFF", ".tiff": "TIFF"}
+TO = {"jpg": "JPEG", "png": "PNG", "webp": "WEBP", "pdf": "PDF"}
 PART_CHARS = 4500  # of the file, sent to the AI for one question
 MOST_CHUNKS = 300
 PDF_PAGES = 60  # knowledge.read_text stops there
@@ -87,3 +92,65 @@ def ask_file(file: str, question: str) -> str:
         return f"All the text of {path.name}{limits}:\n{text}"
     return (f"The parts of {path.name} that fit the question best{limits}. If the answer isn't here, say you "
             f"couldn't find it:\n{_fitting(question, text)}")
+
+
+def _prepare(a: dict) -> dict:
+    path, to = find(a["file"]), a["to"].lower().lstrip(".")
+    kind = path.suffix.lower()
+    if kind.lstrip(".") == to or (kind, to) == (".jpeg", "jpg"):
+        raise ToolError(f"{path.name} is already a {to} file")
+    if not (kind in PICTURES and to in TO or kind in (".pdf", ".docx") and to == "txt"):
+        raise ToolError(f"I can't turn {kind or 'this'} into {to}. I can turn pictures into jpg, png, webp or pdf, and "
+                        "pdf or docx into txt")
+    return {**a, "path": path, "to": to, "target": tidy._free(path.with_suffix(f".{to}"), set())}
+
+
+def _picture(path: Path, to: str, out) -> None:
+    from PIL import Image, ImageOps
+
+    with Image.open(path) as opened:
+        picture = ImageOps.exif_transpose(opened)  # phones store "this side up" separately; not every format can
+        if to in ("jpg", "pdf") and picture.mode != "RGB":  # these have no see-through: put it on white
+            picture = picture.convert("RGBA")
+            page = Image.new("RGBA", picture.size, "white")
+            picture = Image.alpha_composite(page, picture).convert("RGB")
+        picture.save(out, TO[to], **({"quality": 92} if to in ("jpg", "webp") else {}))
+
+
+@tools.tool("Convert a file: a picture to jpg, png, webp or pdf; a pdf or docx to txt. Makes a new file.",
+            {"file": tools._str("File name or full path"), "to": {"type": "string", "enum": [*TO, "txt"]}},
+            ["file", "to"], risk="write", prepare=_prepare,
+            describe=lambda a: f"making {a['target'].name} from {a['path'].name}, in {a['path'].parent.name}"
+            if a.get("target") else "converting a file")
+def convert_file(file: str, to: str, path: Path | None = None, target: Path | None = None) -> str:
+    if not target:
+        ready = _prepare({"file": file, "to": to})
+        path, to, target = ready["path"], ready["to"], ready["target"]
+    text = _text(path) if to == "txt" else ""
+    try:
+        out = open(target, "xb")  # x: never replaces a file that appeared meanwhile
+    except FileExistsError:
+        raise ToolError(f"{target.name} exists by now, so I changed nothing") from None
+    try:
+        with out:
+            if to == "txt":
+                out.write(text.encode("utf-8"))
+            else:
+                _picture(path, to, out)
+    except Exception as exc:
+        target.unlink(missing_ok=True)  # ours, and only half there
+        if isinstance(exc, OSError) and exc.errno:  # a full disk, not a bad picture
+            raise
+        raise ToolError(f"I couldn't read {path.name} as a picture; it may be damaged or too large") from None
+    made = os.stat(target)
+
+    def back():
+        now = target.stat()
+        if (now.st_mtime_ns, now.st_size) != (made.st_mtime_ns, made.st_size):
+            raise ToolError(f"{target.name} has changed since, so I left it alone")
+        target.unlink()
+
+    buddy.can_undo(back)
+    cut = f", from the first {PDF_PAGES} pages" if to == "txt" and _pages(path) > PDF_PAGES else ""
+    frame = ". Only the first frame of a moving picture is kept" if path.suffix.lower() == ".gif" else ""
+    return f"made {target}{cut}; the original is untouched{frame}"

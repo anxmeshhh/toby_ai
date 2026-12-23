@@ -1,8 +1,9 @@
-"""Jobs on whole files, only ever inside pytest's temporary folder."""
+"""Jobs on whole files, only ever inside pytest's temporary folder, on pictures made here."""
 
 import pytest
+from PIL import Image
 
-from toby import filework, semantic, tools
+from toby import buddy, filework, semantic, tools
 
 
 @pytest.fixture
@@ -44,3 +45,34 @@ def test_which_file(docs, tmp_path):
     for name, why in (("photo.xyz", "I can read"), ("empty", "no text")):
         with pytest.raises(tools.ToolError, match=why):
             filework.ask_file(name, "?")
+
+
+def test_convert_makes_a_new_file_and_undo_removes_only_that(docs, assistant):
+    Image.new("RGBA", (40, 20), (0, 0, 0, 0)).save(docs / "logo.png")
+    (docs / "logo.jpg").write_bytes(b"another file")
+    before = (docs / "logo.png").read_bytes()
+    assert "logo (2).jpg" in assistant.run_tool("convert_file", {"file": "logo.png", "to": "jpg"})
+    with Image.open(docs / "logo (2).jpg") as made:
+        assert made.format == "JPEG" and made.getpixel((5, 5)) == (255, 255, 255)  # see-through became white
+    assert (docs / "logo.jpg").read_bytes() == b"another file" and (docs / "logo.png").read_bytes() == before
+    assert buddy.undo()[1] and sorted(p.name for p in docs.iterdir()) == ["logo.jpg", "logo.png"]
+
+
+def test_every_picture_kind_and_text(docs):
+    Image.new("P", (8, 8)).save(docs / "p.gif")
+    for to, starts in (("jpg", b"\xff\xd8"), ("png", b"\x89PNG"), ("webp", b"RIFF"), ("pdf", b"%PDF")):
+        filework.convert_file("p.gif", to)
+        assert (docs / f"p.{to}").read_bytes().startswith(starts)
+    for file, to in (("p.gif", "txt"), ("p.jpg", "jpg")):
+        with pytest.raises(tools.ToolError):
+            filework.convert_file(file, to)
+    with pytest.raises(tools.ToolError, match="no text"):  # a PDF that is only a picture
+        filework.convert_file("p.pdf", "txt")
+    assert not (docs / "p.txt").exists()
+
+
+def test_a_damaged_picture_leaves_nothing_behind(docs):
+    (docs / "bad.png").write_bytes(b"not a picture")
+    with pytest.raises(tools.ToolError, match="damaged"):
+        filework.convert_file("bad.png", "jpg")
+    assert [p.name for p in docs.iterdir()] == ["bad.png"]
