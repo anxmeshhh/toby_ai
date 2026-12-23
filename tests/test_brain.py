@@ -287,3 +287,29 @@ def test_a_cut_off_rewrite_is_not_used(make):
     for _ in range(2):
         with pytest.raises(brain.BrainError, match="shorter"):
             b.rewrite("a long text", "polite")
+
+
+def offered(request):
+    return [t["function"]["name"] for t in request["tools"]]
+
+
+def test_the_ai_can_load_a_skill_that_was_not_sent(make):
+    b = make(answer(calls=[tool_call("more_skills", '{"names": ["watch"]}')]), answer(calls=[tool_call("watch")]),
+             answer("ok"), answer("ok"))
+    seen = []
+    b.preview = seen.append
+    b.ask("control volume and media playback")
+    first, second = b.client.requests[:2]
+    assert "watch" not in offered(first) and "watch" in offered(second)
+    assert b.ran == [("watch", {})] and seen[0] == []  # the brain answers more_skills itself
+    b.ask("control volume and media playback")
+    assert "watch" in offered(b.client.requests[-1])  # still there for a follow-up
+
+
+def test_a_rejected_call_to_a_skill_not_sent_is_retried_with_it(make):
+    bad = status_error(groq.BadRequestError, 400, "tool_use_failed: attempted to call tool 'watch' "
+                                                  "which was not in request.tools")
+    b = make(bad, answer("fine"))
+    assert b.ask("control volume and media playback") == "fine"
+    first, second = b.client.requests
+    assert "watch" not in offered(first) and "watch" in offered(second)
