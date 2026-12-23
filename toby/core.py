@@ -24,7 +24,7 @@ import subprocess
 import threading
 import time
 
-from . import buddy, config, memory, recipes, rewind, setups, tasks, tools, wrap
+from . import buddy, config, leaving, memory, plans, recipes, rewind, setups, tasks, tools, wrap
 from .brain import Brain, BrainError
 
 log = logging.getLogger("toby")
@@ -70,6 +70,7 @@ class Assistant:
         self.cfg = cfg
         self.events = events
         self.brain = Brain(cfg, self._ai_step, events)
+        self.brain.preview = self.preview
         self.last_request = ""
         self._did = threading.local()  # .steps: what the AI did for this thread's request, to learn from
         tools.rewrite_text = self.brain.rewrite
@@ -258,7 +259,10 @@ class Assistant:
             return "Yes? What can I do for you?"
         if re.fullmatch(r"(h+i+|he+y+|hello+|yo+|hiya|sup|wassup|what'?s up)( there| again)?( toby)?", t):
             return hi
-        if re.fullmatch(r"good (morning|afternoon|evening|night)( toby)?", t):
+        if re.fullmatch(r"good ?night( toby)?", t):
+            news = leaving.before_you_go(getattr(self.events, "runner", None))
+            return f"Good night{', ' + name if name else ''}.{' ' + news if news else ''}"
+        if re.fullmatch(r"good (morning|afternoon|evening)( toby)?", t):
             return greeting(self.cfg).replace("Toby is online.", "What can I do for you?")
         if re.fullmatch(r"(thanks|thank you|thx|ty|cheers)( so much| a lot)?( toby)?", t):
             return "Anytime."
@@ -279,23 +283,30 @@ class Assistant:
             return f"error: You turned off {name.replace('_', ' ')} in Permissions."
         return None
 
-    def _blocked(self, name: str, args: dict) -> str | None:
-        """Why this step may not run (turned off, steered away, or you said no), or None. Asks if it has to."""
+    def _blocked(self, name: str, args: dict, approved: bool = False) -> str | None:
+        """Why this step may not run (turned off, steered away, or you said no), or None. Asks if it has to.
+        approved: you already said yes to exactly this, in a plan."""
         if self._off(name):
             return self._off(name)
-        if tools.needs_ok(name, args, self.cfg):
+        if not approved and tools.needs_ok(name, args, self.cfg):
             task = tasks.current()
             if task:
                 task.asking = (name, args)
-            final = tools.risk_of(name, args) == "sensitive" and name not in buddy.CAN_UNDO
-            warning = " I can't undo this." if final else ""
-            allowed = self.events.confirm(f"Toby wants to: {tools.TOOLS[name]['describe'](args)}.{warning} Allow?")
+            warning = " I can't undo this." if plans.final(name, args) else ""
+            allowed = self.events.confirm(f"Toby wants to: {tools.TOOLS[name]['describe'](args)}.{warning} "
+                                          f"{self._before_you_go(name, args) or 'Allow?'}")
             steered = self._steered(name, task)  # you may have cancelled or changed it while it asked
             if steered:
                 return steered
             if not allowed:
                 return "error: the user declined. Do not try again unless they ask."
         return self._off(name)  # it may have been turned off while the question was open
+
+    def _before_you_go(self, name: str, args: dict) -> str:
+        """For a shutdown: what would be lost, and "Still shut down?". '' when all is fine."""
+        still = leaving.ENDS_WORK.get(args.get("action")) if name == "power" else None
+        news = leaving.before_you_go(getattr(self.events, "runner", None)) if still else ""
+        return f"{news} {still}" if news else ""
 
     def _said(self, result: str, reply: str = "") -> str | None:
         """The answer to a command handled without the AI. None (let the AI try) if it failed."""
@@ -311,6 +322,8 @@ class Assistant:
         if task and task.cancelled.is_set():
             return "error: the user cancelled this task. Stop, and just say it was cancelled."
         if note:
+            if task.plan:
+                task.plan.each = True  # you said yes to the old plan, not to the changed one
             return (f"{tasks.CHANGED}: \"{note}\". "
                     f"{name} was not run. Follow the user's change: skip what they no longer want "
                     "and keep what you already have.")
@@ -331,6 +344,66 @@ class Assistant:
         if problems:
             log.info("tool %s: invalid arguments %s", name, problems)
             return f"error: invalid arguments: {'; '.join(problems)}. Fix them and call {name} again."
+        if name == "plan":
+            return self._plan(args["steps"], task)
+        step, approved = task.plan.find(name, args) if task and task.plan else (None, False)
+        if step and step.status == "skipped":
+            return "error: the user skipped this step. Don't do it another way; go on with the rest."
+        if step:
+            step.status = "running"
+        result = self._perform(name, spec, args, task, approved)
+        if step:
+            step.status = ("next" if result.startswith(tasks.CHANGED) else "failed" if result.startswith("error")
+                           else "done")
+        return result
+
+    def _plan(self, steps: list, task: tasks.Task | None) -> str:
+        """The AI's plan: show it, ask once, and tell the AI what you decided."""
+        try:
+            plan = plans.build(steps, self.cfg)
+        except tools.ToolError as exc:
+            return f"error: {exc}"
+        if not self._agree(plan, task):
+            return "error: the user declined the plan. Do none of it, and do not try again unless they ask."
+        steered = self._steered("plan", task)
+        if steered:
+            return steered
+        skipped = [str(n) for n, s in enumerate(plan.steps, 1) if s.status == "skipped"]
+        return ("go ahead" + (f", except step {', '.join(skipped)}: the user skipped that" if skipped else "")
+                + ". Do the steps now, with exactly these args.")
+
+    def _agree(self, plan: plans.Plan, task: tasks.Task | None) -> bool:
+        """Put the plan on the task and ask about it, if it has 2 or more steps that would each ask."""
+        if not task:
+            return True  # nothing to keep the OK on: every step asks for itself
+        task.plan = plan
+        if plans.asking(plan, self.cfg) < 2:
+            plan.each = True
+            return True
+        task.asking = ("plan", {"steps": [s.what for s in plan.steps]})
+        if self.events.confirm(plans.question(plan)):
+            return True
+        if task.cancelled.is_set() or task.inbox:  # you changed the task instead of answering
+            plan.each = True
+            return True  # the next step sees the change and stops
+        plan.skip_all()
+        return False
+
+    def preview(self, calls: list[tuple[str, dict | None]]) -> None:
+        """The AI sent several steps in one go without a plan: make the list for it."""
+        task = tasks.current()
+        if not task or len(calls) < 2 or any(name == "plan" for name, _ in calls) or self._off("plan"):
+            return
+        if task.plan and any(s.status == "next" for s in task.plan.steps):
+            return  # these belong to the plan you already saw
+        try:
+            plan = plans.build([{"tool": n, "args": a} for n, a in calls], self.cfg)
+            if plans.asking(plan, self.cfg) >= 2:
+                self._agree(plan, task)
+        except tools.ToolError:
+            pass  # something is wrong with a call: each one explains itself when it runs
+
+    def _perform(self, name: str, spec: dict, args: dict, task: tasks.Task | None, approved: bool) -> str:
         if spec.get("prepare"):
             try:
                 args = spec["prepare"](args)
@@ -339,7 +412,7 @@ class Assistant:
         desc = spec["describe"](args)
         changes, asks = tools.risk_of(name, args) != "read", tools.needs_ok(name, args, self.cfg)
         once = changes or asks
-        blocked = self._blocked(name, args)
+        blocked = self._blocked(name, args, approved)
         if blocked:
             return blocked
 

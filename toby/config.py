@@ -61,6 +61,7 @@ DEFAULTS = {
     "rewind_pages": False,  # also page names from browsers whose private windows can't be told apart
     "rewind_exclude": [],  # apps Rewind leaves out, besides password managers
     "nudge_never": [],  # kinds of suggestion you answered Never
+    "screen_shield": True,  # cover private things on the HUD, and stay silent, while you share your screen
     "voice_input": True,  # hold the hotkey to talk (Groq Whisper)
     "stt_model": "whisper-large-v3-turbo",
     "daily_audio_minutes": 30,  # voice-input limit per day (Groq free tier allows far more)

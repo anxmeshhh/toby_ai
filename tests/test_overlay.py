@@ -811,6 +811,19 @@ def test_ask_panel_queue_lanes(hud_ov, monkeypatch):
     assert wait_until(hud_ov, lambda: not hud_ov.busy)
 
 
+def test_tasks_page_lists_watches_and_stops_them(hud_ov):
+    h = hud_ov.hud
+    w = core.tasks.watches.add("mail from sam", lambda: None, 60, print)
+    h.set_page("tasks")
+    h._frame()
+    assert hud.spaced("WATCHING") in [h.c.itemcget(i, "text") for i in h.c.find_all() if h.c.type(i) == "text"]
+    assert h.c.tag_bind(f"x_watch:{w.id}")
+    assert h.c.find_withtag(f"x_watch:{w.id}")
+    core.tasks.watches.cancel(w.id)
+    h._frame()
+    assert not h.c.find_withtag(f"x_watch:{w.id}")
+
+
 def test_permissions_panel_lists_accounts_and_links_to_connections(hud_ov, vault):
     import json
 

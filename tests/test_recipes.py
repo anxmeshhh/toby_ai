@@ -132,3 +132,12 @@ def test_delete_and_undo_on_the_skills_page(hud_ov):  # noqa: F811
     assert buddy.undo()[1] and list(recipes.saved()) == [key]
     recipes.RECIPES_FILE.write_text("[]", "utf-8")
     assert recipes.saved() == {}
+
+
+@pytest.mark.parametrize("answer, learned", [
+    ("go ahead. Do the steps now, with exactly these args.", True),
+    ("go ahead, except step 2: the user skipped that. Do the steps now, with exactly these args.", False),
+    ("error: the user declined the plan.", False)])
+def test_a_plan_you_agreed_to_is_not_a_step(answer, learned):
+    recipes.learn(ASK, [("plan", {"steps": []}, answer), *((name, args, "ok") for name, args in STEPS)])
+    assert [r["steps"] for r in recipes.saved().values()] == ([[list(s) for s in STEPS]] if learned else [])

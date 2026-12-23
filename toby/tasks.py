@@ -30,6 +30,7 @@ import itertools
 import logging
 import threading
 import time
+from collections.abc import Callable
 from dataclasses import dataclass, field
 
 from . import winapi
@@ -70,6 +71,7 @@ class Task:
     inbox: list[str] = field(default_factory=list)  # redirect notes, read at the next checkpoint
     window: int = field(default_factory=lambda: winapi.last_window)  # where you were when you asked
     resume: threading.Event = field(default_factory=threading.Event)  # cleared while paused
+    plan: object = None  # plans.Plan, once you were shown its steps
 
     def __post_init__(self):
         self.resume.set()
@@ -196,3 +198,98 @@ class Runner:
         task.finished = time.time()
         self.on_done(task)
         self._pump()
+
+
+# ---- watches: things to keep an eye on -------------------------------------------------
+# A watch only looks, now and then, and speaks once. It never takes one of the task slots:
+# all watches share one thread, which sleeps between checks and ends when none are left.
+
+GIVE_UP = 5  # failed checks in a row before a watch says it can't go on
+
+
+@dataclass
+class Watch:
+    id: int
+    what: str  # "sam to write", for the Tasks page
+    check: Callable[[], str | None]  # what to say once it happened, or None: not yet
+    every: float  # seconds between checks
+    tell: Callable[[str], None]
+    next: float = 0.0
+    status: str = "watching"  # watching, done, failed, cancelled
+    said: str = ""
+    failures: int = 0
+    created: float = field(default_factory=time.time)
+    finished: float = 0.0
+
+
+class Watches:
+    def __init__(self):
+        self.all: list[Watch] = []
+        self.ids = itertools.count(1)
+        self.lock = threading.Lock()
+        self.wake = threading.Event()
+        self.thread: threading.Thread | None = None
+
+    def active(self) -> list[Watch]:
+        return [w for w in list(self.all) if w.status == "watching"]
+
+    def add(self, what: str, check: Callable[[], str | None], every: float, tell: Callable[[str], None]) -> Watch:
+        watch = Watch(next(self.ids), what, check, every, tell, next=time.time() + every)
+        with self.lock:
+            self.all = [w for w in self.all if w.status == "watching"] + [watch]
+            if not self.thread:
+                self.thread = threading.Thread(target=self._loop, daemon=True, name="toby-watches")
+                self.thread.start()
+        self.wake.set()
+        return watch
+
+    def cancel(self, watch_id: int) -> bool:
+        with self.lock:
+            return any(self._finish(w, "cancelled") for w in self.all if w.id == watch_id)
+
+    def _finish(self, watch: Watch, status: str) -> bool:
+        """Ends a watch once; the caller holds the lock. False if it had already ended."""
+        if watch.status != "watching":
+            return False
+        watch.status, watch.finished = status, time.time()
+        return True
+
+    def tick(self, now: float) -> None:
+        """Run every check that is due."""
+        for w in self.active():
+            if w.next > now:
+                continue
+            w.next = now + w.every
+            try:
+                said, status = w.check(), "done"
+                w.failures = 0
+            except Exception as exc:  # one bad moment (offline, a busy site) is normal; many in a row isn't
+                w.failures += 1
+                log.info("watch %s: check failed (%s)", w.id, type(exc).__name__)
+                said, status = None, "failed"
+                if w.failures >= GIVE_UP:
+                    said = f"I stopped watching {w.what}: {exc}"
+            if not said:
+                continue
+            with self.lock:
+                ended = self._finish(w, status)  # False when you cancelled it during the check
+                w.said = said if ended else ""
+            if ended:
+                w.tell(said)
+
+    def _loop(self) -> None:
+        while True:
+            with self.lock:
+                waiting = [w.next for w in self.all if w.status == "watching"]
+                if not waiting:
+                    self.thread = None
+                    return
+            self.wake.wait(max(0.0, min(waiting) - time.time()))
+            self.wake.clear()
+            try:
+                self.tick(time.time())
+            except Exception:
+                log.exception("watching failed")
+
+
+watches = Watches()

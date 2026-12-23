@@ -13,7 +13,7 @@ from email.utils import getaddresses
 from html.parser import HTMLParser
 from urllib.parse import quote
 
-from .. import tools
+from .. import config, tools
 from . import Connector, google, spec
 
 READ = "https://www.googleapis.com/auth/gmail.readonly"
@@ -41,8 +41,22 @@ def gmail_search(query: str = "", limit: int = 5) -> str:
     return "\n".join(out)
 
 
-class _Text(HTMLParser):
-    """The readable text of an HTML mail."""
+def look(query: str, limit: int = 1) -> list[dict]:
+    """Search on Toby's own account, for watches and checks. Only when you let Gmail search run on Auto."""
+    if "gmail_search" not in tools.TOOLS:
+        raise tools.ToolError("Gmail isn't connected. The user can run: toby connect gmail")
+    if tools.permission("gmail_search", config.load()) != "auto":
+        raise tools.ToolError("Gmail search must be on Auto in Permissions for me to look by myself")
+    return google.api("gmail", "GET", API + "messages", {"q": query, "maxResults": limit}).get("messages", [])
+
+
+def subject(id: str) -> str:
+    return _headers(google.api("gmail", "GET", f"{API}messages/{quote(id, safe='')}",
+                               {"format": "metadata", "metadataHeaders": ["Subject"]})).get("subject", "(no subject)")
+
+
+class PageText(HTMLParser):
+    """The readable text of an HTML mail or page, in .out."""
 
     def __init__(self):
         super().__init__()
@@ -77,7 +91,7 @@ def _body(payload: dict) -> str:
                 texts.append(base64.urlsafe_b64decode(data + "=" * (-len(data) % 4)).decode("utf-8", "replace"))
         text = "\n".join(texts)
         if kind == "text/html":
-            parser = _Text()
+            parser = PageText()
             parser.feed(text)
             parser.close()
             text = "".join(parser.out)

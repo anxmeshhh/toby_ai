@@ -34,7 +34,22 @@ import tkinter as tk
 import tkinter.font as tkfont
 from ctypes import wintypes
 
-from . import buddy, bug, config, ears, knowledge, memory, orchestrator, rewind, semantic, tasks, tools, winapi, wrap
+from . import (
+    buddy,
+    bug,
+    config,
+    ears,
+    knowledge,
+    memory,
+    orchestrator,
+    rewind,
+    semantic,
+    shield,
+    tasks,
+    tools,
+    winapi,
+    wrap,
+)
 from .core import Assistant, greeting
 from .voice import Voice
 from .widgets import Chip, InputBox
@@ -740,6 +755,12 @@ class Overlay:
             value(r, "Chrome and Edge pages too, maybe also private ones" if pages else
                   "Chrome and Edge pages aren't kept", WARN if pages else FAINT)
 
+        r = row("Screen shield")
+        shielded = self.cfg.get("screen_shield", True)
+        button(r, "On" if shielded else "Off", self._toggle_shield)
+        value(r, "for Meet and Teams, not Discord" if shielded else
+              "Toby hides nothing while you share", FAINT)
+
         r = row("Hotkey")
         button(r, "‹", lambda: self._cycle_hotkey(-1))
         value(r, self.cfg.get("hotkey", "ctrl+space"))
@@ -866,6 +887,10 @@ class Overlay:
 
     def _toggle_write_actions(self) -> None:
         self.cfg["write_actions"] = "ask" if self.cfg.get("write_actions") == "auto" else "auto"
+        self._save_settings()
+
+    def _toggle_shield(self) -> None:
+        self.cfg["screen_shield"] = not self.cfg.get("screen_shield", True)
         self._save_settings()
 
     def _toggle_voice_input(self) -> None:
@@ -1164,6 +1189,9 @@ class Overlay:
         self._schedule_collapse()
 
     def _on_notify(self, msg: str) -> None:
+        if shield.on(self.cfg):  # a timer's name can be private: it follows once you stop sharing
+            buddy.notify(msg, "timer", asked=True)
+            msg = "Time's up. I'll say what for when you stop sharing your screen."
         if not self.visible:
             self.show()
         self._feed_clear()
@@ -1212,6 +1240,8 @@ class Overlay:
 
     def _pump_buddy(self) -> None:
         if not self.quitting:
+            if self.voice and shield.silent(self.cfg):  # sharing may have started mid-sentence
+                self.voice.stop()
             self._buddy_break(False)
             try:
                 rewind.tick(self.cfg)
@@ -1385,7 +1415,7 @@ class Overlay:
     # ================================================================ voice ===========
 
     def speak(self, text: str) -> None:
-        if self.voice and not self.muted:
+        if self.voice and not self.muted and not shield.silent(self.cfg):
             self.voice.say(text)
 
     def _start_voice(self) -> None:

@@ -71,7 +71,8 @@ def retired(recipe: dict) -> bool:
 
 def _steps(text: str, trace: list[tuple[str, dict, str]]) -> list[list] | None:
     """The steps worth repeating from what the AI did, or None if this job isn't safe to replay."""
-    trace = [t for t in trace if not t[2].startswith("error: invalid arguments")]  # the AI corrected itself
+    trace = [t for t in trace if not t[2].startswith("error: invalid arguments")  # the AI corrected itself
+             and not (t[0] == "plan" and t[2].startswith("go ahead."))]  # you agreed to all of it
     if len(trace) < 2 or UNSTABLE.search(text.lower()) or any(r.startswith("error") for _, _, r in trace):
         return None
     asked, seen, steps = f" {' '.join(_words(text))} ", "", []

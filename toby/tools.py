@@ -1231,3 +1231,5 @@ def window_setup(action: str, name: str = "", new_name: str = "") -> str:
 from . import connectors  # noqa: E402  (last: connectors use the names above)
 
 TOOLS.update(connectors.tools())
+
+from . import plans, watching  # noqa: E402, F401  (they add the `plan` and `watch` tools)

@@ -6,7 +6,7 @@ import json
 import pytest
 from test_overlay import hud_ov, ov, stub_window_manager  # noqa: F401  (ov, hud_ov: fixtures)
 
-from toby import config, rewind, winapi
+from toby import config, rewind, shield, winapi
 
 NOW = dt.datetime(2030, 3, 6, 12, 0)  # a Wednesday
 
@@ -209,13 +209,16 @@ def signs(hud):
             if hud.c.type(i) == "text"]
 
 
-def test_the_control_room_says_so_while_it_records(hud_ov):  # noqa: F811
+def test_the_control_room_says_so_while_it_records(hud_ov, monkeypatch):  # noqa: F811
     hud = hud_ov.hud
     hud._frame()
     assert not any("REWINDON" in s for s in signs(hud))
     hud_ov._set_rewind(True)
     hud._frame()
     assert any("REWINDON" in s for s in signs(hud)) and {"rewind_PAUSE", "rewind_WIPE"} <= hud.bound
+    monkeypatch.setattr(shield, "on", lambda cfg: True)  # also while you share your screen
+    hud._frame()
+    assert any("REWINDON" in s for s in signs(hud))
     hud_ov._set_rewind(False)
     hud._frame()
     assert not any("REWINDON" in s for s in signs(hud))
