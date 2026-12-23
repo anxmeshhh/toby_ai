@@ -673,7 +673,7 @@ class Overlay:
 
     # ================================================================ settings ========
 
-    MODELS = ("openai/gpt-oss-120b", "openai/gpt-oss-20b", "llama-3.3-70b-versatile")
+    MODELS = ("openai/gpt-oss-120b", "openai/gpt-oss-20b", "qwen/qwen3.8-27b")
     BUDGET_STEP, BUDGET_MIN, BUDGET_MAX = 25_000, 25_000, 190_000
 
     def _show_settings(self) -> None:
