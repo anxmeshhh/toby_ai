@@ -49,7 +49,7 @@ def once(cfg: dict, tell, is_down, recorder: ears.Recorder | None = None) -> Non
         if now and now.hwnd != win.hwnd:  # you moved on; don't pull you back
             raise tools.ToolError("You're in another window now")
         tools.type_text(win, heard)
-        buddy.record(f"typing what you said into {tools._app_name(win)}", allowed="you")
+        buddy.record(f"typing what you said into {tools._app_name(win)}", buddy.take_undo(), allowed="you")
         tell("done", "")
     except Exception as exc:
         from .core import friendly

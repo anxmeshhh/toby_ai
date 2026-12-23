@@ -135,23 +135,24 @@ def box(value=None, text=None, name="", password=False, read_only=False):
     patterns = {"value": NS(QueryInterface=lambda k: NS(CurrentValue=value, CurrentIsReadOnly=read_only)),
                 "text": NS(QueryInterface=lambda k: NS(DocumentRange=NS(GetText=lambda limit: text[:limit])))}
     has = {"value": value is not None, "text": text is not None}
-    return NS(CurrentName=name, CurrentIsPassword=password, GetCurrentPattern=lambda k: patterns[k] if has[k] else None)
+    return NS(CurrentName=name, CurrentIsPassword=password, CurrentControlType="document" if text else "edit",
+              GetRuntimeId=lambda: (42, 7), GetCurrentPattern=lambda k: patterns[k] if has[k] else None)
 
 
 def test_sees_the_box_the_cursor_is_in(cursor_in):
-    assert cursor_in(box("half a word", name="Search")) == ("Search", "half a word", False, False)
+    assert cursor_in(box("half a word", name="Search")) == ("Search", "half a word", False, False, (42, 7))
     assert cursor_in(box(text="a document")).text == "a document"
     assert cursor_in(box()).text is None  # the app doesn't say what's in it
 
 
 def test_a_password_is_never_read(cursor_in):
-    assert cursor_in(box("hunter2", password=True)) == ("", None, True, False)
+    assert cursor_in(box("hunter2", password=True)) == ("", None, True, False, ())
 
 
 def test_a_browser_gets_a_second_look(cursor_in):
     page = box("https://mail.example.com", read_only=True)
     assert cursor_in(page).locked
-    assert cursor_in(page, box("", name="Message Body")) == ("Message Body", "", False, False)
+    assert cursor_in(page, box("", name="Message Body")) == ("Message Body", "", False, False, (42, 7))
 
 
 def test_no_answer_means_unknown(monkeypatch):
@@ -259,3 +260,15 @@ def test_a_password_box_means_a_login_in_any_language(show):
 def test_a_window_that_cannot_be_read_is_no_login(monkeypatch):
     monkeypatch.setattr(uia, "_automation", lambda: (NAMES, None))
     assert REAL_NEEDS_YOU(1) == ""
+
+
+def test_puts_old_text_back_only_if_nobody_changed_it(show):
+    e = edit("Notes", "hello there")
+    e.GetRuntimeId = lambda: (42, 7)
+    e.SetValue = lambda text: setattr(e, "CurrentValue", text)
+    show(e)
+    assert "changed since" in uia.put_text(1, (42, 7), "hello", "") and e.CurrentValue == "hello there"
+    assert "isn't on screen" in uia.put_text(1, (42, 8), "hello there", "hello")
+    assert uia.put_text(1, (42, 7), "hello there", "hello") == "" and e.CurrentValue == "hello"
+    e.SetValue = lambda text: None
+    assert "didn't take" in uia.put_text(1, (42, 7), "hello", "")

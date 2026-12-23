@@ -8,7 +8,7 @@ from test_buddy import hud_ov  # noqa: F401
 from test_hands import CHAT, NOTES, desk, toby  # noqa: F401  (the pretend desktop)
 from test_overlay import ov, pump, submit, texts  # noqa: F401
 
-from toby import driving, overlay, tasks, tools, uia, winapi
+from toby import buddy, driving, overlay, tasks, tools, uia, winapi
 
 
 @pytest.fixture
@@ -519,3 +519,35 @@ def test_the_sign_changes_while_you_use_the_mouse(ov, quiet_bar):  # noqa: F811
         drive.yours = ""
         ov._show_driving()
         assert labels(ov.drive_row) == ["●  Toby is driving", "typing into Notepad"]
+
+
+# ---- undo (E10) --------------------------------------------------------------------
+
+@pytest.fixture
+def plain_box(desk, monkeypatch):  # noqa: F811
+    """A box whose text can be put back. Returns what put_text() was asked to do; .problem makes it fail."""
+    class Asked(list):
+        problem = ""
+
+    asked = Asked()
+    monkeypatch.setattr(uia, "cursor", lambda: uia.Field("Notes", "old " + desk.got[NOTES], False, False, (42, 7)))
+    monkeypatch.setattr(uia, "put_text", lambda *args: asked.append(args) or asked.problem)
+    return asked
+
+
+def test_typed_text_can_be_undone(toby, desk, plain_box):  # noqa: F811
+    toby.run_tool("type_into", {"window": "notepad", "text": "hello"})
+    said, ok = buddy.undo()
+    assert ok and said.startswith("Undone: typing “hello”") and plain_box == [(NOTES, (42, 7), "old hello", "old ")]
+    toby.run_tool("type_into", {"window": "notepad", "text": "more"})
+    plain_box.problem = "the text there has changed since, so I left it alone"
+    said, ok = buddy.undo()
+    assert not ok and "changed since" in said
+
+
+def test_sent_text_and_unknown_boxes_cannot_be_undone(toby, desk, plain_box, monkeypatch):  # noqa: F811
+    toby.run_tool("type_into", {"window": "notepad", "text": "hello", "press_enter": True})
+    assert "can't undo the last change" in buddy.undo()[0]
+    monkeypatch.setattr(uia, "cursor", lambda: None)
+    toby.run_tool("type_into", {"window": "notepad", "text": "hello"})
+    assert "can't undo the last change" in buddy.undo()[0] and not plain_box

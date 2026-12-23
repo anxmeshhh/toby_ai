@@ -567,6 +567,22 @@ def _sent(box: str, text: str) -> bool | None:
 NOT_SEEN = "I typed it, but can't see it in the box, so I didn't send it"
 
 
+def _offer_untype(win: winapi.Window, before: uia.Field) -> None:
+    """Undo for what was just typed, if the app lets a box's text be put back."""
+    now = uia.cursor()
+    if not (before.id and before.text is not None and now and now.id == before.id and now.text != before.text):
+        return
+
+    def back() -> None:
+        with driving.hands(f"undoing in {_app_name(win)}"):
+            driving.check("changed nothing")
+            problem = uia.put_text(win.hwnd, before.id, now.text, before.text)
+            if problem:
+                raise ToolError(problem)
+
+    buddy.can_undo(back)
+
+
 def type_text(win: winapi.Window, text: str, send: tuple[str, ...] = ()) -> bool | None:
     """Type into `win` and nowhere else, then press the `send` keys. Checks the window again
     before every few characters and before sending. Returns whether it's really there, or sent; None: can't tell."""
@@ -599,6 +615,8 @@ def type_text(win: winapi.Window, text: str, send: tuple[str, ...] = ()) -> bool
             _still_in_front(win, "typed it but didn't send it")
             winapi.press(*send)
             seen = _sent(before.name, text) if before else None
+        elif seen:
+            _offer_untype(win, before)
         return seen
 
 
@@ -940,6 +958,7 @@ def reply_here(text: str, chat: str = "", send: bool = True, win: winapi.Window 
             same_chat("typed it but didn't send it")
             _still_in_front(win, "typed it but didn't send it")
             winapi.press(*MESSENGERS[app][1])
+            buddy.take_undo()  # sent: taking it out of the box is no undo any more
             _sent(box.name, text)
     return f"{'Sent to' if send else 'Drafted for'} {to or chat} in {app}{'' if send else ', not sent'}."
 

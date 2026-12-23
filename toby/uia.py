@@ -228,6 +228,7 @@ class Field(NamedTuple):
     text: str | None  # what's in it; None when the app doesn't share that
     password: bool
     locked: bool  # it can't be typed in, like a web page itself: there, letters are shortcuts
+    id: tuple = ()  # to find it again with put_text(); () when the app wouldn't let its text be replaced
 
 
 def _field(names, element) -> Field:
@@ -237,7 +238,10 @@ def _field(names, element) -> Field:
     value = element.GetCurrentPattern(names.UIA_ValuePatternId)
     if value:
         value = value.QueryInterface(names.IUIAutomationValuePattern)
-        return Field(name, value.CurrentValue or "", False, bool(value.CurrentIsReadOnly))
+        locked = bool(value.CurrentIsReadOnly)
+        # a plain box only: replacing the text of a whole document would lose its layout
+        plain = not locked and element.CurrentControlType == names.UIA_EditControlTypeId
+        return Field(name, value.CurrentValue or "", False, locked, tuple(element.GetRuntimeId()) if plain else ())
     pattern = element.GetCurrentPattern(names.UIA_TextPatternId)
     text = pattern.QueryInterface(names.IUIAutomationTextPattern).DocumentRange.GetText(MAX_CHARS) if pattern else None
     return Field(name, text, False, False)
@@ -255,6 +259,24 @@ def cursor() -> Field | None:
     except Exception:
         log.info("couldn't see where the cursor is", exc_info=True)
         return None
+
+
+def put_text(hwnd: int, box_id: tuple, expected: str, text: str) -> str:
+    """Replace the text of a box from cursor(), only if it's still `expected`. "" when that worked, else why not."""
+    try:
+        names, auto = _automation()
+        for element in _find(names, auto, hwnd, names.UIA_ControlTypePropertyId, names.UIA_EditControlTypeId):
+            if tuple(element.GetRuntimeId()) == box_id:
+                value = element.GetCurrentPattern(names.UIA_ValuePatternId).QueryInterface(names.IUIAutomationValuePattern)
+                if value.CurrentValue != expected:
+                    return "the text there has changed since, so I left it alone"
+                value.SetValue(text)
+                time.sleep(0.1)
+                return "" if (value.CurrentValue or "") == text else "the app didn't take the old text back; look at that box"
+    except Exception:
+        log.warning("couldn't put text back in window %s", hwnd, exc_info=True)
+        return "the app didn't answer; look at that box"
+    return "that box isn't on screen any more"
 
 
 def focus(box: Box | Control) -> bool:
