@@ -28,6 +28,7 @@ import copy
 import datetime as dt
 import json
 import os
+import time
 from pathlib import Path
 
 import psutil
@@ -171,12 +172,15 @@ _cache: dict[Path, tuple] = {}
 def cached_json(path: Path) -> dict:
     """A JSON object from disk, read again only when the file changed: the HUD asks for every frame.
     {} when there is none, or it's damaged."""
+    # Windows' file clock is coarse: two quick changes of the same length look like one. So a file
+    # that changed less than a second ago is read again each time.
     try:
         stat = path.stat()
         version = stat.st_mtime_ns, stat.st_size
         if _cache.get(path, (None,))[0] != version:
+            settled = time.time_ns() - stat.st_mtime_ns > 1_000_000_000
             data = json.loads(path.read_text("utf-8"))
-            _cache[path] = version, data if isinstance(data, dict) else {}
+            _cache[path] = version if settled else None, data if isinstance(data, dict) else {}
     except (OSError, ValueError):
         return {}
     return copy.deepcopy(_cache[path][1])
