@@ -75,10 +75,13 @@ class Voice:
                 break
         self._turn += 1
 
+    def talking(self) -> bool:
+        return self._busy.is_set() or not self._queue.empty()
+
     def wait(self, timeout: float = 6.0) -> None:
         """Block until Toby finishes speaking (used before shutting down)."""
         end = time.time() + timeout
-        while time.time() < end and (self._busy.is_set() or not self._queue.empty()):
+        while time.time() < end and self.talking():
             time.sleep(0.05)
 
     def close(self) -> None:

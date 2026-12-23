@@ -581,10 +581,13 @@ class Overlay:
         return "break"
 
     def _on_escape(self, _ev=None) -> str:
+        hushed = self.hush()
         if self.recorder.recording:
             self._cancel_talk()
         elif self.pending_confirm:
             self._answer_confirm(False)
+        elif hushed:
+            pass  # the first Esc only silences Toby
         elif self.settings_open:
             self._welcome()
         else:
@@ -1491,8 +1494,18 @@ class Overlay:
     # ================================================================ voice ===========
 
     def speak(self, text: str) -> None:
+        if self.recorder.recording:  # never talk over you; the text is on screen
+            return
         if self.voice and not self.muted and not shield.silent(self.cfg):
             self.voice.say(text)
+
+    def hush(self) -> bool:
+        """Stop talking at once (any thread). True if Toby was talking."""
+        voice = self.voice
+        talking = bool(voice and voice.talking())
+        if talking:
+            voice.stop()
+        return talking
 
     def _start_voice(self) -> None:
         if not self.cfg["voice"]:
@@ -1511,15 +1524,19 @@ class Overlay:
     def _hotkey_pressed(self) -> None:
         """(Hotkey thread.) Tap = show/hide. Hold = talk until released.
         RegisterHotKey only reports the key going down, so we watch the key ourselves
-        (GetAsyncKeyState) to tell a tap from a hold and to notice the release."""
+        (GetAsyncKeyState) to tell a tap from a hold and to notice the release.
+        Either way Toby stops talking the moment the key goes down; then a tap does nothing more."""
+        hushed = self.hush()
         winapi.note_front()  # before Toby comes to the front: "make this polite" means the app you're in
         if not self.cfg.get("voice_input", True):
-            self._post("toggle")
+            if not hushed:
+                self._post("toggle")
             return
         vk = self.hotkey_vk
         held = ears.wait_for_release(lambda: bool(user32.GetAsyncKeyState(vk) & 0x8000),
                                      on_hold=lambda: self._post("talk_start", "hold"))
-        self._post("talk_stop" if held else "toggle")
+        if held or not hushed:
+            self._post("talk_stop" if held else "toggle")
 
     def _register_hotkey(self) -> None:
         """(Hotkey thread only.) Register the chosen hotkey; if another app already owns

@@ -603,6 +603,8 @@ class Hud:
     def _on_escape(self, _ev=None) -> str:
         if self.ov and (self.ov.pending_confirm or self.ov.recorder.recording):
             self.ov._on_escape()  # say no / stop listening
+        elif self.ov and self.ov.hush():
+            pass  # the first Esc only silences Toby
         else:
             self.close()
         return "break"
