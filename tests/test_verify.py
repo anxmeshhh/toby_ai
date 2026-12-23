@@ -8,7 +8,7 @@ import time
 import pytest
 from test_overlay import hud_ov, ov  # noqa: F401  (fixtures)
 
-from toby import buddy, tasks, tools, verify
+from toby import buddy, hud, tasks, tools, verify
 
 
 @pytest.fixture
@@ -103,3 +103,17 @@ def test_the_ai_hears_when_it_is_not_sure(did, ov, desktop, monkeypatch):
     assert ov.assistant.run_tool("notes", note) == "saved"
     monkeypatch.setattr(verify, "file_has", lambda path, text: None)
     assert ov.assistant.run_tool("notes", note) == "saved" + verify.NOT_SURE
+
+
+def test_the_badge_on_finished_tasks(hud_ov):
+    def seen(*outcomes, status="done"):
+        hud_ov.runner.tasks[:] = [tasks.Task(1, "x", status=status, steps=[["a", True, "", o] for o in outcomes])]
+        hud_ov.hud.set_page("tasks")
+        hud_ov.hud._frame()
+        c = hud_ov.hud.c
+        words = [c.itemcget(i, "text") for i in c.find_all() if c.type(i) == "text"]
+        return [w for w in ("CHECKED", "NOT CONFIRMED") if hud.spaced(w) in words]
+
+    assert seen(True, True) == ["CHECKED"]
+    assert seen(True, False) == seen(None) == ["NOT CONFIRMED"]
+    assert seen() == seen(True, status="running") == []

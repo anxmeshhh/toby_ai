@@ -32,7 +32,7 @@ import json
 import threading
 import time
 
-from . import automations, buddy, coding, config, recipes, semantic, setups, steps, tasks, tools
+from . import automations, buddy, coding, config, recipes, semantic, setups, steps, tasks, tools, verify
 from . import hud as H
 
 GROQ_FREE_DAILY = 200_000  # Groq's free tier for gpt-oss-120b, tokens per day
@@ -742,7 +742,8 @@ def live_tasks(h, t) -> None:
             ph = 18 * len(plan.steps) + 8 if plan else 0
             rows, more = card_steps(task)
             sh = 16 * (len(rows) + bool(more)) + 6 if rows else 0
-            ch = (86 if needs else 66) + ph + sh
+            badge = "" if task.active else "NOT CONFIRMED" if verify.unsure(task) else "CHECKED" * bool(verify.confirmed(task))
+            ch = (86 if needs else 66) + ph + sh + 26 * bool(badge)
             if y + ch > y2 - 30:
                 h._text(c0 + 4, y + 4, f"{len(items) - n} more", 8, H.DIM)
                 break
@@ -761,6 +762,8 @@ def live_tasks(h, t) -> None:
             if plan:
                 plan_list(h, plan, c0 + 12, y + (88 if needs else 58), c1 - 12, y + ch - sh - 6, size=8)
             step_list(h, task, c0 + 12, y + (88 if needs else 58) + ph, c1 - 12)
+            if badge:
+                chip(h, c0 + 12, y + ch - 18, badge, H.MINT if badge == "CHECKED" else H.AMBER)
             if task.status == "running":  # a light runs along the card's foot while it works
                 p = (now - task.created) * 0.6 % 1.4 - 0.2
                 a, b = c0 + (c1 - c0) * max(0, p), c0 + (c1 - c0) * min(1, p + 0.25)
