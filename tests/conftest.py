@@ -137,7 +137,9 @@ def pc(monkeypatch):
     monkeypatch.setattr(winapi, "window_names", lambda: [])
     monkeypatch.setattr(winapi, "place", lambda hwnd: None)
     monkeypatch.setattr(cursor.Cursors, "show", lambda self, private: None)  # the bar's clock never puts one on the screen
+    monkeypatch.setattr(winapi, "mic_in_use", lambda: False)
     monkeypatch.setattr(driving, "show_first", False)  # the bar turns it on; no test waits for an outline
+    monkeypatch.setattr(driving, "watch_typing", False)  # same
     buddy.start(None)
     chat.reset()
     for name, fresh in (("_rules", None), ("_run", None), ("_open", None), ("_last", 0.0), ("_due", []), ("_ran", {}),
@@ -159,6 +161,7 @@ def vault(monkeypatch):
     monkeypatch.setattr(oauth, "urlopen", no_network)
     monkeypatch.setattr(watching, "urlopen", no_network)
     monkeypatch.setattr(kokoro, "available", lambda: False)  # never load or download the voice model
+    monkeypatch.setattr(kokoro, "install", lambda: pytest.fail("tests must not install packages"))
     monkeypatch.setattr(kokoro, "urlopen", no_network)
     monkeypatch.setattr(turn, "fetch", lambda: None)
     FakeKeyring.saved.clear()

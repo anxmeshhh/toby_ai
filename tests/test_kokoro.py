@@ -5,22 +5,33 @@ import io
 import json
 import struct
 import sys
+import threading
 import time
+from pathlib import Path
 from types import SimpleNamespace as NS
 
 import numpy as np
 import pytest
 from test_overlay import ov, texts  # noqa: F401  (fixtures)
 
-from toby import kokoro, overlay, voice
+from toby import buddy, kokoro, overlay, voice
+
+install = kokoro.install  # the real one; conftest swaps it out
 
 
 @pytest.mark.parametrize("text, said", [
     ("See you at 5:30, not 5:05 or 17:00.", "See you at 5 30, not 5 oh 5 or 17."),
     ("I saved notes.md.", "I saved notes dot md."),
     ("Version 1.5, e.g. at 5 p.m.", "Version 1.5, e.g. at 5 p.m."),
+    ("- eggs", "eggs"),
+    ("At five - not six.", "At five — not six."),
+    ("Open 9–5, or 9:30-17:00.", "Open 9 to 5, or 9 30 to 17."),
+    ("Call 555-1234 on 2026-12-24.", "Call 555-1234 on 2026-12-24."),
+    ("₹1,250.50, ₹20.00, ₹1.", "1,250 rupees and 50 paise, 20 rupees, 1 rupee."),
+    ("₹5 lakh, or ₹1.5 crore", "5 lakh rupees, or 1.5 crore rupees"),
+    ("21°C, 70 °F, 1°, 20 km/h", "21 degrees, 70 degrees Fahrenheit, 1 degree, 20 kilometers an hour"),
 ])
-def test_times_and_file_names(text, said):
+def test_times_files_and_signs(text, said):
     assert kokoro.readable(text) == said
 
 
@@ -66,6 +77,44 @@ def test_nothing_is_downloaded_onto_a_full_disk(web, monkeypatch):
     with pytest.raises(OSError):
         kokoro.download()
     assert web.asked == []
+
+
+# ---- the packages --------------------------------------------------------------------
+
+
+@pytest.fixture
+def pip(monkeypatch):
+    """A pretend pip on a PC without misaki. `works`: does the install succeed?"""
+    fake = NS(works=True, ran=[], here=set(kokoro.NEEDS) - {"misaki", "num2words"})
+
+    def run(command, **options):
+        fake.ran.append(command)
+        if fake.works:
+            fake.here |= set(kokoro.NEEDS)
+        return NS(returncode=0 if fake.works else 1, stderr="no internet")
+
+    monkeypatch.setattr(kokoro, "install", install)
+    monkeypatch.setattr(kokoro.importlib.util, "find_spec", lambda name: name in fake.here or None)
+    monkeypatch.setattr(kokoro.subprocess, "run", run)
+    return fake
+
+
+def test_only_the_missing_packages_are_installed(pip):
+    assert kokoro.missing() == ["misaki", "num2words"]
+    kokoro.install()
+    assert pip.ran == [[sys.executable, "-m", "pip", "install", "misaki>=0.9.4", "num2words>=0.5.14"]]
+    assert kokoro.missing() == []
+
+
+def test_a_failed_install_says_why(pip):
+    pip.works = False
+    with pytest.raises(OSError, match="misaki, num2words: no internet"):
+        kokoro.install()
+
+
+def test_the_packages_are_the_ones_in_pyproject():
+    project = (Path(kokoro.__file__).parents[1] / "pyproject.toml").read_text("utf-8")
+    assert all(f'"{needed}"' in project for needed in kokoro.NEEDS.values())
 
 
 # ---- unknown words -------------------------------------------------------------------
@@ -149,7 +198,8 @@ def model(monkeypatch):
     kokoro.folder().mkdir(parents=True, exist_ok=True)
     (kokoro.folder() / "words.safetensors").write_bytes(_words_file())
     with (kokoro.folder() / "voices.npz").open("wb") as f:
-        np.savez(f, af_heart=np.arange(510, dtype="f4").reshape(510, 1, 1).repeat(256, 2))
+        heart = np.arange(510, dtype="f4").reshape(510, 1, 1).repeat(256, 2)
+        np.savez(f, af_heart=heart, bf_emma=heart + 100)
     yield NS(runs=runs, speaker=speaker)
     kokoro._model.cache_clear()
     kokoro._words.cache_clear()
@@ -161,7 +211,8 @@ def test_a_sentence_becomes_sound(model):
     feed = model.runs[0]
     assert feed["tokens"].tolist() == [[0, *(kokoro.SOUNDS[c] for c in "hi, tom"), 0]]
     assert feed["style"][0, 0] == 6 and feed["speed"][0] == 1  # the style for 7 sounds
-    assert model.speaker.played == [(2400 * 7 + kokoro.RATE // 20, 0.6)]  # without the silence in front
+    lead, rest = kokoro.RATE // 20, int(kokoro.RATE * kokoro.PAUSE)
+    assert model.speaker.played == [(lead + 2400 * 7 + rest, 0.6)]  # without the silence in front
     assert engine.playing()
     engine.cut()
     assert not engine.playing()
@@ -174,6 +225,40 @@ def test_a_long_sentence_starts_at_its_first_comma(model):
     engine, at_once = kokoro.Natural("af_heart"), lambda: not model.speaker.played
     engine.say(long, 1, 100, at_once)  # told to stop after the first part
     assert len(model.runs) == 1 and len(model.speaker.played) == 1
+
+
+def test_two_voices_become_one(model):
+    engine = kokoro.Natural("af_heart+bf_emma@30")
+    engine.make("hi, tom", 1)
+    style = model.runs[0]["style"]
+    assert style.dtype == "f4" and style[0, 0] == pytest.approx(6 + 30)  # 70% of 6 and 30% of 106
+
+
+def test_the_name_of_a_mix(cfg, monkeypatch):
+    monkeypatch.setattr(kokoro, "available", lambda: True)
+    assert kokoro.mix("af_heart") == ("af_heart", "", 0)
+    assert kokoro.mix(kokoro.mixed("af_heart", "am_puck", 40)) == ("af_heart", "am_puck", 40)
+    assert kokoro.mixed("af_heart", "af_heart", 40) == kokoro.mixed("af_heart", "", 40) == "af_heart"
+    cfg["natural_voice"] = "af_heart+am_puck@40"
+    assert kokoro.label(cfg) == "Heart + 40% Puck" and kokoro.kind(cfg["natural_voice"]) == "female"
+
+
+def test_not_is_stressed(model, monkeypatch):
+    engine, asked = kokoro.Natural("af_heart"), []
+    monkeypatch.setattr(engine, "words", lambda text: (asked.append(text) or text, []))
+    engine.make("Do not close it. Notes are not lost.", 1)
+    assert asked == ["Do [not](+2) close it. Notes are [not](+2) lost."]
+
+
+def test_the_pause_fits_what_comes_next(model):
+    engine = kokoro.Natural("af_heart")
+
+    def pause(text, rate=1):
+        audio = engine.make(text, rate)
+        return round((len(audio) - np.flatnonzero(audio)[-1] - 1) / kokoro.RATE, 2)
+
+    assert [pause(t) for t in ("hi,", "hi.", "hi", "hi.\n")] == [0.15, 0.4, 0.4, 0.75]
+    assert pause("hi.", rate=-3) > 0.5  # a slow voice also rests longer
 
 
 def test_what_it_cannot_say_is_skipped(model):
@@ -244,7 +329,8 @@ def test_choosing_windows_downloads_nothing(ov, start, web):  # noqa: F811
     assert start() == ["Zira"] and web.asked == []
 
 
-def test_the_greeting_waits_for_the_voice(ov):  # noqa: F811
+def test_the_greeting_waits_for_the_voice(ov, monkeypatch):  # noqa: F811
+    monkeypatch.setattr(kokoro, "available", lambda: True)
     ready = NS(wanted=ov._wanted_voice(), label="Zira", close=lambda: None, talking=lambda: False)
     ov.hello_due = True
     ov._on_voice_ready(ready)
@@ -287,6 +373,28 @@ def test_the_arrows_stay_with_female_or_male(picker):
     assert seen == ["af_bella", "bf_emma", "af_heart", "af_bella"]
 
 
+def test_mixing_two_voices(picker):
+    assert "nothing" in texts(picker)
+    picker._cycle_mix(1)
+    assert picker.cfg["natural_voice"] == "af_heart+af_bella@30" and "30%" in texts(picker)
+    assert "Heart + 30% Bella" in texts(picker)
+    picker._change_mix(10)
+    assert picker.cfg["natural_voice"] == "af_heart+af_bella@40"
+    for _ in range(9):
+        picker._change_mix(10)
+    assert picker.cfg["natural_voice"] == "af_heart+af_bella@90"
+    picker._cycle_mix(1)
+    picker._toggle_kind()  # changing the first voice keeps what's mixed in
+    assert picker.cfg["natural_voice"] == "am_michael+bf_emma@90"
+    picker._cycle_voice(1)
+    assert picker.cfg["natural_voice"] == "am_fenrir+bf_emma@90"
+    for _ in range(2):
+        picker._cycle_mix(-1)
+    assert picker.cfg["natural_voice"] == "am_fenrir+af_heart@90"
+    picker._cycle_mix(-1)
+    assert picker.cfg["natural_voice"] == "am_fenrir" and "nothing" in texts(picker)
+
+
 def test_hear_it_waits_for_the_new_voice(picker):
     new = NS(wanted=picker._wanted_voice(), label="Kokoro", close=lambda: None, talking=lambda: False)
     picker._hear_it()  # just changed: the voice is still loading, so nobody hears this one
@@ -297,4 +405,71 @@ def test_hear_it_waits_for_the_new_voice(picker):
     assert len(picker.spoken) == 1
     picker._hear_it()
     assert len(picker.spoken) == 2 and not picker.sample_due
+    picker.cfg["natural_voice"] = "bf_emma+af_heart@30"
+    picker._hear_it()
+    assert picker.spoken[-1] == "Hi there. This is Emma with 30% Heart."
     picker.voice = None
+
+
+# ---- getting the natural voice ---------------------------------------------------------
+
+
+def _wait_for_install(ov):  # noqa: F811
+    end = time.time() + 3
+    while ov.voice_installing and time.time() < end:
+        time.sleep(0.01)
+    assert not ov.voice_installing
+
+
+def test_settings_offers_the_missing_voice(ov, monkeypatch):  # noqa: F811
+    go, steps = threading.Event(), []
+    monkeypatch.setattr(kokoro, "install", lambda: (go.wait(3), steps.append("installed")))
+    monkeypatch.setattr(ov, "_start_voice", lambda: steps.append("started"))
+    ov.cfg.update(voice=True, voice_engine="windows")
+    ov._show_settings()
+    assert "Install it" in texts(ov)
+    said = ov._install_voice()
+    assert ov._install_voice() == said  # a second click changes nothing
+    ov._show_settings()
+    assert "installing…" in texts(ov) and "Install it" not in texts(ov)
+    go.set()
+    _wait_for_install(ov)
+    assert steps == ["installed", "started"] and ov.cfg["voice_engine"] == "natural"
+    monkeypatch.setattr(kokoro, "available", lambda: True)
+    ov._show_settings()
+    assert "Install it" not in texts(ov)
+
+
+def test_toby_says_once_that_the_natural_voice_is_missing(ov, monkeypatch):  # noqa: F811
+    def ready():
+        ov._on_voice_ready(NS(wanted=ov._wanted_voice(), label="Zira", close=lambda: None, talking=lambda: False))
+
+    monkeypatch.setattr(buddy, "is_busy", lambda: False)
+    monkeypatch.setattr(ov, "_get_voice", lambda: None)
+    buddy.start(ov._on_buddy, ov.cfg)
+    ov.cfg["voice_engine"] = "windows"  # your own choice: nothing to say
+    ready()
+    assert not buddy.current()
+    ov.cfg["voice_engine"] = "natural"
+    ready()
+    assert "isn't installed" in buddy.current().text
+    assert len(ov.nudge_row.winfo_children()) == 3  # Install it, Not now, Never
+    assert "not installed" in ov.voice_status["text"].cget("text")
+    ov._accept_nudge(buddy.current())
+    assert ov.voice_installing and "I'll switch when it's ready" in texts(ov)
+    ready()  # the next start
+    assert not buddy.current()
+    ov.voice = None
+
+
+def test_a_failed_install_keeps_the_voice_and_says_so(ov, monkeypatch):  # noqa: F811
+    def fails():
+        raise OSError("no internet")
+
+    told = []
+    monkeypatch.setattr(kokoro, "install", fails)
+    monkeypatch.setattr(ov, "_start_voice", lambda: pytest.fail("nothing new to start"))
+    monkeypatch.setattr(buddy, "notify", lambda text, kind, **how: told.append((text, how)))
+    ov._install_voice()
+    _wait_for_install(ov)
+    assert "pip install -e ." in told[0][0] and told[0][1] == {"asked": True}

@@ -57,7 +57,8 @@ def toby_voice(speech):
     ("Ask Dr. Rao at 5.30 p.m. today, e.g. by mail. It's in notes.md. Okay?",
      ["Ask Dr. Rao at 5.30 p.m. today, e.g. by mail.", "It's in notes.md.", "Okay?"]),
     ("J. Smith wrote. “Come now!” she said.", ["J. Smith wrote.", "“Come now!” she said."]),
-    ("**Two things**\n- milk\n- eggs\n\n…", ["Two things", "- milk", "- eggs"]),
+    ("**Two things**\n- milk\n- eggs\n\n…", ["Two things\n", "- milk\n", "- eggs"]),
+    ("One. Two.\nThree.", ["One.", "Two.\n", "Three."]),
     ("काम हो गया। और कुछ?", ["काम हो गया।", "और कुछ?"]),
     ("", []),
 ])

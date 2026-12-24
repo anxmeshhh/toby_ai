@@ -101,6 +101,7 @@ class Assistant:
         tools.rewrite_text = self.brain.rewrite
         tools.look_up = self.brain.look_up
         tools.see = self.brain.see
+        tools.ask_you = self._ask_you
         living.ask_ai = self.brain.aside
 
     def handle(self, text: str) -> tuple[str, bool]:
@@ -409,6 +410,14 @@ class Assistant:
             if not allowed:
                 return "error: the user declined. Do not try again unless they ask."
         return self._off(name)  # it may have been turned off while the question was open
+
+    def _ask_you(self, question: str, name: str, args: dict) -> bool:
+        """name, args: the step it's about, for the details under the question."""
+        task = tasks.current()
+        if task:
+            task.asking = (name, args)
+        with limits.your_turn(task):
+            return self.events.confirm(question)
 
     def _before_you_go(self, name: str, args: dict) -> str:
         """For a shutdown: what would be lost, and "Still shut down?". '' when all is fine."""
