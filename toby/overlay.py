@@ -1576,8 +1576,8 @@ class Overlay:
         task.secret = ""
         self._offer_tip(task)
         self._buddy_break()
-        if task.steps:
-            chat.job_done(time.time() - task.started, self.cfg)
+        if task.steps and task.ok:  # after a failure, a chat is the last thing you need
+            chat.job_done(task.text, time.time() - task.started - task.waited, self.cfg)
         chat.offer()
 
     def _on_automation(self, rule: dict) -> None:

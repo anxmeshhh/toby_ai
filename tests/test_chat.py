@@ -16,7 +16,7 @@ from test_overlay import hud_ov, ov, stub_window_manager, submit, texts, wait_un
 from toby import buddy, chat, config, memory, orchestrator, winapi, wrap
 from toby.brain import memory_block
 from toby.overlay import find_related
-from toby.tasks import Runner
+from toby.tasks import Runner, Task
 
 NOON = dt.datetime(2030, 3, 5, 12, 0)
 
@@ -64,7 +64,7 @@ def shown(cfg, desk):
 
 def job(cfg, desk, wait=10, working=False, took=120):
     """A job that took that long finishes, and `wait` seconds go by."""
-    chat.job_done(took, cfg)
+    chat.job_done("sort my downloads.", took, cfg)
     for _ in range(wait):
         desk.later(1)
         chat.tick(cfg, working)
@@ -574,6 +574,25 @@ def test_a_break_after_long_work_is_a_reason(cfg, desk, shown, worked, asks):
     assert [("break" in m.text and "Tuesday" in m.text) for m in shown] == [True] * asks
 
 
+def test_the_check_in_names_the_job_and_your_answer_can_be_a_new_request(cfg, desk, shown, assistant, ai):
+    job(cfg, desk, took=300)
+    assert '"sort my downloads"' in shown[0].text and shown[0].text.endswith("?")
+    ai.says("", request=True)
+    assistant.brain.ask = lambda text: f"did: {text}"
+    assert assistant.handle("no, put the invoices in their own folder")[0].startswith("did: no, put the invoices")
+
+
+@pytest.mark.parametrize("more, checks_in", [({}, True), ({"ok": False, "status": "failed"}, False), ({"waited": 290.0}, False),
+                                             ({"steps": []}, False)])
+def test_a_check_in_only_after_a_long_job_that_worked(ov, desk, monkeypatch, more, checks_in):  # noqa: F811
+    asked = []
+    monkeypatch.setattr(chat, "_start_moment", lambda *a: asked.append(chat._job))
+    task = Task(1, "sort my downloads", **{"status": "done", "steps": [["sorting", True, "", True]], "reply": "Sorted.",
+                                           "started": time.time() - 300, "finished": time.time(), **more})
+    ov._on_task_done(task)
+    assert ("sort my downloads" in asked) is checks_in
+
+
 def test_the_same_reason_twice_is_worth_less(cfg, desk, shown):
     job(cfg, desk, took=5)
     chat.close()
@@ -581,7 +600,7 @@ def test_the_same_reason_twice_is_worth_less(cfg, desk, shown):
     job(cfg, desk, took=5)
     assert len(shown) == 1  # curious again: silence
     job(cfg, desk, took=300)
-    assert len(shown) == 2 and "Tuesday" in shown[1].text
+    assert len(shown) == 2 and "sort my downloads" in shown[1].text
 
 
 def test_the_ways_to_start_do_not_run_out(cfg, desk, shown):
@@ -734,7 +753,7 @@ def test_the_words_leave_the_screen_when_its_over(hud_ov, desk, ai):  # noqa: F8
 def test_why_an_opener(cfg, desk, shown, assistant):
     job(cfg, desk, took=300)
     for ask in ("Why did you say that?", "why did you ask me that", "What made you ask that?"):
-        assert assistant.handle(ask) == ("Because the job you gave me took a while, and it had just finished.", True)
+        assert assistant.handle(ask) == ("Because the job you gave me took a while, and I wanted to know if it turned out right.", True)
     assistant.handle("open spotify")
     assert chat.why("why did you say that") is None  # that wasn't the last thing any more
 
@@ -742,7 +761,7 @@ def test_why_an_opener(cfg, desk, shown, assistant):
 def test_every_reason_can_be_explained(desk, monkeypatch):
     memory.remember("my exam is on 5 March")
     monkeypatch.setattr(chat.memory, "facts", lambda: [{"fact": "x", "on": "2030-03-05", "added": "2030-03-01"}])
-    chat._meeting = "Budget", NOON
+    chat._meeting, chat._job = ("Budget", NOON), "sort my downloads"
     kinds = {kind for moment in ("back", "job") for _, kind, _ in chat.reasons(moment, 1e6)}
     assert kinds == set(chat.BECAUSE)
 

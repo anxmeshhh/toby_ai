@@ -4,7 +4,7 @@
                              if you aren't typing, focusing, sharing or in full screen, and nothing is running
     how often                Sometimes: once a day. Chatty: up to 3 times. Never in your quiet hours. It also costs
                              from the daily suggestions, and has Not now and Never (buddy.notify)
-    what it says             it needs a reason: a break after long work, a long job done, a curious question (Chatty
+    what it says             it needs a reason: a break after long work, how a long job turned out, a curious question (Chatty
                              only), a meeting that just ended (if Google Calendar is on Auto), or something
                              you asked Toby to remember, on its day. Each has a score; below the bar, Toby stays silent. No AI in this
     "let's chat"             you start one, also when the setting is off
@@ -32,6 +32,7 @@ import json
 import logging
 import random
 import re
+import textwrap
 import threading
 import time
 from dataclasses import dataclass, field
@@ -94,14 +95,15 @@ _turn = threading.Lock()  # one answer at a time
 _talk: Talk | None = None
 _idle = 0.0  # at the last look
 _moment: tuple[str, float, float] | None = None  # ("job" or "back", when, seconds the job took or you had worked)
+_job = ""  # the long job that just finished, in your words
 _meeting: tuple[str, dt.datetime] | None = None  # the last one that ended: (title, when)
 _because: str | tuple[str, str] = ""  # what led to the last thing Toby said, or (request, answer) of a normal one
 _since = _left = 0.0  # you've been at the PC since then, and until then
 
 
 def reset() -> None:
-    global _talk, _idle, _moment, _since, _left, _meeting, _because
-    _talk, _idle, _moment, _since, _left, _meeting, _because = None, 0.0, None, 0.0, 0.0, None, ""
+    global _talk, _idle, _moment, _since, _left, _job, _meeting, _because
+    _talk, _idle, _moment, _since, _left, _job, _meeting, _because = None, 0.0, None, 0.0, 0.0, "", None, ""
 
 
 def talking() -> Talk | None:
@@ -163,7 +165,7 @@ WHY = re.compile(r"(?:toby )?(?:why did you (?:say|ask|bring up|mention)(?: me)?
                  r"|where did (?:that|this) come from)")
 BECAUSE = {"curious": "nothing special: it was a quiet moment, and I was curious. No memory was involved.",
            "break": "you came back after a long stretch of work. I only looked at when you last touched the keyboard or mouse.",
-           "long job": "the job you gave me took a while, and it had just finished.",
+           "long job": "the job you gave me took a while, and I wanted to know if it turned out right.",
            "meeting": "your calendar said that meeting had just ended.",
            "your day": "you asked me to remember it, and the day in it is today."}
 
@@ -200,8 +202,10 @@ def why(t: str) -> str | None:
     return f"Because {_because}"
 
 
-def job_done(took: float, cfg: dict) -> None:
-    """Something you asked for just finished, after this many seconds."""
+def job_done(text: str, took: float, cfg: dict) -> None:
+    """Something you asked for just worked. took: the seconds Toby needed, without waiting for you."""
+    global _job
+    _job = textwrap.shorten(text, 70, placeholder="…").rstrip(".!? ") if took >= LONG_JOB else ""
     _start_moment("job", took, cfg)
 
 
@@ -271,9 +275,9 @@ def reasons(moment: str, seconds: float) -> list[tuple[int, str, list[str]]]:
     if moment == "back" and seconds >= LONG_WORK:
         found.append((60, "break", [f"Welcome back. That was a long stretch before your break. How's your {day}?",
                                     f"Good that you took a break after all that. How's your {day} going?"]))
-    if moment == "job" and seconds >= LONG_JOB:
-        found.append((50, "long job", [f"That one took a while, but it's done. How's your {day} going?",
-                                       f"Glad that long one is finished. How's the rest of your {day} looking?"]))
+    if moment == "job" and _job:
+        found.append((50, "long job", [f"That one took a while: \"{_job}\". Did it turn out the way you wanted?",
+                                       f"About that long job, \"{_job}\": is it what you had in mind?"]))
     if _meeting and dt.datetime.now() - _meeting[1] <= JUST_ENDED:
         found.append((70, "meeting", [f"\"{_meeting[0]}\" is over. How did it go?"]))
     today = dt.date.today().isoformat()
