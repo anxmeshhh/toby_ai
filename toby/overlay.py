@@ -1025,7 +1025,9 @@ class Overlay:
         """Say a line in the chosen voice, as soon as that voice is there."""
         self.sample_due = self.voice is None
         self.hush()
-        self.speak("Hi there. This is how I sound.")
+        own = kokoro.chosen(self.cfg) and kokoro.mix(self.cfg["natural_voice"])[1]
+        me = kokoro.label(self.cfg).replace(" (British)", "").replace(" + ", " with ") if own else "how I sound"
+        self.speak(f"Hi there. This is {me}.")
 
     def _engines(self) -> list[str]:
         return [*(["natural"] if kokoro.available() else []), *(["groq"] if config.api_key(self.cfg) else []), "windows"]

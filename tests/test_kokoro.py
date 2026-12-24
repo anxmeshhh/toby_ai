@@ -405,6 +405,9 @@ def test_hear_it_waits_for_the_new_voice(picker):
     assert len(picker.spoken) == 1
     picker._hear_it()
     assert len(picker.spoken) == 2 and not picker.sample_due
+    picker.cfg["natural_voice"] = "bf_emma+af_heart@30"
+    picker._hear_it()
+    assert picker.spoken[-1] == "Hi there. This is Emma with 30% Heart."
     picker.voice = None
 
 
