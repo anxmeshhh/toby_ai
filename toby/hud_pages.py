@@ -561,9 +561,28 @@ def live_rows(task, most: int) -> list[tuple[str, str, str]]:
     return [(*plan[i], reasons.get(plan[i][1], "") if plan[i][0] == "failed" else "") for i in sorted(keep)]
 
 
+def progress(task) -> tuple[int, int]:
+    """(steps that worked, steps in all). In all is 0 without a plan: nobody knows how many there will be."""
+    if not task.plan:
+        return sum(s[1] is True for s in list(task.steps)), 0
+    wanted = [s.status for s in task.plan.steps if s.status != "skipped"]
+    return wanted.count("done"), len(wanted)
+
+
 def live_steps(h, task, x1, y, x2, bottom, k: float) -> None:
     """Under the name and state on a task's live card. k: how far the card has faded in."""
     colors = {"running": theme.ACCENT, "done": H.MINT, "failed": H.RED}
+    done, total = progress(task)
+    if done or total:
+        bottom -= 14
+        said = f"{done} of {total}" if total else f"{done} step{'s' * (done != 1)} done"
+        h._text(x2 if total else x1, bottom + 8, said, 7, H.blend(H.BG, H.DIM, k), "e" if total else "w", font=h.mono)
+        if total:
+            end = x2 - h.measure(said, 7, h.mono) - 8
+            h.c.create_line(x1, bottom + 8, end, bottom + 8, fill=H.blend(H.BG, H.LINE, k), width=3, tags="live")
+            if done:
+                h.c.create_line(x1, bottom + 8, x1 + (end - x1) * done / total, bottom + 8, width=3, tags="live",
+                                fill=H.blend(H.BG, H.STATUS_COLOR.get(task.status, theme.ACCENT), k))
     room = max(0, int((bottom - y) // 16))  # in lines
     rows = live_rows(task, room)
     if room > 1 + task.active and any(status == "failed" and why for status, _, why in rows):

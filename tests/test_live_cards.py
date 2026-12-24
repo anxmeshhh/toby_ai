@@ -51,6 +51,16 @@ def test_everything_stays_inside_the_card(hud_ov, monkeypatch, size):
         assert all(p[3] <= q[1] + 6 for p, q in zip(rows, rows[1:]) if q[1] > p[1])  # no line over another
 
 
+def test_progress_never_makes_up_a_total(hud_ov, monkeypatch):
+    a, b, c = planned("done", "done", "failed", "running", "next", "skipped"), task(2, "tidy"), planned("skipped")
+    c.id = 3
+    b.steps = [["x", True, ""], ["y", False, "no"], ["z", None]]
+    assert hud_pages.progress(a) == (2, 5) and hud_pages.progress(b) == (1, 0)
+    assert hud_pages.progress(c) == (0, 0)  # nothing left to do: no bar, and no crash
+    monkeypatch.setattr(hud_ov.runner, "tasks", [a, b, c])
+    assert {"2 of 5", "1 step done"} <= drawn(hud_ov.hud).keys()
+
+
 def test_a_finished_small_card_says_why(hud_ov, monkeypatch):
     t = task(1, LONG, "failed", finished=1)
     t.steps = [["open it", True, ""], ["send it", False, "offline"]]
