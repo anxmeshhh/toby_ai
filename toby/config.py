@@ -53,7 +53,7 @@ DEFAULTS = {
     "model": "openai/gpt-oss-120b",
     "voice": True,
     "voice_engine": "natural",  # "natural" (Kokoro, see kokoro.py), "groq" (orpheus.py) or "windows"
-    "natural_voice": "af_heart",  # which natural voice
+    "natural_voice": "af_heart",  # which natural voice, or a mix: "af_heart+bf_emma@30" is 30% Emma
     "groq_voice": "hannah",  # which of Groq's expressive voices
     "voice_name": "",  # part of an installed voice's name, e.g. "Zira"; empty = Windows default
     "voice_rate": 1,  # -10 (slow) .. 10 (fast)

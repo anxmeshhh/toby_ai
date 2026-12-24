@@ -158,6 +158,7 @@ def vault(monkeypatch):
     monkeypatch.setattr(oauth, "urlopen", no_network)
     monkeypatch.setattr(watching, "urlopen", no_network)
     monkeypatch.setattr(kokoro, "available", lambda: False)  # never load or download the voice model
+    monkeypatch.setattr(kokoro, "install", lambda: pytest.fail("tests must not install packages"))
     monkeypatch.setattr(kokoro, "urlopen", no_network)
     monkeypatch.setattr(turn, "fetch", lambda: None)
     FakeKeyring.saved.clear()

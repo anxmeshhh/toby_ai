@@ -173,6 +173,7 @@ class Overlay:
         self.voice: Voice | None = None
         self.hello_due = False  # the greeting waits for the voice to load
         self.sample_due = False  # and so does "Hear it"
+        self.voice_installing = False
         self.muted = False
         self.busy = False
         self.visible = True
@@ -794,8 +795,27 @@ class Overlay:
             button(r, "‹", lambda: self._cycle_voice(-1))
             value(r, self._voice_label())
             button(r, "›", lambda: self._cycle_voice(1))
+            if kokoro.chosen(cfg):
+                _, second, percent = kokoro.mix(cfg["natural_voice"])
+                r = row("Mix in")
+                button(r, "‹", lambda: self._cycle_mix(-1))
+                value(r, kokoro.VOICES.get(second, second) or "nothing")
+                button(r, "›", lambda: self._cycle_mix(1))
+                if second:
+                    button(r, "–", lambda: self._change_mix(-10))
+                    value(r, f"{percent}%")
+                    button(r, "+", lambda: self._change_mix(10))
+                else:
+                    value(r, "blend in a second voice to make your own", FAINT)
             if cfg["voice_engine"] == "groq":
                 value(r, "what I say is sent to Groq · about 100 sentences a day", FAINT)
+            if not kokoro.available():
+                r = row("Natural voice")
+                if self.voice_installing:
+                    value(r, "installing…", FAINT)
+                else:
+                    button(r, "Install it", lambda: (self._install_voice(), self._show_settings()))
+                    value(r, "not on this PC yet · free, works offline, about 124 MB", FAINT)
             r = row("Speed")
             button(r, "–", lambda: self._change_rate(-1))
             value(r, f"{cfg['voice_rate']:+d}")
@@ -1012,10 +1032,33 @@ class Overlay:
         """Say a line in the chosen voice, as soon as that voice is there."""
         self.sample_due = self.voice is None
         self.hush()
-        self.speak("Hi there. This is how I sound.")
+        own = kokoro.chosen(self.cfg) and kokoro.mix(self.cfg["natural_voice"])[1]
+        me = kokoro.label(self.cfg).replace(" (British)", "").replace(" + ", " with ") if own else "how I sound"
+        self.speak(f"Hi there. This is {me}.")
 
     def _engines(self) -> list[str]:
         return [*(["natural"] if kokoro.available() else []), *(["groq"] if config.api_key(self.cfg) else []), "windows"]
+
+    def _install_voice(self) -> str:
+        """You said yes to the natural voice: get it in the background, then switch to it."""
+        if not self.voice_installing:
+            self.voice_installing = True
+            self.cfg["voice_engine"] = "natural"
+            self._save_settings(redraw=False)
+            threading.Thread(target=self._get_voice, daemon=True, name="toby-voice-install").start()
+        return "Okay, I'm getting it. I'll switch when it's ready."
+
+    def _get_voice(self) -> None:
+        try:
+            kokoro.install()
+        except OSError as exc:
+            log.warning("couldn't install the natural voice: %s", exc)
+            buddy.notify("I couldn't install my natural voice. In the toby_ai folder, run: pip install -e .",
+                         "voice", asked=True)
+        else:
+            self._start_voice()
+        finally:
+            self.voice_installing = False
 
     def _choices(self) -> tuple | None:
         """(setting, voices, function that says female or male) of the engine you chose; None for Windows."""
@@ -1031,7 +1074,8 @@ class Overlay:
 
     def _toggle_kind(self) -> None:
         key, voices, kind = self._choices()
-        self.cfg[key] = next(v for v in voices if kind(v) != kind(self.cfg[key]))
+        self.cfg[key] = kokoro.mixed(next(v for v in voices if kind(v) != kind(self.cfg[key])),
+                                     *kokoro.mix(self.cfg[key])[1:])
         self._apply_voice()
         self._save_settings()
 
@@ -1055,9 +1099,9 @@ class Overlay:
     def _cycle_voice(self, step: int) -> None:
         if choices := self._choices():
             key, voices, kind = choices
-            now = self.cfg[key]
+            now, *added = kokoro.mix(self.cfg[key])
             same = [v for v in voices if kind(v) == kind(now)]
-            self.cfg[key] = same[(same.index(now) + step if now in same else 0) % len(same)]
+            self.cfg[key] = kokoro.mixed(same[(same.index(now) + step if now in same else 0) % len(same)], *added)
             self._apply_voice()
             self._save_settings()
             return
@@ -1067,6 +1111,21 @@ class Overlay:
         current = self.cfg["voice_name"] or (self.voice.label if self.voice else names[0])
         i = next((n for n, v in enumerate(names) if current.lower() in v.lower()), 0)
         self.cfg["voice_name"] = names[(i + step) % len(names)]
+        self._apply_voice()
+        self._save_settings()
+
+    def _cycle_mix(self, step: int) -> None:
+        """The next voice to blend in; one of the choices is none."""
+        first, second, percent = kokoro.mix(self.cfg["natural_voice"])
+        others = ["", *(v for v in kokoro.VOICES if v != first)]
+        second = others[(others.index(second) + step if second in others else 0) % len(others)]
+        self.cfg["natural_voice"] = kokoro.mixed(first, second, percent or 30)
+        self._apply_voice()
+        self._save_settings()
+
+    def _change_mix(self, step: int) -> None:
+        first, second, percent = kokoro.mix(self.cfg["natural_voice"])
+        self.cfg["natural_voice"] = kokoro.mixed(first, second, max(10, min(90, percent + step)))
         self._apply_voice()
         self._save_settings()
 
@@ -1762,6 +1821,9 @@ class Overlay:
         self.hello_due = False
         if self.sample_due:
             self._hear_it()
+        if self.cfg["voice_engine"] == "natural" and not kokoro.available():
+            buddy.notify("This is a Windows voice: my natural one isn't installed on this PC. It's free, and works "
+                         "offline. Shall I get it?", "voice", button=("Install it", self._install_voice))
 
     def _on_voice_kept(self) -> None:
         self._update_voice_status()
@@ -1780,7 +1842,9 @@ class Overlay:
             self._set_status(self.voice_status, WARN, "Muted")
         elif self.voice:
             stand_in = self.cfg["voice_engine"] != "windows" and self.voice.label not in ("Kokoro", "Orpheus")
-            self._set_status(self.voice_status, OK, "Voice on (Windows voice for now)" if stand_in else "Voice on")
+            stuck = self.cfg["voice_engine"] == "natural" and not kokoro.available()
+            self._set_status(self.voice_status, OK, "Voice on (natural voice not installed)" if stuck else
+                             "Voice on (Windows voice for now)" if stand_in else "Voice on")
         else:
             self._set_status(self.voice_status, FAINT, "Voice starting…")
 

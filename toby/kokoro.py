@@ -18,6 +18,8 @@ import math
 import re
 import shutil
 import struct
+import subprocess
+import sys
 import threading
 import time
 import unicodedata
@@ -26,6 +28,8 @@ from urllib.request import urlopen
 from . import config
 
 RATE = 24000
+PAUSE = 0.4  # seconds of quiet after a sentence, at normal speed
+PAUSES = {",": 0.15, ";": 0.2, ":": 0.25, "\n": 0.75}  # after a piece that ends in one of these
 SPARE = 500_000_000  # leave at least this much room on the disk
 _KOKORO = "https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0/"
 _WORDS = ("https://huggingface.co/KittenML/kitten-tts-2-mini/resolve/8e89ae2a718ee4bb893c67d67657e520e6112faf/"
@@ -36,6 +40,14 @@ FILES = {  # name: (address, size, sha256)
     "voices.npz": (_KOKORO + "voices-v1.0.bin", 28214398,
                    "bca610b8308e8d99f32e6fe4197e7ec01679264efed0cac9140fe9c29f1fbf7d"),
     "words.safetensors": (_WORDS, 3011692, "dc4a02e62d4fcb4bb4097ecf00db89b8e1a12a549a52ab6adfbba220b80a55c5"),
+}
+NEEDS = {  # module: what pip installs for it (the same as in pyproject.toml)
+    "onnxruntime": "fastembed>=0.4",
+    "misaki": "misaki>=0.9.4",
+    "num2words": "num2words>=0.5.14",
+    "spacy": "spacy>=3.8,<3.9",
+    "en_core_web_sm": "en_core_web_sm @ https://github.com/explosion/spacy-models/releases/download/"
+                      "en_core_web_sm-3.8.0/en_core_web_sm-3.8.0-py3-none-any.whl",
 }
 # the best-sounding ones; the second letter says female or male
 VOICES = {"af_heart": "Heart", "af_bella": "Bella", "bf_emma": "Emma (British)",
@@ -64,9 +76,27 @@ def folder():
     return config.HOME / "voice"
 
 
+def missing() -> list[str]:
+    return [m for m in NEEDS if not importlib.util.find_spec(m)]
+
+
 def available() -> bool:
     """Are the Python packages there? (misaki would try to pip install a missing language model by itself.)"""
-    return all(importlib.util.find_spec(m) for m in ("onnxruntime", "misaki", "num2words", "en_core_web_sm"))
+    return not missing()
+
+
+def install() -> None:
+    """Get the missing packages, after the user said yes. Raises OSError if that didn't work.
+    Only those, not `pip install -e .`: that would replace toby.exe while it's running."""
+    try:
+        done = subprocess.run([sys.executable, "-m", "pip", "install", *(NEEDS[m] for m in missing())],
+                              capture_output=True, text=True, errors="replace", timeout=900,
+                              creationflags=subprocess.CREATE_NO_WINDOW)
+    except subprocess.TimeoutExpired:
+        raise OSError("pip took too long") from None
+    importlib.invalidate_caches()  # so this running Toby sees them
+    if done.returncode or missing():
+        raise OSError(f"pip couldn't install {', '.join(missing())}: {done.stderr.strip()[-500:]}")
 
 
 def downloaded(files: dict | None = None) -> bool:
@@ -108,9 +138,24 @@ def _clock(m: re.Match) -> str:
     return hour if minute == "00" else f"{hour} oh {minute[1]}" if minute[0] == "0" else f"{hour} {minute}"
 
 
+def _rupees(m: re.Match) -> str:
+    whole, _, paise = m[1].partition(".")
+    if m[2] or len(paise) != 2:
+        return f"{m[1]}{m[2] or ''} rupees"
+    return f"{whole} rupees" + (f" and {paise} paise" if paise != "00" else "")
+
+
 def readable(text: str) -> str:
-    """Times and file names the way people say them: "5 30", "notes dot md"."""
+    """Times, file names and signs the way people say them: "5 30", "notes dot md", "500 rupees".
+    misaki skips a number next to a sign it doesn't know, and reads a lone "-" as "dee"."""
+    text = re.sub(r"^\s*[-–—•]\s+", "", text)  # the mark in front of a list item
+    text = re.sub(r"(?<=\d)\s?–\s?(?=\d)|(?<=:\d\d)\s?-\s?(?=\d)", " to ", text)
+    text = re.sub(r"\s[-–]\s", " — ", text)
     text = re.sub(r"\b(\d{1,2}):([0-5]\d)\b", _clock, text)
+    text = re.sub(r"₹\s?([\d,.]*\d)( (?:thousand|lakh|crore|million|billion)\b)?", _rupees, text)
+    text = re.sub(r"\s?°\s?(C\b|F\b)?", lambda m: " degrees" + (" Fahrenheit" if m[1] == "F" else ""), text)
+    text = re.sub(r"(?<![\d.,])1 (rupee|degree)s", r"1 \1", text)
+    text = text.replace("km/h", "kilometers an hour")
     return re.sub(r"(?<=\w{2})\.(?=[A-Za-z]\w)", " dot ", text)
 
 
@@ -199,6 +244,16 @@ def _words(british: bool):
     return en.G2P(trf=False, british=british, unk="", fallback=lambda token: (spell(token.text) or None, 2))
 
 
+def mix(voice: str) -> tuple[str, str, int]:
+    """The setting "af_heart+bf_emma@30" is Heart with 30% Emma: (first, second, percent). Plain: (voice, "", 0)."""
+    m = re.fullmatch(r"(\w+)\+(\w+)@(\d\d?)", voice)
+    return (m[1], m[2], int(m[3])) if m else (voice, "", 0)
+
+
+def mixed(first: str, second: str, percent: int) -> str:
+    return f"{first}+{second}@{percent}" if second and second != first else first
+
+
 def kind(voice: str) -> str:
     return "male" if voice[1:2] == "m" else "female"
 
@@ -213,7 +268,8 @@ def label(cfg: dict) -> str:
     if cfg.get("voice_engine") == "groq":
         return cfg["groq_voice"].title()
     if chosen(cfg):
-        return VOICES.get(cfg["natural_voice"], cfg["natural_voice"])
+        first, second, percent = mix(cfg["natural_voice"])
+        return VOICES.get(first, first) + (f" + {percent}% {VOICES.get(second, second)}" if second else "")
     return cfg["voice_name"].replace("Microsoft ", "").replace(" Desktop", "")
 
 
@@ -262,13 +318,17 @@ class Natural:
         self.playing, self.cut = self.speaker.playing, self.speaker.cut
         self.words, self.model = _words(name.startswith("b")), _model()
         with np.load(folder() / "voices.npz") as styles:
-            self.style = styles[name]
+            first, second, percent = mix(name)
+            self.style = styles[first]
+            if second:
+                self.style = self.style * (1 - percent / 100) + styles[second] * (percent / 100)
         self.voices = [name]
 
     def make(self, text: str, rate: int):
         """The sound of one sentence, or None if there's nothing in it Kokoro can say."""
         np = self.np
-        sounds = [SOUNDS[c] for c in self.words(readable(text))[0] if c in SOUNDS]
+        words = re.sub(r"\b(not)\b", r"[\1](+2)", readable(text), flags=re.I)  # misaki says "not" weakly: stress it
+        sounds = [SOUNDS[c] for c in self.words(words)[0] if c in SOUNDS]
         pieces = [sounds[i:i + 500] for i in range(0, len(sounds), 500)]  # shortcut: may cut a word, only in 500+ sounds
         speed = max(0.5, min(2.0, 1.08 ** (rate - 1)))
         out = [self.model.run(None, {"tokens": np.array([[0, *p, 0]]), "style": self.style[len(p) - 1],
@@ -276,8 +336,11 @@ class Natural:
                for p in pieces if any(s > 16 for s in p)]  # more than punctuation
         if not out:
             return None
-        audio = np.concatenate(out)
-        return audio[max(0, int((abs(audio) > 0.01).argmax()) - RATE // 20):]  # skip the silence it starts with
+        # its own silence is as long after a comma as after a full stop, so it gets ours instead
+        rest = int(RATE * PAUSES.get(text[-1], PAUSE) / speed)
+        audio = np.concatenate([*out, np.zeros(rest, "f4")])
+        loud = np.flatnonzero(abs(audio) > 0.01)
+        return audio[max(0, loud[0] - RATE // 20):loud[-1] + 1 + rest] if loud.size else None
 
     def say(self, text: str, rate: int, volume: int, going) -> None:
         """Makes the sentence while the one before still plays, then starts it and returns."""
