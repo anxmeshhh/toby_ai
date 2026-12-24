@@ -18,6 +18,7 @@ import difflib
 import inspect
 import json
 import os
+import random
 import re
 import shutil
 import subprocess
@@ -583,9 +584,16 @@ def _offer_untype(win: winapi.Window, before: uia.Field) -> None:
     buddy.can_undo(back)
 
 
-def type_text(win: winapi.Window, text: str, send: tuple[str, ...] = ()) -> bool | None:
+LETTER = (0.02, 0.05)  # seconds between two letters of a message
+WORD = 0.25  # seconds after a word; longer than driving.OWN, or Toby would never notice you using the PC meanwhile
+
+
+def type_text(win: winapi.Window, text: str, send: tuple[str, ...] = (), message: bool = False) -> bool | None:
     """Type into `win` and nowhere else, then press the `send` keys. Checks the window again
-    before every few characters and before sending. Returns whether it's really there, or sent; None: can't tell."""
+    before every few characters and before sending. Returns whether it's really there, or sent; None: can't tell.
+    message: to a person, so letter by letter, if you want to watch that."""
+    slowly = message and driving.watch_typing and len(text) <= SHOWN_IN_FULL  # longer would take minutes
+    size = 1 if slowly else 20
     with driving.hands(f"typing into {_app_name(win)}") as drive:
         bring_to_front(win)
         before = _check_box(win) if text else None  # a shortcut alone, like Ctrl+K, needs no box
@@ -608,10 +616,11 @@ def type_text(win: winapi.Window, text: str, send: tuple[str, ...] = ()) -> bool
             if i:
                 same_box()
                 winapi.press("shift", "enter")  # a new line; Enter alone would send it in a chat
-            for start in range(0, len(line), 20):
+            for start in range(0, len(line), size):
                 same_box()
-                winapi.type_chars(line[start:start + 20])
-                time.sleep(0.01)
+                part = line[start:start + size]
+                winapi.type_chars(part)
+                time.sleep(0.01 if not slowly else WORD if part == " " else random.uniform(*LETTER))
         seen = _arrived(before, text)
         if send:
             if seen is False:
@@ -653,7 +662,7 @@ def type_into(window: str, text: str, press_enter: bool = False, win: winapi.Win
     win = win or find_window(window)
     with driving.hands(f"typing into {_app_name(win)}"):
         your_window_first(win, "typed nothing")
-        type_text(win, text, ("enter",) if press_enter else ())
+        type_text(win, text, ("enter",) if press_enter else (), message=bool(_messenger(win)))
     return f"{'Sent in' if press_enter else 'Typed into'} {_app_name(win)}."
 
 
@@ -1002,7 +1011,7 @@ def reply_here(text: str, chat: str = "", send: bool = True, win: winapi.Window 
             raise ToolError("the text in the message box changed, so I typed nothing")
         if not uia.focus(box):  # outside the box, letters are shortcuts: in Gmail they archive and delete
             raise ToolError("I couldn't put the cursor in the message box, so I typed nothing")
-        seen = type_text(win, text)
+        seen = type_text(win, text, message=True)
         if send:
             if seen is False:
                 raise ToolError(NOT_SEEN)
