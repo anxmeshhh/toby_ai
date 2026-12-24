@@ -180,3 +180,47 @@ def test_the_mic_line_is_honest_and_a_click_switches_it(mini, monkeypatch):
     assert "●  Mic off in the settings" in mini.draw()
     mini._mic_click()
     assert did == ["talk", "wake off", "talk"]
+
+
+# ---- what must stay in the corner view (M2.3) --------------------------------------------
+
+def buttons(h):
+    return {t for t in h.bound if h.c.find_withtag(t)}
+
+
+def test_you_can_stop_toby_and_go_on_from_here(mini, monkeypatch):
+    monkeypatch.setattr(driving, "SHOW_AFTER", 0.0)
+    with driving.hands("typing into Notepad") as drive:
+        mini.draw()
+        assert "strip_STOP" in buttons(mini) and "strip_GO ON" not in buttons(mini)
+        drive.handed, drive.yours = True, "it asks for your password"
+        assert "Your turn: it asks for your password" in " ".join(mini.draw())
+        assert {"strip_STOP", "strip_GO ON"} <= buttons(mini)
+        mini._strip_click("STOP")
+        assert drive.stopped.is_set()
+
+
+def test_a_question_is_read_before_it_is_approved(mini, monkeypatch):
+    answers, o = [], mini.ov
+    monkeypatch.setattr(o, "_answer_confirm", answers.append)
+    o.confirm_waiting.append({"question": "Toby wants to: run X. Allow?", "shown": True, "asked": time.time(),
+                              "tool": "run_command", "args": {"command": "del x"}})
+    o.pending_confirm = (None, {}, None)
+    assert hud.spaced("REVIEW") in mini.draw() and hud.spaced("APPROVE") not in mini.draw()
+    assert hud.spaced("DENY") in mini.draw()
+    monkeypatch.setattr(mini, "review", lambda: answers.append("look first"))
+    mini.approve()
+    assert answers == ["look first"]
+    o.pending_confirm = None
+
+
+def test_nothing_private_beside_the_beetle_while_you_share(mini, monkeypatch):
+    from toby import shield
+
+    put(mini.ov, ("failed", 1))
+    mini.ov.runner.tasks[0].text = "SECRET"
+    monkeypatch.setattr(tools, "active_timers", lambda: [SimpleNamespace(label="SECRET", ends=time.time() + 60, total=60)])
+    assert "SECRET" in " ".join(mini.draw())
+    monkeypatch.setattr(shield, "on", lambda cfg: True)
+    shown = mini.draw()
+    assert "SECRET" not in " ".join(shown) and {"Private things are hidden.", "1 with a problem"} <= set(shown)
