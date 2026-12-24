@@ -56,6 +56,8 @@ class Drive:
     over: threading.Event = field(default_factory=threading.Event)
     step: str = ""  # the part it's at: "pressing “Export”"
     aim: tuple[int, int, int, int] | None = None  # what to outline now: left, top, right, bottom on the screen
+    window: int = 0  # the one it works in
+    at: tuple[int, int] | None = None  # the spot it works at, for Toby's own cursor (cursor.py)
 
 
 _drives: list[Drive] = []
@@ -176,13 +178,28 @@ def go_on(said: str = "") -> bool:
     return True
 
 
+def arrive(hwnd: int) -> None:
+    """This job's window is in front now: that's where Toby is, until it points at something in it."""
+    drive = getattr(_mine, "drive", None)
+    if drive and drive.window != hwnd:
+        drive.window, rect = hwnd, winapi.place(hwnd)
+        drive.at = _middle(rect) if rect else None
+
+
+def _middle(rect: tuple[int, int, int, int]) -> tuple[int, int]:
+    return (rect[0] + rect[2]) // 2, (rect[1] + rect[3]) // 2
+
+
 def point(rect: tuple[int, int, int, int] | None, step: str) -> bool:
     """Say what's next ("pressing “Export”"), outline it, and give the user a moment to say stop.
     True: that took time, so check() and look at the window again."""
     drive = getattr(_mine, "drive", None)
     if drive:
         drive.step = step
-    if not (show_first and drive and rect and rect[2] > rect[0] and rect[3] > rect[1]):
+    if not (drive and rect and rect[2] > rect[0] and rect[3] > rect[1]):
+        return False
+    drive.at = _middle(rect)
+    if not show_first:
         return False
     drive.aim = rect
     try:
