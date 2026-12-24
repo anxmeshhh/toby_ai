@@ -91,6 +91,7 @@ FPS_MS = 33
 EVENT_SECONDS = 45  # how long a result counts as fresh
 TASK_SECONDS = 25  # mini mode: a finished task stays listed this long
 PLATE = 116  # mini mode: least height of the part with the beetle
+MINI_ROWS = 4  # mini mode: tasks in the list
 STAY = 0.4  # seconds the details stay after the mouse has left
 HAPPY_SECONDS = 6  # the mini buddy's beetle, after a job is done
 OPENERS = ("open_app", "open_web", "open_path", "vscode_open", "compose", "type_into", "rewrite_selection", "reply_here",
@@ -580,9 +581,9 @@ class Hud:
 
     def _counts(self) -> tuple[str, str]:
         """("2 running, 1 waiting for you", its color)"""
-        listed = self._mini_tasks()
-        parts = [f"{n} {word}" for status, word in (("running", "running"), ("waiting", "waiting for you"), ("queued", "queued"),
-                                                    ("paused", "paused"), ("failed", "with a problem"))
+        listed = self._recent_tasks()
+        parts = [f"{n} {word}" for status, word in (("running", "running"), ("waiting", "waiting for you"), ("failed", "with a problem"),
+                                                    ("queued", "queued"), ("paused", "paused"))
                  if (n := sum(task.status == status for task in listed))]
         urgent = any(task.status in ("waiting", "failed") for task in listed)
         return ", ".join(parts) or "No tasks running", AMBER if urgent else theme.ACCENT if parts else DIM
@@ -639,7 +640,8 @@ class Hud:
     def _mini_parts(self) -> dict[str, int]:
         """The corner view from top to bottom: {part: its height}. The beetle is last, so it stays where it is."""
         opened, covered = self.details_open, shield.on(self.cfg)
-        return {"tasks": 10 + 42 * max(1, len(self._mini_tasks())) if opened and not covered else 0,
+        listed = len(self._recent_tasks())
+        return {"tasks": 10 + 42 * max(1, min(MINI_ROWS, listed)) + 18 * (listed > MINI_ROWS) if opened and not covered else 0,
                 "ask": 52 if opened and self.entry else 0,
                 "question": 64 if self.ov and self.ov.pending_confirm and not covered else 0,
                 "strip": 86 if covered else 64 if self.strip() else 0,
@@ -660,11 +662,19 @@ class Hud:
         sw, sh = self.win.winfo_screenwidth(), self.win.winfo_screenheight()
         self.win.geometry(f"{MINI_W}x{height}+{sw - MINI_W - 24}+{sh - height - 64}")
 
-    def _mini_tasks(self) -> list:
+    def _recent_tasks(self) -> list:
+        """Everything still going, and what ended a moment ago."""
         if not self.ov:
             return []
         now = time.time()
-        return [t for t in self.ov.runner.tasks if t.active or now - t.finished < TASK_SECONDS][-4:]
+        return [t for t in self.ov.runner.tasks if t.active or now - t.finished < TASK_SECONDS]
+
+    def _mini_tasks(self) -> list:
+        """The ones there is room for: first what needs you, then what runs, then the newest."""
+        need = {"waiting": 0, "failed": 1, "running": 2, "paused": 3, "queued": 4}
+        recent = self._recent_tasks()
+        keep = sorted(range(len(recent)), key=lambda i: (need.get(recent[i].status, 5), -i))[:MINI_ROWS]
+        return [recent[i] for i in sorted(keep)]
 
     def upsert(self, card: Card) -> None:
         old = self.cards.get(card.key)
@@ -1185,6 +1195,10 @@ class Hud:
             self._text(w - 16, y + 1, spaced(ROSTER_WORD[task.status]), 6, color, "ne", font=self.font)
             self._text(32, y + 18, self.fit(task_detail(task), 8, w - 48), 8, DIM, tag=("live", "home"))
             y += 42
+        more = len(self._recent_tasks()) - len(rows)
+        if more > 0:
+            self._text(32, y - 2, f"and {more} more", 8, theme.ACCENT, tag=("live", "more_tasks"))
+            self._bind_once("more_tasks", lambda: self.open_page("tasks"))
 
     def _hidden_note(self) -> str:
         return ("I need your OK. Press SHOW ANYWAY to read it first." if self.ov and self.ov.pending_confirm else

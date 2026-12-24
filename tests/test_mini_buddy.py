@@ -129,6 +129,17 @@ def test_it_says_what_toby_does_and_how_much_there_is(mini, monkeypatch):
     mini.ov.pending_confirm = None
 
 
+def test_no_task_is_left_out_of_the_count_or_hidden_when_it_needs_you(mini):
+    put(mini.ov, ("waiting", None), ("running", None), *[("queued", None)] * 5, ("done", 1))
+    mini._pointer(True)
+    texts = mini.draw()
+    assert "1 running, 1 waiting for you, 5 queued" in texts
+    assert {"job 0", "job 1", "job 5", "job 6", "and 4 more"} <= set(texts) and "job 7" not in texts
+    end = mini.c.bbox("more_tasks")[3]
+    assert end <= mini._mini_top("ask") + 3
+    assert mini.c.tag_bind("more_tasks", "<Button-1>")
+
+
 def test_long_words_stay_inside_two_lines(mini):
     put(mini.ov, ("failed", 1))
     mini.ov.runner.tasks[0].text = "a very long request " * 20
