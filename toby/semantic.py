@@ -19,17 +19,22 @@ from __future__ import annotations
 import importlib.util
 import json
 import logging
+import os
 import threading
 
 import numpy as np
 
 from . import config
 
+# Toby runs without a window: there, the download's progress bars freeze it for good (tqdm's lock)
+os.environ.setdefault("HF_HUB_DISABLE_PROGRESS_BARS", "1")
+
 log = logging.getLogger("toby.semantic")
 
 MODEL = "BAAI/bge-small-en-v1.5"
 DIMS = 384
 DIR = config.HOME / "vectors"
+MODELS = config.HOME / "models"  # not fastembed's default in Temp, which Windows cleans out
 
 _model = None
 _lock = threading.Lock()
@@ -47,16 +52,21 @@ def available() -> bool:
 def embed(texts: list[str]) -> np.ndarray:
     """Unit-length vectors, one row per text. Loads the model on first use."""
     global _model, _failed
-    with _lock:
+    # the first load may download for minutes: a task doesn't wait for it, it works without meaning-search
+    if not _lock.acquire(timeout=-1 if _model is not None else 1):
+        raise SemanticUnavailable("embedding model still loading")
+    try:
         if _model is None:
             try:
                 from fastembed import TextEmbedding
 
-                _model = TextEmbedding(MODEL)
+                _model = TextEmbedding(MODEL, cache_dir=str(MODELS))
             except Exception as exc:
                 _failed = True
                 raise SemanticUnavailable(f"embedding model unavailable: {exc}") from exc
         vecs = np.array(list(_model.embed(list(texts))), dtype=np.float32)
+    finally:
+        _lock.release()
     return vecs / np.clip(np.linalg.norm(vecs, axis=1, keepdims=True), 1e-9, None)
 
 

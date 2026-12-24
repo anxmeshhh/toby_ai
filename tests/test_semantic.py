@@ -1,6 +1,7 @@
 """The vector store, and memory/chats found by meaning (with the fake embedder)."""
 
 from toby import brain, memory, semantic
+from toby.semantic import embed as real_embed  # taken before the fake embedder replaces it
 
 
 def test_index_add_search_remove_and_persist():
@@ -57,3 +58,19 @@ def test_works_without_semantic(monkeypatch):
     monkeypatch.setattr(semantic, "available", lambda: False)
     assert memory.remember("still saved as a plain fact")
     assert memory.related("anything") == []
+
+
+def test_a_task_does_not_wait_while_the_model_loads(monkeypatch):
+    import time
+
+    import pytest
+
+    monkeypatch.setattr(semantic, "_model", None)
+    assert semantic._lock.acquire()  # the start-up warm-up is still downloading the model
+    try:
+        started = time.time()
+        with pytest.raises(semantic.SemanticUnavailable):
+            real_embed(["open notepad"])
+        assert time.time() - started < 3
+    finally:
+        semantic._lock.release()
