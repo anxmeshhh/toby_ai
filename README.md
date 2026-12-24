@@ -208,8 +208,9 @@ titles with a **›** on the overview open the matching page.
 **Your colors:** pick Cyan, Blue, Amber or Mono at the top, or **Custom** for any color.
 Your choice is saved.
 
-**Mini mode (Ctrl+M):** a small always-on-top box in the corner with the task list, so you
-can watch work happen while you use other apps. Double-click it to go back to full screen.
+**Mini mode (Ctrl+M):** a small always-on-top box in the corner, so you can watch work happen
+while you use other apps. Hover it for the task list, with PAUSE and STOP on each task. Click the
+beetle to go back to full screen.
 
 Prefer the small floating bar? `/settings` → Main screen.
 
@@ -314,7 +315,7 @@ next phase. Boxes are ticked as work lands.
 
 ### At a glance
 
-9 phases, a Buddy track and phases V, C and H: 1 to 6, the Buddy track, C and H are done, V waits only for the Groq samples, phases U, M, P, W, T and R come next, then 7 to 9. The codes (V4, E2) are in the issue titles. This tree is updated with every pull request.
+9 phases, a Buddy track and phases V, C and H: 1 to 6, the Buddy track, C and H are done, V waits only for the Groq samples, phases U, M, P, W, T and R come next, then 7 to 9, then the future enhancements. The codes (V4, E2) are in the issue titles. This tree is updated with every pull request.
 ✅ done (merged) · 👀 built, waiting for review · 🔨 being built · ⬜ to do
 
 ```
@@ -479,19 +480,26 @@ TOBY
     │
     ├── Phase 8  PROACTIVE TOBY
     │   ├── ✅ Alerts: battery, memory, disk, offline
-    │   ├── ⬜ Offer fixes: "Chrome uses 4 GB, close it?"
-    │   ├── ⬜ Routines: "good morning" briefing
-    │   ├── ⬜ Reminders that survive restarts
-    │   └── ⬜ Talk to Toby on WhatsApp
+    │   └── ⬜ Offer fixes: "Chrome uses 4 GB, close it?"
     │
-    └── Phase 9  POLISH AND SHIP
-        ├── ✅ Fonts bundled
-        ├── ⬜ Installer (no Python needed)
-        ├── ⬜ Sounds, reduced motion
-        ├── ⬜ Speed + accessibility
-        └── ⬜ Final user guide
+    ├── Phase 9  POLISH AND SHIP
+    │   ├── ✅ Fonts bundled
+    │   ├── ⬜ Sounds, reduced motion
+    │   ├── ⬜ Speed + accessibility
+    │   └── ⬜ Final user guide
+    │
+    └── FUTURE ENHANCEMENTS                          ⬜ ideas, no issues yet
+        ├── ⬜ 1 Morning briefing: meetings, important mail, weather
+        ├── ⬜ 2 Reminders that survive restarts
+        ├── ⬜ 3 Talk to Toby from your phone: WhatsApp or Telegram to the PC
+        ├── ⬜ 4 Routines: "work mode" opens apps, focus, music
+        ├── ⬜ 5 Spots repeated work and offers to do it
+        ├── ⬜ 6 Meeting helper: live notes and a to-do list
+        ├── ⬜ 7 "What's this?" hotkey: explains what's on screen
+        ├── ⬜ 8 Safety shield: ignores tricks hidden in web pages or emails
+        └── ⬜ 9 Installer and auto-update
 
-Later: browser actions · meeting notes · plug-in tools
+Later: browser actions · plug-in tools
 ```
 
 How the phases depend on each other:
@@ -579,7 +587,7 @@ Every platform in Phase 7 uses the safe login from 6c, so 6c comes first.
 - [x] Multitasking: send a new request while others are still running ("open notes and write xyz", then "check my calendar"); up to 3 run side by side
 - [x] Task roster in the HUD: working / queued / needs you / done / failed, each with its age and answer
 - [x] Cancel a task (× in the roster); Allow/Deny prompts from different tasks take turns, never mix
-- [x] Mini mode (Ctrl+M): a small always-on-top box with the task list; double-click to expand
+- [x] Mini mode (Ctrl+M): a small always-on-top box with the task list; click the beetle to expand
 - [x] Crash fix: Python's garbage collector now runs only on the main thread (it could free a window on a worker thread and kill the process)
 - [ ] Learning doc for multitasking and mini mode
 
@@ -765,7 +773,7 @@ better than mid-task ones, and [guilt at goodbye](https://arxiv.org/abs/2508.192
 - [x] H7: See my screen: one window you pick (3 tasks, #100)
 - [x] Learning doc: [docs/learn/11-handy-helpers.md](docs/learn/11-handy-helpers.md)
 
-**Later:** browser actions, meeting notes, plug-in tools.
+**Later:** browser actions, plug-in tools.
 
 ### Next: phases U, M, P, W, T and R
 This is the next work, before Phase 7. The mockup (U0) comes first, and no screen code starts until you
@@ -825,13 +833,12 @@ Builds on Phase V. R4 waits for your choice of how to make the voice.
 ### Phase 8: Proactive Toby
 - [x] Alerts in the HUD: battery low, an app hogging memory, disk almost full, offline
 - [ ] Offer to act on them ("Chrome uses 4 GB, close it?")
-- [ ] Routines: "good morning" = briefing + your apps; custom routines in /settings
-- [ ] Reminders at a set time that survive restarts
-- [ ] WhatsApp as another way to talk to Toby
+
+The morning briefing, routines, reminders and talking to Toby from your phone are now under
+[Future enhancements](#future-enhancements).
 
 ### Phase 9: Polish and ship
 - [x] The reference fonts bundled (Chakra Petch, Saira, JetBrains Mono)
-- [ ] Installer: no Python setup needed; onboarding without a terminal
 - [ ] Subtle toggleable sounds, reduced-motion option
 - [ ] Performance (HUD under 3% CPU) and accessibility (font size, high contrast)
 - [ ] Final docs: user guide + the full learning path in `docs/learn`
@@ -857,13 +864,24 @@ and [14 Hands on any app](docs/learn/14-hands-on-any-app.md).
 
 ## Future enhancements
 
-Ideas for after the phases above. Not planned yet; each one gets a scope talk before it is built.
+Ideas for after the phases above. They have no issues yet; each one gets a scope talk before it is built.
+
+- [ ] 1: **Morning briefing:** your meetings, important mail and the weather, when you say "good morning".
+- [ ] 2: **Reminders that survive restarts:** today a timer ends when Toby stops.
+- [ ] 3: **Talk to Toby from your phone:** send it a request on WhatsApp or Telegram, and the PC does it.
+- [ ] 4: **Routines:** "work mode" opens your apps, starts focus and plays music. You make your own in `/settings`.
+- [ ] 5: **Spots repeated work:** notices what you do again and again, and offers to do it.
+- [ ] 6: **Meeting helper:** live notes during a meeting, and a to-do list after it.
+- [ ] 7: **"What's this?" hotkey:** explains what is on your screen.
+- [ ] 8: **Safety shield:** ignores tricks hidden in web pages or emails. Builds on the prompt-injection
+  safety from Phase 3.
+- [ ] 9: **Installer and auto-update:** no Python setup, onboarding without a terminal, and Toby updates itself.
+
+Other ideas:
 
 - **Offline brain:** a local model (for example through Ollama) as the last backup, so
   Toby still thinks when the internet is down or the daily token budget is spent.
 - **Safer secrets:** keep the AI key in Windows Credential Manager instead of `config.json`.
 - **Plug-in skills:** drop a Python file into `%USERPROFILE%\.toby\skills` and Toby picks
   it up, with the same schema checks and Allow/Deny as built-in tools.
-- **Phone companion:** send a request to Toby from your phone on the same Wi-Fi.
 - **Multi-monitor HUD:** choose which screen the control room and mini mode open on.
-- **Updates in place:** `toby update` pulls the latest version and restarts Toby.

@@ -8,7 +8,7 @@ from types import SimpleNamespace
 import pytest
 from test_overlay import hud_ov, ov, submit, texts, wait_until  # noqa: F401  (hud_ov and ov are fixtures)
 
-from toby import buddy, hud_pages, orchestrator, tasks, tools
+from toby import buddy, hud, hud_pages, orchestrator, tasks, tools
 from toby.orchestrator import route
 
 
@@ -312,10 +312,12 @@ def test_steering_on_the_tasks_page(runner, hud_ov, monkeypatch, size):  # noqa:
     assert [t.id for t in runner.line()] == [4, 3]
     shown = draw()
     assert shown.index("find my resume") < shown.index("check the weather")  # listed in the order they'll start
-    clicks["steer_False:1"]()
+    clicks["steer_PAUSE:1"]()
     draw()
     assert not runner.get(1).resume.is_set()
-    clicks["steer_True:1"]()
+    pausing = next(h.c.bbox(i) for i in h.c.find_withtag("live") if h.c.type(i) == "text" and h.c.itemcget(i, "text") == hud.spaced("PAUSING"))
+    assert h.c.bbox("steer_STOP:1")[2] < pausing[0]
+    clicks["steer_RESUME:1"]()
     assert runner.get(1).resume.is_set()
     clicks["steer_PAUSE ALL"]()
     assert not any(t.resume.is_set() for t in runner.tasks)
@@ -329,10 +331,15 @@ def test_steering_on_the_tasks_page(runner, hud_ov, monkeypatch, size):  # noqa:
     shown = draw()
     assert "also CC Sam" in shown and "skip the PDF" in shown and "too old to show" not in shown
     assert [shown[shown.index(n) - 1] for n in ("also CC Sam", "skip the PDF")] == ["+", "–"]
+    runner.get(2).status = "waiting"  # for your OK: nothing to pause, but you can stop it
+    draw()
+    assert "steer_STOP:2" in clicks and "steer_PAUSE:2" not in clicks
     x1, y1, x2, y2 = h.pbox["board"]
-    for tag in ("steer_PAUSE ALL", "steer_False:1"):
+    for tag in ("steer_PAUSE ALL", "steer_PAUSE:1", "steer_STOP:1", "steer_STOP:2"):
         box = h.c.bbox(tag)
         assert x1 < box[0] and box[2] < x2 and y1 < box[1] and box[3] <= y2, (tag, box)
+    clicks["steer_STOP:2"]()
+    assert runner.get(2).cancelled.is_set() and hud.spaced("STOPPING") in draw() and "steer_STOP:2" not in clicks
 
 
 def test_steering_through_the_bar_makes_no_task_and_no_ai_call(busy):
