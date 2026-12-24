@@ -95,6 +95,25 @@ input::placeholder{color:var(--dim);opacity:1}.ask .btn{min-height:46px}
 #tip{flex:1 1 320px;color:#444c54}
 @media(max-width:700px){.win,.win.mid,.win.small{left:0;top:0;width:100%;height:100%;max-width:100%;max-height:100%;resize:none}#demo{padding:8px 10px;gap:6px 12px}#tip{display:none}}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+
+/* ---- U0.2 home: cards fill the space, empty ones are not there ---- */
+.home>.card{flex:1 1 300px}.home>.side{flex:1 1 220px}.home>.wide{flex:1 1 100%}.home>.hero{flex:3 1 440px}
+.home>.br{flex-basis:100%;height:0;margin-top:-14px}
+.hero{display:grid;place-items:center;text-align:center;min-height:min(400px,42vh);--f:transparent;--c:transparent}
+.core{width:min(250px,29vh);overflow:visible}.core text{fill:var(--title);font:600 9px var(--head);text-anchor:middle}
+.core circle{fill:none;stroke:var(--line);stroke-width:.6}.core .ticks{stroke:var(--accent);stroke-dasharray:.6 4.11;stroke-width:3;opacity:.55}
+.hero p{font-size:20px;margin-top:16px}.home>.hero+.card{align-self:center}
+.task{display:flex;flex-direction:column;gap:12px}.task h3{margin:0;font-size:20px}
+.task.running{--c:#2a6f82}.task.waiting,.need-card{--c:var(--amber)}.task.failed,.alert{--c:var(--red)}
+.state{font-family:var(--head);font-size:15px;color:var(--accent)}
+.state.done{color:var(--mint)}.state.failed{color:var(--red)}.state.waiting,.state.paused{color:var(--amber)}.state.stopped{color:var(--dim)}
+.bars{display:flex;gap:4px}.bars i{flex:1;height:6px;background:var(--line)}.bars .ok{background:var(--mint)}.bars .now{background:var(--accent)}.bars .fail{background:var(--red)}
+.steps{flex:1}.steps li{display:flex;gap:10px;padding:2px 0;color:var(--dim)}.steps b{width:18px;flex:none;text-align:center;font-weight:400}
+.steps .ok b{color:var(--mint)}.steps .ok{color:var(--text)}.steps .now{color:var(--title)}.steps .now b{color:var(--accent)}.steps .fail,.steps .fail b{color:var(--red)}
+.running .now b{animation:blink 1.2s steps(2) infinite}@keyframes blink{50%{opacity:.25}}
+.foot{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.need-card dl{display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px 16px;margin:4px 0 16px}.need-card dt{color:var(--dim)}
+.need-card h3,.alert h3{font-size:23px}.big{font-size:21px;color:var(--title)}
 </style>
 </head>
 <body>
@@ -211,6 +230,91 @@ views.push(function controls() {
 document.addEventListener('click', e => { const b = e.target.closest('[data-do]'); if (b) acts[b.dataset.do](b.dataset.a); });
 $('ask').addEventListener('submit', e => { e.preventDefault(); const v = $('askbox').value.trim(); if (v && acts.ask) { $('askbox').value = ''; acts.ask(v); } });
 $('ring').innerHTML = arcs(42, 13, [0, 4]);
+
+// ---- U0.2 live tasks and the cards on Home ----
+const WORD = {running: 'Working', waiting: 'Needs you', paused: 'Paused', done: 'Done', failed: 'Problem', stopped: 'Stopped'};
+let nextId = 1;
+const task = (title, steps, at = 0, status = 'running', extra = {}) => ({id: String(nextId++), title, steps, at, status, ...extra});
+const SAMPLE = {
+  mail: n => task("Summarise this week's mail", ['Search your mail', 'Read 24 mails', 'Write the summary', 'Save it on the Desktop', 'Check the document'], n),
+  photos: n => task('Convert 14 photos to JPG', ['Find the photos', 'Convert 14 photos', 'Compare the count', 'Put them in one folder'], n),
+  free: n => task('Find a free hour with Sam', ['Read your calendar', 'Compare free hours', 'Pick the best hour', 'Write a mail to Sam', 'Send it'], n)};
+const mark = (t, i) => i < t.at || t.status === 'done' ? 'ok' : i > t.at ? 'todo' : t.status === 'failed' ? 'fail' : 'now';
+const SIGN = {ok: ['✔', 'done'], now: ['▸', 'now'], fail: ['✖', 'failed'], todo: ['·', 'to do']};
+function buttons(t) {
+  const id = t.id;
+  return {running: btn('PAUSE', 'pause', id) + btn('STOP', 'stop', id, 'stop'), paused: btn('GO ON', 'resume', id, 'go') + btn('STOP', 'stop', id, 'stop'),
+    waiting: btn('STOP', 'stop', id, 'stop'), failed: btn('TRY AGAIN', 'resume', id, 'go') + btn('STOP', 'stop', id, 'stop'),
+    done: btn('Clear', 'clear', id), stopped: btn('Start again', 'again', id) + btn('Clear', 'clear', id)}[t.status];
+}
+const taskCard = t => ({k: 't' + t.id, cls: `task ${t.status}`, html: `<h3>${esc(t.title)}</h3>
+  <div class="bars" aria-hidden="true">${t.steps.map((_, i) => `<i class="${mark(t, i)}"></i>`).join('')}</div>
+  <ol class="steps">${t.steps.map((s, i) => { const m = mark(t, i); return `<li class="${m}"><b aria-hidden="true">${SIGN[m][0]}</b><span>${esc(s)}<span class="vh"> (${SIGN[m][1]})</span>${m === 'fail' ? `: ${esc(t.why)}` : ''}</span></li>`; }).join('')}</ol>
+  <div class="foot"><span class="state ${t.status}">${WORD[t.status]}${t.status === 'done' ? ', checked' : `, step ${t.at + 1} of ${t.steps.length}`}</span><span class="btns">${buttons(t)}</span></div>`});
+const SIDE = {
+  next: () => ({k: 'next', cls: 'side', html: `<h3>Next reminder</h3><p class="big">Call the landlord</p><p class="dim">Today at <span class="num">19:30</span></p>`}),
+  music: () => ({k: 'music', cls: 'side', html: `<h3>Now playing</h3><p class="big">Slow Tide</p><p class="dim">Harbour Lights</p><div class="btns" style="margin-top:10px">${btn(S.music ? 'Play' : 'Pause music', 'music')}</div>`}),
+  pc: () => ({k: 'pc', cls: 'side', html: '<h3>Your PC</h3><p class="big">All fine</p><p class="dim">Processor <span class="num">12%</span>, memory <span class="num">54%</span></p>'}),
+  morning: () => ({k: 'morning', cls: 'side', html: '<h3>Tomorrow</h3><p class="big">Study with Sam</p><p class="dim">At <span class="num">10:00</span></p>'})};
+function homeCards() {
+  const out = [], side = (...n) => out.push({k: 'br', br: 1}, ...n.map(x => SIDE[x]())), wait = S.tasks.find(t => t.status === 'waiting' && !t.fixed);
+  if (wait) out.push({k: 'need', cls: 'wide need-card', html: `<h3>Send this mail to Sam?</h3><dl><dt>To</dt><dd>sam@example.com</dd><dt>Subject</dt><dd>Friday?</dd><dt>Text</dt><dd>Hi Sam, I'm free on Friday from 14:00 to 15:00. Does that work for you?</dd></dl><div class="btns">${btn('SEND', 'approve', wait.id, 'go')}${btn("DON'T SEND", 'stop', wait.id)}</div>`});
+  if (S.alert) out.push({k: 'alert', cls: 'wide alert', html: `<h3>Your disk is almost full</h3><p style="margin-bottom:14px">4 GB left. Old files in Downloads take 11 GB. Toby can show you the list first, and deletes nothing without your OK.</p><div class="btns">${btn('SHOW THE LIST', 'fixdisk', '', 'go')}${btn('Not now', 'noalert')}</div>`});
+  if (S.tasks.length) { out.push(...S.tasks.map(taskCard)); side('next', 'music'); }
+  else {
+    out.push({k: 'core', cls: 'hero', html: `<div><svg class="core" viewBox="0 0 100 100" aria-hidden="true"><circle r="48" cx="50" cy="50"/><circle class="ticks" r="45" cx="50" cy="50"/><g class="spin">${arcs(36, 6, [0, 4])}</g><circle r="28" cx="50" cy="50"/><text x="50" y="53">${S.night ? 'Quiet' : 'Ready'}</text></svg><p>${S.night ? 'Good night. Reminders still work.' : 'Good evening. What can I do?'}</p></div>`});
+    S.night ? out.push(SIDE.morning()) : (out.push(SIDE.next()), side('pc', 'music'));
+  }
+  return out;
+}
+pages.Home = () => '<h2 class="vh">Home</h2><div class="cards home" id="home"></div>';
+views.splice(1, 0, function home() { // keep each card's element, so it can glide to its new place
+  const box = $('home'); if (!box) return;
+  const old = new Map([...box.children].map(e => [e.dataset.k, [e, e.getBoundingClientRect()]])), shape = box._shape;
+  const cards = homeCards(), els = cards.map(c => {
+    const el = old.get(c.k)?.[0] || document.createElement(c.br ? 'div' : 'section');
+    el.dataset.k = c.k; el.className = c.br ? 'br' : 'card ' + c.cls; if (!c.br) put(el, c.html);
+    return el;
+  });
+  box._shape = cards.map(c => c.k).join();
+  if (shape === box._shape) return;
+  for (const e of [...box.children]) if (!els.includes(e)) e.remove();
+  els.forEach((e, i) => { if (box.children[i] !== e) box.insertBefore(e, box.children[i] || null); });
+  if (calm || !shape) return;
+  for (const e of els) {
+    const was = old.get(e.dataset.k)?.[1], now = e.getBoundingClientRect();
+    e.animate(was ? [{transform: `translate(${was.x - now.x}px,${was.y - now.y}px)`}, {transform: 'none'}] : [{opacity: 0}, {opacity: 1}], {duration: 260, easing: 'ease-out'});
+  }
+});
+const byId = id => S.tasks.find(t => t.id === id), to = st => id => { byId(id).status = st; render(); };
+Object.assign(acts, {pause: to('paused'), stop: to('stopped'), resume: to('running'),
+  again(id) { byId(id).at = 0; to('running')(id); },
+  clear(id) { S.tasks = S.tasks.filter(t => t.id !== id); render(); },
+  approve(id) { byId(id).okd = true; to('running')(id); },
+  music() { S.music = !S.music; render(); },
+  noalert() { S.alert = false; render(); },
+  fixdisk() { S.alert = false; S.tasks.unshift(task('List old files in Downloads', ['Look in Downloads', 'Sort by age and size', 'Show you the list'])); render(); },
+  ask(text) { S.tasks.push(task(text, ['Understand the request', 'Do it', 'Check the result'])); S.page = 'Home'; render(); },
+});
+setInterval(() => { // running tasks move on by themselves
+  let moved = false;
+  S.tasks.forEach((t, i) => {
+    if (t.status !== 'running' || t.fixed || (t.wait = (t.wait || 0) + 1) < 3 + i % 3) return;
+    t.wait = 0; moved = true;
+    if (t.steps[t.at] === 'Write a mail to Sam' && !t.okd) { t.at++; t.status = 'waiting'; return; }
+    if (++t.at >= t.steps.length) { t.at = t.steps.length - 1; t.status = 'done'; }
+  });
+  if (moved) render();
+}, 900);
+acts.moment = m => { S.moment = m; S.night = S.alert = false; S.drive = null; S.tasks = []; S.page = 'Home'; S.hit = ''; if (S.back) { S.size = S.back; S.back = ''; } moments[m][2](); render(); };
+Object.assign(moments, {
+  quiet: ['Quiet', 'Nothing is running, so the core is large. Start a moment and it gives its place to the tasks.', () => {}],
+  busy: ['3 tasks at once', 'One live card per task. The steps tick by themselves; try PAUSE and STOP, then change the window size.', () => { S.tasks = [SAMPLE.mail(1), SAMPLE.photos(0), SAMPLE.free(0)]; }],
+  need: ['Needs you', 'The question moves to the top with the exact words. Nothing is sent before you press SEND.', () => { S.tasks = [Object.assign(SAMPLE.free(4), {status: 'waiting'}), SAMPLE.mail(1)]; }],
+  done: ['All done', 'Finished tasks stay a moment, with every step ticked.', () => { S.tasks = [SAMPLE.mail(4), SAMPLE.photos(3)].map(t => ({...t, status: 'done'})); }],
+  problem: ['A problem', 'The ✖ shows which step failed and why, with one clear next step.', () => { S.alert = true; S.tasks = [Object.assign(SAMPLE.photos(1), {status: 'failed', why: '2 photos are open in another app'}), SAMPLE.mail(1)]; }],
+  night: ['Night', 'Toby is quiet and says until when.', () => { S.night = true; }],
+});
 
 // ---- start; #busy or #typing/small in the address opens that moment and window size ----
 const [m0, s0] = location.hash.slice(1).split('/');
