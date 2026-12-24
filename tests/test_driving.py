@@ -192,8 +192,8 @@ def test_does_not_send_what_it_cannot_see(toby, desk, monkeypatch):  # noqa: F81
 
 def test_stops_when_the_app_changed_the_words(toby, desk, monkeypatch):  # noqa: F811
     Screen(desk, monkeypatch, app=lambda t: t.replace("duck", "luck"))
-    out = toby.run_tool("type_into", {"window": "mom", "text": "good duck", "press_enter": True})
-    assert "doesn't look right" in out and desk.got[CHAT] == "good duck"
+    out = toby.run_tool("type_into", {"window": "notepad", "text": "good duck", "press_enter": True})
+    assert "doesn't look right" in out and desk.got[NOTES] == "good duck"  # in a messenger it asks: test_watch_typing.py
 
 
 def test_checks_that_a_message_left_the_box(toby, desk, monkeypatch):  # noqa: F811

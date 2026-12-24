@@ -100,12 +100,13 @@ class Phone:
 @pytest.fixture
 def phone(desk, monkeypatch):  # noqa: F811
     p = Phone()
+    p.typed = lambda: desk.box(CHAT).removeprefix("mom")  # without the search
     desk.titles[CHAT] = "WhatsApp"
     monkeypatch.setattr(apps, "search_box", lambda hwnd, called: uia.Box("Search", "", None) if p.box else None)
     monkeypatch.setattr(apps, "rows", p.rows)
     monkeypatch.setattr(apps, "presses", p.presses)
     monkeypatch.setattr(uia, "focus", lambda box: True)
-    monkeypatch.setattr(uia, "message_boxes", lambda hwnd: [uia.Box(f"Type a message to {p.open}", "", None)])
+    monkeypatch.setattr(uia, "message_boxes", lambda hwnd: [uia.Box(f"Type a message to {p.open}", p.typed(), None)])
     return p
 
 
@@ -293,7 +294,7 @@ def test_the_other_messengers_work_the_same_way(toby, phone, desk, events, monke
     desk.titles[CHAT], desk.exes[CHAT] = before, exe
     monkeypatch.setattr(winapi, "title", lambda hwnd: after if hwnd == CHAT and phone.open == "Mom"
                         else desk.titles.get(hwnd, ""))
-    monkeypatch.setattr(uia, "message_boxes", lambda hwnd: [uia.Box(box if phone.open == "Mom" else "Message", "", None)])
+    monkeypatch.setattr(uia, "message_boxes", lambda hwnd: [uia.Box(box if phone.open == "Mom" else "Message", phone.typed(), None)])
     monkeypatch.setattr(uia, "heading", lambda hwnd, box: phone.open)
     assert toby.run_tool("message_contact", {**LATE, "app": app}) == f"Sent to Mom in {app}."
     assert asked(events) == [f"Toby wants to: sending “I'll be late” to “Mom” in {app}. I can't undo this. Allow?"]

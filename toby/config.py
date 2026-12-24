@@ -84,6 +84,7 @@ DEFAULTS = {
     "screen_shield": True,  # cover private things on the HUD, and stay silent, while you share your screen
     "clipboard_history": False,  # remember copied text for a week, encrypted (clips.py)
     "show_first": True,  # outline the button or box Toby is about to use, with a moment to say stop
+    "watch_typing": True,  # type messages letter by letter, so you can follow and stop it
     "show_me": False,  # a "Show me" button: note the buttons you click, to repeat a job later (showme.py)
     "dictation": False,  # hold Ctrl+Alt+D in any app, talk, and the words are typed there
     "voice_input": True,  # hold the hotkey to talk (Groq Whisper)
