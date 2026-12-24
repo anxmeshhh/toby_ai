@@ -26,7 +26,6 @@ import random
 import re
 import socket
 import subprocess
-import sys
 import threading
 import time
 import tkinter as tk
@@ -34,29 +33,43 @@ import webbrowser
 from collections import deque
 from ctypes import wintypes
 from dataclasses import dataclass, field
-from pathlib import Path
 from tkinter import font as tkfont
 
 import psutil
 
-from . import __version__, away, buddy, config, details, driving, focus, shield, showme, steps, tasks, tools, web
+from . import __version__, away, buddy, config, details, driving, focus, shield, showme, steps, tasks, theme, tools, web
+from .theme import (
+    AMBER,
+    BADGE_LINE,
+    BG,
+    BODY,
+    DIM,
+    GRID,
+    HEAD,
+    LIGHT,
+    LINE,
+    MINI_W,
+    MINT,
+    MONO,
+    PALETTES,
+    PANEL,
+    RED,
+    STATUS_COLOR,
+    SURFACE,
+    TEXT,
+    VIOLET,
+    blend,
+    load_fonts,
+    spaced,
+    use_palette,
+)
 
-BG, GRID, PANEL, LINE = "#05080c", "#0c1820", "#0a1219", "#1d3a48"
-SURFACE = "#0f1e28"  # the running task, the input, highlighted rows
-TEXT, DIM, BADGE_LINE = "#cdebf2", "#6a8a95", "#2a6f82"
-AMBER, RED, VIOLET, MINT = "#f5a742", "#ff5a5a", "#a99bff", "#5fe0a0"
-# Personal colors: (accent, title). "custom" uses the color the user picked.
-PALETTES = {"cyan": ("#3fd8f0", "#a8f2ff"), "blue": ("#4f8dff", "#b5ceff"), "amber": ("#f5a742", "#ffd9a8"),
-            "mono": ("#d8e2e6", "#ffffff")}
-ACCENT, TITLE = PALETTES["cyan"]
-STATUS_COLOR = {"running": ACCENT, "queued": DIM, "waiting": AMBER, "paused": AMBER, "done": MINT, "failed": RED, "cancelled": DIM}
 ROSTER_WORD = {"running": "WORKING", "queued": "QUEUED", "waiting": "NEEDS YOU", "paused": "PAUSED", "done": "DONE", "failed": "FAILED",
                "cancelled": "CANCELLED"}
 TAG_COLOR = {"YOU": DIM, "FAILED": RED, "ALERT": AMBER, "MEMORY": VIOLET, "DONE": MINT}
 FPS_MS = 33
 EVENT_SECONDS = 45  # how long a result counts as fresh
 TASK_SECONDS = 25  # mini mode: a finished task stays listed this long
-MINI_W = 400
 OPENERS = ("open_app", "open_web", "open_path", "vscode_open", "compose", "type_into", "rewrite_selection", "reply_here",
            "message_contact", "tell_claude", "coding_agents")  # results that put something on screen
 
@@ -69,36 +82,6 @@ PAGE_TITLES = [("overview", "OVERVIEW"), ("skills", "SKILLS"), ("approvals", "AP
 PAGE_KEYS = [p for p, _ in PAGE_TITLES]
 MOOD_WORD = {"idle": "READY", "happy": "DONE", "thinking": "THINKING", "working": "WORKING", "talking": "SPEAKING",
              "listening": "LISTENING", "error": "PROBLEM", "sleeping": "SLEEPING"}
-
-
-FONTS = Path(__file__).parent / "assets" / "fonts"
-_fonts_loaded = False
-
-
-def load_fonts() -> None:
-    """Chakra Petch, Saira and JetBrains Mono ship with Toby (OFL). Load them for this process only:
-    nothing is installed on the PC."""
-    global _fonts_loaded
-    if _fonts_loaded or sys.platform != "win32":
-        return
-    _fonts_loaded = True
-    for ttf in FONTS.glob("*.ttf"):
-        ctypes.windll.gdi32.AddFontResourceExW(str(ttf), 0x10, 0)  # 0x10 = FR_PRIVATE
-
-
-def use_palette(name: str, custom: str = "") -> None:
-    """Switch the accent colors everywhere (module-wide: drawing reads them each frame)."""
-    global ACCENT, TITLE
-    if name == "custom" and re.fullmatch(r"#[0-9a-fA-F]{6}", custom or ""):
-        ACCENT, TITLE = custom.lower(), blend(custom.lower(), "#ffffff", 0.55)
-    else:
-        ACCENT, TITLE = PALETTES.get(name, PALETTES["cyan"])
-    STATUS_COLOR["running"] = ACCENT
-
-
-def spaced(text: str) -> str:
-    """Letter-spaced capitals for titles (Tk has no letter-spacing, so hair spaces)."""
-    return "\u200a".join(text)
 
 
 # ------------------------------------------------------------------ readings ---------
@@ -141,14 +124,6 @@ def countdown(seconds: float) -> str:
 
 def ease(k: float) -> float:
     return 1 - (1 - min(1.0, max(0.0, k))) ** 3
-
-
-def blend(a: str, b: str, k: float) -> str:
-    """Color between a and b (k=0 → a, 1 → b). tk has no transparency, so fades blend."""
-    k = min(1.0, max(0.0, k))
-    pa = [int(a[i:i + 2], 16) for i in (1, 3, 5)]
-    pb = [int(b[i:i + 2], 16) for i in (1, 3, 5)]
-    return "#%02x%02x%02x" % tuple(round(x + (y - x) * k) for x, y in zip(pa, pb))
 
 
 def alerts(d: dict, online: bool, hog: tuple[str, float] | None) -> list[tuple[str, str, str]]:
@@ -331,14 +306,10 @@ class Hud:
         self.win.protocol("WM_DELETE_WINDOW", self.close)
         load_fonts()
         families = set(tkfont.families(self.win))
-        self.font = next((f for f in ("Chakra Petch SemiBold", "Chakra Petch", "Bahnschrift SemiBold SemiConden",
-                                      "Bahnschrift", "Segoe UI Semibold") if f in families), "TkDefaultFont")
-        self.light = next((f for f in ("Saira SemiCondensed Light", "Bahnschrift Light SemiCondensed",
-                                       "Bahnschrift Light", "Segoe UI Light") if f in families), self.font)
-        self.body = next((f for f in ("Saira SemiCondensed", "Bahnschrift SemiCondensed", "Bahnschrift",
-                                      "Segoe UI") if f in families), "TkDefaultFont")
-        self.mono = next((f for f in ("JetBrains Mono", "Cascadia Mono", "Consolas") if f in families),
-                         "TkFixedFont")
+        self.font = next((f for f in HEAD if f in families), "TkDefaultFont")
+        self.light = next((f for f in LIGHT if f in families), self.font)
+        self.body = next((f for f in BODY if f in families), "TkDefaultFont")
+        self.mono = next((f for f in MONO if f in families), "TkFixedFont")
         self.c = tk.Canvas(self.win, bg=BG, highlightthickness=0)
         self.c.pack(fill="both", expand=True)
         self.c.bind("<Double-Button-1>", lambda e: self.mini and self.toggle_mini())
@@ -383,7 +354,7 @@ class Hud:
         self.connecting, self.connect_note = "", ""  # the service being signed in to; what came of it
         self.entry = None
         if ov is not None:
-            self.entry = tk.Entry(self.c, bg=SURFACE, fg=TEXT, insertbackground=ACCENT, relief="flat",
+            self.entry = tk.Entry(self.c, bg=SURFACE, fg=TEXT, insertbackground=theme.ACCENT, relief="flat",
                                   font=(self.body, 12), highlightthickness=0, bd=0)
             self.entry.bind("<Return>", self._on_enter)
             # the corner box is borderless, and Windows won't give it the keyboard on a click by itself
@@ -484,7 +455,7 @@ class Hud:
             self.cfg["hud_accent"] = custom
         config.save(self.cfg)
         if self.entry:
-            self.entry.configure(insertbackground=ACCENT)
+            self.entry.configure(insertbackground=theme.ACCENT)
         self.size = (0, 0)  # redraw the fixed parts in the new colors
 
     def set_page(self, page: str) -> None:
@@ -498,7 +469,7 @@ class Hud:
     def pick_color(self) -> None:
         from tkinter import colorchooser
 
-        _, chosen = colorchooser.askcolor(color=ACCENT, parent=self.win, title="Pick Toby's color")
+        _, chosen = colorchooser.askcolor(color=theme.ACCENT, parent=self.win, title="Pick Toby's color")
         if chosen:
             self.set_palette("custom", chosen)
 
@@ -805,19 +776,19 @@ class Hud:
         k, b, S = 18, 14, "static"
         self.c.create_polygon(x1, y1, x2 - k, y1, x2, y1 + k, x2, y2, x1 + k, y2, x1, y2 - k, fill=PANEL,
                               outline=LINE, tags=S)
-        self.c.create_line(x1, y1 + b, x1, y1, x1 + b, y1, fill=ACCENT, tags=S)
-        self.c.create_line(x2 - b, y2, x2, y2, x2, y2 - b, fill=ACCENT, tags=S)
+        self.c.create_line(x1, y1 + b, x1, y1, x1 + b, y1, fill=theme.ACCENT, tags=S)
+        self.c.create_line(x2 - b, y2, x2, y2, x2, y2 - b, fill=theme.ACCENT, tags=S)
         tag = (S, f"open_{link}") if link else S
-        item = self._text(x1 + 16, y1 + 21, spaced(title), 9, TITLE, "w", font=self.font, tag=tag)
+        item = self._text(x1 + 16, y1 + 21, spaced(title), 9, theme.TITLE, "w", font=self.font, tag=tag)
         if link:
-            self._text(self.c.bbox(item)[2] + 8, y1 + 21, "›", 11, ACCENT, "w", tag=tag)
+            self._text(self.c.bbox(item)[2] + 8, y1 + 21, "›", 11, theme.ACCENT, "w", tag=tag)
             self._clickable(f"open_{link}", lambda: self.set_page(link))
 
     def _badge(self, box, text: str, color: str) -> None:
         x2, y = box[2] - 24, box[1] + 21
         item = self._text(x2 - 8, y, spaced(text), 7, color, "e", font=self.font)
         left = self.c.bbox(item)[0]
-        self.c.create_rectangle(left - 8, y - 10, x2, y + 10, outline=BADGE_LINE if color == ACCENT else color,
+        self.c.create_rectangle(left - 8, y - 10, x2, y + 10, outline=BADGE_LINE if color == theme.ACCENT else color,
                                 tags="live")
 
     def _segments(self, x1, y, x2, frac, color, n=30, height=7) -> None:
@@ -837,8 +808,8 @@ class Hud:
         for i, v in enumerate(values):
             pts += [x1 + (x2 - x1) * i / (len(values) - 1), y2 - (y2 - y1) * min(1.0, v / top)]
         if fill_under:
-            self.c.create_polygon(x1, y2, *pts, x2, y2, fill=blend(PANEL, ACCENT, 0.12), width=0, tags="live")
-        self.c.create_line(*pts, fill=ACCENT, width=2, tags="live")
+            self.c.create_polygon(x1, y2, *pts, x2, y2, fill=blend(PANEL, theme.ACCENT, 0.12), width=0, tags="live")
+        self.c.create_line(*pts, fill=theme.ACCENT, width=2, tags="live")
 
     def _static(self, w: int, h: int) -> None:
         L, S = self._layout(w, h), "static"
@@ -851,9 +822,9 @@ class Hud:
         self.c.create_rectangle(fx1, fy1, fx2, fy2, outline=LINE, tags=S)
         for x, y, dx, dy in ((fx1, fy1, 1, 1), (fx2, fy1, -1, 1), (fx1, fy2, 1, -1), (fx2, fy2, -1, -1)):
             ox, oy = x - dx * 5, y - dy * 5  # brackets just outside the frame's corners
-            self.c.create_line(ox, oy + dy * 22, ox, oy, ox + dx * 22, oy, fill=ACCENT, width=2, tags=S)
+            self.c.create_line(ox, oy + dy * 22, ox, oy, ox + dx * 22, oy, fill=theme.ACCENT, width=2, tags=S)
         self.c.create_line(fx1, L["head"], fx2, L["head"], fill=LINE, tags=S)
-        self._text(fx1 + 28, mid - 9, spaced("TOBY"), 15, TITLE, "w", font=self.font, tag=S)
+        self._text(fx1 + 28, mid - 9, spaced("TOBY"), 15, theme.TITLE, "w", font=self.font, tag=S)
         names = list(PALETTES) + ["custom"]
         widths = [self.measure(spaced(n.upper()), 8, self.font) + 36 for n in names]
         x = fx2 - int(w * 0.11) - sum(widths) - 6 * len(names)
@@ -863,8 +834,8 @@ class Hud:
         for name, cw in zip(names, widths):
             tag, on = f"palette_{name}", name == current
             swatch = PALETTES[name][0] if name in PALETTES else (self.cfg.get("hud_accent") or "#ffffff")
-            self.c.create_rectangle(x, mid - 13, x + cw, mid + 13, fill=blend(BG, ACCENT, 0.22) if on else BG,
-                                    outline=ACCENT if on else LINE, tags=(S, tag))
+            self.c.create_rectangle(x, mid - 13, x + cw, mid + 13, fill=blend(BG, theme.ACCENT, 0.22) if on else BG,
+                                    outline=theme.ACCENT if on else LINE, tags=(S, tag))
             self.c.create_rectangle(x + 10, mid - 3, x + 16, mid + 3, fill=swatch, width=0, tags=(S, tag))
             self._text(x + 24, mid, spaced(name.upper()), 8, TEXT if on else DIM, "w", font=self.font, tag=(S, tag))
             self._clickable(tag, self.pick_color if name == "custom" else lambda n=name: self.set_palette(n))
@@ -873,7 +844,7 @@ class Hud:
         for x in (fx1 + 18, fx2 - 18):  # footer rules, as in the corners of a scope
             self.c.create_line(x, fy - 10, x, fy + 6, fill=LINE, tags=S)
         self._text(fx1 + 30, fy, spaced(dict(PAGE_TITLES)[self.page]), 7, DIM, "w", font=self.mono, tag=S)
-        self._text(fx2 - 30, fy, spaced("SHRINK  CTRL+M"), 7, ACCENT, "e", font=self.mono, tag=(S, "shrink"))
+        self._text(fx2 - 30, fy, spaced("SHRINK  CTRL+M"), 7, theme.ACCENT, "e", font=self.mono, tag=(S, "shrink"))
         self._text(self.c.bbox("shrink")[0] - 22, fy, spaced(f"CTRL+1…{len(PAGE_KEYS)} PAGES     ESC HIDES     TOBY {__version__}"),
                    7, DIM, "e", font=self.mono, tag=S)
         self._clickable("shrink", self.toggle_mini)
@@ -892,7 +863,7 @@ class Hud:
         if self.entry:
             ey = b[3] - 58
             self.c.create_rectangle(b[0] + 16, ey, b[2] - 22, ey + 38, fill=SURFACE, outline=LINE, tags=S)
-            self._text(b[0] + 30, ey + 19, "›", 15, ACCENT, "w", tag=S)
+            self._text(b[0] + 30, ey + 19, "›", 15, theme.ACCENT, "w", tag=S)
             self.c.create_window(b[0] + 50, ey + 19, window=self.entry, anchor="w", width=b[2] - b[0] - 90, tags=S)
 
     def _tabs(self, x1: float, x2: float, y1: float, y2: float) -> None:
@@ -908,11 +879,11 @@ class Hud:
         self.tab_x: dict[str, float] = {}
         for (page, title), word in zip(PAGE_TITLES, words):
             width, on, tag = word + pad, page == self.page, f"tab_{page}"
-            self.c.create_rectangle(x, y1 + 1, x + width - 4, y2 - 1, fill=blend(BG, ACCENT, 0.1) if on else BG,
+            self.c.create_rectangle(x, y1 + 1, x + width - 4, y2 - 1, fill=blend(BG, theme.ACCENT, 0.1) if on else BG,
                                     width=0, tags=(S, tag))
             if on:
-                self.c.create_line(x + 10, y2 - 2, x + width - 14, y2 - 2, fill=ACCENT, width=2, tags=S)
-            cy, color = (y1 + y2) / 2, TITLE if on else DIM
+                self.c.create_line(x + 10, y2 - 2, x + width - 14, y2 - 2, fill=theme.ACCENT, width=2, tags=S)
+            cy, color = (y1 + y2) / 2, theme.TITLE if on else DIM
             label = write(title)
             lx = x + (width - 4 - word - icon) / 2
             if icon:
@@ -975,20 +946,20 @@ class Hud:
                 ex, ey = cx + R * 1.22 * math.cos(a), cy + R * 1.22 * math.sin(a)
                 self.c.create_line(px, py, bend, py, ex, ey, fill=LINE, tags=S)
                 for x, y in ((px, py), (bend, py)):
-                    self.c.create_rectangle(x - 3, y - 3, x + 3, y + 3, fill=ACCENT, width=0, tags=S)
+                    self.c.create_rectangle(x - 3, y - 3, x + 3, y + 3, fill=theme.ACCENT, width=0, tags=S)
                 self._text((px + bend) / 2, py - 8, spaced(label), 7, DIM, "s", font=self.font, tag=S)
 
     def _static_mini(self, w: int, h: int) -> None:
         S = "static"
         self.c.create_rectangle(1, 1, w - 2, h - 2, fill=PANEL, outline=LINE, tags=S)
-        self.c.create_line(1, 15, 1, 1, 15, 1, fill=ACCENT, tags=S)
-        self.c.create_line(w - 16, h - 2, w - 2, h - 2, w - 2, h - 16, fill=ACCENT, tags=S)
+        self.c.create_line(1, 15, 1, 1, 15, 1, fill=theme.ACCENT, tags=S)
+        self.c.create_line(w - 16, h - 2, w - 2, h - 2, w - 2, h - 16, fill=theme.ACCENT, tags=S)
         self._text(w - 12, 12, "⤢", 11, DIM, "ne", tag=(S, "expand"))
         self._clickable("expand", self.toggle_mini)
         if self.entry:
             y = h - 46
             self.c.create_rectangle(10, y, w - 10, y + 34, fill=BG, outline=LINE, tags=S)
-            self._text(22, y + 17, "›", 13, ACCENT, "w", tag=S)
+            self._text(22, y + 17, "›", 13, theme.ACCENT, "w", tag=S)
             self.c.create_window(38, y + 17, window=self.entry, anchor="w", width=w - 58, tags=S)
 
     def _live_mini(self, w: int, h: int, t: float, dt_s: float) -> None:
@@ -997,12 +968,12 @@ class Hud:
         lead = int(self.phase * 2) % 8
         for i in range(8):  # a tiny core ring
             self.c.create_arc(14, 12, 54, 52, start=90 - i * 45 - 5, extent=-35, style="arc", width=5,
-                              outline=ACCENT if i in (lead, (lead + 4) % 8) else blend(BG, ACCENT, 0.3), tags="live")
+                              outline=theme.ACCENT if i in (lead, (lead + 4) % 8) else blend(BG, theme.ACCENT, 0.3), tags="live")
         ov = self.ov
         covered = shield.on(self.cfg)
         status = "Private things are hidden." if covered else ov.subtitle.cget("text") if ov else \
             "Watching over your PC."
-        self._text(68, 12, spaced("TOBY"), 11, TITLE, font=self.font)
+        self._text(68, 12, spaced("TOBY"), 11, theme.TITLE, font=self.font)
         if self.cfg.get("rewind"):
             self._text(w - 36, 15, spaced("●  REWIND ON"), 6, AMBER, "ne", font=self.mono)
         self._text(68, 34, self.fit(status, 9, w - 100), 9, ov.subtitle.cget("fg") if ov else DIM)
@@ -1020,7 +991,7 @@ class Hud:
             self._text(16, y + 4, self.fit(text, 9, w - 32), 9, DIM)
             y += 42
         for task in rows:
-            color = STATUS_COLOR.get(task.status, ACCENT)
+            color = STATUS_COLOR.get(task.status, theme.ACCENT)
             pulse = 0.5 + 0.5 * math.sin(t * 5) if task.status == "running" else 1
             self.c.create_rectangle(16, y + 6, 22, y + 12, fill=blend(BG, color, pulse), width=0, tags="live")
             self._text(32, y, self.fit(task.text, 10, w - 110), 10, TEXT)
@@ -1098,7 +1069,7 @@ class Hud:
         for label, _ in reversed(buttons):
             tag, x1 = f"strip_{label}", x2 - self.measure(spaced(label), 7, self.font) - 24
             self.c.create_polygon(x1, y - 10, x2 - 6, y - 10, x2, y - 4, x2, y + 10, x1 + 6, y + 10, x1, y + 4,
-                                  fill=PANEL, outline=ACCENT, tags=("live", tag))
+                                  fill=PANEL, outline=theme.ACCENT, tags=("live", tag))
             self._text((x1 + x2) / 2, y, spaced(label), 7, TEXT, "center", font=self.font, tag=("live", tag))
             self._bind_once(tag, lambda label=label: self._strip_click(label))
             x2 = x1 - 8
@@ -1126,12 +1097,12 @@ class Hud:
         fx1, fy1, fx2, _ = L["frame"]
         now = dt.datetime.now()
         mid = (fy1 + L["head"]) / 2
-        self._text(fx2 - 28, mid - 9, now.strftime("%H:%M:%S"), 16, TITLE, "e", font=self.mono)
+        self._text(fx2 - 28, mid - 9, now.strftime("%H:%M:%S"), 16, theme.TITLE, "e", font=self.mono)
         date = spaced(now.strftime("%a %d %b %Y").upper())
         self._text(fx2 - 28, mid + 13, date, 7, DIM, "e", font=self.font)
         if self.ov and self.ov.wake:  # the mic is open: always say so
             self._text(fx2 - 44 - self.measure(date, 7, self.font), mid + 13, f"● LISTENING FOR “{self.ov.wake.phrase.upper()}”",
-                       7, ACCENT, "e", font=self.font)
+                       7, theme.ACCENT, "e", font=self.font)
         all_tasks = list(self.ov.runner.tasks) if self.ov else []
         running = [x for x in all_tasks if x.status == "running"]
         waiting = [x for x in all_tasks if x.status == "waiting"]
@@ -1145,8 +1116,8 @@ class Hud:
         self._draw_strip(L, w)
         if self.cfg.get("rewind"):  # always in sight while it's recording
             y, x = L["frame"][3] - 14, w * 0.4
-            for label, color, action in (("●  REWIND ON", AMBER, None), ("PAUSE", ACCENT, "_set_rewind"),
-                                         ("WIPE", ACCENT, "_wipe_rewind")):
+            for label, color, action in (("●  REWIND ON", AMBER, None), ("PAUSE", theme.ACCENT, "_set_rewind"),
+                                         ("WIPE", theme.ACCENT, "_wipe_rewind")):
                 tag = f"rewind_{label[-5:].strip()}"
                 item = self._text(x, y, spaced(label), 7, color, "w", font=self.mono, tag=("live", tag))
                 x = self.c.bbox(item)[2] + 18
@@ -1165,7 +1136,7 @@ class Hud:
         name = config.user_name(self.cfg) or "there"
         part = "morning" if now.hour < 12 else "afternoon" if now.hour < 17 else "evening"
         gy = L["y0"] + int(h * 0.015)
-        self._centered(gy, [(f"Good {part}, ", TEXT), (f"{name}.", ACCENT)], 26, self.light)
+        self._centered(gy, [(f"Good {part}, ", TEXT), (f"{name}.", theme.ACCENT)], 26, self.light)
         summary = (f"{len(running)} running, {len(queued)} queued, {len(done)} done today. " if all_tasks
                    else "All quiet. Ask me anything, or give me a few things at once. ")
         parts = [(summary, TEXT)] + ([(f"{len(waiting)} need{'s' * (len(waiting) == 1)} your OK.", AMBER)]
@@ -1202,46 +1173,46 @@ class Hud:
         for i in range(12):
             bright = i in (lead, (lead + 6) % 12)
             self.c.create_arc(*box(R * 0.9), start=90 - i * 30 - 3, extent=-24, style="arc", width=int(R * 0.13),
-                              outline=blend(ACCENT, "#ffffff", 0.5) if bright else blend(BG, ACCENT, 0.3),
+                              outline=blend(theme.ACCENT, "#ffffff", 0.5) if bright else blend(BG, theme.ACCENT, 0.3),
                               tags="live")
         for i in range(2):
             self.c.create_arc(*box(R * 0.73), start=-ph * 40 + i * 180, extent=110, style="arc", width=3,
-                              outline=ACCENT, tags="live")
+                              outline=theme.ACCENT, tags="live")
         for i in range(36):
             self.c.create_arc(*box(R * 0.63), start=ph * 18 + i * 10, extent=5, style="arc", width=4,
-                              outline=blend(BG, ACCENT, 0.85), tags="live")
+                              outline=blend(BG, theme.ACCENT, 0.85), tags="live")
         glow = 0.5 + 0.5 * math.sin(t * (3 if busy else 1.2))
         for k, a in ((0.55, 0.1), (0.51, 0.2), (0.48, 0.32)):
-            self.c.create_oval(*box(R * k), fill=blend(BG, ACCENT, a * (0.6 + 0.4 * glow)), width=0, tags="live")
-        self.c.create_oval(*box(R * 0.45), fill="#060d12", outline=blend(BG, ACCENT, 0.9), width=2, tags="live")
+            self.c.create_oval(*box(R * k), fill=blend(BG, theme.ACCENT, a * (0.6 + 0.4 * glow)), width=0, tags="live")
+        self.c.create_oval(*box(R * 0.45), fill="#060d12", outline=blend(BG, theme.ACCENT, 0.9), width=2, tags="live")
         if self.level:  # your voice swells a ring inside
-            self.c.create_oval(*box(R * (0.2 + 0.2 * self.level)), outline=ACCENT, width=2 + 3 * self.level,
+            self.c.create_oval(*box(R * (0.2 + 0.2 * self.level)), outline=theme.ACCENT, width=2 + 3 * self.level,
                                tags="live")
         self.core_at = (cx, cy, R)
         mx, my = self.mouse
         hover = math.hypot(mx - cx, my - cy) < R * 0.5
         if hover:  # a sight on the core: it can be clicked
             for a, b in (((cx - R * 1.25, cy), (cx + R * 1.25, cy)), ((cx, cy - R * 1.25), (cx, cy + R * 1.25))):
-                self.c.create_line(*a, *b, fill=blend(BG, ACCENT, 0.35), tags="live")
+                self.c.create_line(*a, *b, fill=blend(BG, theme.ACCENT, 0.35), tags="live")
         self._orbit(cx, cy, R, t)
         since = time.time() - self.roll
         ok, total = self.roll_result
         if since < 3.5:  # roll call: a sonar sweep while the parts answer one by one
             p = min(1.0, since / 1.2)
             r = R * (0.45 + 0.85 * p)
-            self.c.create_oval(*box(r), outline=blend(BG, ACCENT, 1 - p), width=3, tags="live")
+            self.c.create_oval(*box(r), outline=blend(BG, theme.ACCENT, 1 - p), width=3, tags="live")
             top = "ROLL CALL" if since < 1.6 else f"{ok} OF {total} RESPONDING"
             value = f"{min(ok, int(since / 1.4 * ok))} / {total}" if since < 1.6 else f"{ok} / {total}"
         else:
             top = "CLICK FOR ROLL CALL" if hover else "TASK LOAD"
             value = f"{busy} / {tasks.MAX_PARALLEL}"
-        self._text(cx, cy - R * 0.2, spaced(top), 8 if len(top) < 12 else 6, ACCENT if hover or since < 3.5 else DIM,
+        self._text(cx, cy - R * 0.2, spaced(top), 8 if len(top) < 12 else 6, theme.ACCENT if hover or since < 3.5 else DIM,
                    "center", font=self.font)
-        self._text(cx, cy + R * 0.02, value.replace(" ", ""), max(14, int(R * 0.11)), TITLE, "center",
+        self._text(cx, cy + R * 0.02, value.replace(" ", ""), max(14, int(R * 0.11)), theme.TITLE, "center",
                    font=self.mono)
         word = MOOD_WORD.get(self.mood, "READY")
         sub = f"{word}  ·  {need} NEED{'S' * (need == 1)} YOU" if need else word
-        self._text(cx, cy + R * 0.25, spaced(sub), 7, AMBER if need else ACCENT, "center", font=self.font)
+        self._text(cx, cy + R * 0.25, spaced(sub), 7, AMBER if need else theme.ACCENT, "center", font=self.font)
 
     def _while_away(self, place) -> None:
         """What happened while you were away, under the greeting, until you close it or an hour later."""
@@ -1252,8 +1223,8 @@ class Hud:
         x1, x2 = left + (right - left) * 0.12, right - (right - left) * 0.12
         rows = r.lines[:6]
         bottom = y + 42 + 20 * (len(rows) + (len(r.lines) > 6))
-        self.c.create_rectangle(x1, y, x2, bottom, fill=SURFACE, outline=ACCENT, tags="live")
-        self._text(x1 + 14, y + 10, spaced(f"WHILE YOU WERE AWAY  ·  {ago(r.back - r.since).upper()}"), 8, ACCENT, font=self.font)
+        self.c.create_rectangle(x1, y, x2, bottom, fill=SURFACE, outline=theme.ACCENT, tags="live")
+        self._text(x1 + 14, y + 10, spaced(f"WHILE YOU WERE AWAY  ·  {ago(r.back - r.since).upper()}"), 8, theme.ACCENT, font=self.font)
         self._text(x2 - 12, y + 6, "×", 12, DIM, "ne", tag=("live", "away_x"))
         self._bind_once("away_x", lambda: setattr(away, "report", None))
         for n, (kind, what) in enumerate(rows):
@@ -1275,10 +1246,10 @@ class Hud:
                  f"resets {until_midnight()}"),
                 ("MEMORY", "FACTS", self.facts / memory.MAX_FACTS, f"{self.facts} saved")]
         high = max(r[2] for r in rows)
-        self._badge(box, "OK" if high < 0.8 else "HIGH", ACCENT if high < 0.8 else AMBER)
+        self._badge(box, "OK" if high < 0.8 else "HIGH", theme.ACCENT if high < 0.8 else AMBER)
         y, step = y1 + 56, (y2 - y1 - 66) / 3
         for name, period, frac, note in rows:
-            color = AMBER if frac >= 0.8 else ACCENT
+            color = AMBER if frac >= 0.8 else theme.ACCENT
             item = self._text(x1 + 16, y, spaced(name), 9, TEXT, font=self.font)
             self._text(self.c.bbox(item)[2] + 8, y + 2, spaced(period), 7, DIM, font=self.font)
             self._text(x2 - 100, y, f"{frac * 100:.0f}%", 9, color, "ne", font=self.mono)
@@ -1291,11 +1262,11 @@ class Hud:
         now = time.time()
         timers = sorted((c for c in self.cards.values() if c.kind == "timer" and not c.gone), key=lambda c: c.ends)
         media = self.cards.get("media")
-        self._badge(box, "RUNNING" if timers else "IDLE", ACCENT if timers else DIM)
+        self._badge(box, "RUNNING" if timers else "IDLE", theme.ACCENT if timers else DIM)
         y = y1 + 54
         self._text(x1 + 16, y + 2, spaced("NEXT UP"), 7, DIM, font=self.font)
         nxt = f"{timers[0].title} in {countdown(timers[0].ends - now)}" if timers else "No timers running"
-        self._text(x2 - 16, y - 2, self.fit(nxt, 11, x2 - x1 - 110, self.font), 11, ACCENT if timers else DIM, "ne",
+        self._text(x2 - 16, y - 2, self.fit(nxt, 11, x2 - x1 - 110, self.font), 11, theme.ACCENT if timers else DIM, "ne",
                    font=self.font)
         y += 30
         for c in timers[:4]:
@@ -1308,7 +1279,7 @@ class Hud:
             self._text(x2 - 18, y, countdown(c.ends - now), 9, AMBER, "ne", font=self.mono)
             y += 28
         if media and not media.gone:
-            self._text(x1 + 18, y2 - 48, "Now playing", 9, ACCENT)
+            self._text(x1 + 18, y2 - 48, "Now playing", 9, theme.ACCENT)
             self._text(x1 + 18, y2 - 28, self.fit("♪ " + media.lines[0], 9, x2 - x1 - 36), 9, TEXT)
         else:
             self._text(x1 + 18, y2 - 28, "> Say \u201cset a timer for 10 minutes\u201d.", 8, DIM)
@@ -1317,9 +1288,9 @@ class Hud:
         x1, y1, x2, y2 = box
         problems = [c for c in self.cards.values() if c.kind == "alert" and not c.gone]
         self._badge(box, f"{len(problems)} ALERT{'S' * (len(problems) != 1)}" if problems else "ALL CLEAR",
-                    AMBER if problems else ACCENT)
+                    AMBER if problems else theme.ACCENT)
         y = y1 + 52
-        big = self._text(x1 + 16, y, f"{self.shown['cpu']:.0f}", 26, TITLE, font=self.mono)
+        big = self._text(x1 + 16, y, f"{self.shown['cpu']:.0f}", 26, theme.TITLE, font=self.mono)
         bx = self.c.bbox(big)[2]
         self._text(bx + 8, y + 22, spaced("CPU %"), 7, DIM, font=self.font)
         self._spark(bx + 64, y + 6, x2 - 16, y + 36, self.cpu_hist, 100)
@@ -1329,7 +1300,7 @@ class Hud:
                 ("DISK USED", d.get("disk", 0) / 100, f"{d.get('disk', 0):.0f}%", True),
                 ("BATTERY", (d["bat"] or 100) / 100, bat, False)]
         for name, frac, value, warn_high in rows:
-            color = AMBER if warn_high and frac >= 0.9 else ACCENT
+            color = AMBER if warn_high and frac >= 0.9 else theme.ACCENT
             self._text(x1 + 16, y, spaced(name), 7, DIM, font=self.font)
             self._text(x2 - 16, y - 3, value, 9, color, "ne", font=self.mono)
             self._segments(x1 + 16, y + 20, x2 - 16, frac, color, height=6)
@@ -1352,9 +1323,9 @@ class Hud:
             self._badge(box, "OFFLINE", RED)
         else:
             ok = used < budget * 0.8
-            self._badge(box, "UNDER BUDGET" if ok else "NEAR LIMIT", ACCENT if ok else AMBER)
+            self._badge(box, "UNDER BUDGET" if ok else "NEAR LIMIT", theme.ACCENT if ok else AMBER)
         y = y1 + 52
-        big = self._text(x1 + 16, y, f"{used:,}", 26, TITLE, font=self.mono)
+        big = self._text(x1 + 16, y, f"{used:,}", 26, theme.TITLE, font=self.mono)
         self._text(self.c.bbox(big)[2] + 10, y + 16, f"of {budget // 1000}K", 10, DIM)
         self._text(x2 - 16, y + 16, spaced("TODAY"), 7, DIM, "ne", font=self.font)
         bottom = y2 - 58
@@ -1376,7 +1347,7 @@ class Hud:
         order = active + sorted((x for x in all_tasks if x.status in ("queued", "paused") and not x.holds_slot),
                                  key=tasks.place) + \
             [x for x in reversed(all_tasks) if not x.active]
-        self._badge(box, f"{sum(x.working for x in active)} / {tasks.MAX_PARALLEL} WORKING", ACCENT)
+        self._badge(box, f"{sum(x.working for x in active)} / {tasks.MAX_PARALLEL} WORKING", theme.ACCENT)
         if not all_tasks:
             note = self._text(x1 + 16, y1 + 56, "No tasks yet. Ask me a few things at once and they line up "
                               "here: working, queued, then done.", 9, DIM)
@@ -1386,7 +1357,7 @@ class Hud:
         for task in order:
             if y + 22 > y2 - 8:
                 break
-            color = STATUS_COLOR.get(task.status, ACCENT)
+            color = STATUS_COLOR.get(task.status, theme.ACCENT)
             if task.status in ("running", "waiting"):
                 self.c.create_rectangle(x1 + 6, y - 4, x2 - 6, y + 19, fill=SURFACE, width=0, tags="live")
             self._text(x1 + 14, y, f"#{task.id}", 9, DIM, font=self.mono)
@@ -1402,7 +1373,7 @@ class Hud:
 
     def _activity(self, box) -> None:
         x1, y1, x2, y2 = box
-        self._badge(box, "LIVE", ACCENT)
+        self._badge(box, "LIVE", theme.ACCENT)
         if not self.activity:
             self._text(x1 + 16, y1 + 56, "What I do shows up here, as it happens.", 9, DIM)
             return
@@ -1411,9 +1382,9 @@ class Hud:
             if y + 20 > y2 - 8:
                 break
             self._text(x1 + 14, y, time.strftime("%H:%M:%S", time.localtime(when)), 8, DIM, font=self.mono)
-            self._text(x1 + 86, y + 1, spaced(tag), 7, TAG_COLOR.get(tag, ACCENT), font=self.font)
+            self._text(x1 + 86, y + 1, spaced(tag), 7, TAG_COLOR.get(tag, theme.ACCENT), font=self.font)
             item_tag = f"act_{when}_{n}"
-            self._text(x1 + 150, y - 1, self.fit(text, 9, x2 - x1 - 164), 9, ACCENT if link else color,
+            self._text(x1 + 150, y - 1, self.fit(text, 9, x2 - x1 - 164), 9, theme.ACCENT if link else color,
                        tag=("live", item_tag) if link else "live")
             if link:
                 self._bind_once(item_tag, lambda p=link: self.open_link(p))
@@ -1425,13 +1396,13 @@ class Hud:
         for task in live:
             a = task.id * 2.4 + t * (0.22 if task.status == "running" else 0.06)
             x, y = cx + R * 1.04 * math.cos(a), cy - R * 1.04 * math.sin(a)
-            color = AMBER if task.status == "waiting" else ACCENT if task.status == "running" else DIM
+            color = AMBER if task.status == "waiting" else theme.ACCENT if task.status == "running" else DIM
             self.c.create_polygon(x, y - 6, x + 6, y, x, y + 6, x - 6, y, fill="", outline=color, tags="live")
             self.c.create_line(x - 9, y, x + 9, y, fill=color, tags="live")
             self.c.create_line(x, y - 9, x, y + 9, fill=color, tags="live")
             label = spaced(f"#{task.id} {ROSTER_WORD[task.status]}")
             side = 1 if math.cos(a) >= 0 else -1
-            item = self._text(x + side * 12, y - 10, label, 6, TITLE if task.status != "queued" else DIM,
+            item = self._text(x + side * 12, y - 10, label, 6, theme.TITLE if task.status != "queued" else DIM,
                               "w" if side > 0 else "e", font=self.mono)
             x1, y1, x2, y2 = self.c.bbox(item)
             back = self.c.create_rectangle(x1 - 4, y1 - 1, x2 + 4, y2 + 1, fill=BG, outline=blend(BG, color, 0.6),
@@ -1460,18 +1431,18 @@ class Hud:
                 ry = self.row_y.get(key, target + 20)
                 ry = self.row_y[key] = ry + (target - ry) * 0.25  # rows ease up into place
                 self.c.create_rectangle(x1 + 12, ry, x2 - 18, ry + 38, fill=SURFACE, width=0, tags="live")
-                self._text(x1 + 24, ry + 19, spaced((e.get("tool") or "toby").split("_")[0].upper()), 8, TITLE,
+                self._text(x1 + 24, ry + 19, spaced((e.get("tool") or "toby").split("_")[0].upper()), 8, theme.TITLE,
                            "w", font=self.font)
                 text = question_text(e)
                 self._text(x1 + 100, ry + 12, self.fit(text, 10, x2 - x1 - 360), 10, TEXT, "w")
                 level, color = risk(e.get("tool", ""))
                 self._text(x1 + 100, ry + 28, f"{level}   {(e.get('tool') or 'ask').replace('_', ' ').upper()}   "
                            f"waited {ago(now - e['asked'])}", 7, color, "w", font=self.mono)
-                for label, ok, fill, fg, right in (("APPROVE", True, ACCENT, BG, x2 - 28),
+                for label, ok, fill, fg, right in (("APPROVE", True, theme.ACCENT, BG, x2 - 28),
                                                    ("DENY", False, PANEL, TEXT, x2 - 128)):
                     tag = f"ask_{i}_{label}"
                     self.c.create_polygon(right - 90, ry + 7, right - 6, ry + 7, right, ry + 13, right, ry + 31,
-                                          right - 90, ry + 31, fill=fill, outline=ACCENT if ok else LINE,
+                                          right - 90, ry + 31, fill=fill, outline=theme.ACCENT if ok else LINE,
                                           tags=("live", tag))
                     self._text(right - 45, ry + 19, spaced("REVIEW" if ok and self.unread(e) else label), 8, fg, "center", font=self.font,
                                tag=("live", tag))
@@ -1483,7 +1454,7 @@ class Hud:
             more = len(waiting) - len(rows)
             self._text(x1 + 16, y2 - 76, f"{more} more in the queue" if more else "Toby asks, you decide. "
                        "Enter approves the first, Esc denies it.", 8, DIM, "w", font=self.mono)
-            self._text(x2 - 24, y2 - 76, spaced("OPEN QUEUE"), 8, ACCENT, "e", font=self.font,
+            self._text(x2 - 24, y2 - 76, spaced("OPEN QUEUE"), 8, theme.ACCENT, "e", font=self.font,
                        tag=("live", "open_queue"))
             self._bind_once("open_queue", lambda: self.set_page("approvals"))
         elif ov:
@@ -1520,13 +1491,13 @@ class Hud:
         x1, y1, x2, y2 = box
         ov = self.ov
         all_tasks = list(ov.runner.tasks)
-        lanes = [("EXECUTING", [x for x in all_tasks if x.holds_slot], ACCENT),
+        lanes = [("EXECUTING", [x for x in all_tasks if x.holds_slot], theme.ACCENT),
                  ("IN QUEUE", sorted((x for x in all_tasks if x.status in ("queued", "paused") and not x.holds_slot),
                                      key=tasks.place), DIM),
                  ("READY", [x for x in reversed(all_tasks) if not x.active], MINT)]
         busy = sum(x.working for x in lanes[0][1])
         self._badge(box, f"{busy} / {tasks.MAX_PARALLEL} SLOTS BUSY" if busy else MOOD_WORD.get(self.mood, "READY"),
-                    ACCENT)
+                    theme.ACCENT)
         bottom = y2 - 88  # room for the latest line and the input
         gap = 14
         width = (x2 - x1 - 32 - 2 * gap) / 3
@@ -1548,7 +1519,7 @@ class Hud:
                 mx, my = lx + 14, y + 12.5
                 if task.status == "running":
                     self.c.create_arc(mx - 5, my - 5, mx + 5, my + 5, start=-t_now * 360 % 360, extent=270,
-                                      style="arc", outline=ACCENT, width=2, tags="live")
+                                      style="arc", outline=theme.ACCENT, width=2, tags="live")
                     side = f"SLOT {i + 1}  {ago(t_now - task.created)}"
                 elif task.status == "waiting":
                     self.c.create_oval(mx - 4, my - 4, mx + 4, my + 4, fill=AMBER, width=0, tags="live")

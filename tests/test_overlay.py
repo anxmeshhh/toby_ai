@@ -10,7 +10,7 @@ import time
 
 import pytest
 
-from toby import core, ears, hud, overlay
+from toby import core, ears, hud, overlay, theme
 from toby.widgets import Chip
 
 
@@ -587,11 +587,11 @@ def test_personal_colors(hud_ov):
     h = hud_ov.hud
     h.set_palette("amber")
     h._frame()
-    assert hud.ACCENT == hud.PALETTES["amber"][0] and hud_ov.cfg["hud_palette"] == "amber"
+    assert theme.ACCENT == theme.PALETTES["amber"][0] and hud_ov.cfg["hud_palette"] == "amber"
     h.set_palette("custom", "#ff00aa")
     h._frame()
-    assert hud.ACCENT == "#ff00aa" and hud_ov.cfg["hud_accent"] == "#ff00aa"
-    hud.use_palette("cyan")
+    assert theme.ACCENT == "#ff00aa" and hud_ov.cfg["hud_accent"] == "#ff00aa"
+    theme.use_palette("cyan")
 
 
 def test_mini_mode(hud_ov, monkeypatch):

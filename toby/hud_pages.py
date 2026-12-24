@@ -20,7 +20,7 @@
 
 Each page has `static_<page>(h, box)` (panels, drawn once) and `live_<page>(h, t)`
 (everything that changes, drawn every frame). `h` is the Hud; colors are read from
-the hud module each time so personal colors apply everywhere.
+the theme module each time so personal colors apply everywhere.
 """
 
 from __future__ import annotations
@@ -47,6 +47,7 @@ from . import (
     shield,
     steps,
     tasks,
+    theme,
     tools,
     verify,
 )
@@ -92,10 +93,10 @@ def lines(h, x, y, text, size, color, width, font=None, tag="live"):
 
 def chip(h, x, y, text, color=None, fill=None, tag="live") -> int:
     """A small boxed label; returns its right edge."""
-    color = color or H.ACCENT
+    color = color or theme.ACCENT
     item = h._text(x + 7, y, H.spaced(text), 7, color, "w", font=h.font, tag=tag)
     right = h.c.bbox(item)[2] + 7
-    rect = h.c.create_rectangle(x, y - 10, right, y + 10, outline=H.BADGE_LINE if color == H.ACCENT else color,
+    rect = h.c.create_rectangle(x, y - 10, right, y + 10, outline=H.BADGE_LINE if color == theme.ACCENT else color,
                                 fill=fill or "", tags=tag)
     h.c.tag_lower(rect, item)
     return right
@@ -103,7 +104,7 @@ def chip(h, x, y, text, color=None, fill=None, tag="live") -> int:
 
 def button(h, x2, y, label, action, primary=True, width=104) -> None:
     tag = f"btn_{label}_{int(x2)}"
-    h.c.create_rectangle(x2 - width, y - 13, x2, y + 13, fill=H.ACCENT if primary else H.SURFACE, outline=H.ACCENT,
+    h.c.create_rectangle(x2 - width, y - 13, x2, y + 13, fill=theme.ACCENT if primary else H.SURFACE, outline=theme.ACCENT,
                          tags=("live", tag))
     h._text(x2 - width / 2, y, H.spaced(label), 8, H.BG if primary else H.TEXT, "center", font=h.font,
             tag=("live", tag))
@@ -153,7 +154,7 @@ def live_skills(h, t) -> None:
 
     x1, y1, x2, y2 = B["list"]
     asks = [n for n in names if asks_first(n, h.cfg)]
-    h._badge(B["list"], f"{len(names)} SKILLS", H.ACCENT)
+    h._badge(B["list"], f"{len(names)} SKILLS", theme.ACCENT)
     y = y1 + 50
     row = max(40, min(56, (y2 - y1 - 90) // max(1, len(names))))
     for name in names:
@@ -163,11 +164,11 @@ def live_skills(h, t) -> None:
         tag = f"skill_{name}"
         h.c.create_rectangle(x1 + 6, y, x2 - 6, y + row - 4, fill=H.SURFACE if on else H.PANEL, width=0,
                              tags=("live", tag))
-        h._text(x1 + 18, y + 8, H.spaced(name.replace("_", " ").upper()), 9, H.TITLE if on else H.TEXT, font=h.font,
+        h._text(x1 + 18, y + 8, H.spaced(name.replace("_", " ").upper()), 9, theme.TITLE if on else H.TEXT, font=h.font,
                 tag=("live", tag))
         status, color = (("OFF", H.RED) if tools.permission(name, h.cfg) == "off" else
                          ("ASKS FIRST", H.AMBER) if asks_first(name, h.cfg) else
-                         (f"USED {used[name]}×", H.ACCENT) if used.get(name) else ("READY", H.DIM))
+                         (f"USED {used[name]}×", theme.ACCENT) if used.get(name) else ("READY", H.DIM))
         h._text(x2 - 18, y + 9, H.spaced(status), 7, color, "ne", font=h.font, tag=("live", tag))
         if row >= 48:
             h._text(x1 + 18, y + 28, h.fit(describe(table[name]), 8, x2 - x1 - 36), 8, H.DIM, tag=("live", tag))
@@ -178,10 +179,10 @@ def live_skills(h, t) -> None:
 
     x1, y1, x2, y2 = B["detail"]
     spec = table[sel]
-    h._badge(B["detail"], sel.replace("_", " ").upper(), H.ACCENT)
-    big = h._text(x1 + 18, y1 + 44, h.scramble("skill", sel.replace("_", " ").upper()), 19, H.TITLE, font=h.font)
+    h._badge(B["detail"], sel.replace("_", " ").upper(), theme.ACCENT)
+    big = h._text(x1 + 18, y1 + 44, h.scramble("skill", sel.replace("_", " ").upper()), 19, theme.TITLE, font=h.font)
     status = "OFF" if tools.permission(sel, h.cfg) == "off" else "ASKS FIRST" if asks_first(sel, h.cfg) else "IN USE" if sel in used else "READY"
-    h._text(h.c.bbox(big)[2] + 12, y1 + 66, H.spaced(status), 7, H.ACCENT, font=h.font)
+    h._text(h.c.bbox(big)[2] + 12, y1 + 66, H.spaced(status), 7, theme.ACCENT, font=h.font)
     h.c.create_line(x1 + 18, y1 + 92, x2 - 18, y1 + 92, fill=H.LINE, tags="live")
     h._text(x1 + 18, y1 + 102, H.spaced("WHAT IT DOES"), 7, H.DIM, font=h.font)
     bottom = lines(h, x1 + 18, y1 + 120, describe(spec), 11, H.TEXT, x2 - x1 - 36)
@@ -210,31 +211,31 @@ def live_skills(h, t) -> None:
         h._text(x1 + 18, y + 16, h.fit(last[sel][1].replace("\n", "  "), 9, x2 - x1 - 36), 9, H.TEXT, font=h.mono)
 
     x1, y1, x2, y2 = B["transcript"]
-    h._badge(B["transcript"], "STREAMING", H.ACCENT)
+    h._badge(B["transcript"], "STREAMING", theme.ACCENT)
     rows = list(h.activity)[: max(1, int((y2 - y1 - 80) / 22))][::-1]
     y = y1 + 54
     for when, tag, text, _color, _link in rows:
         h._text(x1 + 18, y, time.strftime("%H:%M:%S", time.localtime(when)), 9, H.DIM, font=h.mono)
-        h._text(x1 + 104, y, ">", 9, H.ACCENT, font=h.mono)
+        h._text(x1 + 104, y, ">", 9, theme.ACCENT, font=h.mono)
         h._text(x1 + 124, y, h.fit(f"{tag.title()}: {text}", 9, x2 - x1 - 142), 9, H.TEXT, font=h.mono)
         y += 22
-    h._text(x1 + 104, y, ">  " + ("_" if int(t * 2) % 2 else " "), 9, H.ACCENT, font=h.mono)
+    h._text(x1 + 104, y, ">  " + ("_" if int(t * 2) % 2 else " "), 9, theme.ACCENT, font=h.mono)
 
     _setups(h, B["setups"])
     _recipes(h, B["recipes"])
     _wiring(h, B["chart"])
 
     x1, y1, x2, y2 = B["handoffs"]
-    h._badge(B["handoffs"], f"{len(results)} THIS SESSION", H.ACCENT)
+    h._badge(B["handoffs"], f"{len(results)} THIS SESSION", theme.ACCENT)
     if not results:
         h._text(x1 + 18, y1 + 56, "Each time I use a skill, it's handed off here.", 9, H.DIM)
     y = y1 + 52
     for (name, args, result), when in list(zip(results, times))[::-1]:
         if y + 38 > y2 - 6:
             break
-        first = h._text(x1 + 18, y, H.spaced("TOBY"), 8, H.TITLE, font=h.font)
+        first = h._text(x1 + 18, y, H.spaced("TOBY"), 8, theme.TITLE, font=h.font)
         to = h._text(h.c.bbox(first)[2] + 6, y + 1, "to", 8, H.DIM)
-        h._text(h.c.bbox(to)[2] + 6, y, H.spaced(name.replace("_", " ").upper()), 8, H.ACCENT, font=h.font)
+        h._text(h.c.bbox(to)[2] + 6, y, H.spaced(name.replace("_", " ").upper()), 8, theme.ACCENT, font=h.font)
         h._text(x2 - 18, y, H.ago(time.time() - when) + " ago", 8, H.DIM, "ne")
         made = H.card_for_result(name, args, str(result))
         summary = made[1] if made else str(result).split("\n")[0]
@@ -246,7 +247,7 @@ def live_skills(h, t) -> None:
 def _links(h, x2, y, links) -> float:
     """Small text buttons, right to left from x2: [(tag, label, action)]. Returns their left edge."""
     for tag, label, action in links:
-        item = h._text(x2, y, H.spaced(label), 7, H.ACCENT, "ne", font=h.font, tag=("live", tag))
+        item = h._text(x2, y, H.spaced(label), 7, theme.ACCENT, "ne", font=h.font, tag=("live", tag))
         h._bind_once(tag, action)
         x2 = h.c.bbox(item)[0] - 14
     return x2
@@ -265,7 +266,7 @@ def _setups(h, box) -> None:
     """The window setups you saved: bring back, rename, delete."""
     x1, y1, x2, y2 = box
     have = setups.saved()
-    h._badge(box, f"{len(have)} SAVED", H.ACCENT)
+    h._badge(box, f"{len(have)} SAVED", theme.ACCENT)
     if not have:
         lines(h, x1 + 18, y1 + 48, "Say \"save this as study mode\" and I'll remember which windows are open and "
               "where. \"Study mode\" brings them back.", 9, H.DIM, x2 - x1 - 36)
@@ -307,7 +308,7 @@ def _recipes(h, box) -> None:
     h.c.move("ready", 0, y2 - 18 - y)  # at the bottom; what it learned gets the room above
     y2 -= y - first + 30
     have = recipes.saved()
-    h._badge(box, f"{len(have)} RECIPES", H.ACCENT)
+    h._badge(box, f"{len(have)} RECIPES", theme.ACCENT)
     if h.cfg.get("show_me") and h.ov:
         left = _links(h, x2 - 18, y1 + 50, [("show_me", "SHOW ME", h.ov.show_me)])
         h._text(x1 + 18, y1 + 48, h.fit("Do a job once, and I'll note the buttons you click.", 9, left - x1 - 24), 9, H.DIM)
@@ -347,7 +348,7 @@ def _wiring(h, box) -> None:
             ("BACKUP", "IN USE" if on_backup and br.backup_model == b1 else "STANDBY", short_model(b1) or "none"),
             ("BACKUP 2", "IN USE" if on_backup and br.backup_model == b2 else "STANDBY", short_model(b2) or "none"),
             ("SEARCH", "READY" if semantic.available() else "OFF", "bge-small")]
-    h._badge(box, "1 BRAIN, 6 PARTS", H.ACCENT)
+    h._badge(box, "1 BRAIN, 6 PARTS", theme.ACCENT)
     w = x2 - x1
     nw, nh = min(140, (w - 60) / 3), 50
     cx = (x1 + x2) / 2
@@ -358,10 +359,10 @@ def _wiring(h, box) -> None:
 
     def node(x, y, title, status, sub, lead=False):
         color = H.AMBER if status in ("BACKUP ACTIVE", "IN USE", "LISTENING", "SPEAKING") else \
-            H.DIM if status in ("OFF", "MUTED", "STANDBY") else H.ACCENT
+            H.DIM if status in ("OFF", "MUTED", "STANDBY") else theme.ACCENT
         h.c.create_rectangle(x - nw / 2, y - nh / 2, x + nw / 2, y + nh / 2, fill=H.SURFACE if lead else H.BG,
-                             outline=H.ACCENT if lead else H.LINE, tags="live")
-        h._text(x, y - 12, H.spaced(title), 9, H.TITLE, "center", font=h.font)
+                             outline=theme.ACCENT if lead else H.LINE, tags="live")
+        h._text(x, y - 12, H.spaced(title), 9, theme.TITLE, "center", font=h.font)
         h._text(x, y + 3, H.spaced(status), 6, color, "center", font=h.font)
         h._text(x, y + 16, h.fit(sub, 7, nw - 10, h.mono), 7, H.DIM, "center", font=h.mono)
 
@@ -374,7 +375,7 @@ def _wiring(h, box) -> None:
         h.c.create_line(x, bus2, x, row2 - nh / 2, fill=H.LINE, tags="live")
     for gx in ((xs[0] + xs[1]) / 2, (xs[1] + xs[2]) / 2):
         h.c.create_line(gx, bus1, gx, bus2, fill=H.LINE, tags="live")
-        h.c.create_oval(gx - 3, bus1 - 3, gx + 3, bus1 + 3, fill=H.ACCENT, width=0, tags="live")
+        h.c.create_oval(gx - 3, bus1 - 3, gx + 3, bus1 + 3, fill=theme.ACCENT, width=0, tags="live")
     h.c.create_line(xs[0], bus2, xs[2], bus2, fill=H.LINE, tags="live")
     node(cx, ty, *top, lead=True)
     for x, part in zip(xs, kids[:3]):
@@ -439,7 +440,7 @@ def _permissions(h, box) -> None:
     cfg = h.cfg
     names = tools.names(cfg)
     off = sum(tools.permission(n, cfg) == "off" for n in names)
-    h._badge(box, f"{off} OFF" if off else "YOU DECIDE", H.RED if off else H.ACCENT)
+    h._badge(box, f"{off} OFF" if off else "YOU DECIDE", H.RED if off else theme.ACCENT)
 
     def pick(name, mode):
         tools.set_permission(name, mode, cfg)
@@ -455,13 +456,13 @@ def _permissions(h, box) -> None:
     row = min(34, (foot - y1 - 46) / (len(names) + len(tools.RISKS)))
     y = y1 + 46 + row / 2
     for level, title in zip(tools.RISKS, ("LOOKS THINGS UP, HARMLESS", "CHANGES THINGS", "SENSITIVE, NEVER AUTO")):
-        h._text(x1 + 18, y, H.spaced(title), 7, H.ACCENT, "w", font=h.font)
+        h._text(x1 + 18, y, H.spaced(title), 7, theme.ACCENT, "w", font=h.font)
         y += row
         for name in (n for n in names if tools.skill_risk(n) == level):
             now = tools.permission(name, cfg)
             h._text(x1 + 18, y, h.fit(name.replace("_", " ").capitalize(), 10, x2 - x1 - 206), 10,
                     H.DIM if now == "off" else H.TEXT, "w")
-            for i, (mode, color) in enumerate((("ask", H.AMBER), ("auto", H.ACCENT), ("off", H.RED))):
+            for i, (mode, color) in enumerate((("ask", H.AMBER), ("auto", theme.ACCENT), ("off", H.RED))):
                 allowed = mode != "auto" or level != "sensitive"
                 toggle(h, x2 - 18 - (3 - i) * 54 + 4, y, mode.upper(), now == mode,
                        (f"perm_{name}_{mode}", lambda n=name, m=mode: pick(n, m)) if allowed else None, color)
@@ -473,11 +474,11 @@ def _permissions(h, box) -> None:
         h._text(x1 + 18, foot + 24, "Nothing asked yet.", 9, H.DIM)
     for i, d in enumerate(recent):
         ok = d.get("ok")
-        h._text(x1 + 18, foot + 24 + i * 17, "✓" if ok else "✗", 9, H.ACCENT if ok else H.RED)
+        h._text(x1 + 18, foot + 24 + i * 17, "✓" if ok else "✗", 9, theme.ACCENT if ok else H.RED)
         h._text(x1 + 36, foot + 24 + i * 17, h.fit(question_text(d), 9, x2 - x1 - 100), 9, H.TEXT)
         h._text(x2 - 18, foot + 24 + i * 17, H.ago(time.time() - d["answered"]), 8, H.DIM, "ne", font=h.mono)
     button(h, x2 - 18, y2 - 22, "RESET TO SAFE DEFAULTS", reset, primary=False, width=210)
-    h._text(x1 + 18, y2 - 22, H.spaced("CONNECTIONS") + "  ›", 7, H.ACCENT, "w", font=h.font,
+    h._text(x1 + 18, y2 - 22, H.spaced("CONNECTIONS") + "  ›", 7, theme.ACCENT, "w", font=h.font,
             tag=("live", "to_connections"))
     h._bind_once("to_connections", lambda: h.set_page("connections"))
 
@@ -494,7 +495,7 @@ def plan_of(ov, entry):
 def plan_list(h, plan, x1, y, x2, bottom, size=10, asking=False) -> None:
     """A plan's steps with their progress. SKIP / KEEP works until a step has started.
     asking: your OK is being asked here, so a sensitive step that doesn't fit won't be covered by it."""
-    colors = {"next": H.TEXT, "running": H.ACCENT, "done": H.MINT, "failed": H.RED, "skipped": H.DIM}
+    colors = {"next": H.TEXT, "running": theme.ACCENT, "done": H.MINT, "failed": H.RED, "skipped": H.DIM}
     room = (bottom - y) / len(plan.steps)
     for i, s in enumerate(plan.steps):
         color = colors[s.status]
@@ -508,7 +509,7 @@ def plan_list(h, plan, x1, y, x2, bottom, size=10, asking=False) -> None:
         low = lines(h, x1 + 18, y, h.fit(text, size, space), size, color, width + (20 if rows == 1 else 0))
         if s.status in ("next", "skipped"):
             tag = f"skip_{plan.id}_{i}"
-            h._text(x2, y + 2, H.spaced("KEEP" if s.status == "skipped" else "SKIP"), 7, H.ACCENT, "ne", font=h.font,
+            h._text(x2, y + 2, H.spaced("KEEP" if s.status == "skipped" else "SKIP"), 7, theme.ACCENT, "ne", font=h.font,
                     tag=("live", tag))
             h._bind_once(tag, lambda s=s: plan.toggle_skip(s))
         y += min(room, max(low + 4 - y, size + 8))
@@ -540,7 +541,7 @@ def step_list(h, task, x1, y, x2) -> None:
         y += 16
     for s in rows:
         no = steps.why(s) == steps.SAID_NO
-        color = H.ACCENT if s[1] is None else H.DIM if s[1] or no else H.RED
+        color = theme.ACCENT if s[1] is None else H.DIM if s[1] or no else H.RED
         h._text(x1, y, STEP_MARKS[s[1]], 8, H.MINT if s[1] else color)
         h._text(x1 + 18, y, h.fit(s[0] + (f": {steps.why(s)}" if steps.why(s) else ""), 8, x2 - x1 - 18), 8, color)
         y += 16
@@ -609,7 +610,7 @@ def live_approvals(h, t) -> None:
     waiting = list(ov.confirm_waiting) if ov else []
     x1, y1, x2, y2 = B["queue"]
     h._badge(B["queue"], f"{len(waiting)} WAITING ON YOU" if waiting else "ALL CLEAR",
-                 H.AMBER if waiting else H.ACCENT)
+                 H.AMBER if waiting else theme.ACCENT)
     w = x2 - x1
     cx = [x1 + 18, x1 + 18 + w * 0.2, x1 + 18 + w * 0.34, x2 - 140, x2 - 18]
     header_row(h, x1, y1 + 54, [("FROM", cx[0], "nw"), ("TYPE", cx[1], "nw"), ("REQUEST", cx[2], "nw"),
@@ -623,7 +624,7 @@ def live_approvals(h, t) -> None:
             break
         if e.get("shown"):
             h.c.create_rectangle(x1 + 8, y - 6, x2 - 8, y + 44, fill=H.SURFACE, width=0, tags="live")
-        h._text(cx[0], y + 4, h.fit(e.get("task") or "you", 9, cx[1] - cx[0] - 12), 9, H.TITLE)
+        h._text(cx[0], y + 4, h.fit(e.get("task") or "you", 9, cx[1] - cx[0] - 12), 9, theme.TITLE)
         chip(h, cx[1], y + 10, (e.get("tool") or "action").replace("_", " ").upper())
         h._text(cx[2], y, h.fit(question_text(e), 11, cx[3] - cx[2] - 16), 11, H.TEXT)
         h._text(cx[2], y + 20, "On screen now" if e.get("shown") else "Next in line", 8, H.DIM)
@@ -655,10 +656,10 @@ def live_approvals(h, t) -> None:
             asked = question_text(shown)
             if details.of(shown):  # everything is in the list below, so the headline may be short
                 asked = h.fit(asked, 17, (x2 - x1 - 36) * 1.7, h.body)
-            bottom = lines(h, x1 + 18, y1 + 80, h.scramble("ask", asked), 17, H.TITLE, x2 - x1 - 36, font=h.body)
+            bottom = lines(h, x1 + 18, y1 + 80, h.scramble("ask", asked), 17, theme.TITLE, x2 - x1 - 36, font=h.body)
             y = _exactly(h, shown, x1 + 18, bottom + 12, x2 - 18, y2 - 66 - NOTE)
             if y <= y2 - 48 - NOTE:
-                h._text(x1 + 18, y, H.spaced("TOBY SAYS"), 7, H.ACCENT, font=h.font)
+                h._text(x1 + 18, y, H.spaced("TOBY SAYS"), 7, theme.ACCENT, font=h.font)
                 lines(h, x1 + 18, y + 16, WHY.get(tool, "I ask before anything risky."), 10, H.TEXT, x2 - x1 - 36)
         button(h, x1 + 18 + 110, y2 - 30, "READ ON" if h.unread(shown) else "APPROVE", h.approve)
         button(h, x1 + 18 + 220, y2 - 30, "DENY", lambda: ov._answer_confirm(False), primary=False)
@@ -673,8 +674,8 @@ def live_approvals(h, t) -> None:
             if "answered" in d and dt.date.fromtimestamp(d["answered"]) == today]
     yes = sum(1 for d in done if d.get("ok"))
     wait = sum(d["answered"] - d["asked"] for d in done) / len(done) if done else 0
-    h._badge(B["decisions"], "TODAY", H.ACCENT)
-    stats = [("APPROVED TODAY", str(yes), H.ACCENT), ("DENIED", str(len(done) - yes), H.TEXT),
+    h._badge(B["decisions"], "TODAY", theme.ACCENT)
+    stats = [("APPROVED TODAY", str(yes), theme.ACCENT), ("DENIED", str(len(done) - yes), H.TEXT),
              ("AVG WAIT", H.ago(wait) if done else "–", H.TEXT), ("ASKED TODAY", str(len(done)), H.TEXT)]
     sw = (x2 - x1) * 0.42
     for i, (label, value, color) in enumerate(stats):
@@ -691,7 +692,7 @@ def live_approvals(h, t) -> None:
     top, bw = max(counts + [1]), (bx2 - bx1) / 24
     for hour, n in enumerate(counts):
         bh = max(3, (by2 - by1) * n / top) if n else 3
-        color = H.ACCENT if hour == dt.datetime.now().hour else H.blend(H.PANEL, H.ACCENT, 0.45 if n else 0.15)
+        color = theme.ACCENT if hour == dt.datetime.now().hour else H.blend(H.PANEL, theme.ACCENT, 0.45 if n else 0.15)
         h.c.create_rectangle(bx1 + hour * bw + 1, by2 - bh, bx1 + (hour + 1) * bw - 2, by2, fill=color, width=0,
                              tags="live")
     for hour, anchor in ((0, "nw"), (12, "n"), (23, "ne")):
@@ -699,7 +700,7 @@ def live_approvals(h, t) -> None:
                 7, H.DIM, anchor, font=h.mono)
 
     x1, y1, x2, y2 = B["rules"]
-    h._badge(B["rules"], "ALWAYS ON", H.ACCENT)
+    h._badge(B["rules"], "ALWAYS ON", theme.ACCENT)
     y, step = y1 + 52, (y2 - y1 - 60) / len(RULES)
     for text, mode in RULES:
         color = {"ASK": H.AMBER, "NEVER": H.RED}[mode]
@@ -733,7 +734,7 @@ def static_tasks(h, C) -> None:
         ex2 = x1 + int((x2 - x1) * 0.6)
         ey = y1 + 52
         h.c.create_rectangle(x1 + 18, ey, ex2, ey + 42, fill=H.BG, outline=H.LINE, tags="static")
-        h._text(x1 + 30, ey + 21, H.spaced("ASK TOBY"), 8, H.ACCENT, "w", font=h.font, tag="static")
+        h._text(x1 + 30, ey + 21, H.spaced("ASK TOBY"), 8, theme.ACCENT, "w", font=h.font, tag="static")
         h.c.create_window(x1 + 110, ey + 21, window=h.entry, anchor="w", width=ex2 - x1 - 110 - 10, tags="static")
 
 
@@ -741,7 +742,7 @@ def _agents(h, box) -> None:
     x1, y1, x2, y2 = box
     team = coding.states()
     busy = sum(coding.state_word(s) == "busy" for s in team)
-    h._badge(box, f"{busy} BUSY" if team else "NONE", H.ACCENT if busy else H.DIM)
+    h._badge(box, f"{busy} BUSY" if team else "NONE", theme.ACCENT if busy else H.DIM)
     y, w = y1 + 50, x2 - x1
     if not team:
         h._text(x1 + 18, y, "No agents yet. Try \u201cbuild a dark mode in my project with 3 agents\u201d.", 10, H.DIM)
@@ -750,7 +751,7 @@ def _agents(h, box) -> None:
             h._text(x1 + 18, y, f"{len(team) - n} more", 8, H.DIM)
             break
         word = coding.state_word(s)
-        color = {"busy": H.ACCENT, "folder gone": H.RED}.get(word, H.DIM)
+        color = {"busy": theme.ACCENT, "folder gone": H.RED}.get(word, H.DIM)
         h._text(x1 + 18, y, h.fit(s["branch"], 10, w * 0.24), 10, H.TEXT, font=h.mono)
         when = f" {H.ago(time.time() - s['active'])}" if word == "idle" else ""
         h._text(x1 + w * 0.27, y + 1, H.spaced((word + when).upper()), 7, color, font=h.font)
@@ -767,7 +768,7 @@ def _rules(h, box) -> None:
     x1, y1, x2, y2 = box
     rules = automations.rules()
     on = sum(not r["paused"] for r in rules)
-    h._badge(box, f"{on} ON" if rules else "NONE", H.ACCENT if on else H.DIM)
+    h._badge(box, f"{on} ON" if rules else "NONE", theme.ACCENT if on else H.DIM)
     y = y1 + 50
     if not rules:
         h._text(x1 + 18, y, h.fit("No rules yet. Try \u201cwhenever I open VS Code, play lofi\u201d.", 10, x2 - x1 - 36),
@@ -785,7 +786,7 @@ def _rules(h, box) -> None:
         for x, label, size, action in ((x2 - 44, H.spaced("RESUME" if r["paused"] else "PAUSE"), 7,
                                         "resume" if r["paused"] else "pause"), (x2 - 18, "×", 11, "delete")):
             tag = f"rule_{action}:{r['id']}"
-            h._text(x, y + (2 if size == 7 else -2), label, size, H.DIM if size == 11 else H.ACCENT, "ne",
+            h._text(x, y + (2 if size == 7 else -2), label, size, H.DIM if size == 11 else theme.ACCENT, "ne",
                     font=h.font if size == 7 else None, tag=("live", tag))
             h._bind_once(tag, lambda a=action, r=r: change(a, r))
         y += 26
@@ -804,12 +805,12 @@ def live_tasks(h, t) -> None:
               ("WATCHING", tasks.watches.active()),
               ("DONE", [x for x in reversed(all_tasks) if not x.active])]
     x1, y1, x2, y2 = B["command"]
-    h._badge(B["command"], H.MOOD_WORD.get(h.mood, "READY"), H.ACCENT)
+    h._badge(B["command"], H.MOOD_WORD.get(h.mood, "READY"), theme.ACCENT)
     status = ov.subtitle.cget("text") if ov else "I'm asleep. Run  toby start."
-    h._text(x1 + 18, y2 - 14, H.spaced("TOBY"), 7, H.ACCENT, "sw", font=h.font)
+    h._text(x1 + 18, y2 - 14, H.spaced("TOBY"), 7, theme.ACCENT, "sw", font=h.font)
     h._text(x1 + 64, y2 - 13, h.fit(status, 9, (x2 - x1) * 0.5), 9, H.DIM, "sw")
     done_today = [x for x in all_tasks if x.status == "done"]
-    stats = [("DONE", len(done_today), H.TEXT), ("RUNNING", len(groups[1][1]), H.ACCENT),
+    stats = [("DONE", len(done_today), H.TEXT), ("RUNNING", len(groups[1][1]), theme.ACCENT),
              ("NEEDS YOU", len(groups[2][1]), H.AMBER), ("FAILED", sum(x.status == "failed" for x in all_tasks),
                                                          H.RED)]
     sx = x1 + (x2 - x1) * 0.64
@@ -819,7 +820,7 @@ def live_tasks(h, t) -> None:
         h._text(sx + i * sw, y1 + 68, str(n), 22, color if n else H.TEXT, font=h.mono)
 
     x1, y1, x2, y2 = B["board"]
-    h._badge(B["board"], f"{len(groups[1][1])} RUNNING", H.ACCENT)
+    h._badge(B["board"], f"{len(groups[1][1])} RUNNING", theme.ACCENT)
     kept = living.items()
     if ov:
         _steer_all(h, ov.runner, x1 + 18, y2 - 26)
@@ -851,7 +852,7 @@ def live_tasks(h, t) -> None:
             h.c.create_polygon(c0, y, c1 - 10, y, c1, y + 10, c1, y + ch, c0, y + ch, fill=fill,
                                outline=H.blend(H.LINE, H.AMBER, 0.5) if needs else "", tags="live")
             h._text(c0 + 12, y + 10, h.fit(task.text, 11, c1 - c0 - 40), 11, H.TEXT if task.active else H.DIM)
-            color = H.STATUS_COLOR.get(task.status, H.ACCENT)
+            color = H.STATUS_COLOR.get(task.status, theme.ACCENT)
             left = h._text(c0 + 12, y + 34, f"#{task.id}", 8, color, font=h.mono)
             if task.started:
                 left = h._text(h.c.bbox(left)[2] + 8, y + 34, cost(task), 8, H.AMBER if limits.near(task) else H.DIM, font=h.mono)
@@ -874,7 +875,7 @@ def live_tasks(h, t) -> None:
                 p = (now - task.created) * 0.6 % 1.4 - 0.2
                 a, b = c0 + (c1 - c0) * max(0, p), c0 + (c1 - c0) * min(1, p + 0.25)
                 if b > a:
-                    h.c.create_line(a, y + ch - 1, b, y + ch - 1, fill=H.ACCENT, width=2, tags="live")
+                    h.c.create_line(a, y + ch - 1, b, y + ch - 1, fill=theme.ACCENT, width=2, tags="live")
             if task.status in ("running", "queued", "paused"):
                 tag = f"x_task:{task.id}"
                 h._text(c1 - 14, y + 8, "×", 11, H.DIM, "ne", tag=("live", tag))
@@ -914,7 +915,7 @@ def _steer_height(task) -> int:
 def _steer_rows(h, runner, task, x, y, x2) -> None:
     """The card's foot: what you changed (bright until the AI has read it), then pause, resume or do it first."""
     for c in _notes(task):
-        h._text(x, y, NOTE_MARK[c["kind"]], 9, H.ACCENT, font=h.mono)
+        h._text(x, y, NOTE_MARK[c["kind"]], 9, theme.ACCENT, font=h.mono)
         h._text(x + 14, y, h.fit(c["note"], 9, x2 - x - 14), 9, H.DIM if c["seen"] else H.TEXT)
         y += 16
     if not task.active or task.status == "waiting":
@@ -928,7 +929,7 @@ def _steer_rows(h, runner, task, x, y, x2) -> None:
 
 def _link(h, x, y, label, tag, action) -> float:
     """A small clickable word; returns where it ends."""
-    h._text(x, y, H.spaced(label), 7, H.ACCENT, font=h.font, tag=("live", tag))
+    h._text(x, y, H.spaced(label), 7, theme.ACCENT, font=h.font, tag=("live", tag))
     h._bind_once(tag, action)
     return x + h.measure(H.spaced(label), 7, h.font)
 
@@ -993,7 +994,7 @@ def _living_cards(h, kept, x1, y, x2, bottom) -> None:
         for label, act in (("RESUME", living.resume) if item["paused"] else ("UPDATE NOW", living.hurry),
                            *([] if item["paused"] else [("PAUSE", living.pause)])):
             tag = f"living_{label}:{item['id']}"
-            left = h.c.bbox(h._text(left, y + 50, H.spaced(label), 7, H.ACCENT, font=h.font, tag=("live", tag)))[2] + 16
+            left = h.c.bbox(h._text(left, y + 50, H.spaced(label), 7, theme.ACCENT, font=h.font, tag=("live", tag)))[2] + 16
             h._bind_once(tag, lambda act=act, item=item: act(item))
         tag = f"living_x:{item['id']}"
         h._text(x2 - 14, y + 8, "×", 11, H.DIM, "ne", tag=("live", tag))
@@ -1017,7 +1018,7 @@ def live_schedule(h, t) -> None:
     ov, B, now = h.ov, h.pbox, time.time()
     timers = sorted((c for c in h.cards.values() if c.kind == "timer" and not c.gone), key=lambda c: c.ends)
     x1, y1, x2, y2 = B["timers"]
-    h._badge(B["timers"], f"{len(timers)} RUNNING" if timers else "NONE", H.ACCENT if timers else H.DIM)
+    h._badge(B["timers"], f"{len(timers)} RUNNING" if timers else "NONE", theme.ACCENT if timers else H.DIM)
     y = y1 + 52
     for c in timers:
         if y + 64 > y2 - 80:
@@ -1034,11 +1035,11 @@ def live_schedule(h, t) -> None:
         lines(h, x1 + 18, y + 4, "No timers running. Say \u201cset a timer for 10 minutes\u201d.", 10, H.DIM,
               x2 - x1 - 36)
     lines(h, x1 + 18, y2 - 64, "> Reminders that survive restarts, and routines like \u201cgood morning\u201d, "
-          "arrive in Phase 7.", 9, H.ACCENT, x2 - x1 - 36)
+          "arrive in Phase 7.", 9, theme.ACCENT, x2 - x1 - 36)
 
     x1, y1, x2, y2 = B["today"]
     stamp = dt.datetime.now()
-    h._badge(B["today"], f"NOW {stamp:%H:%M}", H.ACCENT)
+    h._badge(B["today"], f"NOW {stamp:%H:%M}", theme.ACCENT)
     midnight = dt.datetime.combine(dt.date.today(), dt.time()).timestamp()
     lx1, lx2 = x1 + 110, x2 - 24
 
@@ -1061,28 +1062,28 @@ def live_schedule(h, t) -> None:
         for start, end in blocks:
             a, b = x_at(start), x_at(end)
             h.c.create_rectangle(a, y + lane_h * 0.25, max(b, a + 4), y + lane_h * 0.75,
-                                 fill=H.blend(H.PANEL, H.ACCENT, 0.55), outline=H.ACCENT if end > now else "",
+                                 fill=H.blend(H.PANEL, theme.ACCENT, 0.55), outline=theme.ACCENT if end > now else "",
                                  tags="live")
         for ts in ticks:
             if ts >= midnight:
                 a = x_at(ts)
-                h.c.create_line(a, y + lane_h * 0.25, a, y + lane_h * 0.75, fill=H.ACCENT, width=2, tags="live")
+                h.c.create_line(a, y + lane_h * 0.25, a, y + lane_h * 0.75, fill=theme.ACCENT, width=2, tags="live")
         y += lane_h
     nx = x_at(now)
-    h.c.create_line(nx, y1 + 72, nx, y, fill=H.ACCENT, width=2, tags="live")
+    h.c.create_line(nx, y1 + 72, nx, y, fill=theme.ACCENT, width=2, tags="live")
     h._text(x1 + 18, y2 - 14, "> Blocks are tasks and timers from start to finish. Ticks are single actions.", 8,
             H.DIM, "sw")
 
     x1, y1, x2, y2 = B["log"]
     finished = [x for x in reversed(all_tasks) if not x.active]
-    h._badge(B["log"], "THIS SESSION", H.ACCENT)
+    h._badge(B["log"], "THIS SESSION", theme.ACCENT)
     if not finished:
         h._text(x1 + 18, y1 + 56, "Finished tasks are logged here with what came of them.", 9, H.DIM)
     y = y1 + 52
     for task in finished:
         if y + 24 > y2 - 34:
             break
-        color = H.STATUS_COLOR.get(task.status, H.ACCENT)
+        color = H.STATUS_COLOR.get(task.status, theme.ACCENT)
         h._text(x1 + 18, y, time.strftime("%H:%M", time.localtime(task.finished)), 9, H.DIM, font=h.mono)
         h._text(x1 + 74, y + 1, H.spaced(H.ROSTER_WORD[task.status]), 7, color, font=h.font)
         h._text(x1 + 170, y, h.fit(task.text, 10, (x2 - x1) * 0.38), 10, H.TEXT)
@@ -1093,7 +1094,7 @@ def live_schedule(h, t) -> None:
         avg = sum(took) / len(took) if took else 0
         h._text(x1 + 18, y2 - 14, f"> {sum(x.status == 'done' for x in finished)} done, "
                 f"{sum(x.status == 'failed' for x in finished)} failed. A task takes {H.ago(avg)} on average.", 9,
-                H.ACCENT, "sw")
+                theme.ACCENT, "sw")
 
 
 # ------------------------------------------------------------------ usage ------------
@@ -1128,25 +1129,25 @@ def live_usage(h, t) -> None:
     calls7 = sum(int(hist.get((today - dt.timedelta(days=i)).isoformat(), {}).get("calls", 0)) for i in range(7))
 
     x1, y1, x2, y2 = B["tokens"]
-    h._badge(B["tokens"], "FREE TIER", H.ACCENT)
+    h._badge(B["tokens"], "FREE TIER", theme.ACCENT)
     stats = [("TODAY", k(h.usage.get("tokens", 0)), f"of {k(budget)} daily budget"),
              ("LAST 7 DAYS", k(week), f"{calls7} AI calls"), ("THIS MONTH", k(month), "month to date"),
              ("ON PACE FOR", k(pace), f"of a {k(budget * days)} monthly budget")]
     for (c0, c1), (label, value, sub) in zip(cols(x1 + 18, x2 - 18, (0.25,) * 4, 24), stats):
         h.c.create_line(c0, y1 + 50, c1, y1 + 50, fill=H.LINE, tags="live")
         h._text(c0, y1 + 58, H.spaced(label), 7, H.DIM, font=h.font)
-        big = h._text(c0, y1 + 72, value, 20, H.TITLE, font=h.mono)
+        big = h._text(c0, y1 + 72, value, 20, theme.TITLE, font=h.mono)
         h._text(c0, h.c.bbox(big)[3] + 2, sub, 8, H.DIM)
 
     x1, y1, x2, y2 = B["chart"]
-    h._badge(B["chart"], "LAST 14 DAYS", H.ACCENT)
+    h._badge(B["chart"], "LAST 14 DAYS", theme.ACCENT)
     days14 = [today - dt.timedelta(days=13 - i) for i in range(14)]
     models: list[str] = []
     for d in days14:
         for m in hist.get(d.isoformat(), {}).get("models", {}):
             if m not in models:
                 models.append(m)
-    shades = [H.ACCENT, H.blend(H.ACCENT, H.BG, 0.35), H.blend(H.ACCENT, H.BG, 0.6), H.blend(H.ACCENT, H.BG, 0.75)]
+    shades = [theme.ACCENT, H.blend(theme.ACCENT, H.BG, 0.35), H.blend(theme.ACCENT, H.BG, 0.6), H.blend(theme.ACCENT, H.BG, 0.75)]
     x = x1 + 18
     for i, m in enumerate(models[:4] or ["no calls yet"]):
         h.c.create_rectangle(x, y1 + 56, x + 8, y1 + 64, fill=shades[i], width=0, tags="live")
@@ -1169,7 +1170,7 @@ def live_usage(h, t) -> None:
         base = cy2
         for m, v in parts:
             bh = (cy2 - cy1) * v / top
-            color = shades[models.index(m) % 4] if m in models else H.blend(H.ACCENT, H.BG, 0.75)
+            color = shades[models.index(m) % 4] if m in models else H.blend(theme.ACCENT, H.BG, 0.75)
             h.c.create_rectangle(cx1 + i * bw + 5, base - bh, cx1 + (i + 1) * bw - 5, base, fill=color, width=0,
                                  tags="live")
             base -= bh
@@ -1186,22 +1187,22 @@ def live_usage(h, t) -> None:
              f"{h.usage.get('audio_seconds', 0.0) / 60:.1f} of {audio / 60:.0f} min"),
             ("MEMORY", "FACTS", h.facts / memory.MAX_FACTS, f"{h.facts} of {memory.MAX_FACTS}")]
     high = max(r[2] for r in rows)
-    h._badge(B["limits"], "ALL UNDER 80%" if high < 0.8 else "NEAR A LIMIT", H.ACCENT if high < 0.8 else H.AMBER)
+    h._badge(B["limits"], "ALL UNDER 80%" if high < 0.8 else "NEAR A LIMIT", theme.ACCENT if high < 0.8 else H.AMBER)
     y, step = y1 + 54, (y2 - y1 - 100) / len(rows)
     for name, period, frac, note in rows:
-        color = H.AMBER if frac >= 0.8 else H.ACCENT
+        color = H.AMBER if frac >= 0.8 else theme.ACCENT
         item = h._text(x1 + 18, y, H.spaced(name), 9, H.TEXT, font=h.font)
         h._text(h.c.bbox(item)[2] + 8, y + 2, H.spaced(period), 7, H.DIM, font=h.font)
         h._text(x2 - 18, y - 6, f"{frac * 100:.0f}%", 13, color, "ne", font=h.mono)
         h._segments(x1 + 18, y + 28, x2 - 18, frac, color, n=32)
         h._text(x1 + 18, y + 40, note, 8, H.DIM)
         y += step
-    lines(h, x1 + 18, y2 - 44, "> If Groq rate-limits me, I switch to a backup model for 2 minutes.", 9, H.ACCENT,
+    lines(h, x1 + 18, y2 - 44, "> If Groq rate-limits me, I switch to a backup model for 2 minutes.", 9, theme.ACCENT,
           x2 - x1 - 36)
 
     x1, y1, x2, y2 = B["models"]
     today_models = h.usage.get("models", {})
-    h._badge(B["models"], "TODAY", H.ACCENT)
+    h._badge(B["models"], "TODAY", theme.ACCENT)
     w = x2 - x1
     cxs = [(x1 + 18, "MODEL", "nw"), (x1 + w * 0.45, "TOKENS IN", "ne"), (x1 + w * 0.6, "TOKENS OUT", "ne"),
            (x1 + w * 0.75, "CALLS", "ne"), (x2 - 18, "PER CALL", "ne")]
@@ -1215,25 +1216,25 @@ def live_usage(h, t) -> None:
         total, calls = v.get("in", 0) + v.get("out", 0), max(1, v.get("calls", 0))
         values = [short_model(m), k(v.get("in", 0)), k(v.get("out", 0)), str(v.get("calls", 0)), k(total / calls)]
         for (x, _, anchor), value in zip(cxs, values):
-            h._text(x, y, value, 10, H.ACCENT if anchor == "nw" else H.TEXT, anchor, font=h.mono)
+            h._text(x, y, value, 10, theme.ACCENT if anchor == "nw" else H.TEXT, anchor, font=h.mono)
         h.c.create_line(x1 + 12, y + 20, x2 - 12, y + 20, fill=H.LINE, tags="live")
         y += 26
 
     x1, y1, x2, y2 = B["month"]
     cap = budget * days
-    h._badge(B["month"], "ON PACE" if pace <= cap else "OVER PACE", H.ACCENT if pace <= cap else H.AMBER)
-    big = h._text(x1 + 18, y1 + 54, k(month), 26, H.TITLE, font=h.mono)
+    h._badge(B["month"], "ON PACE" if pace <= cap else "OVER PACE", theme.ACCENT if pace <= cap else H.AMBER)
+    big = h._text(x1 + 18, y1 + 54, k(month), 26, theme.TITLE, font=h.mono)
     h._text(h.c.bbox(big)[2] + 10, y1 + 70, f"of {k(cap)}", 10, H.DIM)
     h._text(x2 - 18, y1 + 70, H.spaced("THIS MONTH"), 7, H.DIM, "ne", font=h.font)
     by = y1 + 118
-    h._segments(x1 + 18, by, x2 - 18, month / cap if cap else 0, H.ACCENT, n=34, height=8)
+    h._segments(x1 + 18, by, x2 - 18, month / cap if cap else 0, theme.ACCENT, n=34, height=8)
     px = x1 + 18 + (x2 - x1 - 36) * min(1.0, pace / cap if cap else 0)
     h.c.create_line(px, by - 6, px, by + 14, fill=H.AMBER, width=2, tags="live")
     h._text(x1 + 18, by + 22, H.spaced(f"USED {month / cap * 100 if cap else 0:.0f}%"), 7, H.DIM, font=h.font)
     h._text(x2 - 18, by + 22, H.spaced(f"PACE {k(pace)}"), 7, H.AMBER, "ne", font=h.font)
     lines(h, x1 + 18, by + 50, f"> At this pace the month ends at {k(pace)} tokens, {pace / cap * 100 if cap else 0:.0f}%"
           " of the budget.", 9, H.TEXT, x2 - x1 - 36)
-    lines(h, x1 + 18, by + 92, "> Past the daily budget, local commands still work. I don't stop.", 9, H.ACCENT,
+    lines(h, x1 + 18, by + 92, "> Past the daily budget, local commands still work. I don't stop.", 9, theme.ACCENT,
           x2 - x1 - 36)
 
 
@@ -1290,14 +1291,14 @@ def live_connections(h, t) -> None:
         box = x1, y1, x2, y2 = h.pbox[c.name]
         busy = h.connecting == c.name
         h._badge(box, "WAITING FOR YOU" if busy else "CONNECTED" if allowed else "NOT CONNECTED",
-                 H.AMBER if busy else H.ACCENT if allowed else H.DIM)
+                 H.AMBER if busy else theme.ACCENT if allowed else H.DIM)
         h._text(x1 + 18, y1 + 56, H.spaced("WHAT I MAY DO HERE" if allowed else "WHAT I WOULD ASK FOR"), 7, H.DIM,
                 font=h.font)
         y = y1 + 80
         for scope, words in c.scopes.items():
             on = scope in allowed
-            h.c.create_rectangle(x1 + 18, y + 6, x1 + 26, y + 14, outline=H.ACCENT if on else H.DIM,
-                                 fill=H.ACCENT if on else "", tags="live")
+            h.c.create_rectangle(x1 + 18, y + 6, x1 + 26, y + 14, outline=theme.ACCENT if on else H.DIM,
+                                 fill=theme.ACCENT if on else "", tags="live")
             y = lines(h, x1 + 38, y, words[:1].upper() + words[1:], 12, H.TEXT if on else H.DIM, x2 - x1 - 56) + 10
         if not h.connecting:
             button(h, x2 - 18, y2 - 30, "DISCONNECT" if allowed else "CONNECT",
@@ -1307,7 +1308,7 @@ def live_connections(h, t) -> None:
     for text in PROMISES:
         y = lines(h, x1 + 18, y, text, 11, H.TEXT, x2 - x1 - 36) + 8
     if h.connect_note:
-        lines(h, x1 + 18, y + 6, "> " + h.connect_note, 11, H.AMBER if h.connecting else H.ACCENT, x2 - x1 - 36)
+        lines(h, x1 + 18, y + 6, "> " + h.connect_note, 11, H.AMBER if h.connecting else theme.ACCENT, x2 - x1 - 36)
 
 
 # ------------------------------------------------------------------ log --------------
@@ -1338,7 +1339,7 @@ def live_log(h, t) -> None:
 
     x1, y1, x2, y2 = B["log"]
     done = buddy.actions()
-    h._badge(B["log"], f"{len(done)} ACTIONS", H.ACCENT)
+    h._badge(B["log"], f"{len(done)} ACTIONS", theme.ACCENT)
     w = x2 - x1
     cx = [x1 + 18, x1 + 18 + w * 0.11, x1 + 18 + w * 0.5, x1 + 18 + w * 0.72, x2 - 18]
     header_row(h, x1, y1 + 54, [("WHEN", cx[0], "nw"), ("WHAT", cx[1], "nw"), ("FOR", cx[2], "nw"),
@@ -1360,7 +1361,7 @@ def live_log(h, t) -> None:
         if ov and buddy.undoable(a["id"]):
             tag = f"undo_{a['id']}"
             h.c.create_polygon(x2 - 82, y - 9, x2 - 24, y - 9, x2 - 18, y - 3, x2 - 18, y + 9, x2 - 76, y + 9, x2 - 82,
-                               y + 3, fill=H.PANEL, outline=H.ACCENT, tags=("live", tag))
+                               y + 3, fill=H.PANEL, outline=theme.ACCENT, tags=("live", tag))
             h._text(x2 - 50, y, H.spaced("UNDO"), 7, H.TEXT, "center", font=h.font, tag=("live", tag))
             h._bind_once(tag, lambda action_id=a["id"]: ov._undo(action_id))
         else:
@@ -1390,7 +1391,7 @@ def _chats(h, box) -> None:
 
     x1, y1, x2, y2 = box
     have = memory.chats()
-    h._badge(box, f"{len(have)} SAVED", H.ACCENT)
+    h._badge(box, f"{len(have)} SAVED", theme.ACCENT)
     if not have:
         lines(h, x1 + 18, y1 + 48, "Nothing yet. I keep what you asked and what I answered, on this PC, so I can "
               "recall it later.", 9, H.DIM, x2 - x1 - 36)
@@ -1425,7 +1426,7 @@ def _facts(h, box) -> None:
 
     x1, y1, x2, y2 = box
     have = memory.facts()
-    h._badge(box, f"{len(have)} FACTS", H.ACCENT)
+    h._badge(box, f"{len(have)} FACTS", theme.ACCENT)
     if not have:
         lines(h, x1 + 18, y1 + 48, "Nothing yet. Say \"remember that …\", or let me ask during a chat.", 9, H.DIM,
               x2 - x1 - 36)

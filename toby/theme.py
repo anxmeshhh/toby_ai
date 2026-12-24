@@ -1,0 +1,65 @@
+"""Toby's look, in one place: every window takes its colors, fonts and sizes from here.
+
+The accent is personal and can change while Toby runs, so read it as `theme.ACCENT` and `theme.TITLE`
+each time you draw. `from .theme import ACCENT` would keep the old color.
+"""
+
+from __future__ import annotations
+
+import ctypes
+import re
+import sys
+from pathlib import Path
+
+BG, GRID, PANEL, LINE = "#05080c", "#0c1820", "#0a1219", "#1d3a48"
+SURFACE = "#0f1e28"  # the running task, the input, highlighted rows
+TEXT, DIM, BADGE_LINE = "#cdebf2", "#6a8a95", "#2a6f82"
+AMBER, RED, VIOLET, MINT = "#f5a742", "#ff5a5a", "#a99bff", "#5fe0a0"
+# Personal colors: (accent, title). "custom" uses the color the user picked.
+PALETTES = {"cyan": ("#3fd8f0", "#a8f2ff"), "blue": ("#4f8dff", "#b5ceff"), "amber": ("#f5a742", "#ffd9a8"),
+            "mono": ("#d8e2e6", "#ffffff")}
+ACCENT, TITLE = PALETTES["cyan"]
+STATUS_COLOR = {"running": ACCENT, "queued": DIM, "waiting": AMBER, "paused": AMBER, "done": MINT, "failed": RED, "cancelled": DIM}
+
+MINI_W = 400  # the HUD's corner view
+
+# The first family the PC has is used. Chakra Petch, Saira and JetBrains Mono ship with Toby (OFL).
+HEAD = ("Chakra Petch SemiBold", "Chakra Petch", "Bahnschrift SemiBold SemiConden", "Bahnschrift", "Segoe UI Semibold")
+LIGHT = ("Saira SemiCondensed Light", "Bahnschrift Light SemiCondensed", "Bahnschrift Light", "Segoe UI Light")
+BODY = ("Saira SemiCondensed", "Bahnschrift SemiCondensed", "Bahnschrift", "Segoe UI")
+MONO = ("JetBrains Mono", "Cascadia Mono", "Consolas")
+FONTS = Path(__file__).parent / "assets" / "fonts"
+_fonts_loaded = False
+
+
+def load_fonts() -> None:
+    """Load Toby's own fonts for this process only: nothing is installed on the PC."""
+    global _fonts_loaded
+    if _fonts_loaded or sys.platform != "win32":
+        return
+    _fonts_loaded = True
+    for ttf in FONTS.glob("*.ttf"):
+        ctypes.windll.gdi32.AddFontResourceExW(str(ttf), 0x10, 0)  # 0x10 = FR_PRIVATE
+
+
+def use_palette(name: str, custom: str = "") -> None:
+    """Switch the accent colors everywhere (module-wide: drawing reads them each frame)."""
+    global ACCENT, TITLE
+    if name == "custom" and re.fullmatch(r"#[0-9a-fA-F]{6}", custom or ""):
+        ACCENT, TITLE = custom.lower(), blend(custom.lower(), "#ffffff", 0.55)
+    else:
+        ACCENT, TITLE = PALETTES.get(name, PALETTES["cyan"])
+    STATUS_COLOR["running"] = ACCENT
+
+
+def blend(a: str, b: str, k: float) -> str:
+    """Color between a and b (k=0 → a, 1 → b). tk has no transparency, so fades blend."""
+    k = min(1.0, max(0.0, k))
+    pa = [int(a[i:i + 2], 16) for i in (1, 3, 5)]
+    pb = [int(b[i:i + 2], 16) for i in (1, 3, 5)]
+    return "#%02x%02x%02x" % tuple(round(x + (y - x) * k) for x, y in zip(pa, pb))
+
+
+def spaced(text: str) -> str:
+    """Letter-spaced capitals for titles (Tk has no letter-spacing, so hair spaces)."""
+    return "\u200a".join(text)
