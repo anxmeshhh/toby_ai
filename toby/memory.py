@@ -84,7 +84,9 @@ def day_in(text: str) -> str:
         return ""
     if re.search(r"\btomorrow\b", t):
         return (today + dt.timedelta(days=1)).isoformat()
-    m = re.search(rf"\b(?:on|this|next) ({'|'.join(DAYS)})\b", t)
+    if re.search(r"\b(?:is|are) (?:today|tonight)\b", t):
+        return today.isoformat()
+    m = re.search(rf"\b(?:on|this|next|is) ({'|'.join(DAYS)})\b", t)
     if m:
         return (today + dt.timedelta(days=(DAYS.index(m[1]) - today.weekday() - 1) % 7 + 1)).isoformat()
     months = "|".join(MONTHS)

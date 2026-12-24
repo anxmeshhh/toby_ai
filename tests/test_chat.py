@@ -676,6 +676,7 @@ def test_no_look_at_the_calendar_when_chat_is_off_or_offline(cfg, desk, shown, m
 @pytest.mark.parametrize("fact, day", [  # today is Tuesday 5 March 2030
     ("my exam is on Friday", "2030-03-08"), ("the trip starts tomorrow", "2030-03-06"), ("my move is on Tuesday", "2030-03-12"),
     ("Ana's birthday is on May 3rd", "2030-05-03"), ("the wedding is on 2 March", "2031-03-02"),
+    ("Your interview is Friday", "2030-03-08"), ("Your exam is today", "2030-03-05"), ("I parked on level 3 today", ""),
     ("I play tennis every Friday", ""), ("I work from home on Fridays", ""), ("I like tea", ""), ("may 40", ""),
     ("the party was on Friday", "")])
 def test_the_day_a_memory_is_about(desk, monkeypatch, fact, day):
@@ -712,6 +713,23 @@ def test_how_did_it_go_once(cfg, desk, shown, assistant, said, days, asks):
         job(cfg, desk, took=5)
         chat.close()
     assert [m.text for m in shown] == [asks] * bool(asks)
+
+
+def test_a_day_mentioned_in_a_chat_is_followed_up_only_after_your_yes(cfg, desk, shown, assistant, ai, monkeypatch):
+    prompts, aside = [], type(assistant.brain).aside
+    monkeypatch.setattr("toby.brain.Brain.aside", lambda self, system, data, max_tokens: prompts.append(system)
+                        or aside(self, system, data, max_tokens))
+    for fact, yes in (("Your interview is today.", True), ("Your exam is tomorrow.", False)):
+        ai.says("Good luck.", remember=fact)
+        assistant.handle("let's chat")
+        chat.offer()
+        buddy.accept(buddy.current()) if yes else buddy.answer(buddy.current(), False)
+        chat.close()
+    assert "end with that day" in prompts[0]
+    shown.clear()
+    desk.now = NOON + dt.timedelta(days=2)
+    job(cfg, desk, took=5)
+    assert [m.text for m in shown] == ['On Tuesday you told me: "Your interview is today". How did it go?']
 
 
 def test_a_held_back_follow_up_is_not_lost(cfg, desk, shown, assistant):
