@@ -128,6 +128,13 @@ def test_first_start_runs_onboarding(monkeypatch):
     assert ran == [1]
 
 
+def test_setup_says_when_the_natural_voice_is_missing(cfg, monkeypatch):
+    Script(monkeypatch, [("Speak replies", True), ("Voice", "1"), ("Keep this voice", True)])
+    with onboarding.ui.console.capture() as shown:
+        onboarding.step_voice(cfg)
+    assert "isn't installed" in shown.get() and "/settings" in shown.get()
+
+
 def test_natural_voice_only_asks_female_or_male(monkeypatch):
     monkeypatch.setattr(onboarding.kokoro, "available", lambda: True)
     Script(monkeypatch, [("Enter", ""), ("Your name", None), ("Groq API key", ""), ("Enter", ""),
