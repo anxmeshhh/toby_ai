@@ -29,6 +29,10 @@ PALETTE = {
     "Z": "#8fa5ba",  # sleep z's
     "*": "#ffd75f",  # sparkles
     "o": "#5fd7ff",  # thought dots
+    "Y": "#f5a742",  # question mark, worried brows
+    "B": "#4f8dff",  # sweat drop
+    "G": "#5fe0a0",  # tick
+    "M": "#ffe9a8",  # moon
 }
 
 # 16 x 13, front view. Rows 0-1 antennae, 2-4 head and eyes, 5-11 shell, 12 feet.
@@ -51,6 +55,7 @@ BODY = [
 EYES = {
     "open": ("....HWWHHWWH....", "....HWPHHWPH...."),
     "up": ("....HWPHHWPH....", "....HWWHHWWH...."),
+    "left": ("....HWWHHWWH....", "....HPWHHPWH...."),
     "closed": ("....HHHHHHHH....", "....HKKHHKKH...."),
     "happy": ("....HKKHHKKH....", "....HHHHHHHH...."),
     "error": ("....HRRHHRRH....", "....HRRHHRRH...."),
@@ -71,6 +76,11 @@ LEGS_B = {  # second walking pose: outer and inner legs swap
 
 Z_SMALL = ["ZZ", ".Z", "ZZ"]
 Z_BIG = ["ZZZ", "..Z", ".Z.", "Z..", "ZZZ"]
+BROWS = ".....YHHHHY....."  # row 2, when worried
+QUESTION = ["YY.", "..Y", ".Y.", "...", ".Y."]
+TICK = ["....G", "...G.", "G.G..", ".G..."]
+DROP = [".B", "BB"]
+MOON = [".MM", "MM.", "MM.", ".MM"]
 SPARKLE = [".*.", "***", ".*."]
 WAVE_SMALL = ["o.", ".o", ".o", "o."]  # ")" shapes: sound coming in
 WAVE_BIG = ["o.", ".o", ".o", ".o", ".o", "o."]
@@ -78,11 +88,14 @@ WAVE_BIG = ["o.", ".o", ".o", ".o", ".o", "o."]
 WIDTH, HEIGHT = 22, 16  # canvas, with room for z's, dots and sparkles
 BODY_X, BODY_Y = 1, 2
 
-STATES = ("idle", "thinking", "working", "talking", "happy", "error", "sleeping", "listening")
+STATES = ("idle", "thinking", "working", "talking", "happy", "error", "sleeping", "listening",
+          "watching", "asking", "done", "worried", "dozing")  # these five: only the mini buddy
 
 
-def _body(eyes="open", antennae="up", walk=False) -> list[str]:
+def _body(eyes="open", antennae="up", walk=False, brows=False) -> list[str]:
     rows = list(BODY)
+    if brows:
+        rows[2] = BROWS
     rows[0], rows[1] = ANTENNAE[antennae]
     rows[3], rows[4] = EYES[eyes]
     if walk:
@@ -125,10 +138,14 @@ def frame(state: str, t: float, level: float = 0.0) -> list[str]:
     elif state == "talking":
         dy = -1 if int(t / 0.22) % 2 else 0
         ant = "up" if int(t / 0.44) % 2 else "left"
-    elif state == "happy":
+    elif state in ("happy", "done"):
         eyes = "happy"
         dy = (0, -1, -2, -2, -1, 0, 0, 0)[int(t / 0.08) % 8]
-        if int(t / 0.25) % 2:
+        if state == "done":
+            extras.append((TICK, 17, 1))
+            if int(t / 0.4) % 2:
+                extras.append((SPARKLE, 18, 9))
+        elif int(t / 0.25) % 2:
             extras += [(SPARKLE, 18, 1), (SPARKLE, 19, 10)]
         else:
             extras += [(SPARKLE, 19, 5)]
@@ -150,9 +167,24 @@ def frame(state: str, t: float, level: float = 0.0) -> list[str]:
             extras.append((Z_SMALL, 17, 6))
         if step >= 2:
             extras.append((Z_BIG, 19, 0))
+    elif state == "watching":  # the mini buddy sits at the right edge, so what Toby types into is on its left
+        eyes, dx = "closed" if t % 3 < 0.16 else "left", -1
+        ant = "up" if t % 2 < 0.3 else "left"
+    elif state == "asking":
+        eyes, ant = "up", "left" if int(t / 0.3) % 2 else "right"
+        extras.append((QUESTION, 18, 1 + int(t / 0.6) % 2))
+    elif state == "worried":
+        eyes, ant = "closed" if t % 3 < 0.16 else "open", "droop"
+        dx = (-1, 1)[int(t / 0.08) % 2] if t % 2.5 < 0.4 else 0
+        extras.append((DROP, 17, 3 + int(t % 1.6 / 0.4)))
+    elif state == "dozing":
+        eyes, ant, dy = "closed", "droop", 0 if t % 4 < 2 else 1  # breathes
+        extras.append((MOON, 19, 0))
+        if int(t / 0.9) % 3 == 2:
+            extras.append((Z_SMALL, 17, 6))
 
     grid = [["."] * WIDTH for _ in range(HEIGHT)]
-    _stamp(grid, _body(eyes, ant, walk), BODY_X + dx, BODY_Y + dy)
+    _stamp(grid, _body(eyes, ant, walk, state == "worried"), BODY_X + dx, BODY_Y + dy)
     for sprite, x, y in extras:
         _stamp(grid, sprite, x, y)
     return ["".join(row) for row in grid]

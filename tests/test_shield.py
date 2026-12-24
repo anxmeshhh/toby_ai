@@ -65,11 +65,13 @@ def test_nothing_private_on_any_page(private, share, page):
 def test_the_corner_box_is_covered_too(private, share):
     h = private.hud
     h.mini = True
+    h._pointer(True)  # with the details open
     assert "SECRET" in on_screen(h)
     share(True)
     shown = on_screen(h)
     assert "SECRET" not in shown and "Shield on" in shown
-    assert h.c.bbox("live")[3] <= h._mini_height() - 46  # clear of the input line
+    x1, y1, x2, y2 = h.c.bbox("live")
+    assert h._mini_parts()["ask"] and y1 >= h._mini_top("strip") and y2 <= h._mini_height()  # clear of the input line
 
 
 @pytest.mark.parametrize("mini", [False, True])

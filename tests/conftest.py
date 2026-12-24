@@ -128,6 +128,7 @@ def pc(monkeypatch):
     monkeypatch.setattr(uia, "cursor", lambda: None)
     monkeypatch.setattr(uia, "needs_you", lambda hwnd: "")
     monkeypatch.setattr(winapi, "note_front", lambda: None)
+    monkeypatch.setattr(winapi, "leave_keyboard", lambda hwnd, on=True: None)
     monkeypatch.setattr(winapi, "last_window", 0)
     monkeypatch.setattr(winapi, "front_window", lambda: None)  # nobody at the keyboard, nothing open
     monkeypatch.setattr(winapi, "idle_seconds", lambda: 999.0)
