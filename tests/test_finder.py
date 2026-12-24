@@ -1,5 +1,6 @@
 """Ctrl+K: one search for every page, setting and skill."""
 
+import re
 import tkinter as tk
 from pathlib import Path
 from types import SimpleNamespace
@@ -40,6 +41,9 @@ def test_every_row_in_settings_can_be_found(h):
     rows = {w.cget("text") for r in h.ov.feed.winfo_children() for w in r.winfo_children()
             if isinstance(w, tk.Label) and str(w.cget("width")) == "11"} - {""}
     assert len(rows) > 15 and rows <= set(finder.SETTINGS), rows - set(finder.SETTINGS)
+    # rows that only show sometimes, like "Mix in"
+    rows = set(re.findall(r'= row\("([^"]+)"\)', Path(overlay.__file__).read_text(encoding="utf-8")))
+    assert "Mix in" in rows and rows <= set(finder.SETTINGS), rows - set(finder.SETTINGS)
     code = Path(overlay.__file__).read_text(encoding="utf-8") + Path(ahead.__file__).read_text(encoding="utf-8")
     assert not [name for name in finder.SETTINGS if f'"{name}"' not in code]  # and nothing that isn't there any more
 
