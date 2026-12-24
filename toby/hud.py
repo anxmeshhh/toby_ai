@@ -86,6 +86,13 @@ from .theme import (
 
 ROSTER_WORD = {"running": "WORKING", "queued": "QUEUED", "waiting": "NEEDS YOU", "paused": "PAUSED", "done": "DONE", "failed": "FAILED",
                "cancelled": "CANCELLED"}
+
+
+def task_word(task) -> str:
+    """Its state in a word. A pause or stop counts from the next step on, so until then it says so."""
+    if task.active and task.cancelled.is_set():
+        return "STOPPING"
+    return "PAUSING" if task.status == "running" and not task.resume.is_set() else ROSTER_WORD[task.status]
 TAG_COLOR = {"YOU": DIM, "FAILED": RED, "ALERT": AMBER, "MEMORY": VIOLET, "DONE": MINT}
 FPS_MS = 33
 EVENT_SECONDS = 45  # how long a result counts as fresh
@@ -1190,7 +1197,9 @@ class Hud:
             self._strip_buttons(strip[1], w - 18, y + 39)
 
     def _mini_rows(self, w: int, t: float) -> None:
-        """The details: each task with the step it's at."""
+        """The details: each task with the step it's at, and what you can do with it."""
+        from . import hud_pages
+
         y, rows = 12, self._mini_tasks()
         if not rows:
             last = self.feed_rows()[-1:] if self.ov else []
@@ -1201,8 +1210,10 @@ class Hud:
             pulse = 0.5 + 0.5 * math.sin(t * 5) if task.status == "running" else 1
             self.c.create_rectangle(16, y + 6, 22, y + 12, fill=blend(BG, color, pulse), width=0, tags="live")
             self._text(32, y, self.fit(task.text, 10, w - 110), 10, TEXT, tag=("live", "home"))
-            self._text(w - 16, y + 1, spaced(ROSTER_WORD[task.status]), 6, color, "ne", font=self.font)
-            self._text(32, y + 18, self.fit(task_detail(task), 8, w - 48), 8, DIM, tag=("live", "home"))
+            self._text(w - 16, y + 1, spaced(task_word(task)), 6, color, "ne", font=self.font)
+            left = self._strip_buttons([(label, None) for label in hud_pages.task_buttons(task)], w - 14, y + 27, f"steer{task.id}",
+                                       lambda label, n=task.id: hud_pages.steer(self.ov.runner, n, label))
+            self._text(32, y + 18, self.fit(task_detail(task), 8, left - 36), 8, DIM, tag=("live", "home"))
             y += 42
         more = len(self._recent_tasks()) - len(rows)
         if more > 0:
@@ -1255,14 +1266,15 @@ class Hud:
         if action:
             action()
 
-    def _strip_buttons(self, buttons: list, x2: float, y: float) -> float:
+    def _strip_buttons(self, buttons: list, x2: float, y: float, key: str = "strip", click=None) -> float:
         """Small chamfered buttons, right to left. Returns the left edge."""
+        click = click or self._strip_click
         for label, _ in reversed(buttons):
-            tag, x1 = f"strip_{label}", x2 - self.measure(spaced(label), 7, self.font) - 24
+            tag, x1 = f"{key}_{label}", x2 - self.measure(spaced(label), 7, self.font) - 24
             self.c.create_polygon(x1, y - 10, x2 - 6, y - 10, x2, y - 4, x2, y + 10, x1 + 6, y + 10, x1, y + 4,
                                   fill=PANEL, outline=theme.ACCENT, tags=("live", tag))
             self._text((x1 + x2) / 2, y, spaced(label), 7, TEXT, "center", font=self.font, tag=("live", tag))
-            self._bind_once(tag, lambda label=label: self._strip_click(label))
+            self._bind_once(tag, lambda label=label: click(label))
             x2 = x1 - 8
         return x2
 

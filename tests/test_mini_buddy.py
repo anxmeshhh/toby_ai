@@ -307,6 +307,39 @@ def test_every_part_has_its_own_place(mini):
     o.pending_confirm = None
 
 
+def test_pause_resume_and_stop_from_the_corner(mini, monkeypatch):
+    clicks = {}
+    monkeypatch.setattr(mini, "_bind_once", lambda tag, action: clicks.setdefault(tag, action))
+    put(mini.ov, ("running", None), ("waiting", None), ("done", 1))
+    first, asks, _ = mini.ov.runner.tasks
+    mini._pointer(True)
+    mini.draw()
+    assert {t for t in clicks if t.startswith("steer")} == {"steer0_PAUSE", "steer0_STOP", "steer1_STOP"}
+    clicks["steer0_PAUSE"]()
+    assert not first.resume.is_set() and hud.spaced("PAUSING") in mini.draw()  # its step isn't over yet
+    first.status = "paused"
+    assert hud.spaced("PAUSED") in mini.draw()
+    clicks["steer0_RESUME"]()
+    assert first.resume.is_set()
+    first.status = "running"
+    clicks["steer0_STOP"]()
+    clicks["steer1_STOP"]()
+    assert first.cancelled.is_set() and asks.cancelled.is_set()
+    assert mini.draw().count(hud.spaced("STOPPING")) == 2
+    assert not [i for i in mini.c.find_withtag("live") if any(t.startswith("steer") for t in mini.c.gettags(i))]
+
+
+def test_the_buttons_fit_beside_a_long_step(mini):
+    put(mini.ov, ("running", None))
+    mini.ov.runner.tasks[0].text, mini.ov.runner.tasks[0].steps = "a long request " * 9, [["searching every folder " * 9, None]]
+    mini._pointer(True)
+    mini.draw()
+    pause, stop = mini.c.bbox("steer0_PAUSE"), mini.c.bbox("steer0_STOP")
+    step = next(mini.c.bbox(i) for i in mini.c.find_withtag("live") if mini.c.type(i) == "text" and "Searching" in mini.c.itemcget(i, "text")
+                and mini.c.coords(i)[0] == 32)
+    assert step[2] < pause[0] and pause[2] <= stop[0] and stop[2] <= hud.MINI_W and stop[3] <= mini._mini_top("ask")
+
+
 # ---- click to open (M3.2) ----------------------------------------------------------------
 
 @pytest.fixture

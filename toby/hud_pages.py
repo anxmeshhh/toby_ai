@@ -912,6 +912,19 @@ def _steer_height(task) -> int:
     return 16 * len(_notes(task)) + (22 if task.active and task.status != "waiting" else 0)
 
 
+def task_buttons(task) -> list[str]:
+    """What you can do with a task: [] once it's over or told to stop."""
+    if not task.active or task.cancelled.is_set():
+        return []
+    if task.status == "waiting":  # it already stands still until you answer
+        return ["STOP"]
+    return ["PAUSE" if task.resume.is_set() else "RESUME", "STOP"]
+
+
+def steer(runner, task_id: int, label: str) -> None:
+    {"PAUSE": runner.pause, "RESUME": runner.resume, "STOP": runner.cancel}[label](task_id)
+
+
 def _steer_rows(h, runner, task, x, y, x2) -> None:
     """The card's foot: what you changed (bright until the AI has read it), then pause, resume or do it first."""
     for c in _notes(task):
