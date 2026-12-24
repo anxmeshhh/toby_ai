@@ -263,6 +263,21 @@ def test_leaving_a_chat_you_started_changes_nothing_else(cfg, desk, shown):
     assert len(shown) == 1
 
 
+@pytest.mark.parametrize("answers", [False, True])
+def test_no_answer_is_a_not_now(cfg, desk, shown, assistant, ai, answers):
+    job(cfg, desk)
+    if answers:
+        ai.says("Nice.")
+        assistant.handle("pretty good")
+    desk.later(3 * 3600)
+    chat.tick(cfg, False)
+    job(cfg, desk, took=5)
+    assert len(shown) == 1 + answers
+    desk.now = NOON + dt.timedelta(days=1)
+    job(cfg, desk, took=300)
+    assert len(shown) == 2 + answers  # tomorrow is a new day
+
+
 @pytest.mark.parametrize("said", ["not now", "stop", "I'm busy painting", "later I went home", "work was fine",
                                   "I stopped by the shop"])
 def test_only_an_out_is_an_out(desk, said):

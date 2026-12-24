@@ -12,7 +12,7 @@
 While a chat is open, what you type goes to the AI without any skills, so a chat can't do anything on the
 PC by itself. If you ask for something to be done, that's a normal request, and the chat is over.
 "Not now", "having lunch" or "back to work" ends it at once: no question, no guilt. If Toby had started
-it, it doesn't start another one that day.
+it, it doesn't start another one that day. No answer counts as a "not now" too.
 "Just between us" goes off the record until you say "back on the record": Toby uses no memories, offers to
 remember nothing, does no jobs and writes nothing down. The words still go to Groq for an answer; Toby says so.
 
@@ -232,6 +232,10 @@ def tick(cfg: dict, working: bool) -> None:
     global _idle, _moment, _since, _left
     was, _idle, now = _idle, winapi.idle_seconds(), time.time()
     _since = _since or now
+    if _talk and _talk.mine and len(_talk.lines) == 1 and not talking():  # you never answered: that's a "not now"
+        if dt.date.fromtimestamp(_talk.last) == dt.date.today():  # not after a night asleep
+            buddy.quiet_today("chat")
+        close()
     if _idle < AWAY:
         good_morning(cfg)
     if was >= AWAY > _idle:
