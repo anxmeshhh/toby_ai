@@ -766,6 +766,31 @@ def test_hud_tabs_fit_in_the_header(hud_ov, width, height):
     assert all(a[2] <= b[0] + 1 for a, b in zip(boxes, boxes[1:])), boxes
 
 
+def drawn(h, width=1920, height=1080):
+    """Draw the full-screen HUD at that size, and return its texts as {text: box}."""
+    h.c.delete("all")
+    h.size = (width, height, False, h.page)
+    h._static(width, height)
+    h._live(width, height, 1.0, 0.0)
+    return {h.c.itemcget(i, "text").replace("\u200a", ""): h.c.bbox(i) for i in h.c.find_all() if h.c.type(i) == "text"}
+
+
+def test_the_header_is_one_row(hud_ov):
+    h, now = hud_ov.hud, core.tasks.Task
+    shown = drawn(h)
+    frame, head = h._layout(1920, 1080)["frame"], h._layout(1920, 1080)["head"]
+    row = {t: b for t, b in shown.items() if b[1] >= frame[1] and b[3] <= head}
+    assert {"TOBY", "Ready", "SKILLS", time.strftime("%H:%M")} <= set(row)
+    assert max(b[1] + b[3] for b in row.values()) - min(b[1] + b[3] for b in row.values()) <= 6  # all on one line
+    assert shown[time.strftime("%a %d %b %Y").upper()][1] > 1000  # the date is in the footer
+    a, b = now(1, "one"), now(2, "two")
+    a.status, b.status = "running", "waiting"
+    assert h.status([a, b]) == "1 running" and h.status([b]) == "Waiting for you"
+    h.ov = None
+    assert h.status([]) == "Asleep"
+    h.ov = hud_ov
+
+
 def test_approvals_page_queues_and_records_decisions(hud_ov, monkeypatch):
     from toby import config
 

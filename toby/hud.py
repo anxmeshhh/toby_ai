@@ -811,12 +811,16 @@ class Hud:
             ox, oy = x - dx * 5, y - dy * 5  # brackets just outside the frame's corners
             self.c.create_line(ox, oy + dy * 22, ox, oy, ox + dx * 22, oy, fill=theme.ACCENT, width=2, tags=S)
         self.c.create_line(fx1, L["head"], fx2, L["head"], fill=LINE, tags=S)
-        self._text(fx1 + 28, mid - 9, spaced("TOBY"), 15, theme.TITLE, "w", font=self.font, tag=S)
-        self._tabs(fx1 + int(w * 0.11), fx2 - int(w * 0.2), fy1, L["head"])
+        name = self._text(fx1 + 28, mid, spaced("TOBY"), 15, theme.TITLE, "w", font=self.font, tag=S)
+        self.status_x = self.c.bbox(name)[2] + 14
+        self.status_w = self.measure("3 running · 2 queued · 1 paused", 10)  # room for the longest usual one
+        self.chips_x = fx2 - 28 - self.measure("00:00", 16, self.mono) - 18
+        self._tabs(self.status_x + self.status_w + 20, self.chips_x - 210, fy1, L["head"])
         fy = fy2 - 14
         for x in (fx1 + 18, fx2 - 18):  # footer rules, as in the corners of a scope
             self.c.create_line(x, fy - 10, x, fy + 6, fill=LINE, tags=S)
-        self._text(fx1 + 30, fy, spaced(dict(PAGE_TITLES)[self.page]), 7, DIM, "w", font=self.mono, tag=S)
+        name = self._text(fx1 + 30, fy, spaced(dict(PAGE_TITLES)[self.page]), 7, DIM, "w", font=self.mono, tag=S)
+        self.date_x = self.c.bbox(name)[2] + 22
         self._text(fx2 - 30, fy, spaced("SHRINK  CTRL+M"), 7, theme.ACCENT, "e", font=self.mono, tag=(S, "shrink"))
         self._text(self.c.bbox("shrink")[0] - 22, fy, spaced(f"CTRL+1…{len(PAGE_KEYS)} PAGES     ESC HIDES     TOBY {__version__}"),
                    7, DIM, "e", font=self.mono, tag=S)
@@ -1065,16 +1069,23 @@ class Hud:
             self._text(x, y, text, size, color, font=font)
             x += self.measure(text, size, font)
 
+    def status(self, all_tasks: list) -> str:
+        """The one line next to Toby's name."""
+        if not self.ov:
+            return "Asleep"
+        many = {s: sum(x.status == s for x in all_tasks) for s in ("running", "queued", "paused")}
+        return " · ".join(f"{n} {s}" for s, n in many.items() if n) or \
+            ("Waiting for you" if any(x.status == "waiting" for x in all_tasks) else "Ready")
+
     def _live(self, w: int, h: int, t: float, dt_s: float) -> None:
         L, d = self._layout(w, h), self.data
-        fx1, fy1, fx2, _ = L["frame"]
+        _, fy1, fx2, fy2 = L["frame"]
         now = dt.datetime.now()
         mid = (fy1 + L["head"]) / 2
-        self._text(fx2 - 28, mid - 9, now.strftime("%H:%M:%S"), 16, theme.TITLE, "e", font=self.mono)
-        date = spaced(now.strftime("%a %d %b %Y").upper())
-        self._text(fx2 - 28, mid + 13, date, 7, DIM, "e", font=self.font)
+        self._text(fx2 - 28, mid, now.strftime("%H:%M"), 16, theme.TITLE, "e", font=self.mono)
+        self._text(self.date_x, fy2 - 14, spaced(now.strftime("%a %d %b %Y").upper()), 7, DIM, "w", font=self.mono)
         if self.ov and self.ov.wake:  # the mic is open: always say so
-            self._text(fx2 - 44 - self.measure(date, 7, self.font), mid + 13, f"● LISTENING FOR “{self.ov.wake.phrase.upper()}”",
+            self._text(self.chips_x, mid, f"● LISTENING FOR “{self.ov.wake.phrase.upper()}”",
                        7, theme.ACCENT, "e", font=self.font)
         all_tasks = list(self.ov.runner.tasks) if self.ov else []
         running = [x for x in all_tasks if x.status == "running"]
@@ -1082,7 +1093,7 @@ class Hud:
         queued = [x for x in all_tasks if x.status in ("queued", "paused") and not x.holds_slot]
         done = [x for x in all_tasks if x.status == "done"]
         busy = len(running) + len(waiting)
-        self._text(fx1 + 28, mid + 13, f"{busy} running · {len(queued)} queued", 8, DIM, "w", font=self.mono)
+        self._text(self.status_x, mid, self.fit(self.status(all_tasks), 10, self.status_w), 10, TEXT, "w")
         asking = len(self.ov.confirm_waiting) if self.ov else 0
         if asking and "approvals" in getattr(self, "tab_x", {}):
             self._text(self.tab_x["approvals"] + 6, mid, str(asking), 8, AMBER, "w", font=self.mono)
