@@ -79,6 +79,12 @@ def test_natural_voice(cfg, monkeypatch):
     assert doctor.check_voice(cfg).detail == "natural voice (Kokoro)"
 
 
+def test_a_missing_natural_voice_is_not_healthy(cfg, monkeypatch):
+    monkeypatch.setattr(doctor.kokoro, "available", lambda: False)
+    r = doctor.check_voice(cfg)
+    assert r.status == "warn" and "isn't installed" in r.detail and "pip install -e ." in r.fix
+
+
 def test_voice_and_mic_off(cfg):
     cfg["voice"] = False
     cfg["voice_input"] = False

@@ -84,7 +84,9 @@ def day_in(text: str) -> str:
         return ""
     if re.search(r"\btomorrow\b", t):
         return (today + dt.timedelta(days=1)).isoformat()
-    m = re.search(rf"\b(?:on|this|next) ({'|'.join(DAYS)})\b", t)
+    if re.search(r"\b(?:is|are) (?:today|tonight)\b", t):
+        return today.isoformat()
+    m = re.search(rf"\b(?:on|this|next|is) ({'|'.join(DAYS)})\b", t)
     if m:
         return (today + dt.timedelta(days=(DAYS.index(m[1]) - today.weekday() - 1) % 7 + 1)).isoformat()
     months = "|".join(MONTHS)
@@ -108,10 +110,29 @@ def remember(fact: str, said: str = "") -> bool:
         return False
     items.append({"fact": fact, "added": dt.date.today().isoformat(), "said": " ".join(said.split())[:300]})
     if day_in(fact):
-        items[-1]["on"] = day_in(fact)  # chat.py asks about it that day
+        items[-1]["on"] = day_in(fact)  # chat.py asks about it that day, and how it went after
     _save(items)
     _index_add([fact], [{"kind": "fact", "added": items[-1]["added"]}])
     return True
+
+
+FOLLOW_UP = 3  # days after the day in a fact in which Toby may still ask how it went
+
+
+def to_follow_up() -> dict | None:
+    """A fact whose day has just passed, if Toby hasn't asked how it went yet."""
+    today = dt.date.today()
+    since = (today - dt.timedelta(days=FOLLOW_UP)).isoformat()
+    return next((f for f in facts() if since <= f.get("on", "") < today.isoformat() and not f.get("asked")), None)
+
+
+def followed_up(fact: str) -> None:
+    """Toby asked how it went: once is enough."""
+    items = facts()
+    for f in items:
+        if f["fact"] == fact:
+            f["asked"] = True
+    _save(items)
 
 
 def forget(about: str, exact: bool = False) -> list[str]:
@@ -142,6 +163,7 @@ def change(number: int, new: str) -> tuple[str, str] | None:
     old = items[number - 1]["fact"]
     items[number - 1]["fact"] = new
     items[number - 1].pop("on", None)
+    items[number - 1].pop("asked", None)
     if day_in(new):
         items[number - 1]["on"] = day_in(new)
     _save(items)

@@ -21,6 +21,10 @@ class Desk:
         self.selected = {}  # hwnd: selected text
         self.clip, self.copies = [(8, b"a picture")], 0
 
+    def box(self, hwnd):
+        """What's in the message box now."""
+        return self.got[hwnd].split("<ctrl+a>")[-1].replace("<shift+enter>", "\n").partition("<enter>")[0]
+
     def windows(self):
         return [winapi.Window(h, t, self.exes[h]) for h, t in self.titles.items()]
 
@@ -71,6 +75,9 @@ def desk(monkeypatch):
     monkeypatch.setattr(winapi, "window", lambda hwnd: next((w for w in d.windows() if w.hwnd == hwnd), None))
     monkeypatch.setattr(winapi, "last_window", NOTES)
     monkeypatch.setattr(tools.time, "sleep", lambda s: None)
+    monkeypatch.setattr(tools.uia, "message_boxes", lambda hwnd: [tools.uia.Box("Type a message", d.box(hwnd), None)]
+                        if hwnd in d.got and "WhatsApp" in d.titles.get(hwnd, "") else [])
+    monkeypatch.setattr(tools.uia, "focus", lambda box: True)
     return d
 
 
@@ -350,7 +357,7 @@ def chat(desk, monkeypatch):
     c = SimpleNamespace(boxes=[tools.uia.Box("Type a message to Mom", "", None)], can_focus=True)
     desk.titles[CHAT] = "(2) WhatsApp - Google Chrome"
     monkeypatch.setattr(winapi, "last_window", CHAT)
-    monkeypatch.setattr(tools.uia, "message_boxes", lambda hwnd: c.boxes)
+    monkeypatch.setattr(tools.uia, "message_boxes", lambda hwnd: [b._replace(text=b.text + desk.box(CHAT)) for b in c.boxes])
     monkeypatch.setattr(tools.uia, "focus", lambda box: c.can_focus)
     return c
 

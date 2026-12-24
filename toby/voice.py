@@ -35,7 +35,8 @@ SENTENCE_END = re.compile(r"(?<!\b\w[.])(?<!\b(?:Mr|Dr|Ms|vs|No|St)[.])(?<!\b(?:
 
 
 def sentences(text: str) -> list[str]:
-    """An answer in pieces to say one after the other, so the first can start before the rest is ready."""
+    """An answer in pieces to say one after the other, so the first can start before the rest is ready.
+    A piece keeps the "\\n" after it, so an engine can pause longer there."""
     out: list[str] = []
     for line in text.splitlines():
         start = 0
@@ -44,8 +45,8 @@ def sentences(text: str) -> list[str]:
             piece = line[start:m.end() if m else None].strip()
             start = m.end() if m else start
             if re.search(r"\w", piece):
-                out.append(piece)
-    return out
+                out.append(piece + "\n" * (m is None))
+    return [*out[:-1], out[-1].rstrip()] if out else []
 
 
 def gentle(text: str) -> str:
