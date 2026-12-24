@@ -6,7 +6,7 @@
                              from the daily suggestions, and has Not now and Never (buddy.notify)
     what it says             it needs a reason: a break after long work, how a long job turned out, a curious question (Chatty
                              only), a meeting that just ended (if Google Calendar is on Auto), or something
-                             you asked Toby to remember, on its day. Each has a score; below the bar, Toby stays silent. No AI in this
+                             you asked Toby to remember: on its day, and once after it ("How did it go?"). Each has a score; below the bar, Toby stays silent. No AI in this
     "let's chat"             you start one, also when the setting is off
 
 While a chat is open, what you type goes to the AI without any skills, so a chat can't do anything on the
@@ -169,7 +169,8 @@ BECAUSE = {"curious": "nothing special: it was a quiet moment, and I was curious
            "break": "you came back after a long stretch of work. I only looked at when you last touched the keyboard or mouse.",
            "long job": "the job you gave me took a while, and I wanted to know if it turned out right.",
            "meeting": "your calendar said that meeting had just ended.",
-           "your day": "you asked me to remember it, and the day in it is today."}
+           "your day": "you asked me to remember it, and the day in it is today.",
+           "follow-up": "you asked me to remember it, and the day in it has just passed."}
 
 
 COMMON = set("about after again also always because before being could does doing down each ever every from good have having here "
@@ -290,6 +291,11 @@ def reasons(moment: str, seconds: float) -> list[tuple[int, str, list[str]]]:
     today = dt.date.today().isoformat()
     found += [(90, "your day", [f"You told me about this, and it's today: {f['fact']}. How are you feeling about it?"])
               for f in memory.facts() if f.get("on") == today and f.get("added") != today]
+    past = memory.to_follow_up()
+    if past:
+        told = dt.date.fromisoformat(past["added"])  # with the day you said it: the fact may say "tomorrow"
+        on = f"On {told:%A} you" if (dt.date.today() - told).days < 7 else "You"
+        found.append((80, "follow-up", [f"{on} told me: \"{past['fact']}\". How did it go?"]))
     return found
 
 
@@ -313,6 +319,8 @@ def _open(reason: tuple[str, str], cfg: dict) -> None:
     # until: it's for this moment only, never held for a later one
     if buddy.notify(text, "chat", until=time.time() + 1):
         _talk, _because = Talk(True, [{"who": "toby", "said": text}]), BECAUSE[kind]
+        if kind == "follow-up":
+            memory.followed_up(memory.to_follow_up()["fact"])
         state = _state()
         _save({**state, "opened": state["opened"] + 1, "last": time.time(), "kind": kind})
 

@@ -699,6 +699,37 @@ def test_on_its_day_toby_asks_once(cfg, desk, shown, assistant):
     assert len(shown) == 1 or "exam" not in shown[1].text
 
 
+@pytest.mark.parametrize("said, days, asks", [
+    ("my interview is on Friday", 4, 'On Tuesday you told me: "my interview is on Friday". How did it go?'),
+    ("my interview is tomorrow", 2, 'On Tuesday you told me: "my interview is tomorrow". How did it go?'),
+    ("my exam is on 20 March", 16, 'You told me: "my exam is on 20 March". How did it go?'),
+    ("my interview is on Friday", 7, None), ("I like tea", 4, None)])
+def test_how_did_it_go_once(cfg, desk, shown, assistant, said, days, asks):
+    cfg["chattiness"], cfg["nudge_budget"] = "sometimes", 10
+    assistant.handle(f"remember that {said}")
+    for later in (days, days + 1):
+        desk.now = NOON + dt.timedelta(days=later)
+        job(cfg, desk, took=5)
+        chat.close()
+    assert [m.text for m in shown] == [asks] * bool(asks)
+
+
+def test_a_held_back_follow_up_is_not_lost(cfg, desk, shown, assistant):
+    assistant.handle("remember that my interview is tomorrow")
+    desk.now = NOON + dt.timedelta(days=2)
+    cfg["nudge_budget"] = 0
+    job(cfg, desk, took=5)
+    assert shown == [] and memory.to_follow_up()
+    cfg["nudge_budget"] = 3
+    job(cfg, desk, took=5)
+    assert "How did it go?" in shown[0].text and not memory.to_follow_up()
+    assert assistant.handle("why did you say that?")[0].endswith("the day in it has just passed.")
+    memory.change(1, "my interview is on 6 March")
+    assert "asked" not in memory.facts()[0]
+    memory.forget("interview")
+    assert "interview" not in chat.CHAT_FILE.read_text("utf-8")
+
+
 # ---- off the record ------------------------------------------------------------------------------------
 
 def say(o, text):
@@ -777,7 +808,8 @@ def test_why_an_opener(cfg, desk, shown, assistant):
 
 def test_every_reason_can_be_explained(desk, monkeypatch):
     memory.remember("my exam is on 5 March")
-    monkeypatch.setattr(chat.memory, "facts", lambda: [{"fact": "x", "on": "2030-03-05", "added": "2030-03-01"}])
+    monkeypatch.setattr(chat.memory, "facts", lambda: [{"fact": "x", "on": "2030-03-05", "added": "2030-03-01"},
+                                                       {"fact": "y", "on": "2030-03-04", "added": "2030-03-01"}])
     chat._meeting, chat._job = ("Budget", NOON), ("sort my downloads", 0.0)
     kinds = {kind for moment in ("back", "job") for _, kind, _ in chat.reasons(moment, 1e6)}
     assert kinds == set(chat.BECAUSE)
