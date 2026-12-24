@@ -769,9 +769,9 @@ class Overlay:
     MODELS = ("openai/gpt-oss-120b", "openai/gpt-oss-20b", "qwen/qwen3.8-27b")
     BUDGET_STEP, BUDGET_MIN, BUDGET_MAX = 25_000, 25_000, 190_000
 
-    def _show_settings(self) -> None:
+    def _show_settings(self, look_for: str = "") -> None:
         """A small settings panel in the feed. Every change is saved and applied at once;
-        the panel is simply redrawn after each change."""
+        the panel is simply redrawn after each change. look_for: the row to light up."""
         self._feed_clear()
         self._feed_open()
         self.settings_open = True
@@ -779,7 +779,9 @@ class Overlay:
 
         def row(label: str) -> tk.Frame:
             r = self._row()
-            tk.Label(r, text=label, fg=DIM, bg=BG, font=(self.font, 11), width=11, anchor="w").pack(side="left")
+            lit = label and label == look_for
+            tk.Label(r, text=label, fg=theme.TITLE if lit else DIM, bg=HOVER if lit else BG, font=(self.font, 11), width=11,
+                     anchor="w").pack(side="left")
             return r
 
         def button(parent, text, command, fg=FG):
