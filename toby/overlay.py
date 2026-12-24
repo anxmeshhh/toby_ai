@@ -62,6 +62,7 @@ from . import (
     shield,
     showme,
     tasks,
+    theme,
     tools,
     turn,
     wake,
@@ -70,31 +71,36 @@ from . import (
     wrap,
 )
 from .core import Assistant, greeting
+from .theme import AMBER as WARN
+from .theme import (
+    BADGE_LINE,
+    BAR_W,
+    BODY,
+    DIM,
+    FAINT,
+    HEAD,
+    HOVER,
+    LINE,
+    NO_FILL,
+    NO_HOVER,
+    PAD,
+    SURFACE,
+    YES_FILL,
+    YES_HOVER,
+    blend,
+)
+from .theme import MINT as OK
+from .theme import PANEL as BG
+from .theme import RED as ERR
+from .theme import TEXT as FG
 from .voice import QUIET_END, QUIET_START, Voice, gentle, late
 from .widgets import Chip, InputBox, Outline
 
 log = logging.getLogger("toby")
 
-# Palette: calm dark surfaces, one accent used sparingly, clear status colors.
-BG = "#0f1216"
-SURFACE = "#171b21"  # input field, chips
-SURFACE_HOVER = "#20262e"
-LINE = "#232a33"
-BORDER = "#2a3440"
-FG = "#e8ebef"
-DIM = "#8b949e"
-FAINT = "#5c6570"
-ACCENT = "#5fd7ff"
-OK = "#5fd787"
-ERR = "#ff6b6b"
-WARN = "#f5b45b"
-FONT = "Segoe UI"
-FONT_SEMIBOLD = "Segoe UI Semibold"
 ICON_FONTS = ("Segoe Fluent Icons", "Segoe MDL2 Assets")  # Windows' own icon fonts
 ICON_GEAR, ICON_SHIELD, ICON_ENTER, ICON_MIC = "\uE713", "\uEA18", "\uE751", "\uE720"
 
-WIDTH = 640  # at 100% scaling
-PAD = 18
 SPIN = "⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏"
 EXIT_WORDS = {"exit", "quit", "bye toby", "goodbye toby", "go to sleep", "stop toby", "shutdown toby"}
 RECALL_DOC_MIN = 0.7  # documents must be clearly related to pop up on their own
@@ -216,23 +222,27 @@ class Overlay:
             pass
         self.root = root = tk.Tk()
         root.withdraw()
+        theme.use_palette(cfg.get("hud_palette", "cyan"), cfg.get("hud_accent", ""))
+        theme.load_fonts()
+        families = set(tkfont.families(root))
+        self.head = next((f for f in HEAD if f in families), "TkDefaultFont")
+        self.font = next((f for f in BODY if f in families), "TkDefaultFont")
         root.title("Toby")
-        self.outline = Outline(root, ACCENT)  # around what Toby is about to use
+        self.outline = Outline(root, theme.ACCENT)  # around what Toby is about to use
         driving.show_first = bool(cfg.get("show_first", True))
         driving.watch_typing = bool(cfg.get("watch_typing", True))
         root.overrideredirect(True)  # no title bar, no taskbar button
         root.attributes("-topmost", True)
         root.attributes("-alpha", 0.0)
-        root.configure(bg=BORDER)
+        root.configure(bg=LINE)
         root.report_callback_exception = lambda *exc: log.error("tk error", exc_info=exc)
         self.scale = root.winfo_fpixels("1i") / 96
-        self.width = round(WIDTH * self.scale)
+        self.width = round(BAR_W * self.scale)
         self.px = max(2, round(3 * self.scale))  # one beetle pixel
 
         self.shell = tk.Frame(root, bg=BG)
         self.shell.pack(fill="both", expand=True, padx=1, pady=1)
-        families = set(tkfont.families(root))
-        self.icon_font = next((f for f in ICON_FONTS if f in families), FONT)
+        self.icon_font = next((f for f in ICON_FONTS if f in families), self.font)
         P = self._s(PAD)
 
         # -- header: beetle · greeting + live status · settings gear --------------------
@@ -249,9 +259,9 @@ class Overlay:
 
         titles = tk.Frame(header, bg=BG)
         titles.pack(side="left", padx=(self._s(12), 0))
-        self.title = tk.Label(titles, text="Toby", fg=FG, bg=BG, font=(FONT_SEMIBOLD, 14), anchor="w")
+        self.title = tk.Label(titles, text="Toby", fg=FG, bg=BG, font=(self.head, 14), anchor="w")
         self.title.pack(anchor="w")
-        self.subtitle = tk.Label(titles, text="Waking up…", fg=DIM, bg=BG, font=(FONT, 10), anchor="w")
+        self.subtitle = tk.Label(titles, text="Waking up…", fg=DIM, bg=BG, font=(self.font, 10), anchor="w")
         self.subtitle.pack(anchor="w")
 
         self.gear = tk.Label(header, text=ICON_GEAR, fg=FAINT, bg=BG, font=(self.icon_font, 12), cursor="hand2")
@@ -263,8 +273,8 @@ class Overlay:
         self.drive_row = tk.Frame(self.shell, bg=BG)  # only there while Toby types or clicks
 
         # -- input field ---------------------------------------------------------------
-        self.input = InputBox(self.shell, bg=BG, fill=SURFACE, outline=LINE, focus_outline="#2f5d70", fg=FG,
-                              hint_fg=FAINT, insert=ACCENT, font=(FONT, 13), hint_font=(self.icon_font, 10),
+        self.input = InputBox(self.shell, bg=BG, fill=SURFACE, outline=LINE, focus_outline=BADGE_LINE, fg=FG,
+                              hint_fg=FAINT, insert=theme.ACCENT, font=(self.font, 13), hint_font=(self.icon_font, 10),
                               height=self._s(44), radius=self._s(10), padx=self._s(14),
                               hint=ICON_MIC if cfg.get("voice_input", True) else ICON_ENTER,
                               on_hint=self._mic_clicked)
@@ -281,7 +291,7 @@ class Overlay:
         self.chips = tk.Frame(self.shell, bg=BG)
         for label, command in SUGGESTIONS:
             Chip(self.chips, label, lambda c=command: self._run_suggestion(c), bg=BG, fill=SURFACE,
-                 hover=SURFACE_HOVER, fg=DIM, font=(FONT, 10), height=self._s(28),
+                 hover=HOVER, fg=DIM, font=(self.font, 10), height=self._s(28),
                  padx=self._s(12)).pack(side="left", padx=(0, self._s(8)))
         self.chips.pack(fill="x", padx=P, pady=(self._s(8), 0))
 
@@ -297,13 +307,13 @@ class Overlay:
         self.footer = footer
         self.brain_status = self._status_item(footer, "●", FAINT, "Checking AI…")
         self.voice_status = self._status_item(footer, "●", FAINT, "Voice")
-        self.wake_status = self._status_item(footer, "●", ACCENT, "")
+        self.wake_status = self._status_item(footer, "●", theme.ACCENT, "")
         self.wake_status["text"].master.pack_forget()  # only there while the mic is open
         self._status_item(footer, ICON_SHIELD, FAINT, "Asks before risky actions", icon_font=self.icon_font)
-        self.hint = tk.Label(footer, text=self.hotkey_label, fg=FAINT, bg=BG, font=(FONT, 9))
+        self.hint = tk.Label(footer, text=self.hotkey_label, fg=FAINT, bg=BG, font=(self.font, 9))
         self.hint.pack(side="right")
 
-        self.menu = tk.Menu(root, tearoff=0, bg=SURFACE, fg=FG, activebackground=SURFACE_HOVER,
+        self.menu = tk.Menu(root, tearoff=0, bg=SURFACE, fg=FG, activebackground=HOVER,
                             activeforeground=FG, bd=0)
         self.menu.add_command(label="Mute voice", command=self._toggle_mute)
         self.menu.add_command(label="Settings", command=self._show_settings)
@@ -318,9 +328,9 @@ class Overlay:
     def _status_item(self, parent, icon: str, color: str, text: str, icon_font=None) -> dict:
         frame = tk.Frame(parent, bg=BG)
         frame.pack(side="left", padx=(0, self._s(16)))
-        i = tk.Label(frame, text=icon, fg=color, bg=BG, font=(icon_font or FONT, 8 if icon == "●" else 9))
+        i = tk.Label(frame, text=icon, fg=color, bg=BG, font=(icon_font or self.font, 8 if icon == "●" else 9))
         i.pack(side="left", padx=(0, self._s(5)))
-        t = tk.Label(frame, text=text, fg=DIM, bg=BG, font=(FONT, 9))
+        t = tk.Label(frame, text=text, fg=DIM, bg=BG, font=(self.font, 9))
         t.pack(side="left")
         return {"icon": i, "text": t}
 
@@ -374,7 +384,7 @@ class Overlay:
             hwnd = user32.GetParent(self.root.winfo_id())
             dwm = ctypes.windll.dwmapi
             corner = ctypes.c_int(2)  # DWMWCP_ROUND
-            border = ctypes.c_uint(0x0040342A)  # COLORREF is 0x00BBGGRR → #2a3440
+            border = ctypes.c_uint(int(LINE[5:] + LINE[3:5] + LINE[1:3], 16))  # COLORREF is 0x00BBGGRR
             ok1 = dwm.DwmSetWindowAttribute(hwnd, 33, ctypes.byref(corner), 4) == 0
             ok2 = dwm.DwmSetWindowAttribute(hwnd, 34, ctypes.byref(border), 4) == 0
             if ok1 and ok2:
@@ -469,6 +479,13 @@ class Overlay:
             token = self.bug_token
             self.root.after(int(hold * 1000), lambda: token == self.bug_token and self._set_bug(then))
 
+    def recolor(self) -> None:
+        """You picked another color: what is always on screen follows at once, new lines by themselves."""
+        self.outline.color = theme.ACCENT
+        if self.outline.win:
+            self.outline.win.configure(highlightbackground=theme.ACCENT, highlightcolor=theme.ACCENT)
+        self.entry.configure(insertbackground=theme.ACCENT)
+
     def _draw_bug(self) -> None:
         level = self.recorder.level if self.recorder.recording else 0.0
         rows = bug.frame(self.bug_state, time.time() - self.bug_since, level)
@@ -485,7 +502,7 @@ class Overlay:
         if self.recorder.recording:  # live level meter, growing from the middle
             w, h = self.scan.winfo_width(), int(self.scan["height"])
             half = max(2, self.recorder.level * w / 2)
-            self.scan.create_rectangle(w / 2 - half, 0, w / 2 + half, h, fill=ACCENT, width=0)
+            self.scan.create_rectangle(w / 2 - half, 0, w / 2 + half, h, fill=theme.ACCENT, width=0)
             return
         if self.thinking_since is None:
             return
@@ -497,7 +514,7 @@ class Overlay:
         pos = (t * 0.9 % 2) * span
         pos = pos if pos < span else 2 * span - pos  # bounce back and forth
         x = pos - seg
-        for i, color in enumerate(("#123040", "#1f5f80", "#3a9fcc", ACCENT, "#3a9fcc", "#1f5f80", "#123040")):
+        for i, color in enumerate(blend(BG, theme.ACCENT, k) for k in (0.2, 0.4, 0.7, 1, 0.7, 0.4, 0.2)):
             part = seg / 7
             self.scan.create_rectangle(x + i * part, 0, x + (i + 1) * part, h, fill=color, width=0)
 
@@ -537,15 +554,15 @@ class Overlay:
             child.destroy()
         if drive:
             handed = bool(job and job.handed)
-            chip = {"bg": BG, "font": (FONT, 10), "height": self._s(28), "padx": self._s(14)}
+            chip = {"bg": BG, "font": (self.font, 10), "height": self._s(28), "padx": self._s(14)}
             Chip(self.drive_row, "STOP  esc" if job and not handed else "STOP", driving.stop if job else showme.stop,
-                 fill="#2a1818", hover="#3a1f1f", fg=ERR, **chip).pack(side="right")
+                 fill=NO_FILL, hover=NO_HOVER, fg=ERR, **chip).pack(side="right")
             if handed:
-                Chip(self.drive_row, "GO ON", driving.go_on, fill="#15261c", hover="#1c3426", fg=OK, **chip).pack(
+                Chip(self.drive_row, "GO ON", driving.go_on, fill=YES_FILL, hover=YES_HOVER, fg=OK, **chip).pack(
                     side="right", padx=(0, self._s(8)))
-            who, color = ("Recording steps", ERR) if not job else ("You're driving", WARN) if yours else ("Toby is driving", ACCENT)
-            tk.Label(self.drive_row, text=f"●  {who}", fg=color, bg=BG, font=(FONT_SEMIBOLD, 10)).pack(side="left")
-            self.drive_step = tk.Label(self.drive_row, text=step, fg=DIM, bg=BG, font=(FONT, 10), anchor="w")
+            who, color = ("Recording steps", ERR) if not job else ("You're driving", WARN) if yours else ("Toby is driving", theme.ACCENT)
+            tk.Label(self.drive_row, text=f"●  {who}", fg=color, bg=BG, font=(self.head, 10)).pack(side="left")
+            self.drive_step = tk.Label(self.drive_row, text=step, fg=DIM, bg=BG, font=(self.font, 10), anchor="w")
             self.drive_step.pack(side="left", padx=(self._s(8), 0))
             self.drive_row.pack(fill="x", padx=self._s(PAD), pady=(self._s(12), 0), after=self.header)
             if not self.visible and not self.driving_opened and not (self.hud_open() and self.hud.mini):  # the app covers a full-screen HUD
@@ -575,9 +592,9 @@ class Overlay:
               size: int = 11, italic: bool = False, icon_font: str | None = None) -> tk.Label:
         row = self._row()
         if icon:
-            tk.Label(row, text=icon, fg=icon_color, bg=BG, font=(icon_font or FONT, size - 1 if icon_font else size,
+            tk.Label(row, text=icon, fg=icon_color, bg=BG, font=(icon_font or self.font, size - 1 if icon_font else size,
                      "normal" if icon_font else "bold"), width=2, anchor="w").pack(side="left", anchor="n")
-        lbl = tk.Label(row, text=text, fg=color, bg=BG, font=(FONT, size, "italic" if italic else "normal"),
+        lbl = tk.Label(row, text=text, fg=color, bg=BG, font=(self.font, size, "italic" if italic else "normal"),
                        justify="left", anchor="w", wraplength=self.wrap - (self._s(22) if icon else 0))
         lbl.pack(side="left", fill="x", anchor="w")
         self._resize()
@@ -722,7 +739,7 @@ class Overlay:
                             ("/hide  or  esc", f"hide the bar ({self.hotkey_label} brings it back)"),
                             ("/quit", "put Toby to sleep"), ("drag the beetle", "move the bar"),
                             ("right-click the beetle", "menu")):
-                self._line(f"{c}  ·  {what}", DIM, icon="›", icon_color=ACCENT)
+                self._line(f"{c}  ·  {what}", DIM, icon="›", icon_color=theme.ACCENT)
         elif cmd in ("/mute", "/unmute"):
             self.muted = cmd == "/mute"
             self._after_mute()
@@ -731,9 +748,9 @@ class Overlay:
         elif cmd == "/usage":
             u = config.usage_today()
             self._line(f"{u['tokens']:,} tokens in {u['calls']} AI calls today · budget "
-                       f"{self.cfg['daily_token_budget']:,}", DIM, icon="◷", icon_color=ACCENT)
+                       f"{self.cfg['daily_token_budget']:,}", DIM, icon="◷", icon_color=theme.ACCENT)
         elif cmd == "/status":
-            self._line(tools.system_summary(), DIM, icon="◆", icon_color=ACCENT)
+            self._line(tools.system_summary(), DIM, icon="◆", icon_color=theme.ACCENT)
         elif cmd == "/hide":
             self.hide()
         elif cmd == "/settings":
@@ -762,22 +779,22 @@ class Overlay:
 
         def row(label: str) -> tk.Frame:
             r = self._row()
-            tk.Label(r, text=label, fg=DIM, bg=BG, font=(FONT, 11), width=11, anchor="w").pack(side="left")
+            tk.Label(r, text=label, fg=DIM, bg=BG, font=(self.font, 11), width=11, anchor="w").pack(side="left")
             return r
 
         def button(parent, text, command, fg=FG):
-            b = tk.Label(parent, text=text, fg=fg, bg="#161b22", font=(FONT, 10), padx=self._s(8),
+            b = tk.Label(parent, text=text, fg=fg, bg=SURFACE, font=(self.font, 10), padx=self._s(8),
                          pady=self._s(1), cursor="hand2")
             b.pack(side="left", padx=(0, self._s(6)))
             b.bind("<Button-1>", lambda e: command())
             return b
 
         def value(parent, text, fg=FG):
-            tk.Label(parent, text=text, fg=fg, bg=BG, font=(FONT, 11)).pack(side="left", padx=(0, self._s(6)))
+            tk.Label(parent, text=text, fg=fg, bg=BG, font=(self.font, 11)).pack(side="left", padx=(0, self._s(6)))
 
         r = row("Your name")
-        name = tk.Entry(r, bg="#161b22", fg=FG, insertbackground=ACCENT, relief="flat", bd=0,
-                        font=(FONT, 11), width=18, highlightthickness=0)
+        name = tk.Entry(r, bg=SURFACE, fg=FG, insertbackground=theme.ACCENT, relief="flat", bd=0,
+                        font=(self.font, 11), width=18, highlightthickness=0)
         name.insert(0, cfg.get("user_name") or config.user_name(cfg))
         name.pack(side="left", ipady=self._s(2), ipadx=self._s(4))
         name.bind("<Return>", lambda e: (self._set_name(name.get()), "break")[1])
@@ -968,8 +985,8 @@ class Overlay:
         if cfg.get("handoff"):
             r = row("")
             value(r, "with a subject that starts with", FAINT)
-            tag = tk.Entry(r, bg="#161b22", fg=FG, insertbackground=ACCENT, relief="flat", bd=0,
-                           font=(FONT, 11), width=10, highlightthickness=0)
+            tag = tk.Entry(r, bg=SURFACE, fg=FG, insertbackground=theme.ACCENT, relief="flat", bd=0,
+                           font=(self.font, 11), width=10, highlightthickness=0)
             tag.insert(0, cfg.get("handoff_tag", ""))
             tag.pack(side="left", ipady=self._s(2), ipadx=self._s(4))
             tag.bind("<Return>", lambda e: (self._set_tag(tag.get()), "break")[1])
@@ -1171,12 +1188,12 @@ class Overlay:
         self._save_settings()
 
     def _set_rewind(self, on: bool) -> None:
-        self._line(rewind.turn(on, self.cfg), DIM, icon="◆", icon_color=ACCENT)
+        self._line(rewind.turn(on, self.cfg), DIM, icon="◆", icon_color=theme.ACCENT)
         if self.settings_open:
             self._show_settings()
 
     def _wipe_rewind(self) -> None:
-        self._line(rewind.wipe(), DIM, icon="◆", icon_color=ACCENT)
+        self._line(rewind.wipe(), DIM, icon="◆", icon_color=theme.ACCENT)
 
     def _toggle_pages(self) -> None:
         self.cfg["rewind_pages"] = not self.cfg.get("rewind_pages", False)
@@ -1238,7 +1255,7 @@ class Overlay:
 
     def _clear_clips(self) -> None:
         clips.wipe()
-        self._line("Cleared. I've forgotten what you copied.", DIM, icon="◆", icon_color=ACCENT)
+        self._line("Cleared. I've forgotten what you copied.", DIM, icon="◆", icon_color=theme.ACCENT)
 
     def _toggle_dictation(self) -> None:
         self.cfg["dictation"] = not self.cfg.get("dictation")
@@ -1304,7 +1321,7 @@ class Overlay:
             listener.close()  # you changed your mind meanwhile
             return
         self.wake = listener
-        self._show_wake(ACCENT, f"Listening for “{wake.phrase()}”")
+        self._show_wake(theme.ACCENT, f"Listening for “{wake.phrase()}”")
         self._resize()
 
     def _on_wake_failed(self) -> None:
@@ -1349,14 +1366,14 @@ class Overlay:
             self.voice.stop()
         self.menu.entryconfigure(0, label="Unmute voice" if self.muted else "Mute voice")
         self._update_voice_status()
-        self._line("Voice muted." if self.muted else "Voice on.", DIM, icon="◆", icon_color=ACCENT)
+        self._line("Voice muted." if self.muted else "Voice on.", DIM, icon="◆", icon_color=theme.ACCENT)
         self._schedule_collapse()
 
     def _clear(self) -> None:
         self.assistant.brain.reset()
         self._feed_clear()
         self._feed_open()
-        self._line("Conversation cleared.", DIM, icon="◆", icon_color=ACCENT)
+        self._line("Conversation cleared.", DIM, icon="◆", icon_color=theme.ACCENT)
         self._schedule_collapse()
 
     def _submit(self, text: str, spoken: bool = False) -> None:
@@ -1366,9 +1383,9 @@ class Overlay:
         self.busy = True
         self._feed_open()
         if spoken:
-            self._line(f"“{text}”", FG, icon=ICON_MIC, icon_color=ACCENT, icon_font=self.icon_font)
+            self._line(f"“{text}”", FG, icon=ICON_MIC, icon_color=theme.ACCENT, icon_font=self.icon_font)
         else:
-            self._line(text, DIM, icon="›", icon_color=ACCENT)
+            self._line(text, DIM, icon="›", icon_color=theme.ACCENT)
         if self.voice:
             self.voice.stop()
         if driving.go_on(text):
@@ -1420,7 +1437,7 @@ class Overlay:
         self.results.append((name, args, result))
         self.result_times.append(time.time())
         for title, url in web.links(result) if name == "web_answer" else ():
-            link = self._line(title, ACCENT, icon="↗", icon_color=ACCENT, size=10)
+            link = self._line(title, theme.ACCENT, icon="↗", icon_color=theme.ACCENT, size=10)
             link.configure(cursor="hand2")
             link.bind("<Button-1>", lambda e, u=url: webbrowser.open(u))
 
@@ -1506,9 +1523,9 @@ class Overlay:
     def _on_action_start(self, aid: int, desc: str) -> None:
         self._feed_open()
         row = self._row()
-        icon = tk.Label(row, text=SPIN[0], fg=ACCENT, bg=BG, font=(FONT, 11, "bold"), width=2, anchor="w")
+        icon = tk.Label(row, text=SPIN[0], fg=theme.ACCENT, bg=BG, font=(self.font, 11, "bold"), width=2, anchor="w")
         icon.pack(side="left")
-        text = tk.Label(row, text=desc + "…", fg=DIM, bg=BG, font=(FONT, 11), anchor="w", justify="left",
+        text = tk.Label(row, text=desc + "…", fg=DIM, bg=BG, font=(self.font, 11), anchor="w", justify="left",
                         wraplength=self.wrap - self._s(22))  # why it failed must be readable in full
         text.pack(side="left")
         self.actions[aid] = {"icon": icon, "text": text, "desc": desc, "running": True}
@@ -1533,8 +1550,8 @@ class Overlay:
         a = self.actions.get(aid)
         if not a:
             return
-        link = tk.Label(a["text"].master, text="UNDO" if action_id else "can't undo", fg=ACCENT if action_id else FAINT,
-                        bg=BG, font=(FONT, 9))
+        link = tk.Label(a["text"].master, text="UNDO" if action_id else "can't undo", fg=theme.ACCENT if action_id else FAINT,
+                        bg=BG, font=(self.font, 9))
         a["text"].configure(wraplength=self.wrap - self._s(22 + 80))  # room for it
         link.pack(side="left", padx=(self._s(10), 0))
         if action_id:
@@ -1554,13 +1571,13 @@ class Overlay:
         self._details(entry or {})
         buttons = tk.Frame(self.feed, bg=BG)
         buttons.pack(fill="x", anchor="w", padx=(self._s(22), 0), pady=(self._s(2), self._s(4)))
-        choices = [("Allow  ⏎", OK, "#15261c", "#1c3426", lambda: self._answer_confirm(True)),
-                   ("Deny  esc", ERR, "#2a1818", "#3a1f1f", lambda: self._answer_confirm(False))]
+        choices = [("Allow  ⏎", OK, YES_FILL, YES_HOVER, lambda: self._answer_confirm(True)),
+                   ("Deny  esc", ERR, NO_FILL, NO_HOVER, lambda: self._answer_confirm(False))]
         if details.may_ok_rest(entry):
-            choices.insert(1, ("Allow for this task", OK, SURFACE, SURFACE_HOVER, lambda: self.allow_rest(entry)))
+            choices.insert(1, ("Allow for this task", OK, SURFACE, HOVER, lambda: self.allow_rest(entry)))
         for label, fg, fill, hover, answer in choices:
             Chip(buttons, label, answer, bg=BG, fill=fill, hover=hover, fg=fg,
-                 font=(FONT, 10), height=self._s(28), padx=self._s(14)).pack(side="left", padx=(0, self._s(8)))
+                 font=(self.font, 10), height=self._s(28), padx=self._s(14)).pack(side="left", padx=(0, self._s(8)))
         self.pending_confirm = (done, box, buttons)
         self.confirm_question = question  # shown by the HUD's Approve/Deny
         self._set_bug("idle")
@@ -1578,9 +1595,9 @@ class Overlay:
         card.pack(fill="x", anchor="w", padx=(self._s(22), 0), pady=(self._s(2), self._s(4)))
         card.columnconfigure(1, weight=1)
         for n, (label, value) in enumerate(rows):
-            tk.Label(card, text=label, fg=DIM, bg=SURFACE, font=(FONT, 9), anchor="nw").grid(
+            tk.Label(card, text=label, fg=DIM, bg=SURFACE, font=(self.font, 9), anchor="nw").grid(
                 row=n, column=0, sticky="nw", padx=self._s(8), pady=self._s(2))
-            text = tk.Text(card, wrap="word", bg=SURFACE, fg=WARN if label == "Amount" else FG, font=(FONT, 10), bd=0,
+            text = tk.Text(card, wrap="word", bg=SURFACE, fg=WARN if label == "Amount" else FG, font=(self.font, 10), bd=0,
                            highlightthickness=0, width=1, height=1, cursor="arrow")
             text.insert("1.0", value)
             text.grid(row=n, column=1, sticky="ew", padx=(0, self._s(8)), pady=self._s(2))
@@ -1589,7 +1606,7 @@ class Overlay:
             lines = lines[0] if isinstance(lines, tuple) else lines or 1
             text.configure(height=min(lines, 10), state="disabled")
             if lines > 10:
-                tk.Label(card, text=f"{lines} lines: scroll here to read all of it", fg=DIM, bg=SURFACE, font=(FONT, 8)).grid(
+                tk.Label(card, text=f"{lines} lines: scroll here to read all of it", fg=DIM, bg=SURFACE, font=(self.font, 8)).grid(
                     row=n, column=0, sticky="sw", padx=self._s(8))
 
     def allow_rest(self, entry: dict) -> None:
@@ -1617,7 +1634,7 @@ class Overlay:
         for child in buttons.winfo_children():
             child.destroy()
         tk.Label(buttons, text="Allowed" if ok else "Declined", fg=OK if ok else DIM, bg=BG,
-                 font=(FONT, 10, "italic")).pack(side="left")
+                 font=(self.font, 10, "italic")).pack(side="left")
         box["ok"] = ok
         done.set()
         self._set_bug("thinking" if ok else "idle")
@@ -1718,7 +1735,7 @@ class Overlay:
         if not self.visible and not self.hud_open():
             self.show(focus=False)
         self._feed_open()
-        self._line(message.text, FG, icon="◆", icon_color=ACCENT)
+        self._line(message.text, FG, icon="◆", icon_color=theme.ACCENT)
         if message.asked:
             if not message.quiet:
                 self.speak(message.text)
@@ -1731,7 +1748,7 @@ class Overlay:
                 answers.insert(0, (message.button[0], lambda: self._accept_nudge(message)))
             for label, press in answers:
                 Chip(row, label, press, bg=BG, fill=SURFACE,
-                     hover=SURFACE_HOVER, fg=DIM, font=(FONT, 10), height=self._s(26),
+                     hover=HOVER, fg=DIM, font=(self.font, 10), height=self._s(26),
                      padx=self._s(12)).pack(side="left", padx=(0, self._s(8)))
             self.nudge_row = row
             self._resize()
@@ -1777,7 +1794,7 @@ class Overlay:
         if self.nudge_row and self.nudge_row.winfo_exists():
             for child in self.nudge_row.winfo_children():
                 child.destroy()
-            tk.Label(self.nudge_row, text=said, fg=DIM, bg=BG, font=(FONT, 10, "italic")).pack(side="left")
+            tk.Label(self.nudge_row, text=said, fg=DIM, bg=BG, font=(self.font, 10, "italic")).pack(side="left")
         self.activity += 1
         self._schedule_collapse()
 
@@ -1924,7 +1941,7 @@ class Overlay:
         self.activity += 1
         self._set_bug("listening")
         self._status("Listening… release to send" if source == "hold" else "Listening… I'll send it when you're done"
-                     if by_itself else "Listening… click the mic to send", ACCENT)
+                     if by_itself else "Listening… click the mic to send", theme.ACCENT)
         self.input.set_placeholder("")
         self.input.set_hint(ICON_MIC, ERR)
         self._resize()
@@ -2026,7 +2043,7 @@ class Overlay:
             self.dictation_opened = not self.visible and not self.hud_open()
             if self.dictation_opened:
                 self.show(focus=False)
-            self._status("Dictating… let go to type it", ACCENT)
+            self._status("Dictating… let go to type it", theme.ACCENT)
         elif state == "writing":
             self._status("Writing it down…")
         else:
@@ -2216,7 +2233,7 @@ class Overlay:
             log.exception("couldn't save rewind")
         waiting = buddy.goodbye()
         for text in waiting:
-            self._line(text, FG, icon="◆", icon_color=ACCENT)
+            self._line(text, FG, icon="◆", icon_color=theme.ACCENT)
         self._set_bug("sleeping")
         self.entry.configure(state="disabled")
         self.input.show_placeholder(False)
