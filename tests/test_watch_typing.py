@@ -1,6 +1,7 @@
 """Watch Toby work (W): messages are typed so you can follow, on a pretend desktop."""
 
 import pytest
+from test_driving import quiet_bar  # noqa: F401
 from test_hands import CHAT, chat, desk, toby  # noqa: F401  (fixtures)
 from test_overlay import ov, texts  # noqa: F401
 
@@ -72,3 +73,17 @@ def test_it_is_on_until_you_turn_it_off(ov, monkeypatch):  # noqa: F811
     assert "Watch me type" in texts(ov) and "letter by letter" in texts(ov)
     ov._toggle_watch_typing()
     assert saved == [False] and not driving.watch_typing
+
+
+# ---- the exact words in the bar (W2) ---------------------------------------------------
+
+def test_the_bar_shows_the_app_the_person_and_the_words(ov, quiet_bar, toby, desk, chat, typed):  # noqa: F811
+    seen = []
+    desk.on_type = lambda: (ov._show_driving(), seen.append(ov.drive_step.cget("text")))
+    toby.run_tool("reply_here", {"text": "at\n6"})  # drawn while a letter goes out, so it shows the ones before it
+    assert seen[1:] == ["WhatsApp, Mom: “a”", "WhatsApp, Mom: “at”"]
+
+
+def test_long_text_keeps_the_newest_words_in_the_bar():
+    shown = tools._typing_now("WhatsApp, Mom", "word " * 50 + "the end")
+    assert shown.startswith("WhatsApp, Mom: “…") and shown.endswith("the end”") and len(shown) < 65

@@ -588,10 +588,20 @@ LETTER = (0.02, 0.05)  # seconds between two letters of a message
 WORD = 0.25  # seconds after a word; longer than driving.OWN, or Toby would never notice you using the PC meanwhile
 
 
-def type_text(win: winapi.Window, text: str, send: tuple[str, ...] = (), message: bool = False) -> bool | None:
+BAR = 58  # characters that fit in the bar's row
+
+
+def _typing_now(where: str, typed: str) -> str:
+    """For the bar: "WhatsApp, Mom: “I'll be la”". The newest words stay when it gets too long."""
+    typed, room = " ".join(typed.split()), max(20, BAR - len(where))
+    return f"{where}: “{typed if len(typed) <= room else '…' + typed[-room:]}”"
+
+
+def type_text(win: winapi.Window, text: str, send: tuple[str, ...] = (), message: bool = False,
+              where: str = "") -> bool | None:
     """Type into `win` and nowhere else, then press the `send` keys. Checks the window again
     before every few characters and before sending. Returns whether it's really there, or sent; None: can't tell.
-    message: to a person, so letter by letter, if you want to watch that."""
+    message: to a person, so letter by letter, if you want to watch that. where: for the bar, "WhatsApp, Mom"."""
     slowly = message and driving.watch_typing and len(text) <= SHOWN_IN_FULL  # longer would take minutes
     size = 1 if slowly else 20
     with driving.hands(f"typing into {_app_name(win)}") as drive:
@@ -612,14 +622,18 @@ def type_text(win: winapi.Window, text: str, send: tuple[str, ...] = (), message
                 if before and (not box or box.name != before.name):
                     raise ToolError("you moved the cursor to another box, so I stopped typing part-way")
 
+        where, typed = where or _app_name(win), ""
         for i, line in enumerate(text.split("\n")):
             if i:
                 same_box()
+                typed += "\n"
                 winapi.press("shift", "enter")  # a new line; Enter alone would send it in a chat
             for start in range(0, len(line), size):
                 same_box()
                 part = line[start:start + size]
                 winapi.type_chars(part)
+                typed += part
+                drive.step = _typing_now(where, typed)
                 time.sleep(0.01 if not slowly else WORD if part == " " else random.uniform(*LETTER))
         seen = _arrived(before, text)
         if send:
@@ -1011,7 +1025,7 @@ def reply_here(text: str, chat: str = "", send: bool = True, win: winapi.Window 
             raise ToolError("the text in the message box changed, so I typed nothing")
         if not uia.focus(box):  # outside the box, letters are shortcuts: in Gmail they archive and delete
             raise ToolError("I couldn't put the cursor in the message box, so I typed nothing")
-        seen = type_text(win, text, message=True)
+        seen = type_text(win, text, message=True, where=f"{app}, {(to or chat)[:30]}")
         if send:
             if seen is False:
                 raise ToolError(NOT_SEEN)
