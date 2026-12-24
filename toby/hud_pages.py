@@ -573,15 +573,22 @@ def live_steps(h, task, x1, y, x2, bottom, k: float) -> None:
     """Under the name and state on a task's live card. k: how far the card has faded in."""
     colors = {"running": theme.ACCENT, "done": H.MINT, "failed": H.RED}
     done, total = progress(task)
-    if done or total:
-        bottom -= 14
-        said = f"{done} of {total}" if total else f"{done} step{'s' * (done != 1)} done"
-        h._text(x2 if total else x1, bottom + 8, said, 7, H.blend(H.BG, H.DIM, k), "e" if total else "w", font=h.mono)
+    buttons = task_buttons(task)
+    if done or total or buttons:  # the foot: a bar, and under it the buttons and the count
+        x = x1
+        for label in buttons:
+            tag = f"card_{label}:{task.id}"
+            h._text(x, bottom, H.spaced(label), 7, H.blend(H.BG, theme.ACCENT, k), "w", font=h.font, tag=("live", tag))
+            h._bind_once(tag, lambda label=label: steer(h.ov.runner, task.id, label))
+            x += h.measure(H.spaced(label), 7, h.font) + 12
+        said = f"{done} of {total}" if total else f"{done} done" if done else ""
+        if said and x + h.measure(said, 7, h.mono) <= x2:  # a small card: the bar says it
+            h._text(x2, bottom, said, 7, H.blend(H.BG, H.DIM, k), "e", font=h.mono)
+        bottom -= 9
         if total:
-            end = x2 - h.measure(said, 7, h.mono) - 8
-            h.c.create_line(x1, bottom + 8, end, bottom + 8, fill=H.blend(H.BG, H.LINE, k), width=3, tags="live")
+            h.c.create_line(x1, bottom, x2, bottom, fill=H.blend(H.BG, H.LINE, k), width=3, tags="live")
             if done:
-                h.c.create_line(x1, bottom + 8, x1 + (end - x1) * done / total, bottom + 8, width=3, tags="live",
+                h.c.create_line(x1, bottom, x1 + (x2 - x1) * done / total, bottom, width=3, tags="live",
                                 fill=H.blend(H.BG, H.STATUS_COLOR.get(task.status, theme.ACCENT), k))
     room = max(0, int((bottom - y) // 16))  # in lines
     rows = live_rows(task, room)

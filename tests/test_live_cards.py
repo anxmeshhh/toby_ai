@@ -47,7 +47,8 @@ def test_everything_stays_inside_the_card(hud_ov, monkeypatch, size):
     for x1, y1, x2, y2 in h.card_places(h._layout(*size), h.card_slots.values()).values():
         inside = [h.c.bbox(i) for i in h.c.find_overlapping(x1 + 2, y1 + 2, x2 - 2, y2 - 2) if h.c.type(i) == "text"]
         assert len(inside) >= 4 and all(x1 < r[0] and r[2] < x2 and y1 < r[1] and r[3] < y2 for r in inside)
-        rows = sorted((r for r in inside if r[0] > x1 + 20), key=lambda r: r[1])
+        foot = y2 - 30  # the buttons and the count share that line
+        rows = sorted((r for r in inside if r[0] > x1 + 20 and r[1] < foot), key=lambda r: r[1])
         assert all(p[3] <= q[1] + 6 for p, q in zip(rows, rows[1:]) if q[1] > p[1])  # no line over another
 
 
@@ -58,7 +59,7 @@ def test_progress_never_makes_up_a_total(hud_ov, monkeypatch):
     assert hud_pages.progress(a) == (2, 5) and hud_pages.progress(b) == (1, 0)
     assert hud_pages.progress(c) == (0, 0)  # nothing left to do: no bar, and no crash
     monkeypatch.setattr(hud_ov.runner, "tasks", [a, b, c])
-    assert {"2 of 5", "1 step done"} <= drawn(hud_ov.hud).keys()
+    assert {"2 of 5", "1 done"} <= drawn(hud_ov.hud).keys()
 
 
 def test_a_finished_small_card_says_why(hud_ov, monkeypatch):
@@ -66,6 +67,28 @@ def test_a_finished_small_card_says_why(hud_ov, monkeypatch):
     t.steps = [["open it", True, ""], ["send it", False, "offline"]]
     monkeypatch.setattr(hud_ov.runner, "tasks", [t])
     assert {"send it", "offline"} <= drawn(hud_ov.hud, 1280, 720).keys()
+
+
+@pytest.mark.parametrize("size", [(1280, 720), (1366, 768), (1920, 1080)])
+def test_pause_and_stop_on_the_card(hud_ov, monkeypatch, size):
+    h, clicks = hud_ov.hud, {}
+    a, b, c = planned("done", "running", "next"), task(2, LONG, "waiting"), task(3, LONG, "done", finished=1)
+    a.text = LONG
+    monkeypatch.setattr(hud_ov.runner, "tasks", [a, b, c])
+    monkeypatch.setattr(h, "_bind_once", clicks.__setitem__)
+    words = drawn(h, *size)
+    assert {t for t in clicks if t.startswith("card_")} == {"card_PAUSE:1", "card_STOP:1", "card_STOP:2"}
+    assert hud_pages.MARKS["running"] in words  # on the smallest card too
+    x1, y1, x2, y2 = h.card_places(h._layout(*size), h.card_slots.values())[h.card_slots[1]]
+    pause, stop = h.c.bbox("card_PAUSE:1"), h.c.bbox("card_STOP:1")
+    assert x1 < pause[0] and pause[2] < stop[0] and stop[2] < x2 and stop[3] < y2
+    clicks["card_PAUSE:1"]()
+    assert not a.resume.is_set() and "PAUSING" in drawn(h, *size)
+    clicks["card_RESUME:1"]()
+    clicks["card_STOP:1"]()
+    clicks["card_STOP:2"]()
+    assert a.resume.is_set() and a.cancelled.is_set() and b.cancelled.is_set()
+    assert "STOPPING" in drawn(h, *size) and not h.c.find_withtag("card_STOP:1")
 
 
 def test_a_task_you_stopped_has_nothing_running(hud_ov, monkeypatch):

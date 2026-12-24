@@ -1502,7 +1502,7 @@ class Hud:
         title = self._text(x1 + 12, y1 + 12, self.fit(task.text, 10, room * 1.7), 10, blend(BG, TEXT, k))
         self.c.itemconfigure(title, width=room)  # on two lines
         y = self.c.bbox(title)[3] + 6
-        word = self._text(x1 + 12, y, spaced(ROSTER_WORD[task.status]), 7, blend(BG, color, k), font=self.font)
+        word = self._text(x1 + 12, y, spaced(task_word(task)), 7, blend(BG, color, k), font=self.font)
         side = ago(time.time() - (task.started if task.active else task.finished))
         if self.c.bbox(word)[2] + 8 + self.measure(side, 7, self.mono) < x2 - 12:
             self._text(x2 - 12, y, side, 7, blend(BG, DIM, k), "ne", font=self.mono)
@@ -1698,7 +1698,7 @@ class Hud:
             self.c.create_line(x, y - 9, x, y + 9, fill=color, tags="live")
             if self.carded:  # the cards beside the core say it, and a label would run across them
                 continue
-            label = spaced(f"#{task.id} {ROSTER_WORD[task.status]}")
+            label = spaced(f"#{task.id} {task_word(task)}")
             side = 1 if math.cos(a) >= 0 else -1
             item = self._text(x + side * 12, y - 10, label, 6, theme.TITLE if task.status != "queued" else DIM,
                               "w" if side > 0 else "e", font=self.mono)
