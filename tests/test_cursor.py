@@ -86,6 +86,36 @@ def test_the_next_step_of_a_task_goes_on_with_the_same_cursor(screen):
     assert len(screen.shown) == 1 and screen.one().win.asked == "+499+499"
 
 
+@pytest.fixture
+def side_by_side():
+    """Two tasks that both have a job on the screen: the first has the keyboard."""
+    jobs = [driving.Drive("typing", tasks.Task(i, text), since=since) for i, text, since in (
+        (1, "write the report in Word and save it as a file", 1.0), (2, "message Mom", 0.0))]
+    driving._drives.extend(jobs)
+    yield jobs
+    for job in jobs:
+        if job in driving._drives:
+            driving._drives.remove(job)
+
+
+def colors(c):
+    return {c.canvas.itemcget(i, "fill") for i in c.canvas.find_all()} - {theme.BG}
+
+
+def test_each_task_has_its_own_name_and_color(screen, side_by_side):
+    for job, spot in zip(side_by_side, ((10, 10), (300, 300))):
+        job.since, job.at = 1.0, spot
+    screen.show()
+    one, two = screen.cursors.all[1], screen.cursors.all[2]
+    assert words(one) == ["write the report in Word and…"] and words(two) == ["message Mom"]
+    assert colors(one) == {theme.ACCENT} and colors(two) == {theme.TASKS[0]}
+
+
+def test_task_colors_differ_and_go_round():
+    first = [theme.task_color(n) for n in range(1, 7)]
+    assert len(set(first)) == 6 and first[0] == theme.ACCENT and theme.task_color(7) == first[0]
+
+
 def test_it_fits_in_its_window_and_wears_your_color(screen):
     with driving.hands("typing") as drive:
         drive.at = (0, 0)
@@ -97,6 +127,7 @@ def test_it_fits_in_its_window_and_wears_your_color(screen):
         screen.show()
         assert c.canvas.itemcget(1, "fill") != theme.ACCENT  # the old arrow is gone
         assert theme.ACCENT in [c.canvas.itemcget(i, "fill") for i in c.canvas.find_all()]
+        theme.use_palette("cyan")
 
 
 def test_your_own_mouse_is_never_moved():

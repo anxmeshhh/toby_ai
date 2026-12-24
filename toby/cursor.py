@@ -1,7 +1,7 @@
 """Toby's own little cursor: it glides to the button or box Toby is about to use, so you see where it works.
 
 It isn't a mouse. Your own mouse never moves, clicks go through the cursor, and it never takes the keyboard.
-Each job that has the keyboard has one (driving.pointers() says where). When the job is over the cursor stays a
+Each task that works on the screen has one, with its name and its own color (driving.pointers() says where). When the job is over the cursor stays a
 moment, because the next step often follows soon, and then it fades.
 
 The bar calls show() about 25 times a second, on the window's thread.
@@ -9,6 +9,7 @@ The bar calls show() about 25 times a second, on the window's thread.
 
 from __future__ import annotations
 
+import textwrap
 import time
 import tkinter as tk
 import tkinter.font as tkfont
@@ -72,6 +73,10 @@ class Cursor:
             self.drawn = place
 
 
+def name(task) -> str:
+    return textwrap.shorten(task.text, 32, placeholder="…") if task and task.text.strip() else "Toby"
+
+
 class Cursors:
     def __init__(self, root: tk.Tk, scale: float, font: str):
         self.root, self.scale, self.font = root, scale, font
@@ -86,7 +91,7 @@ class Cursors:
             if not cursor:
                 cursor = self.all[key] = Cursor(self.root, self.scale, self.font, spot)
             cursor.gone = 0.0
-            cursor.draw("Toby", theme.ACCENT)
+            cursor.draw(name(drive.task), theme.task_color(drive.task.id if drive.task else 1))
             cursor.go(spot, now)
         for key, cursor in list(self.all.items()):
             if key not in here:
