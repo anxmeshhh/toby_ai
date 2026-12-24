@@ -19,7 +19,7 @@ from rich.padding import Padding
 from rich.prompt import Confirm, Prompt
 from rich.text import Text
 
-from . import config, kokoro, ui
+from . import config, kokoro, theme, ui
 
 STEPS = ("Welcome", "Your name", "AI brain", "Voice", "Startup", "Ready")
 GROQ_KEYS_URL = "https://console.groq.com/keys"
@@ -31,7 +31,7 @@ def _screen(step: int, state: str, heading: str) -> None:
     scene = ui.Scene(state, "setting things up")
     progress = Text()
     for i, name in enumerate(STEPS, 1):
-        style = "bold #5fd7ff" if i == step else ("#5fd787" if i < step else "grey35")
+        style = f"bold {theme.ACCENT}" if i == step else (ui.OK if i < step else "grey35")
         progress.append(("✓ " if i < step else "● " if i == step else "○ ") + name, style=style)
         if i < len(STEPS):
             progress.append("   ", style="grey35")
@@ -46,11 +46,11 @@ def _say(*lines: str | Text, style: str = "grey70") -> None:
 
 
 def _ask(question: str, **kw) -> str:
-    return Prompt.ask(Text.assemble(("  › ", "bold #5fd7ff"), (question, "white")), console=ui.console, **kw)
+    return Prompt.ask(Text.assemble(("  › ", f"bold {theme.ACCENT}"), (question, "white")), console=ui.console, **kw)
 
 
 def _yes(question: str, default: bool) -> bool:
-    return Confirm.ask(Text.assemble(("  › ", "bold #5fd7ff"), (question, "white")), console=ui.console,
+    return Confirm.ask(Text.assemble(("  › ", f"bold {theme.ACCENT}"), (question, "white")), console=ui.console,
                        default=default)
 
 
@@ -68,18 +68,18 @@ def step_welcome() -> None:
          "on your PC: open apps and sites, find files, check your battery, control music,",
          "set timers, take notes.", "")
     _say(Text.assemble(("How I work\n", "bold white"),
-                       ("• ", "#5fd7ff"), ("The terminal is only for ", "grey70"), ("toby start", "white"),
+                       ("• ", theme.ACCENT), ("The terminal is only for ", "grey70"), ("toby start", "white"),
                        (" and ", "grey70"), ("toby stop", "white"), (". After that I float on screen.\n", "grey70"),
-                       ("• ", "#5fd7ff"), ("Ctrl+Space shows or hides me, from anywhere. (Clashes with VS Code? Change it in /settings.)\n",
+                       ("• ", theme.ACCENT), ("Ctrl+Space shows or hides me, from anywhere. (Clashes with VS Code? Change it in /settings.)\n",
                                             "grey70"),
-                       ("• ", "#5fd7ff"), ("Simple commands work offline. Anything else goes to an AI.", "grey70")))
+                       ("• ", theme.ACCENT), ("Simple commands work offline. Anything else goes to an AI.", "grey70")))
     ui.console.print()
     _say(Text.assemble(("What I won't do\n", "bold white"),
-                       ("• ", "#5fd787"), ("Shut down, run commands or open programs without asking you first.\n",
+                       ("• ", ui.OK), ("Shut down, run commands or open programs without asking you first.\n",
                                             "grey70"),
-                       ("• ", "#5fd787"), ("Send your settings or key anywhere. They stay on this PC, in ",
+                       ("• ", ui.OK), ("Send your settings or key anywhere. They stay on this PC, in ",
                                             "grey70"), (".toby", "white"), (" in your user folder.\n", "grey70"),
-                       ("• ", "#5fd787"), ("Spend more AI tokens than the daily limit you set.", "grey70")))
+                       ("• ", ui.OK), ("Spend more AI tokens than the daily limit you set.", "grey70")))
     _continue()
 
 
@@ -94,10 +94,10 @@ def step_brain(cfg: dict) -> None:
     _screen(3, "thinking", "Connect my brain")
     _say("For anything beyond simple commands, I think with Groq's AI. It's free to start.",
          "You need an API key:", "")
-    _say(Text.assemble(("1. ", "#5fd7ff"), ("Open ", "grey70"), (GROQ_KEYS_URL, "underline #5fd7ff"),
+    _say(Text.assemble(("1. ", theme.ACCENT), ("Open ", "grey70"), (GROQ_KEYS_URL, f"underline {theme.ACCENT}"),
                        (" and sign in\n", "grey70"),
-                       ("2. ", "#5fd7ff"), ("Create API Key → copy it\n", "grey70"),
-                       ("3. ", "#5fd7ff"), ("Paste it below (it stays hidden as you type)", "grey70")))
+                       ("2. ", theme.ACCENT), ("Create API Key → copy it\n", "grey70"),
+                       ("3. ", theme.ACCENT), ("Paste it below (it stays hidden as you type)", "grey70")))
     ui.console.print()
     has_key = bool(cfg.get("groq_api_key"))
     if has_key:
@@ -108,16 +108,16 @@ def step_brain(cfg: dict) -> None:
     for _ in range(3):
         key = _ask("Groq API key", password=True, default="", show_default=False).strip()
         if not key and not has_key:
-            _say("Skipped. I'll handle simple commands until you add a key.", style="#f5b45b")
+            _say("Skipped. I'll handle simple commands until you add a key.", style=ui.WARN)
             break
         candidate = dict(cfg, groq_api_key=key or cfg["groq_api_key"])
         status, detail = ui.check("checking the key", lambda: check_connection(candidate))  # noqa: B023
         if status == "fail":
-            _say("That key was rejected. Check you copied all of it, then try again.", style="#ff6b6b")
+            _say("That key was rejected. Check you copied all of it, then try again.", style=ui.ERR)
             continue
         cfg["groq_api_key"] = candidate["groq_api_key"]
         if status == "warn":
-            _say("Saved. I couldn't reach Groq right now, so I'll check again when I start.", style="#f5b45b")
+            _say("Saved. I couldn't reach Groq right now, so I'll check again when I start.", style=ui.WARN)
         break
     _continue()
 
@@ -146,13 +146,13 @@ def step_voice(cfg: dict) -> None:
         voices = probe.voices()
         probe.close()
     if not voices:
-        _say("I couldn't find a Windows voice on this PC, so I'll stay text-only for now.", style="#f5b45b")
+        _say("I couldn't find a Windows voice on this PC, so I'll stay text-only for now.", style=ui.WARN)
         cfg["voice"] = False
         _continue()
         return
     ui.console.print()
     for i, v in enumerate(voices, 1):
-        _say(Text.assemble((f"{i}. ", "#5fd7ff"), (v.split(" - ")[0].replace("Microsoft ", ""), "white"),
+        _say(Text.assemble((f"{i}. ", theme.ACCENT), (v.split(" - ")[0].replace("Microsoft ", ""), "white"),
                            (f"   {v.split(' - ')[1]}" if " - " in v else "", "grey50")))
     current = next((i for i, v in enumerate(voices, 1) if cfg["voice_name"] and cfg["voice_name"] in v), 1)
     while True:
@@ -184,7 +184,7 @@ def step_ready(cfg: dict, autostart: bool, offer_start: bool = True) -> bool:
         ("Daily AI limit", f"{cfg['daily_token_budget']:,} tokens"),
     ]
     for label, value in rows:
-        _say(Text.assemble(("✓ ", "bold #5fd787"), (f"{label:<16}", "grey70"), (value, "white")))
+        _say(Text.assemble(("✓ ", f"bold {ui.OK}"), (f"{label:<16}", "grey70"), (value, "white")))
     ui.console.print()
     _say(f"Saved to {config.CONFIG_FILE}.",
          "Change anything later with /settings in the bar, or by running  toby setup  again.", style="grey50")

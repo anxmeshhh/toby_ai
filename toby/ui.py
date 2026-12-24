@@ -17,7 +17,10 @@ from rich.spinner import Spinner
 from rich.table import Table
 from rich.text import Text
 
-from . import __version__, bug
+from . import __version__, bug, theme
+from .theme import AMBER as WARN
+from .theme import MINT as OK
+from .theme import RED as ERR
 
 # Older consoles and pipes default to cp1252, which can't print ▀ ✓ ● etc.
 for _stream in (sys.stdout, sys.stderr):
@@ -28,10 +31,6 @@ for _stream in (sys.stdout, sys.stderr):
 
 console = Console(highlight=False)
 
-ACCENT = "#5fd7ff"
-OK = "#5fd787"
-WARN = "#ffaf5f"
-ERR = "#ff5f5f"
 DIM = "grey50"
 
 _ICONS = {"ok": ("✓", OK), "warn": ("!", WARN), "fail": ("✗", ERR), "off": ("–", DIM)}
@@ -74,14 +73,14 @@ class Scene:
         now = time.time()
         art = bug.to_rich(bug.frame(self.state, now - self.since))
         side = Text()
-        side.append("Toby", style=f"bold {ACCENT}")
+        side.append("Toby", style=f"bold {theme.ACCENT}")
         side.append(f"  v{__version__}\n", style=DIM)
         side.append(self.subtitle + "\n", style="grey70")
         if self.rows:
             side.append("\n")
         for row in self.rows:
             if row["status"] is None:
-                side.append(f"{_SPIN[int(now * 12) % len(_SPIN)]} ", style=f"bold {ACCENT}")
+                side.append(f"{_SPIN[int(now * 12) % len(_SPIN)]} ", style=f"bold {theme.ACCENT}")
                 side.append(f"{row['label']}…\n", style="grey70")
             else:
                 icon, style = _ICONS[row["status"]]
@@ -107,7 +106,7 @@ class Scene:
 
 def check(label: str, fn) -> tuple[str, str]:
     """A single spinner → ✓ line, for `toby setup`."""
-    with Live(Padding(Spinner("dots", text=Text(label, style="grey70"), style=ACCENT), (0, 0, 0, 2)),
+    with Live(Padding(Spinner("dots", text=Text(label, style="grey70"), style=theme.ACCENT), (0, 0, 0, 2)),
               console=console, refresh_per_second=20, transient=True):
         try:
             status, detail = fn()

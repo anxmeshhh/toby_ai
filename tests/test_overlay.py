@@ -593,6 +593,7 @@ def test_personal_colors(hud_ov):
     assert theme.ACCENT == "#ff00aa" and hud_ov.cfg["hud_accent"] == "#ff00aa"
     hud_ov._show_settings()
     assert "● custom" in texts(hud_ov) and "mono" in texts(hud_ov)
+    assert hud_ov.outline.color == hud_ov.entry.cget("insertbackground") == "#ff00aa"  # the bar follows at once
     theme.use_palette("cyan")
 
 

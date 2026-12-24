@@ -292,16 +292,16 @@ def run(cfg) -> int:
     if fixes:
         ui.console.print(Text("  How to fix", style="bold white"))
         for label, r in fixes:
-            color = "#ff6b6b" if r.status == "fail" else "#f5b45b"
+            color = ui.ERR if r.status == "fail" else ui.WARN
             ui.console.print(Text.assemble(("  • ", color), (f"{label}: ", "white"), (r.fix, "grey70")))
         ui.console.print()
     failed = sum(r.status == "fail" for _, r in results)
     warned = sum(r.status == "warn" for _, r in results)
     if failed:
         ui.console.print(Text(f"  {plural(failed, 'problem')} to fix" +
-                              (f", {plural(warned, 'warning')}." if warned else "."), style="bold #ff6b6b"))
+                              (f", {plural(warned, 'warning')}." if warned else "."), style=f"bold {ui.ERR}"))
     elif warned:
-        ui.console.print(Text(f"  Working, with {plural(warned, 'thing')} worth a look.", style="bold #f5b45b"))
+        ui.console.print(Text(f"  Working, with {plural(warned, 'thing')} worth a look.", style=f"bold {ui.WARN}"))
     else:
-        ui.console.print(Text("  Everything looks healthy.", style="bold #5fd787"))
+        ui.console.print(Text("  Everything looks healthy.", style=f"bold {ui.OK}"))
     return 1 if failed else 0
