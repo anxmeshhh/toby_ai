@@ -226,6 +226,13 @@ def test_a_long_sentence_starts_at_its_first_comma(model):
     assert len(model.runs) == 1 and len(model.speaker.played) == 1
 
 
+def test_not_is_stressed(model, monkeypatch):
+    engine, asked = kokoro.Natural("af_heart"), []
+    monkeypatch.setattr(engine, "words", lambda text: (asked.append(text) or text, []))
+    engine.make("Do not close it. Notes are not lost.", 1)
+    assert asked == ["Do [not](+2) close it. Notes are [not](+2) lost."]
+
+
 def test_the_pause_fits_what_comes_next(model):
     engine = kokoro.Natural("af_heart")
 

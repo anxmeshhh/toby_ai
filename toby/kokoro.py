@@ -313,7 +313,8 @@ class Natural:
     def make(self, text: str, rate: int):
         """The sound of one sentence, or None if there's nothing in it Kokoro can say."""
         np = self.np
-        sounds = [SOUNDS[c] for c in self.words(readable(text))[0] if c in SOUNDS]
+        words = re.sub(r"\b(not)\b", r"[\1](+2)", readable(text), flags=re.I)  # misaki says "not" weakly: stress it
+        sounds = [SOUNDS[c] for c in self.words(words)[0] if c in SOUNDS]
         pieces = [sounds[i:i + 500] for i in range(0, len(sounds), 500)]  # shortcut: may cut a word, only in 500+ sounds
         speed = max(0.5, min(2.0, 1.08 ** (rate - 1)))
         out = [self.model.run(None, {"tokens": np.array([[0, *p, 0]]), "style": self.style[len(p) - 1],
