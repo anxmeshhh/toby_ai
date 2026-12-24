@@ -1,8 +1,11 @@
 """The expressive voice, with a pretend Groq and speaker."""
 
 import sys
+import time
 from types import SimpleNamespace as NS
 
+import groq
+import httpx
 import pytest
 from test_kokoro import FakeVoice, Speaker, picker  # noqa: F401  (fixture)
 from test_overlay import ov, texts  # noqa: F401  (fixtures)
@@ -29,8 +32,6 @@ class Backup:
 @pytest.fixture
 def groq_voice(cfg, monkeypatch):
     """The engine, with what was asked of Groq in .asked; set .no to make Groq refuse."""
-    import groq
-
     box = NS(asked=[], no=None, speaker=Speaker())
 
     def create(**kwargs):
@@ -69,6 +70,29 @@ def test_when_groq_says_no_the_other_voice_takes_over(groq_voice):
     groq_voice.no, groq_voice.engine.rest_until = None, 0
     groq_voice.engine.say("Three.", 1, 100, ALWAYS)
     assert len(groq_voice.asked) == 2 and len(groq_voice.speaker.played) == 1
+
+
+def refusal(kind, status, message="no", **headers):
+    request = httpx.Request("POST", "https://api.groq.com/openai/v1/audio/speech")
+    return kind(message, response=httpx.Response(status, headers=headers, request=request), body=None)
+
+
+@pytest.mark.parametrize("no, why, rest", [
+    (refusal(groq.BadRequestError, 400, "model_terms_required: accept the terms"), "terms", orpheus.REST),
+    (refusal(groq.RateLimitError, 429, **{"retry-after": "7"}), "limit", 7),
+    (refusal(groq.RateLimitError, 429), "limit", orpheus.REST),
+    (refusal(groq.AuthenticationError, 401), "key", orpheus.REST),
+    (groq.APITimeoutError(httpx.Request("POST", "https://x")), "offline", orpheus.OFFLINE_REST),
+    (ValueError("not a sound"), "problem", orpheus.REST),
+])
+def test_it_rests_as_long_as_groq_asks(groq_voice, no, why, rest):
+    engine, groq_voice.no = groq_voice.engine, no
+    engine.say("One.", 1, 100, ALWAYS)
+    assert engine.backup.said == ["One."] and engine.why == why
+    assert engine.rest_until - time.monotonic() == pytest.approx(rest, abs=1)
+    groq_voice.no, engine.rest_until = None, 0
+    engine.say("Two.", 1, 100, ALWAYS)
+    assert engine.why == "" and len(groq_voice.speaker.played) == 1
 
 
 def test_stopped_means_silent(groq_voice):
