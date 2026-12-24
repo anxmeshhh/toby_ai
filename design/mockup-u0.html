@@ -122,6 +122,19 @@ input::placeholder{color:var(--dim);opacity:1}.ask .btn{min-height:46px}
 #hits{overflow:auto;flex:1;padding:6px 0}#hits [role=option]{display:flex;justify-content:space-between;align-items:center;gap:14px;min-height:44px;padding:4px 20px;cursor:pointer}
 #hits [aria-selected=true]{background:var(--surface);box-shadow:inset 3px 0 var(--accent);color:var(--title)}
 #finder>p{padding:9px 20px;border-top:1px solid var(--line);font-size:15px;color:var(--dim)}
+
+/* ---- U0.4 the mini buddy ---- */
+#buddy{position:absolute;right:16px;bottom:16px;width:320px;max-width:calc(100% - 32px);max-height:calc(100% - 32px);display:flex;flex-direction:column}
+#strip{position:relative;display:flex;align-items:center;gap:12px;padding:12px 14px 12px 12px;background:var(--bg);border:1px solid var(--line);box-shadow:0 12px 32px #0008}
+#strip.s2{margin-top:7px}#strip.s3{margin-top:14px}
+#strip.s2::before,#strip.s3::before,#strip.s3::after{content:"";position:absolute;left:9px;right:9px;top:-7px;height:7px;background:var(--surface);border:1px solid var(--line);border-bottom:0}
+#strip.s3::after{left:18px;right:18px;top:-14px;opacity:.75}
+#bug{width:88px;height:64px;image-rendering:pixelated;display:block}
+#lines{flex:1;display:grid;gap:1px;line-height:1.3}#lines button{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#lines button:hover{text-decoration:underline}
+#lines .now{color:var(--title);font-size:17px;white-space:normal}#lines .small{font-size:15px;color:var(--dim)}#lines .wait{color:var(--amber)}
+#more{overflow:auto;background:var(--panel);border:1px solid var(--accent);border-bottom:0;padding:6px 14px}
+#more .row{gap:4px 8px;padding:9px 0}#more .btn{min-height:32px;padding:0 10px;font-size:14px}#more .state{display:block}
+#more .title:hover{text-decoration:underline}
 </style>
 </head>
 <body>
@@ -141,6 +154,7 @@ input::placeholder{color:var(--dim);opacity:1}.ask .btn{min-height:46px}
       <form class="ask" id="ask"><label class="vh" for="askbox">Ask Toby</label><input id="askbox" autocomplete="off" placeholder="Ask Toby anything"><button class="btn go">Ask</button></form>
     </div>
   </section>
+  <aside id="buddy" aria-label="Mini buddy"><div id="more" hidden></div><div id="strip"><button data-do="go" data-a="Home" aria-label="Open Toby's main window"><canvas id="bug" width="22" height="16"></canvas></button><div id="lines"></div></div></aside>
 </main>
 <dialog id="finder" aria-label="Search Toby"><input id="q" role="combobox" aria-expanded="true" aria-controls="hits" aria-label="Search pages, settings, skills and tasks" placeholder="Search pages, settings, skills and tasks" autocomplete="off"><div id="hits" role="listbox" aria-label="Results"></div><p>Arrow keys to move, Enter to open, Esc to close</p></dialog>
 <footer id="demo" aria-label="Mockup controls, not part of Toby"></footer>
@@ -349,6 +363,67 @@ $('q').addEventListener('keydown', e => {
 });
 $('finder').addEventListener('click', e => { if (e.target === $('finder')) $('finder').close(); });
 document.addEventListener('keydown', e => { if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); acts.find(); } });
+
+// ---- U0.4 the mini buddy: the same beetle as toby/bug.py, with new moves ----
+const INK = {A: '#9fe8ff', H: '#1d4457', W: '#ffffff', P: '#0b1116', K: '#8fd3ea', C: '#5fd7ff', h: '#d2f6ff', D: '#2a7fa8', S: '#1f5f80', L: '#4a8ea8', Z: '#8fa5ba', '*': '#ffd75f', Y: '#f5a742', B: '#4f8dff', G: '#5fe0a0', M: '#ffe9a8'};
+const BODY = ['....A......A....', '.....A....A.....', '.....HHHHHH.....', '....HWWHHWWH....', '....HWPHHWPH....', '...CCCCDDCCCC...', 'L.ChCCCDDCCCCC.L', '.LCCSSCDDCSSCCL.', 'L.CCSSCDDCSSCC.L', '.LCCCCCDDCCCCCL.', '...CCCCDDCCCC...', '....CCCCCCCC....', '...L........L...'];
+const EYES = {open: ['....HWWHHWWH....', '....HWPHHWPH....'], left: ['....HWWHHWWH....', '....HPWHHPWH....'], up: ['....HWPHHWPH....', '....HWWHHWWH....'], closed: ['....HHHHHHHH....', '....HKKHHKKH....'], happy: ['....HKKHHKKH....', '....HHHHHHHH....']};
+const ANT = {up: BODY.slice(0, 2), left: ['...A......A.....', BODY[1]], right: ['.....A......A...', BODY[1]], droop: ['................', BODY[0]]};
+const WALK = {6: '.LChCCCDDCCCCCL.', 7: 'L.CCSSCDDCSSCC.L', 8: '.LCCSSCDDCSSCCL.', 9: 'L.CCCCCDDCCCCC.L', 12: '....L......L....'};
+const MOVES = {
+  idle: t => ({eyes: t % 3.6 < .16 ? 'closed' : 'open', ant: t % 6 > 2 && t % 6 < 2.4 ? 'left' : t % 6 >= 2.4 && t % 6 < 2.8 ? 'right' : 'up'}),
+  blink: t => ({eyes: t % 1.2 < .16 || (t % 1.2 > .3 && t % 1.2 < .44) ? 'closed' : 'open'}),
+  working: t => ({eyes: t % 2.8 < .16 ? 'closed' : 'open', walk: t / .13 & 1, dy: -(t / .13 & 1), ant: t / .26 & 1 ? 'left' : 'right'}),
+  watching: t => ({eyes: t % 3 < .16 ? 'closed' : 'left', dx: -1, ant: t % 2 < .3 ? 'up' : 'left'}),                                    // looks where Toby types
+  asking: t => ({eyes: 'up', ant: t / .3 & 1 ? 'left' : 'right', extra: [[['YY.', '..Y', '.Y.', '...', '.Y.'], 18, 1 + (t / .6 & 1)]]}),
+  happy: t => ({eyes: 'happy', dy: [0, -1, -2, -2, -1, 0, 0, 0][(t / .08 & 7)], extra: [[['....G', '...G.', 'G.G..', '.G...'], 17, 1], ...(t / .4 & 1 ? [[['.*.', '***', '.*.'], 18, 9]] : [])]}),
+  worried: t => ({ant: 'droop', brow: 1, eyes: t % 3 < .16 ? 'closed' : 'open', dx: t % 2.5 < .4 ? [-1, 1][t / .08 & 1] : 0, extra: [[['.B', 'BB'], 17, 3 + (t % 1.6 / .4 | 0)]]}),
+  doze: t => ({eyes: 'closed', ant: 'droop', dy: t % 4 < 2 ? 0 : 1, extra: [[['.MM', 'MM.', 'MM.', '.MM'], 19, 0], ...(t / .9 % 3 > 1 ? [[['ZZ', '.Z', 'ZZ'], 17, 6]] : [])]}),
+};
+function drawBug(name, t) {
+  const m = MOVES[name](t), g = $('bug').getContext('2d'), rows = [...BODY];
+  [rows[0], rows[1]] = ANT[m.ant || 'up']; [rows[3], rows[4]] = EYES[m.eyes || 'open'];
+  if (m.brow) rows[2] = '.....YHHHHY.....';
+  if (m.walk) for (const i in WALK) rows[i] = WALK[i];
+  g.clearRect(0, 0, 22, 16);
+  for (const [art, x0, y0] of [[rows, 1 + (m.dx || 0), 2 + (m.dy || 0)], ...(m.extra || [])])
+    art.forEach((r, y) => [...r].forEach((c, x) => { if (INK[c]) { g.fillStyle = INK[c]; g.fillRect(x0 + x, y0 + y, 1, 1); } }));
+}
+const mood = () => S.move && S.move !== 'auto' ? S.move : S.night ? 'doze' : S.drive?.phase === 'typing' ? 'watching' : S.drive?.phase === 'ask' || count('waiting') ? 'asking' : count('failed') ? 'worried' : count('running') ? 'working' : S.tasks.some(t => t.status === 'done') ? 'happy' : 'idle';
+setInterval(() => { if (!$('buddy').hidden) drawBug(mood(), calm ? 1.5 : performance.now() / 1000); }, 60);
+
+function doing() {
+  if (S.drive) return {typing: `Typing to ${S.drive.contact} in ${S.drive.app}`, ask: 'Typed it. Send?', sent: 'Sent and checked', stopped: 'Stopped. Nothing was sent'}[S.drive.phase];
+  const t = S.tasks.find(x => x.status === 'waiting') || S.tasks.find(x => x.status === 'failed') || S.tasks.find(x => x.status === 'running');
+  return !t ? status() : t.status === 'waiting' ? 'Send this mail to Sam?' : t.status === 'failed' ? `Problem: ${t.title}` : t.steps[t.at];
+}
+function stack() {
+  const p = [['running', 'running'], ['waiting', 'waiting for you'], ['paused', 'paused'], ['failed', 'with a problem']].map(([s, w]) => [count(s), w]).filter(x => x[0]);
+  return p.map(([n, w]) => `${n} ${w}`).join(', ') || 'No tasks running';
+}
+let hover = false;
+views.push(function buddy() {
+  const room = $('stage').clientWidth - ($('win').hidden ? 0 : $('win').offsetLeft + $('win').offsetWidth);
+  $('buddy').hidden = !$('win').hidden && room < 340;
+  const open = S.tasks.filter(t => !['done', 'stopped'].includes(t.status)), urgent = count('waiting') || count('failed');
+  $('strip').className = open.length > 2 ? 's3' : open.length > 1 ? 's2' : '';
+  put($('lines'), `<button class="now" data-do="go" data-a="Home">${esc(doing())}</button><button class="small ${urgent ? 'wait' : ''}" data-do="go" data-a="Home">${stack()}</button>
+    <button class="small" data-do="go" data-a="Activity">${S.night ? 'Tomorrow <span class="num">10:00</span> Study' : '<span class="num">19:30</span> Call the landlord'}</button><button class="small" data-do="mic" aria-pressed="${S.mic}"><i class="dot ${S.mic ? '' : 'off'}" style="display:inline-block;margin-right:7px"></i>Mic ${S.mic ? 'on' : 'off'}</button>`);
+  $('more').hidden = !(hover || S.peek);
+  put($('more'), S.tasks.map(t => `<div class="row"><span class="grow"><button class="title" data-do="go" data-a="Home">${esc(t.title)}</button><span class="state ${t.status}">${WORD[t.status]}${t.status === 'done' ? '' : `, step ${t.at + 1} of ${t.steps.length}`}</span></span>
+    <span class="btns">${t.status === 'waiting' ? btn('READ IT', 'go', 'Home', 'go') : ''}${buttons(t)}</span></div>`).join('') || `<p style="padding:8px 0">${S.night ? 'Quiet until 08:00. Only reminders you set will sound.' : 'Nothing is running. Processor <span class="num">12%</span>, memory <span class="num">54%</span>.'}</p>`);
+});
+acts.peek = () => { S.peek = !S.peek; render(); };
+acts.move = m => { S.move = m; render(); };
+const setHover = v => { hover = v; render(); };
+$('buddy').addEventListener('mouseenter', () => setHover(true));
+$('buddy').addEventListener('mouseleave', () => setHover(false));
+$('buddy').addEventListener('focusin', () => { if (!hover && $('buddy').querySelector(':focus-visible')) setHover(true); });
+$('buddy').addEventListener('focusout', e => { if (!e.relatedTarget?.closest('#buddy') && !$('buddy').matches(':hover') && e.relatedTarget) setHover(false); });
+new ResizeObserver(() => views.at(-1) && render()).observe($('win'));
+new ResizeObserver(() => render()).observe($('stage'));
+demo.push(['Buddy moves', 'move', () => [['auto', 'By itself'], ['blink', 'Blink'], ['watching', 'Look at the typing'], ['happy', 'Happy'], ['worried', 'Worried'], ['asking', 'Asking'], ['doze', 'Doze']], () => S.move || 'auto']);
+demo.push(['Hover details', 'peek', () => [['1', S.peek ? 'Shown' : 'Show']], () => S.peek ? '1' : '']);
 
 // ---- start; #busy or #typing/small in the address opens that moment and window size ----
 const [m0, s0] = location.hash.slice(1).split('/');
