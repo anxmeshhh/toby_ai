@@ -5,7 +5,7 @@ import time
 import pytest
 from test_overlay import hud_ov, ov  # noqa: F401  (fixtures)
 
-from toby import bug, driving, tasks, voice
+from toby import bug, driving, hud, tasks, theme, voice
 
 
 @pytest.fixture
@@ -53,3 +53,53 @@ def test_it_watches_the_typing_and_asks_for_you(hud_ov, late):  # noqa: F811
     hud_ov.pending_confirm = (None, {}, None)
     assert hud_ov.hud.buddy_move == "asking"
     hud_ov.pending_confirm = None
+
+
+# ---- the corner view (M1.3) ------------------------------------------------------------
+
+@pytest.fixture
+def mini(hud_ov, late):  # noqa: F811
+    """The corner view, drawn once. mini.draw(): draw it again; returns its texts."""
+    h = hud_ov.hud
+    hud_ov.bug_state, h.mini = "idle", True
+
+    def draw():
+        h._frame()
+        return [h.c.itemcget(i, "text") for i in h.c.find_all() if h.c.type(i) == "text"]
+
+    h.draw = draw
+    draw()
+    return h
+
+
+def colors(h, tag):
+    kinds = {"rectangle": "fill", "arc": "outline"}
+    return {h.c.itemcget(i, kinds[h.c.type(i)]) for i in h.c.find_withtag(tag) if h.c.type(i) in kinds}
+
+
+def test_the_beetle_sits_inside_the_ring(mini, monkeypatch):
+    arcs = [i for i in mini.c.find_withtag("live") if mini.c.type(i) == "arc"]
+    x1, y1, x2, y2 = mini.c.bbox("beetle")
+    rx1, ry1, rx2, ry2 = mini.c.bbox(*arcs)
+    assert len(arcs) == 12 and rx1 < x1 and ry1 < y1 and x2 < rx2 and y2 < ry2 and ry2 <= hud.PLATE
+    assert bug.PALETTE["C"] in colors(mini, "beetle") and theme.ACCENT in colors(mini, "live")
+    items = mini.c.find_withtag("beetle")
+    monkeypatch.setattr(bug, "frame", lambda *a, same=list(mini.beetle): same)
+    mini.draw()
+    assert mini.c.find_withtag("beetle") == items  # the same picture isn't drawn again
+
+
+def test_amber_when_it_needs_you(mini):
+    assert theme.AMBER not in colors(mini, "live")
+    put(mini.ov, ("failed", 1))
+    mini.draw()
+    assert theme.AMBER in colors(mini, "live") and bug.PALETTE["B"] in colors(mini, "beetle")
+
+
+def test_it_comes_back_after_the_full_screen(mini):
+    mini.mini = False
+    mini.draw()
+    assert not mini.c.find_withtag("beetle")
+    mini.mini = True
+    mini.draw()
+    assert mini.c.find_withtag("beetle")

@@ -41,6 +41,7 @@ from . import (
     __version__,
     away,
     buddy,
+    bug,
     config,
     details,
     driving,
@@ -86,6 +87,7 @@ TAG_COLOR = {"YOU": DIM, "FAILED": RED, "ALERT": AMBER, "MEMORY": VIOLET, "DONE"
 FPS_MS = 33
 EVENT_SECONDS = 45  # how long a result counts as fresh
 TASK_SECONDS = 25  # mini mode: a finished task stays listed this long
+PLATE = 116  # mini mode: height of the part with the beetle
 HAPPY_SECONDS = 6  # the mini buddy's beetle, after a job is done
 OPENERS = ("open_app", "open_web", "open_path", "vscode_open", "compose", "type_into", "rewrite_selection", "reply_here",
            "message_contact", "tell_claude", "coding_agents")  # results that put something on screen
@@ -362,6 +364,7 @@ class Hud:
         self.scrambles: dict[str, tuple[str, float]] = {}
         self.row_y: dict[int, float] = {}  # where each approval row is, so they glide
         self.mini = False
+        self.beetle: list[str] = []  # the picture of it that is on the canvas
         self.page = "overview"
         self.pbox: dict[str, tuple] = {}  # panel boxes of the current page
         self.sel_skill = ""
@@ -533,9 +536,9 @@ class Hud:
 
     def _mini_height(self) -> int:
         if shield.on(self.cfg):
-            return 146 + (52 if self.entry else 0)
+            return PLATE + 86 + (52 if self.entry else 0)
         asking = bool(self.ov and self.ov.pending_confirm)
-        return 70 + 42 * max(1, min(4, len(self._mini_tasks()))) + (64 if asking else 0) + (52 if self.entry else 0) \
+        return PLATE + 10 + 42 * max(1, min(4, len(self._mini_tasks()))) + (64 if asking else 0) + (52 if self.entry else 0) \
             + (64 if self.strip() else 0)
 
     def _mini_geometry(self) -> None:
@@ -986,6 +989,7 @@ class Hud:
                 self._text((px + bend) / 2, py - 8, spaced(label), 7, DIM, "s", font=self.font, tag=S)
 
     def _static_mini(self, w: int, h: int) -> None:
+        self.beetle = []  # the canvas was cleared
         S = "static"
         self.c.create_rectangle(1, 1, w - 2, h - 2, fill=PANEL, outline=LINE, tags=S)
         self.c.create_line(1, 15, 1, 1, 15, 1, fill=theme.ACCENT, tags=S)
@@ -998,22 +1002,36 @@ class Hud:
             self._text(22, y + 17, "›", 13, theme.ACCENT, "w", tag=S)
             self.c.create_window(38, y + 17, window=self.entry, anchor="w", width=w - 58, tags=S)
 
+    def _draw_buddy(self, t: float) -> None:
+        """The beetle inside a small core ring. Amber: it needs you, or something went wrong."""
+        move = self.buddy_move
+        color, lead = AMBER if move in ("asking", "worried") else theme.ACCENT, int(self.phase * 2) % 12
+        for i in range(12):
+            self.c.create_arc(11, 11, 105, 105, start=87 - i * 30, extent=-24, style="arc", width=5,
+                              outline=color if i in (lead, (lead + 6) % 12) else blend(BG, color, 0.3), tags="live")
+        rows = bug.frame(move, t, self.level)
+        if rows == self.beetle:
+            return
+        self.beetle = rows
+        self.c.delete("beetle")
+        for y, row in enumerate(rows):
+            for same in re.finditer(r"([^.])\1*", row):  # neighbours of one color are one rectangle
+                self.c.create_rectangle(31 + same.start() * 3, 32 + y * 3, 31 + same.end() * 3, 35 + y * 3,
+                                        fill=bug.PALETTE[same[1]], width=0, tags="beetle")
+
     def _live_mini(self, w: int, h: int, t: float, dt_s: float) -> None:
         self._mini_geometry()
         self.phase += dt_s * MOODS.get(self.mood, MOODS["idle"])
-        lead = int(self.phase * 2) % 8
-        for i in range(8):  # a tiny core ring
-            self.c.create_arc(14, 12, 54, 52, start=90 - i * 45 - 5, extent=-35, style="arc", width=5,
-                              outline=theme.ACCENT if i in (lead, (lead + 4) % 8) else blend(BG, theme.ACCENT, 0.3), tags="live")
+        self._draw_buddy(t)
         ov = self.ov
         covered = shield.on(self.cfg)
         status = "Private things are hidden." if covered else ov.subtitle.cget("text") if ov else \
             "Watching over your PC."
-        self._text(68, 12, spaced("TOBY"), 11, theme.TITLE, font=self.font)
+        self._text(122, 34, spaced("TOBY"), 11, theme.TITLE, font=self.font)
         if self.cfg.get("rewind"):
             self._text(w - 36, 15, spaced("●  REWIND ON"), 6, AMBER, "ne", font=self.mono)
-        self._text(68, 34, self.fit(status, 9, w - 100), 9, ov.subtitle.cget("fg") if ov else DIM)
-        y = 64
+        self._text(122, 58, self.fit(status, 9, w - 140), 9, ov.subtitle.cget("fg") if ov else DIM)
+        y = PLATE + 4
         if covered:
             text, buttons = self.strip()
             self._text(18, y + 4, self.fit(self._hidden_note(), 9, w - 36), 9, AMBER if ov and ov.pending_confirm else DIM)
