@@ -792,6 +792,45 @@ def test_the_header_is_one_row(hud_ov):
     h.ov = hud_ov
 
 
+@pytest.mark.parametrize("size", [(1280, 720), (1366, 768), (1536, 864), (1920, 1080), (2560, 1440), (3440, 1440)])
+def test_the_fullest_header_still_fits_on_one_row(hud_ov, monkeypatch, size):
+    h = hud_ov.hud
+    monkeypatch.setattr(hud_ov.runner, "tasks", [
+        *(task(n, "t") for n in range(3)), task(4, "t", "queued"), task(5, "t", "queued"), task(6, "t", "paused")])
+    hud_ov.wake = type("Wake", (), {"phrase": "Hey Jarvis", "close": lambda self: None})()
+    hud_ov.confirm_waiting = [{"question": "Run X?", "asked": time.time()}]
+    drawn(h, *size)
+    L = h._layout(*size)
+    (x1, y1, x2, _), head = L["frame"], L["head"]
+    row = sorted((box, h.c.itemcget(i, "text").replace("\u200a", "")) for i in h.c.find_all()
+                 if h.c.type(i) == "text" and (box := h.c.bbox(i)) and y1 < (box[1] + box[3]) / 2 < head)
+    words = [t for _, t in row]
+    assert words[0] == "TOBY" and words[1].startswith("3 running · 2") and words[2:11] == [t for _, t in hud.PAGE_TITLES]
+    assert words[11] == "1 NEEDS YOU" and words[12].startswith("● LISTENING") and len(words) == 14
+    assert all(a[2] < b[0] for (a, _), (b, _) in zip(row, row[1:])), row
+    assert x1 < row[0][0][0] and row[-1][0][2] < x2
+    hud_ov.wake, hud_ov.confirm_waiting = None, []
+
+
+def test_the_chips_in_the_header(hud_ov, monkeypatch):
+    h, clicks = hud_ov.hud, {}
+    monkeypatch.setattr(h, "_clickable", lambda tag, action: clicks.__setitem__(tag, action))
+    h.bound.clear()  # the first frame has connected them already
+    shown = drawn(h)
+    assert "MIC READY" in shown and not any("NEED" in t for t in shown)
+    clicks["chip_mic"]()
+    assert "MIC OFF" in drawn(h) and not hud_ov.settings_open
+    clicks["chip_mic"]()
+    with monkeypatch.context() as m:
+        m.setattr(hud_ov, "recorder", type("Open", (), {"recording": True, "level": 0.0})())
+        assert "● LISTENING" in drawn(h)
+    hud_ov.confirm_waiting = [{"question": "Run X?", "asked": time.time()}]
+    assert "1 NEEDS YOU" in drawn(h)
+    clicks["chip_need"]()
+    assert h.page == "approvals"
+    hud_ov.confirm_waiting = []
+
+
 def task(n, text, status="running", finished=0.0):
     t = core.tasks.Task(n, text)
     t.status, t.started, t.finished = status, time.time() - 60, finished and time.time() - finished

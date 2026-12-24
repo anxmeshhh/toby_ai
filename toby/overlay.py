@@ -1226,11 +1226,11 @@ class Overlay:
         else:
             dictate.stop()
 
-    def _toggle_voice_input(self) -> None:
+    def _toggle_voice_input(self, redraw: bool = True) -> None:
         self.cfg["voice_input"] = not self.cfg.get("voice_input", True)
         self.input.set_hint(ICON_MIC if self.cfg["voice_input"] else ICON_ENTER)
         self._apply_wake()
-        self._save_settings()
+        self._save_settings(redraw)
 
     def _toggle_offline_ears(self) -> None:
         self.cfg["stt_offline"] = not self.cfg["stt_offline"]

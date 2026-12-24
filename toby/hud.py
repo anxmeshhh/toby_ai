@@ -37,7 +37,23 @@ from tkinter import font as tkfont
 
 import psutil
 
-from . import __version__, away, buddy, config, details, driving, focus, shield, showme, steps, tasks, theme, tools, web
+from . import (
+    __version__,
+    away,
+    buddy,
+    config,
+    details,
+    driving,
+    focus,
+    shield,
+    showme,
+    steps,
+    tasks,
+    theme,
+    tools,
+    wake,
+    web,
+)
 from .theme import (
     AMBER,
     BADGE_LINE,
@@ -836,9 +852,16 @@ class Hud:
         self.c.create_line(fx1, L["head"], fx2, L["head"], fill=LINE, tags=S)
         name = self._text(fx1 + 28, mid, spaced("TOBY"), 15, theme.TITLE, "w", font=self.font, tag=S)
         self.status_x = self.c.bbox(name)[2] + 14
-        self.status_w = self.measure("3 running · 2 queued · 1 paused", 10)  # room for the longest usual one
         self.chips_x = fx2 - 28 - self.measure("00:00", 16, self.mono) - 18
-        self._tabs(self.status_x + self.status_w + 20, self.chips_x - 210, fy1, L["head"])
+        words = sum(self.measure(title, 8, self.font) for _, title in PAGE_TITLES) + 26 * len(PAGE_TITLES)
+        for self.wide in (True, False):  # small screens: a shorter status and chips, so the tabs keep their room
+            self.status_w = self.measure("3 running · 2 queued" + " · 1 paused" * self.wide, 10)
+            left = self.status_x + self.status_w + 20
+            mic = self._mic_words(True)
+            right = self.chips_x - self._chip_w(mic) - self._chip_w("10 NEED YOU") - 28
+            if right - left >= words:
+                break
+        self._tabs(left, right, fy1, L["head"])
         fy = fy2 - 14
         for x in (fx1 + 18, fx2 - 18):  # footer rules, as in the corners of a scope
             self.c.create_line(x, fy - 10, x, fy + 6, fill=LINE, tags=S)
@@ -1093,6 +1116,35 @@ class Hud:
             self._text(x, y, text, size, color, font=font)
             x += self.measure(text, size, font)
 
+    def _mic_words(self, listening: bool) -> str:
+        phrase = self.ov.wake.phrase if self.ov and self.ov.wake else wake.phrase()
+        return f"● LISTENING FOR “{phrase.upper()}”" if listening and self.wide else "● LISTENING"
+
+    def _chip_w(self, words: str) -> int:
+        return self.measure(spaced(words) if self.wide else words, 7, self.font) + 24
+
+    def _chips(self, y: float) -> None:
+        """Left of the time: is the mic open, and is anything waiting for your OK?"""
+        ov, x2 = self.ov, self.chips_x
+        if not ov:
+            return
+        if ov.wake or ov.recorder.recording:  # the mic is open: always say so
+            chips = [(self._mic_words(bool(ov.wake)), theme.ACCENT, "chip_mic")]
+        else:
+            chips = [("MIC READY" if self.cfg.get("voice_input", True) else "MIC OFF", DIM, "chip_mic")]
+        waiting = sum("early" not in e for e in ov.confirm_waiting) or int(bool(ov.pending_confirm))
+        if waiting:
+            chips.append((f"{waiting} NEED{'S' * (waiting == 1)} YOU", AMBER, "chip_need"))
+        for words, color, tag in chips:
+            x1 = x2 - self._chip_w(words)
+            self.c.create_rectangle(x1, y - 12, x2, y + 12, fill=BG, outline=LINE if color == DIM else color,
+                                    tags=("live", tag))
+            self._text((x1 + x2) / 2, y, spaced(words) if self.wide else words, 7, color, "center", font=self.font,
+                       tag=("live", tag))
+            x2 = x1 - 8
+        self._bind_once("chip_mic", lambda: ov._toggle_voice_input(redraw=False))
+        self._bind_once("chip_need", lambda: self.set_page("approvals"))
+
     def status(self, all_tasks: list) -> str:
         """The one line next to Toby's name."""
         if not self.ov:
@@ -1108,9 +1160,7 @@ class Hud:
         mid = (fy1 + L["head"]) / 2
         self._text(fx2 - 28, mid, now.strftime("%H:%M"), 16, theme.TITLE, "e", font=self.mono)
         self._text(self.date_x, fy2 - 14, spaced(now.strftime("%a %d %b %Y").upper()), 7, DIM, "w", font=self.mono)
-        if self.ov and self.ov.wake:  # the mic is open: always say so
-            self._text(self.chips_x, mid, f"● LISTENING FOR “{self.ov.wake.phrase.upper()}”",
-                       7, theme.ACCENT, "e", font=self.font)
+        self._chips(mid)
         all_tasks = list(self.ov.runner.tasks) if self.ov else []
         running = [x for x in all_tasks if x.status == "running"]
         waiting = [x for x in all_tasks if x.status == "waiting"]
@@ -1118,9 +1168,6 @@ class Hud:
         done = [x for x in all_tasks if x.status == "done"]
         busy = len(running) + len(waiting)
         self._text(self.status_x, mid, self.fit(self.status(all_tasks), 10, self.status_w), 10, TEXT, "w")
-        asking = len(self.ov.confirm_waiting) if self.ov else 0
-        if asking and "approvals" in getattr(self, "tab_x", {}):
-            self._text(self.tab_x["approvals"] + 6, mid, str(asking), 8, AMBER, "w", font=self.mono)
         self._draw_strip(L, w)
         if self.cfg.get("rewind"):  # always in sight while it's recording
             y, x = L["frame"][3] - 14, w * 0.4
