@@ -39,6 +39,17 @@ def test_open_folder_is_local(assistant, pc):
     assert pc.opened and pc.opened[0].lower().endswith("downloads")
 
 
+@pytest.mark.parametrize("text", ["Open Spotify and message Pratik hi.", "open spotify then play lofi",
+                                  "open spotify, then search for jazz"])
+def test_two_jobs_in_one_go_to_the_ai(cfg, events, pc, monkeypatch, text):
+    from toby import intents
+
+    monkeypatch.setattr(intents, "match", lambda t: ("open_app", {"name": "spotify"}, "Opening Spotify.", 0.81))
+    a = core.Assistant(cfg, events)
+    a.brain.ask = lambda text: "from the AI"
+    assert a.handle(text) == ("from the AI", True) and not pc.launched
+
+
 def test_unsure_app_goes_to_the_ai(cfg, events):
     a = core.Assistant(cfg, events)
     a.brain.ask = lambda text: "from the AI"
