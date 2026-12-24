@@ -288,6 +288,16 @@ TOBY
     │   ├── ✅ R2 Better pauses and emphasis                     #154 beta
     │   ├── ✅ R3 Mix two voices into your own sound             #155 beta
     │   └── ⬜ R4 The best free voice: Orpheus first, Kokoro backup #156 beta
+    │       ├── ✅ R4.1 Rest only as long as Groq asks              PR #175
+    │       ├── ⬜ R4.2 Make the free limit last: join short sentences
+    │       ├── ⬜ R4.3 "Best" mode: Orpheus for moments that matter
+    │       ├── ⬜ R4.4 Kokoro always ready as the backup
+    │       ├── ⬜ R4.5 Count today's Orpheus use
+    │       ├── ⬜ R4.6 Short lines kept on this PC: instant, free
+    │       ├── ⬜ R4.7 A little emotion where it fits
+    │       ├── ⬜ R4.8 One-time setup and a voice picker
+    │       ├── ⬜ R4.9 Try Phonon 31M on this PC
+    │       └── ⬜ R4.10 A sample of every voice for the README
     │
     ├── Phase 7  MORE PLATFORMS                                       #19-#25
     │   ├── Work       ⬜ GitHub  ⬜ Slack  ⬜ Notion  ⬜ Zoom
