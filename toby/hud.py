@@ -869,64 +869,26 @@ class Hud:
             self.c.create_window(b[0] + 50, ey + 19, window=self.entry, anchor="w", width=b[2] - b[0] - 90, tags=S)
 
     def _tabs(self, x1: float, x2: float, y1: float, y2: float) -> None:
-        """The header's page tabs; the current one is lit and underlined."""
+        """The header's page tabs, words only; the open one is lit and underlined."""
         S, x = "static", x1
         for write in (spaced, str):  # small screens: without the wide letter-spacing
             words = [self.measure(write(title), 8, self.font) for _, title in PAGE_TITLES]
             room = (x2 - x1 - sum(words)) / len(words)  # tabs are as wide as their word, plus this
-            if room >= 12:
+            if room >= 16:
                 break
-        icon = 20 if room >= 26 else 0  # small screens: words only
-        pad = min(60, room)
+        pad = min(44, room)
         self.tab_x: dict[str, float] = {}
         for (page, title), word in zip(PAGE_TITLES, words):
             width, on, tag = word + pad, page == self.page, f"tab_{page}"
             self.c.create_rectangle(x, y1 + 1, x + width - 4, y2 - 1, fill=blend(BG, theme.ACCENT, 0.1) if on else BG,
                                     width=0, tags=(S, tag))
             if on:
-                self.c.create_line(x + 10, y2 - 2, x + width - 14, y2 - 2, fill=theme.ACCENT, width=2, tags=S)
-            cy, color = (y1 + y2) / 2, theme.TITLE if on else DIM
-            label = write(title)
-            lx = x + (width - 4 - word - icon) / 2
-            if icon:
-                self._tab_icon(page, lx + 6, cy, color, (S, tag))
-            item = self._text(lx + icon, cy, label, 8, color, "w", font=self.font, tag=(S, tag))
+                self.c.create_line(x, y2 - 1, x + width - 4, y2 - 1, fill=theme.ACCENT, width=2, tags=S)
+            item = self._text(x + pad / 2 - 2, (y1 + y2) / 2, write(title), 8, theme.TITLE if on else DIM, "w", font=self.font,
+                              tag=(S, tag))
             self.tab_x[page] = self.c.bbox(item)[2]
             self._clickable(tag, lambda p=page: self.set_page(p))
             x += width
-
-    def _tab_icon(self, page: str, x: float, y: float, color: str, tag) -> None:
-        """Tiny line icons for the tabs, drawn so they follow the palette."""
-        c, k = self.c, {"tags": tag}
-        if page == "overview":
-            c.create_oval(x - 6, y - 6, x + 6, y + 6, outline=color, **k)
-            c.create_oval(x - 2, y - 2, x + 2, y + 2, fill=color, width=0, **k)
-        elif page == "skills":
-            c.create_oval(x - 3, y - 6, x + 3, y, outline=color, **k)
-            c.create_arc(x - 6, y + 1, x + 6, y + 13, start=0, extent=180, style="arc", outline=color, **k)
-        elif page == "approvals":
-            c.create_line(x - 5, y - 5, x, y - 7, x + 5, y - 5, x + 5, y, x, y + 6, x - 5, y, x - 5, y - 5,
-                          fill=color, **k)
-        elif page == "tasks":
-            c.create_rectangle(x - 6, y - 6, x + 6, y + 6, outline=color, **k)
-            for dx in (-2, 2):
-                c.create_line(x + dx, y - 3, x + dx, y + 3 if dx < 0 else y + 1, fill=color, **k)
-        elif page == "schedule":
-            c.create_oval(x - 6, y - 6, x + 6, y + 6, outline=color, **k)
-            c.create_line(x, y - 4, x, y, x + 3, y + 2, fill=color, **k)
-        elif page == "connections":
-            c.create_oval(x - 7, y - 3, x - 1, y + 3, outline=color, **k)
-            c.create_oval(x + 1, y - 3, x + 7, y + 3, outline=color, **k)
-            c.create_line(x - 3, y, x + 3, y, fill=color, **k)
-        elif page == "log":
-            for dy in (-5, 0, 5):
-                c.create_line(x - 6, y + dy, x - 4, y + dy, fill=color, **k)
-                c.create_line(x - 1, y + dy, x + 7, y + dy, fill=color, **k)
-        elif page == "memory":  # a bookmark
-            c.create_line(x - 4, y - 6, x + 4, y - 6, x + 4, y + 6, x, y + 2, x - 4, y + 6, x - 4, y - 6, fill=color, **k)
-        else:  # usage
-            for i, hgt in enumerate((5, 10, 7)):
-                c.create_line(x - 4 + i * 4, y + 6, x - 4 + i * 4, y + 6 - hgt, fill=color, width=2, **k)
 
     def _core_static(self, L: dict) -> None:
         """The parts of the core that don't move: the ring of text, thin rings, connectors."""
