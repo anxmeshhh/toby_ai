@@ -1,0 +1,61 @@
+# Safety, privacy and limits
+
+What Toby saves, what it sends, and what it can't do. The short version is in the [README](../../README.md).
+
+## Safety and privacy
+
+- Shutdown, restart, sleep, sign out, running PowerShell, and opening `.exe`/script
+  files always ask first (Enter or Approve = yes, Esc or Deny = no).
+- Sending a message, and buttons like Send, Delete or Pay, always ask too. You see exactly who, what
+  and how much. If you change the task, your earlier yes no longer counts.
+- Toby never types into a password box. At a login, a CAPTCHA or a code, it's your turn.
+- Closing an app is graceful: it gets the chance to ask you to save.
+- System processes (explorer, csrss, ...) are never closed.
+- The daily AI token budget (150K, under Groq's free 200K/day) is enforced. Past it,
+  local commands still work.
+- The mic is only on while you hold a talk key, or after you click the mic until you've finished.
+  Only if you turn on **"Hey Jarvis"** does it stay open; that listening happens on your PC. Audio
+  is never saved to disk; there is a daily voice limit (30 min).
+- What you say goes to Groq to be turned into text, unless you turn on offline speech-to-text.
+- Memory, past chats and the document index stay on your PC. Only the few snippets
+  relevant to a request go to the AI, inside that request.
+- The action log stays on your PC too (`actions.json`, the last 1,000 actions). To pick a
+  good moment, Toby checks window names and how long ago you last used the keyboard or mouse,
+  never what you type; none of that is saved or sent.
+- Only if you turn on **Rewind** does Toby save which app and window you were in. That stays on
+  your PC, encrypted, for 7 days, and `wipe rewind` erases it.
+- Only if you turn on **clipboard history** does Toby keep what you copy: on your PC, encrypted, for
+  a week. It skips password managers and text that looks like a password, but that check is a guess.
+- The helpers send Groq only what they need: your web question, the parts of a file that fit your
+  question, up to 5 matching copies, or a picture of one window after your yes each time.
+- Only if you turn on the **promise catcher** do mails you wrote that sound like a promise go to
+  Groq, to read the promise and its date.
+- A **living summary** sends what's in its folder, page or mail search to Groq, every 3 hours unless
+  you choose otherwise. There are none until you ask for one.
+- Only if you turn on **Show me once**, and only between SHOW ME and STOP, does Toby note the names of
+  the buttons you click. Never what you type, and no pictures.
+- Jobs you asked for are kept on your PC (`tasks.json`, the last 200) so you can run one again: your
+  request, not the answer.
+- Text found in tool results (web pages, files) is passed to the AI as data, never as
+  instructions.
+
+## What it can't do yet
+
+- Toby can't mute Windows' own notifications: Windows has no official way to do that. During a
+  focus session it holds back its own messages.
+- Hands-free listens for "Hey Jarvis": there is no ready-made "Hey Toby" yet.
+- The natural voice and offline speech-to-text know English only.
+- Text size, pointer size and night light can't be changed by Toby; it opens the right Settings page.
+- Deleting a memory doesn't remove the same words from the older activity log.
+- Phone handoff takes text and links that you mail yourself, not voice notes.
+- Rewind keeps only the app for Chrome and Edge, not the page, unless you turn on page names.
+- Screen sharing is noticed for Teams, Zoom (not yet checked live) and Chrome, Edge or Brave,
+  with English window names. **Sharing your screen in Discord is not noticed**, so Toby may
+  still show private things there. While you share, the shield covers the control room, but
+  not the small question bar: what you ask there can still be seen.
+- An app that doesn't share its buttons and boxes with Windows can't be clicked or checked. Typing
+  there still works.
+- Toby knows risky buttons (Send, Delete, Pay) and CAPTCHA pages by English words. If you set
+  clicking to Auto, a risky button in another language could be pressed without asking.
+- Undo works until Toby stops. Sent mail, closed apps and PowerShell commands can't be undone;
+  for sending mail and PowerShell, Toby says so before you approve.

@@ -1,0 +1,137 @@
+# Using Toby
+
+Every page, more examples, and how Toby's buddy side behaves. The short version is in the
+[README](../../README.md).
+
+## What's new
+
+- **Toby works in your other apps.** "Message Mom on WhatsApp that I'll be late" finds the chat,
+  shows you the exact name and text, and sends only after your yes. "Click File > Save as in notepad"
+  presses the app's own buttons.
+- **You stay in control.** While Toby types or clicks, the bar shows "Toby is driving". **Esc** or STOP
+  ends it at once. Toby holds still while you use the mouse or keyboard, and leaves logins to you.
+- **You can trust "done".** Toby looks again after it makes a document, a mail or an event, and
+  the task says CHECKED or NOT CONFIRMED.
+- **Change your mind halfway:** "also CC Sam", "actually skip the PDF", "undo that step".
+- **Off until you ask:** living summaries (a document Toby keeps up to date) and **Show me once**
+  in `/settings` (you do it once, Toby repeats the clicks).
+- **A natural voice (Kokoro), on your PC.** Run `pip install -e .` once after updating. The voice
+  is a 124 MB download at the first start; until it's there, Toby uses the Windows voice. Pick
+  another voice and hear it in `/settings`.
+- **Handy helpers:** answers from the web with links, tidy a folder, change PC settings in plain
+  words, convert files, ask about one window. **Off until you turn them on:** dictation in any app
+  (hold **Ctrl+Alt+D**) and clipboard history ("Copied text" in `/settings`).
+- **Toby can start a chat, if you want it to.** "Chat" in `/settings` starts at **Sometimes**: once a day at most.
+  Saying "let's chat" always works, and "back to work" ends it at once.
+- **The MEMORY page (Ctrl+9)** shows what Toby learned about you, and when. Fix it, delete it, or
+  mark it as work or personal.
+- **The AI now asks before it saves a fact about you.** "Remember that …" still works right away.
+
+## Using it
+
+Type in the box at the bottom of the screen, or **hold Ctrl+Space and say it**, then let go:
+
+- `open chrome` · `open spotify` · `open downloads` · `open github.com`
+- `play lofi beats on youtube` · `search wikipedia for black holes`
+- `how's my battery?` · `what's using my memory?`
+- `make it quieter` · `skip this song` · `open the thing I write code in` (understood by
+  meaning, instantly, without the AI)
+- `find my resume` · `find my notes about neural networks` (searches inside your files)
+- `set a 10 minute timer for tea` · `note: call mom at 8`
+- `remember that my project folder is D:\work` · `what do you know about me?` · `forget my project folder`
+- `close notepad` · `lock my pc` · `shut down` (asks first)
+- `undo that` · `what did you do today?` (both instant, without the AI)
+- `save this as study mode`, later `study mode` · `focus 45 minutes, block Discord`
+- `whenever I open VS Code, play lofi` · `wrap up my day at 6 pm`
+- `what's the latest version of Python?` · `what's the total in invoice.pdf?`
+- `tidy my downloads` (shows the plan first) · `turn on dark mode` · `convert photo.png to jpg`
+- `let's chat` · `just between us` · `why did you say that?`
+- `message Mom on WhatsApp that I'll be late` (asks first) · `click File > Save as in notepad`
+- `keep a doc updated with my Downloads folder` · `do the report one again`
+- `find me a flight, give up after 10 minutes` · `also CC Sam` · `pause everything`
+- `turn on rewind`, later `what PDF did I have open yesterday at 4?` · `wipe rewind`
+
+**Several things at once:** send a new request while others are still running. Up to 3 run
+side by side; the rest wait their turn in the task roster.
+
+### Chatting with Toby
+
+- **A chat can't do anything on your PC.** Ask for something to be done and it becomes a normal
+  request.
+- **"Not now", "having lunch" or "back to work"** ends it at once, with no guilt. If Toby started
+  the chat, it won't start another one that day.
+- **Toby asks first:** "Shall I remember that?" Yes, No or Never.
+- **"Just between us"** goes off the record until you say "back on the record": nothing is saved on
+  your PC, no memories are used and no jobs are done. Your words still go to Groq for an answer.
+- **Work and personal stay apart:** a normal request gets your work memories, a chat your personal
+  ones. Toby guesses which is which from English words; the BOX button on the MEMORY page corrects it.
+
+### What Toby's buddy side does now
+
+Toby should feel like a friend, not a pop-up:
+
+- **Quiet by default.** Toby's own suggestions wait while you type, use a full-screen app or
+  game, or share your screen. You see them at the next pause, and they never take the keyboard
+  from you. A timer you set still tells you right away.
+- **Few suggestions.** At most 3 a day, and each has two buttons: **Not now** (no more of
+  that kind today) and **Never** (that kind is off for good). In `/settings` you can change
+  the number, set it to 0, or allow a kind again. Tips are at most one a day, never repeated.
+- **"Undo that."** Say it, or press **UNDO** within 30 seconds. It works for Desktop documents,
+  window moves, calendar events Toby added, the clipboard, timers, notes and remembered facts.
+  If you changed the document yourself since, Toby leaves it alone and tells you.
+- **"What did you do today?"** One short paragraph: what Toby changed and looked up, what you
+  had it undo, and how often you said yes or no.
+- **The LOG page (Ctrl+8)** lists what Toby did: when, for which request and who allowed it.
+  **Export** saves it all as a spreadsheet file (CSV) on your Desktop.
+
+**Off until you switch it on:** end-of-day wrap, end-of-day chat, Rewind,
+meeting prep, promise catcher, phone handoff, dictation, clipboard history, "Hey Jarvis", offline
+speech-to-text and coding agents (pro mode). You'll find them in `/settings`.
+
+### The control room
+
+| Where | What it shows |
+| --- | --- |
+| Header | the nine tabs, the mic, what needs you, the clock |
+| Centre | a greeting, a one-line summary, and the **core**: a segmented ring that turns faster while Toby works, with the task load (running / 3) |
+| Left | **Usage limits** (AI tokens, voice minutes, memory), **Timers / now playing**, **PC pulse** (CPU line, memory, disk, battery, alerts) |
+| Right | **Tokens today** with a graph, the **Task roster** (working, queued, needs you, done; × cancels), **Activity** (a timestamped log of everything Toby does; found files are clickable) |
+| Bottom | **Ask Toby**: the latest lines and the input. When Toby needs permission it becomes **Waiting on you**, with Approve and Deny |
+
+**Pages:** the tabs in the header (or **Ctrl+1 … Ctrl+9**) switch between nine pages. Panel
+titles with a **›** on the overview open the matching page.
+
+| Page | What's on it |
+| --- | --- |
+| Overview | everything above |
+| Skills | every tool Toby has, the selected one in detail (what it does, calls, last result), **how Toby is wired** (brain → backups, ears, voice, memory, search, each with its live state), a live transcript, and handoffs (each skill Toby used) |
+| Approvals | the queue of requests waiting on you, the request in detail (the exact command, risk, why Toby asks) with **Approve / Deny**, decisions today by hour, and the safety rules |
+| Tasks | the command box with counts, and the board: queued, running, needs you (with Review), done |
+| Schedule | running timers, today on a 24-hour timeline (tasks, skills, timers, approvals), the session log |
+| Usage | tokens today, last 7 days, this month and on pace; daily tokens by model for 14 days; usage limits; tokens in/out per model; the monthly budget with a pace marker |
+| Connections | your accounts: connected or not, what Toby may do there, Connect / Disconnect |
+| Log | today in one paragraph, everything Toby did and who allowed it, **UNDO** where it's still possible, Export |
+| Memory | what Toby learned about you: when, what you said, work or personal, Fix and Delete; and the earlier conversations it can recall, with Delete and Forget all |
+
+**Your colors:** pick Cyan, Blue, Amber or Mono in `/settings`, or **custom** for any color.
+Your choice is saved.
+
+**Mini mode (Ctrl+M):** a small always-on-top box in the corner, so you can watch work happen
+while you use other apps. Hover it for the task list, with PAUSE and STOP on each task. Click the
+beetle to go back to full screen.
+
+Prefer the small floating bar? `/settings` → Main screen.
+
+**Ctrl+K** finds any page, setting or skill.
+
+| Command | What it does |
+| --- | --- |
+| `/help` | list commands |
+| `/hud` | open the control room |
+| `/mute`, `/unmute` | voice off or on |
+| `/clear` | forget the conversation |
+| `/usage` | AI tokens used today |
+| `/status` | battery, CPU, memory |
+| `/settings` | name, voice, speed, model, token budget, hotkey, main screen, voice input, suggestions per day, chat, and everything that is off until you turn it on |
+| `/hide` or Esc | hide Toby (Ctrl+Space brings it back) |
+| `/quit` | put Toby to sleep |
