@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import csv
 import datetime as dt
+import hashlib
 import json
 import logging
 import re
@@ -157,9 +158,14 @@ def nudges_today() -> int:
     return _state()["nudges"]
 
 
+def _mark(text: str, kind: str) -> str:
+    """How the list of things said knows this one. A chat may quote your memories, so its words aren't kept."""
+    return hashlib.sha1(text.encode()).hexdigest() if kind == "chat" else text
+
+
 def said_before(text: str, kind: str) -> bool:
     """The same suggestion is never made twice. Chats may use the same words again after a few others."""
-    return text in _state().get("said", [])[-7 if kind == "chat" else 0:]
+    return _mark(text, kind) in _state().get("said", [])[-7 if kind == "chat" else 0:]
 
 
 def _welcome(message: Message) -> bool:
@@ -220,7 +226,7 @@ def _deliver(message: Message) -> None:
     if not message.asked and not message.talk:
         state = _state()
         state["nudges"] += 1
-        state["said"] = (state.get("said", []) + [message.text])[-200:]
+        state["said"] = (state.get("said", []) + [_mark(message.text, message.kind)])[-200:]
         if message.tip:
             state.setdefault("tips", {})[message.tip] = state["date"]
         _save(state)

@@ -745,7 +745,7 @@ def test_a_held_back_follow_up_is_not_lost(cfg, desk, shown, assistant):
     memory.change(1, "my interview is on 6 March")
     assert "asked" not in memory.facts()[0]
     memory.forget("interview")
-    assert "interview" not in chat.CHAT_FILE.read_text("utf-8")
+    assert not any(b"interview" in p.read_bytes() for p in (chat.CHAT_FILE, buddy.STATE_FILE, memory.MEMORY_FILE))
 
 
 # ---- off the record ------------------------------------------------------------------------------------
