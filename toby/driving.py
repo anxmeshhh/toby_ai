@@ -39,6 +39,7 @@ GO_ON = re.compile(r"(?:(?:ok|okay|yes|now)[, ]+)?(?:(?:you can )?(?:go on|carry
                    r"|(?:it'?s )?your turn)(?:,? (?:toby|please))*")
 
 show_first = False  # the bar turns this on when it's there to draw the outline, and you want it
+watch_typing = False  # the bar turns this on: messages are typed letter by letter, so you can follow
 
 lock = threading.RLock()  # the keyboard and the clipboard: one user at a time
 

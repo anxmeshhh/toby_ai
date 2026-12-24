@@ -113,6 +113,9 @@ def check_voice(cfg) -> Result:
         return Result("off", "spoken replies are off")
     if kokoro.chosen(cfg):
         return Result("ok", "natural voice (Kokoro)" + ("" if kokoro.downloaded() else ", downloads at the next start"))
+    if cfg["voice_engine"] == "natural":
+        return Result("warn", "the natural voice isn't installed, so Toby uses a Windows voice",
+                      "In the toby_ai folder run:  pip install -e .")
     try:
         import comtypes
         import comtypes.client
