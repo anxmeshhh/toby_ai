@@ -111,6 +111,43 @@ def test_each_task_has_its_own_name_and_color(screen, side_by_side):
     assert colors(one) == {theme.ACCENT} and colors(two) == {theme.TASKS[0]}
 
 
+def arrows(c):
+    return sum(c.canvas.type(i) == "polygon" and len(c.canvas.coords(i)) == 14 for i in c.canvas.find_all())
+
+
+def test_the_others_wait_in_line_under_the_one_that_types(screen, side_by_side):
+    first, second = side_by_side
+    third = driving.Drive("clicking", tasks.Task(3, "export the slides"))
+    driving._drives.append(third)
+    side_by_side.append(third)
+    screen.show()
+    assert not screen.cursors.all  # nothing to line up under yet
+    first.at = (100, 100)
+    screen.show()
+    screen.later(1)
+    one, two, three = (screen.cursors.all[i] for i in (1, 2, 3))
+    assert words(two) == ["message Mom · waiting"] and words(three) == ["export the slides · waiting"]
+    assert [arrows(c) for c in (one, two, three)] == [1, 0, 0]
+    tops = [c.where(screen.now)[1] for c in (one, two, three)]
+    assert tops == [100, 100 + two.row, 100 + 2 * two.row]
+
+    driving._drives.remove(first)  # it's done: the second one's turn
+    second.since, second.at = 2.0, (500, 500)
+    screen.show()
+    screen.later(1)
+    assert words(two) == ["message Mom"] and arrows(two) == 1 and two.where(screen.now) == (500, 500)
+    assert three.where(screen.now) == (500, 500 + three.row)
+    assert len(screen.shown) == 3  # the same cursors all along
+
+
+def test_your_turn_shows_while_another_task_goes_on(screen, side_by_side):
+    first, second = side_by_side
+    first.at, first.yours, first.handed = (100, 100), "it asks for your password", True
+    second.since, second.at = 2.0, (500, 500)
+    screen.show()
+    assert words(screen.cursors.all[1])[0].endswith(" · your turn") and words(screen.cursors.all[2]) == ["message Mom"]
+
+
 def test_task_colors_differ_and_go_round():
     first = [theme.task_color(n) for n in range(1, 7)]
     assert len(set(first)) == 6 and first[0] == theme.ACCENT and theme.task_color(7) == first[0]

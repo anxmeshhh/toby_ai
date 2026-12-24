@@ -76,9 +76,14 @@ def shown() -> Drive | None:
     return drive if drive and time.time() - drive.since >= SHOW_AFTER else None
 
 
-def pointers() -> list[tuple[Drive, tuple[int, int]]]:
-    """The jobs to show a cursor for, and where."""
-    return [(d, d.at) for d in list(_drives) if d.since and d.at]
+def pointers() -> list[tuple[Drive, tuple[int, int], int]]:
+    """The jobs to show a cursor for: (the job, its spot, its place in the line). 0: it had its turn at the keyboard
+    already. 1, 2 …: it still waits for that, at the spot of the job that has the keyboard."""
+    drives, at_work = list(_drives), now()
+    found = [(d, d.at, 0) for d in drives if d.since and d.at]
+    if at_work and at_work.at:
+        found += [(d, at_work.at, i) for i, d in enumerate((d for d in drives if not d.since), 1)]
+    return found
 
 
 @contextlib.contextmanager

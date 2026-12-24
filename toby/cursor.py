@@ -1,7 +1,8 @@
 """Toby's own little cursor: it glides to the button or box Toby is about to use, so you see where it works.
 
 It isn't a mouse. Your own mouse never moves, clicks go through the cursor, and it never takes the keyboard.
-Each task that works on the screen has one, with its name and its own color (driving.pointers() says where). When the job is over the cursor stays a
+Each task that works on the screen has one, with its name and its own color (driving.pointers() says where).
+There is one keyboard, so only one types at a time: the others line up under its cursor, marked "waiting". When the job is over the cursor stays a
 moment, because the next step often follows soon, and then it fades.
 
 The bar calls show() about 25 times a second, on the window's thread.
@@ -35,18 +36,20 @@ class Cursor:
         self.look: tuple | None = None
         self.drawn: tuple | None = None
 
-    def draw(self, name: str, color: str) -> None:
-        if (name, color) == self.look:
+    def draw(self, name: str, color: str, arrow: bool = True) -> None:
+        if (name, color, arrow) == self.look:
             return
-        self.look = name, color
+        self.look = name, color, arrow
         c, s = self.canvas, self.scale
         c.delete("all")
-        c.create_polygon([(1 + x * s, 1 + y * s) for x, y in ARROW], fill=color, outline=theme.BG, width=max(1, s))
+        if arrow:
+            c.create_polygon([(1 + x * s, 1 + y * s) for x, y in ARROW], fill=color, outline=theme.BG, width=max(1, s))
         x, y, pad = round(12 * s), round(18 * s), round(6 * s)
         right, bottom = x + self.font.measure(name) + 2 * pad, y + self.font.metrics("linespace") + pad
         round_rect(c, x, y, right, bottom, pad, fill=color, outline=theme.BG)
         c.create_text((x + right) / 2, (y + bottom) / 2, text=name, fill=theme.BG, font=self.font)
         c.configure(width=right + 2, height=bottom + 2)
+        self.row = bottom - y + pad // 2  # how far below it the next one in line goes
 
     def go(self, spot: tuple[int, int], now: float) -> None:
         if spot != self.spot:
@@ -84,15 +87,16 @@ class Cursors:
 
     def show(self) -> None:
         now, here = time.time(), set()
-        for drive, spot in driving.pointers():
+        for drive, spot, line in driving.pointers():
             key = drive.task.id if drive.task else drive
             here.add(key)
             cursor = self.all.get(key)
             if not cursor:
                 cursor = self.all[key] = Cursor(self.root, self.scale, self.font, spot)
             cursor.gone = 0.0
-            cursor.draw(name(drive.task), theme.task_color(drive.task.id if drive.task else 1))
-            cursor.go(spot, now)
+            state = " · waiting" if line else " · your turn" if drive.yours else ""
+            cursor.draw(name(drive.task) + state, theme.task_color(drive.task.id if drive.task else 1), arrow=not line)
+            cursor.go((spot[0], spot[1] + line * cursor.row), now)
         for key, cursor in list(self.all.items()):
             if key not in here:
                 cursor.gone = cursor.gone or now
