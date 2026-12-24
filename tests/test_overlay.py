@@ -472,7 +472,8 @@ def test_hud_command_opens_dashboard(ov, monkeypatch):
 # ---- the HUD as the main screen ------------------------------------------------------
 
 @pytest.fixture
-def hud_ov(ov, hidden_hud):
+def hud_ov(ov, hidden_hud, monkeypatch):
+    monkeypatch.setattr(hud, "alerts", lambda *now: [])  # not this PC's real battery and memory
     ov.cfg["main_screen"] = "hud"
     ov.open_hud()
     yield ov
@@ -829,6 +830,26 @@ def test_the_chips_in_the_header(hud_ov, monkeypatch):
     clicks["chip_need"]()
     assert h.page == "approvals"
     hud_ov.confirm_waiting = []
+
+
+def test_alerts_come_and_go_under_the_header(hud_ov, monkeypatch):
+    h, now = hud_ov.hud, [("battery", "Battery at 15%", "Plug in soon.")]
+    monkeypatch.setattr(hud, "alerts", lambda *pc: now)
+    assert h.strip() is None
+    h._sample()
+    assert "Battery at 15%. Plug in soon." in drawn(h)
+    h._strip_click("NOT NOW")
+    h._sample()
+    assert h.strip() is None and "Battery at 15%" in " ".join(drawn(h))  # still in PC pulse
+    now.append(("offline", "You're offline", "The AI needs internet."))
+    h._sample()
+    assert h.strip()[0].startswith("You're offline")
+    battery = now.pop(0)
+    h._sample()
+    h.cards.pop("alert:battery")  # it has faded
+    now[:] = [battery]
+    h._sample()
+    assert h.strip()[0].startswith("Battery")  # it came back, so it says so again
 
 
 def task(n, text, status="running", finished=0.0):

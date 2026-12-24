@@ -1,6 +1,7 @@
 """The direct Windows calls, against a fake user32 (conftest removes the real one)."""
 
 import os
+import sys
 from types import SimpleNamespace
 
 import pytest
@@ -8,7 +9,43 @@ import pytest
 from toby import winapi
 
 # the real ones: conftest swaps them for fakes
-from toby.winapi import app_windows, front_window, idle_seconds, note_front, window_names
+from toby.winapi import app_windows, front_window, idle_seconds, mic_in_use, note_front, window_names
+
+
+@pytest.mark.parametrize("app, start, stop, in_use", [
+    ("MSTeams_8wekyb3d8bbwe", 2000, 0, True), (r"NonPackaged\C:#Zoom#Zoom.exe", 2000, 0, True),
+    ("MSTeams_8wekyb3d8bbwe", 2000, 2500, False), ("MSTeams_8wekyb3d8bbwe", 500, 0, False),  # left over: the PC restarted
+    (r"NonPackaged\C:#Python312#python.exe", 2000, 0, False), ("Never.Used", None, None, False), (None, None, None, False)])
+def test_another_app_uses_the_microphone(monkeypatch, app, start, stop, in_use):
+    values = {} if start is None else {f"LastUsedTime{k}": int((t + 11644473600) * 1e7) if t else 0
+                                       for k, t in (("Start", start), ("Stop", stop))}
+    keys = {winapi.MIC_USERS: {}, winapi.MIC_USERS + r"\NonPackaged": {}, f"{winapi.MIC_USERS}\\{app}": values} if app else {}
+
+    class Key(str):
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_):
+            pass
+
+    def under(key):
+        return sorted({k[len(key) + 1:].split("\\")[0] for k in keys if k.startswith(key + "\\")})
+
+    def value(key, name):
+        if name not in keys[key]:
+            raise FileNotFoundError(name)
+        return keys[key][name], 11
+
+    def open_key(_root, path):
+        if path not in keys:
+            raise FileNotFoundError(path)
+        return Key(path)
+
+    monkeypatch.setitem(sys.modules, "winreg", SimpleNamespace(
+        HKEY_CURRENT_USER=1, OpenKey=open_key, QueryInfoKey=lambda k: (len(under(k)), 0, 0),
+        EnumKey=lambda k, i: under(k)[i], QueryValueEx=value))
+    monkeypatch.setattr(winapi.psutil, "boot_time", lambda: 1000.0)
+    assert mic_in_use() is in_use
 
 
 def test_windows_skips_hidden_untitled_desktop_and_toby(monkeypatch):
