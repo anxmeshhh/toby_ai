@@ -585,13 +585,23 @@ def test_scramble_settles():
 
 def test_personal_colors(hud_ov):
     h = hud_ov.hud
-    h.set_palette("amber")
+    hud_ov._set_color("amber")
     h._frame()
     assert theme.ACCENT == theme.PALETTES["amber"][0] and hud_ov.cfg["hud_palette"] == "amber"
-    h.set_palette("custom", "#ff00aa")
+    hud_ov._set_color("custom", "#ff00aa")
     h._frame()
     assert theme.ACCENT == "#ff00aa" and hud_ov.cfg["hud_accent"] == "#ff00aa"
+    hud_ov._show_settings()
+    assert "● custom" in texts(hud_ov) and "mono" in texts(hud_ov)
     theme.use_palette("cyan")
+
+
+def test_settings_open_on_top_of_the_hud(hud_ov, monkeypatch):
+    seen = []
+    monkeypatch.setattr(hud_ov, "_appear", lambda: seen.append("bar"))
+    hud_ov.hud.entry.insert(0, "/settings")
+    hud_ov.hud._on_enter()
+    assert seen == ["bar"] and hud_ov.settings_open and "Colors" in texts(hud_ov)
 
 
 def test_mini_mode(hud_ov, monkeypatch):

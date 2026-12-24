@@ -10,7 +10,7 @@
     bottom     ask Toby: the latest lines and the input; when Toby needs permission
                it becomes "waiting on you" with Approve and Deny
 
-Colors are personal: four palettes or any color you pick (saved in settings).
+Colors are personal: four palettes or any color you pick, in /settings.
 The screen runs nothing itself: it reads the bar's state every frame and hands what
 you type to the bar, so brain, tools, voice and Allow/Deny are shared.
 Open: hotkey tap, /hud, or `toby hud`. Esc hides it. Ctrl+M shrinks it to a corner.
@@ -51,7 +51,6 @@ from .theme import (
     MINI_W,
     MINT,
     MONO,
-    PALETTES,
     PANEL,
     RED,
     STATUS_COLOR,
@@ -447,13 +446,8 @@ class Hud:
                 return
         self.dismiss(key)
 
-    def set_palette(self, name: str, custom: str = "") -> None:
-        """Personal colors: one of the palettes, or any color the user picks."""
-        use_palette(name, custom)
-        self.cfg["hud_palette"] = name
-        if custom:
-            self.cfg["hud_accent"] = custom
-        config.save(self.cfg)
+    def recolor(self) -> None:
+        """You picked another color (/settings)."""
         if self.entry:
             self.entry.configure(insertbackground=theme.ACCENT)
         self.size = (0, 0)  # redraw the fixed parts in the new colors
@@ -465,13 +459,6 @@ class Hud:
             self.size = (0, 0)  # redraw the panels for this page
             if page == "usage":
                 self.history = config.usage_history()
-
-    def pick_color(self) -> None:
-        from tkinter import colorchooser
-
-        _, chosen = colorchooser.askcolor(color=theme.ACCENT, parent=self.win, title="Pick Toby's color")
-        if chosen:
-            self.set_palette("custom", chosen)
 
     # ------------------------------------------------------------------ mini mode --
 
@@ -825,21 +812,7 @@ class Hud:
             self.c.create_line(ox, oy + dy * 22, ox, oy, ox + dx * 22, oy, fill=theme.ACCENT, width=2, tags=S)
         self.c.create_line(fx1, L["head"], fx2, L["head"], fill=LINE, tags=S)
         self._text(fx1 + 28, mid - 9, spaced("TOBY"), 15, theme.TITLE, "w", font=self.font, tag=S)
-        names = list(PALETTES) + ["custom"]
-        widths = [self.measure(spaced(n.upper()), 8, self.font) + 36 for n in names]
-        x = fx2 - int(w * 0.11) - sum(widths) - 6 * len(names)
-        self._text(x - 14, mid, spaced("COLORS"), 8, DIM, "e", font=self.font, tag=S)
-        self._tabs(fx1 + int(w * 0.11), x - 90, fy1, L["head"])
-        current = self.cfg.get("hud_palette", "cyan")
-        for name, cw in zip(names, widths):
-            tag, on = f"palette_{name}", name == current
-            swatch = PALETTES[name][0] if name in PALETTES else (self.cfg.get("hud_accent") or "#ffffff")
-            self.c.create_rectangle(x, mid - 13, x + cw, mid + 13, fill=blend(BG, theme.ACCENT, 0.22) if on else BG,
-                                    outline=theme.ACCENT if on else LINE, tags=(S, tag))
-            self.c.create_rectangle(x + 10, mid - 3, x + 16, mid + 3, fill=swatch, width=0, tags=(S, tag))
-            self._text(x + 24, mid, spaced(name.upper()), 8, TEXT if on else DIM, "w", font=self.font, tag=(S, tag))
-            self._clickable(tag, self.pick_color if name == "custom" else lambda n=name: self.set_palette(n))
-            x += cw + 6
+        self._tabs(fx1 + int(w * 0.11), fx2 - int(w * 0.2), fy1, L["head"])
         fy = fy2 - 14
         for x in (fx1 + 18, fx2 - 18):  # footer rules, as in the corners of a scope
             self.c.create_line(x, fy - 10, x, fy + 6, fill=LINE, tags=S)
