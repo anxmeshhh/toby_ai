@@ -1,0 +1,48 @@
+# Code map
+
+Which file does what, and where your data is.
+
+## Where things live
+
+| Path | What |
+| --- | --- |
+| `toby/cli.py` | the `toby` command |
+| `toby/supervisor.py` | keeps Toby alive: restarts it if it crashes |
+| `toby/overlay.py` | the on-screen app: the small bar, hotkey, hold-to-talk, Allow/Deny |
+| `toby/hud.py` | the control room (main screen), its header and tabs, and mini mode |
+| `toby/hud_pages.py` | the other pages: Skills, Approvals, Tasks, Schedule, Usage, Connections, Log, Memory |
+| `toby/theme.py`, `toby/finder.py`, `toby/cursor.py` | colours, fonts and sizes for every window; the Ctrl+K search; Toby's own small cursors |
+| `toby/tasks.py` | several requests at once: queue, running, cancel |
+| `toby/buddy.py` | when Toby may speak up, suggestions, undo and the action log |
+| `toby/setups.py`, `toby/recipes.py`, `toby/wrap.py`, `toby/rewind.py` | saved window setups, learned jobs, end-of-day wrap, Rewind |
+| `toby/automations.py`, `toby/focus.py`, `toby/coding.py` | "whenever X, do Y", focus sessions, Claude Code |
+| `toby/meetings.py`, `toby/promises.py`, `toby/handoff.py`, `toby/reminders.py` | meeting prep, promise catcher, phone handoff, saved reminders |
+| `toby/steps.py`, `toby/verify.py`, `toby/details.py`, `toby/limits.py` | how each step ended, the second look, the exact details in a question, limits per task |
+| `toby/living.py`, `toby/history.py`, `toby/away.py` | living summaries, "do that again", while you were away |
+| `toby/driving.py`, `toby/uia.py` | whose turn it is on the keyboard, STOP; reading and pressing an app's buttons |
+| `toby/apps/`, `toby/showme.py` | messengers by name and ready-made recipes; show me once |
+| `toby/chat.py` | casual chat: when Toby may start one, easy outs, off the record, "why did you say that?" |
+| `toby/web.py`, `toby/tidy.py`, `toby/pc_settings.py`, `toby/filework.py`, `toby/looking.py` | web answers, tidy a folder, PC settings, jobs on whole files, one window's picture |
+| `toby/dictate.py`, `toby/clips.py` | dictate anywhere, clipboard history and snippets |
+| `toby/core.py` | the assistant: local commands, tools, asking before risky ones |
+| `toby/brain.py` | Groq AI, the tool-calling loop, backup models |
+| `toby/tools.py` | what Toby can do on the PC |
+| `toby/ears.py` | recording and speech-to-text (Groq Whisper) |
+| `toby/turn.py`, `toby/wake.py`, `toby/moonshine.py` | end of a sentence, "Hey Jarvis", offline speech-to-text |
+| `toby/voice.py` | speaking, on a background thread, with the Windows voice (SAPI) as backup |
+| `toby/kokoro.py`, `toby/orpheus.py` | the natural voice on your PC, and Groq's expressive one |
+| `toby/memory.py` | facts about you and past chats, work and personal apart |
+| `toby/semantic.py` | local embeddings and the vector store (search by meaning) |
+| `toby/intents.py` | common commands understood by meaning, without the AI |
+| `toby/knowledge.py` | indexing your documents and Toby's own code |
+| `toby/doctor.py`, `toby/evals.py` | `toby doctor` and `toby eval` |
+| `toby/onboarding.py`, `toby/ui.py` | first-run setup and the terminal scenes |
+| `toby/bug.py`, `toby/widgets.py` | the beetle (small bar only) and bar widgets |
+| `docs/learn/` | how it all works, step by step |
+
+Your settings and data live in `%USERPROFILE%\.toby`, outside the repo, so they are never
+committed: `config.json` (settings, API key), `memory.json` (facts, editable),
+`vectors/` (search index), `usage.json` and `usage_history.json` (tokens per day and model),
+`decisions.json` (your Allow/Deny answers), `actions.json` (what Toby did), `buddy.json`
+(today's suggestions), `chat.json` (when Toby last started a chat), `voice/` (voice models), `setups.json`, `recipes.json`, `automations.json`, `rewind/` (encrypted), `tasks.json` (past jobs), `living.json` (living summaries),
+`notes.md`, `toby.log`.
