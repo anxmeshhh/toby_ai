@@ -96,6 +96,25 @@ input::placeholder{color:var(--dim);opacity:1}
 .body,.body.page{grid-template-columns:minmax(0,1fr)}.side,.page>.side{order:2;grid-template-rows:none!important;grid-auto-rows:auto}.side .pan{min-height:190px;max-height:380px}
 #mid{grid-template-rows:auto 300px}.old{overflow-x:auto}#tip{display:none}.foot .keys{display:none}}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+
+/* ---- U0.8 live task cards beside the core, and the Ask Toby panel ---- */
+.state{color:var(--accent);font-size:.68rem;white-space:nowrap}.state.done{color:var(--mint)}.state.failed{color:var(--red)}.state.waiting,.state.paused{color:var(--amber)}.state.stopped,.state.queued{color:var(--dim)}
+#cardsL,#cardsR{grid-area:2/1;min-height:0;width:var(--side,170px);display:flex;flex-direction:column;justify-content:center;gap:.7rem}#cardsR{justify-self:end}
+.live{padding:.6rem .7rem;max-height:calc(50% - .35rem);flex:0 1 auto;gap:.3rem;container-type:inline-size;width:100%}
+.live:only-child{max-height:100%}
+.live.waiting,.live.paused{--c:var(--amber);--b:var(--amber)}.live.failed{--c:var(--red);--b:var(--red)}.live.running{--c:var(--badge)}
+.live h3{font:500 1rem/1.15 var(--body);color:var(--title);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;flex:none}
+.bars{display:flex;gap:3px;flex:none}.bars i{flex:1;height:5px;background:var(--line)}.bars .ok{background:var(--mint)}.bars .now{background:var(--accent)}.bars .fail{background:var(--red)}
+.steps{overflow:hidden;min-height:1.3em;font-size:.92rem;line-height:1.3}.steps li{display:flex;gap:.35rem;color:var(--dim)}.steps li:not(.fail) span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.steps b{width:1em;flex:none;font-weight:400}
+.steps .ok b{color:var(--mint)}.steps .now{color:var(--text)}.steps .now b{color:var(--accent)}.steps .fail{color:var(--red)}
+.live .btns{flex:none;flex-wrap:nowrap;margin-top:.15rem}.live .btn{min-height:28px;padding:0 .4rem;flex:1;text-align:center;letter-spacing:.04em}
+.lanes{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:.9rem;flex:1;min-height:0;overflow:hidden}.lanes h3{display:flex;justify-content:space-between;font-size:.68rem;padding-bottom:.25rem;margin-bottom:.3rem;border-bottom:1px solid var(--line)}
+.lanes li{background:var(--surface);border-left:2px solid var(--accent);padding:.16rem .5rem;margin-bottom:3px}.lanes .ready li{border-color:var(--mint)}.lanes .queue li{border-color:var(--dim)}
+#askTop{gap:.4rem;justify-content:flex-start;margin-bottom:.5rem}#askTop>header{flex:none}#askPan.need{--c:var(--amber);--b:var(--amber)}
+.exact{display:grid;grid-template-columns:auto minmax(0,1fr);gap:0 .9rem;overflow:auto;flex:1;align-content:start}.exact dt{color:var(--dim)}
+#strip:not([hidden])+.body{padding-top:.7rem}
+#strip{flex:none;align-self:center;margin:.6rem 1rem 0;display:flex;align-items:center;gap:.5rem 1rem;flex-wrap:wrap;padding:.4rem .5rem .4rem .9rem;background:var(--surface);border:1px solid var(--amber);max-width:calc(100% - 2rem)}
+@media(max-width:980px){#cardsL,#cardsR{grid-row:auto;width:100%;justify-self:stretch}#askPan{grid-row:auto}.live{max-height:none!important}.lanes .queue{display:none}.lanes{grid-template-columns:1fr 1fr}}
 </style>
 </head>
 <body>
@@ -256,6 +275,74 @@ document.addEventListener('click', e => { const b = e.target.closest('[data-do]'
 document.addEventListener('submit', e => { e.preventDefault(); const i = e.target.querySelector('input'), v = i.value.trim(); if (v && acts.ask) { i.value = ''; acts.ask(v); } });
 document.addEventListener('keydown', e => { if (!e.ctrlKey || e.altKey || !acts.peek && e.key === 'm') return; const p = Object.keys(pages)[e.key - 1]; if (p) { e.preventDefault(); acts.go(p); } else if (e.key === 'm') { e.preventDefault(); acts.size(S.size === 'mini' ? 'full' : 'mini'); } });
 setInterval(drawCore, 33); new ResizeObserver(() => render()).observe($('stage')); setInterval(tick, 500);
+
+// ---- U0.8 live task cards on both sides of the core, and the Ask Toby panel ----
+$('coreBox').insertAdjacentHTML('afterend', '<div id="cardsL"></div><div id="cardsR"></div>');
+$('top').insertAdjacentHTML('afterend', '<div id="strip" hidden></div>');
+let nextId = 1;
+const task = (title, steps, at = 0, status = 'running', extra = {}) => ({id: String(nextId++), title, steps, at, status, ...extra});
+const SAMPLE = {
+  mail: n => task("Summarise this week's mail", ['Search your mail', 'Read 24 mails', 'Write the summary', 'Save the document', 'Check it'], n),
+  photos: n => task('Convert 14 photos to JPG', ['Find the photos', 'Convert them', 'Compare the count', 'Put in one folder'], n),
+  free: n => task('Find a free hour with Sam', ['Read your calendar', 'Compare hours', 'Pick the best one', 'Write to Sam', 'Send the mail'], n)};
+const mark = (t, i) => i < t.at || t.status === 'done' ? 'ok' : i > t.at ? 'todo' : t.status === 'failed' ? 'fail' : 'now';
+const SIGN = {ok: ['✔', 'done'], now: ['▸', 'now'], fail: ['✖', 'failed'], todo: ['·', 'to do']};
+const buttons = t => ({running: btn('Pause', 'pause', t.id) + btn('Stop', 'stop', t.id, 'stop'), paused: btn('Go on', 'resume', t.id, 'go') + btn('Stop', 'stop', t.id, 'stop'),
+  waiting: btn('Stop', 'stop', t.id, 'stop'), queued: btn('Stop', 'stop', t.id, 'stop'), failed: btn('Retry', 'resume', t.id, 'go') + btn('Stop', 'stop', t.id, 'stop'),
+  done: btn('Clear', 'clear', t.id), stopped: btn('Again', 'again', t.id) + btn('Clear', 'clear', t.id)})[t.status];
+const place = t => `${WORD[t.status]}${t.status === 'done' ? ', checked' : t.status === 'queued' ? '' : ` ${t.at + 1}/${t.steps.length}`}`;
+function liveCard(t, rows) { // up to three steps are in view: the last one, this one and the next; all of them on hover
+  const from = Math.max(0, Math.min((t.status === 'done' ? t.steps.length : t.at) - (rows > 2), t.steps.length - rows));
+  return `<section class="pan live ${t.status}" data-s="${t.status}"><h3>${esc(t.title)}</h3><div class="bars" aria-hidden="true">${t.steps.map((_, i) => `<i class="${mark(t, i)}"></i>`).join('')}</div><span class="cap state ${t.status}">#${t.id} ${place(t)}</span>
+    <ol class="steps" title="${esc(t.steps.map((s, i) => SIGN[mark(t, i)][0] + ' ' + s).join('\n'))}">${t.steps.map((s, i) => [s, i]).slice(from, from + rows).map(([s, i]) => { const m = mark(t, i); return `<li class="${m}"><b aria-hidden="true">${SIGN[m][0]}</b><span>${m === 'fail' ? esc(t.why) : esc(s)}<span class="vh"> (${SIGN[m][1]})</span></span></li>`; }).join('')}</ol><div class="btns">${buttons(t)}</div></section>`;
+}
+const ACTIVE = ['running', 'waiting', 'paused', 'failed'];
+views.splice(1, 0, function cards() {
+  const shown = S.page === 'Overview' ? [...S.tasks].filter(t => t.status !== 'queued').sort((a, b) => ACTIVE.includes(b.status) - ACTIVE.includes(a.status)).slice(0, 4).sort((a, b) => a.id - b.id) : [];
+  const rem = parseFloat(getComputedStyle(document.documentElement).fontSize);
+  [0, 1].forEach(side => {
+    const on = shown.filter((_, i) => i % 2 === side), room = innerWidth > 980 ? ($('coreBox').clientHeight - (on.length - 1) * .7 * rem) / on.length : 999;
+    put($(side ? 'cardsR' : 'cardsL'), on.map(t => liveCard(t, Math.max(1, Math.min(3, Math.floor((room - 6.2 * rem - 34) / (1.2 * rem)) - (t.status === 'failed'))))).join(''));
+  });
+  $('askPan').className = 'pan' + (question() ? ' need' : '');
+  $('strip').hidden = !S.alert; put($('strip'), `<span>Disk almost full, 4 GB left. List old files in Downloads? Nothing is deleted without your OK.</span><span class="btns">${btn('Show the list', 'fixdisk', '', 'go')}${btn('Not now', 'noalert')}</span>`);
+});
+const question = () => S.tasks.find(t => t.status === 'waiting' && !t.fixed);
+askPanel = () => {
+  const q = question(), lane = (name, cls, items, none) => `<div class="${cls}"><h3 class="cap ${cls === 'exec' ? 'acc' : cls === 'ready' ? 'ok' : 'dim'}">${name}<span class="num">${items.length}</span></h3><ul>${items.map(t => `<li class="cut">${esc(t.title)}</li>`).join('') || `<p class="dim">${none}</p>`}</ul></div>`;
+  if (q) return `<header class="line"><h2 class="cap grow wait">Waiting on you</h2>${badge('1 pending', 'wait')}</header><div class="line" style="flex-wrap:wrap"><b class="grow" style="font-size:1.15rem;font-weight:500;color:var(--title)">Send this mail to Sam?</b><span class="btns">${btn('Approve', 'approve', q.id, 'go')}${btn('Deny', 'stop', q.id)}</span></div>
+    <dl class="exact"><dt>To</dt><dd>sam@example.com</dd><dt>Subject</dt><dd>Friday?</dd><dt>Text</dt><dd>Hi Sam, I'm free on Friday from 14:00 to 15:00. Does that work for you?</dd></dl>`;
+  const busy = S.tasks.filter(t => ACTIVE.includes(t.status));
+  return `<header class="line"><h2 class="cap grow">Ask Toby</h2>${badge(busy.length ? `${busy.length} / ${SLOTS} slots busy` : S.night ? 'Sleeping' : 'Ready')}</header><div class="lanes">${lane('Executing', 'exec', busy, 'Nothing running.')}${lane('In queue', 'queue', S.tasks.filter(t => t.status === 'queued'), 'No one waiting.')}${lane('Ready', 'ready', S.tasks.filter(t => t.status === 'done'), 'Nothing finished yet.')}</div>`;
+};
+summary = () => { const w = count('waiting'); return S.night ? 'Quiet until 08:00. Reminders you set still work.' : S.tasks.length ? `${count('running')} running, ${count('queued')} queued, ${count('done')} done.${w ? ` <span class="wait">${w} needs your OK.</span>` : ''}` : 'All quiet. Ask me anything, or give me a few things at once.'; };
+const byId = id => S.tasks.find(t => t.id === id), held = () => S.tasks.filter(t => ['running', 'waiting', 'paused'].includes(t.status)).length;
+const to = (st, tag, c) => id => { const t = byId(id); t.status = st === 'running' && !['paused', 'waiting'].includes(t.status) && held() >= SLOTS ? 'queued' : st; log(tag, t.title, c); render(); };
+Object.assign(acts, {pause: to('paused', 'Paused', 'wait'), stop: to('stopped', 'Stopped', 'dim'), resume: to('running', 'Go on'),
+  again(id) { byId(id).at = 0; to('running', 'Again')(id); }, clear(id) { S.tasks = S.tasks.filter(t => t.id !== id); render(); },
+  approve(id) { byId(id).okd = true; to('running', 'Approved', 'ok')(id); }, noalert() { S.alert = false; render(); },
+  fixdisk() { S.alert = false; acts.ask('List old files in Downloads'); },
+  ask(text) { S.tasks.push(task(text, ['Understand it', 'Do it', 'Check the result'], 0, held() < SLOTS ? 'running' : 'queued')); log('You', text, 'dim'); S.page = 'Overview'; render(); },
+});
+setInterval(() => { // running tasks move on by themselves, and the queue fills free slots
+  let moved = false;
+  S.tasks.forEach((t, i) => {
+    if (t.status === 'queued' && held() < SLOTS) { t.status = 'running'; moved = true; }
+    if (t.status !== 'running' || t.fixed || (t.wait = (t.wait || 0) + 1) < 3 + i % 3) return;
+    t.wait = 0; moved = true;
+    log('Step', t.steps[t.at]);
+    if (t.steps[t.at] === 'Write to Sam' && !t.okd) { t.at++; t.status = 'waiting'; log('Needs you', 'Send this mail to Sam?', 'wait'); return; }
+    if (++t.at >= t.steps.length) { t.at = t.steps.length - 1; t.status = 'done'; log('Done', t.title, 'ok'); }
+  });
+  if (moved) render();
+}, 900);
+Object.assign(moments, {
+  busy: ['3 tasks at once', 'The live cards sit beside the core, tied to it by a line. The steps tick by themselves; try PAUSE and STOP, or ask for more below.', () => { S.tasks = [SAMPLE.mail(1), SAMPLE.photos(0), SAMPLE.free(0)]; }],
+  need: ['Needs you', 'The Ask Toby panel turns amber and shows the exact mail. Nothing is sent before APPROVE.', () => { S.tasks = [Object.assign(SAMPLE.free(4), {status: 'waiting'}), SAMPLE.mail(1)]; }],
+  done: ['All done', 'Finished cards stay a moment, with every step ticked.', () => { S.tasks = [SAMPLE.mail(4), SAMPLE.photos(3)].map(t => ({...t, status: 'done'})); }],
+  problem: ['A problem', 'The ✖ says what went wrong, PC pulse shows the alert, and one line under the header offers a fix.', () => { S.alert = true; S.tasks = [Object.assign(SAMPLE.photos(1), {status: 'failed', why: '2 photos are open in another app'}), SAMPLE.mail(1)]; }],
+  night: ['Night', 'The core slows down and Toby says until when it is quiet.', () => { S.night = true; }],
+});
 
 // ---- start; #busy or #need/mini in the address opens that moment and view ----
 const [m0, s0] = location.hash.slice(1).split('/');
