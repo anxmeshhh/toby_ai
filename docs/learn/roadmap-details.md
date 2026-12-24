@@ -319,11 +319,11 @@ Builds on Phase C, with the same easy outs.
 - [ ] T4: Small talk at natural breaks, else quiet (#152, theta)
 
 **Phase R: A real voice** ⬜ (beta)  
-Builds on Phase V. R4 waits for your choice of how to make the voice.
+Builds on Phase V. R4 is paused.
 - [ ] R1: Notice when the natural voice is missing (#153, beta)
 - [ ] R2: Better pauses and emphasis (#154, beta)
 - [ ] R3: Mix two voices into your own sound (#155, beta)
-- [ ] R4: A custom-trained voice (you choose how) (#156, beta)
+- [ ] R4: The best free voice: Orpheus first, Kokoro backup (#156, beta)
 
 ## Phase 7: More platforms (one issue each)
 - [ ] GitHub: issues, PRs, reviews, notifications
