@@ -218,6 +218,7 @@ class Overlay:
         root.title("Toby")
         self.outline = Outline(root, ACCENT)  # around what Toby is about to use
         driving.show_first = bool(cfg.get("show_first", True))
+        driving.watch_typing = bool(cfg.get("watch_typing", True))
         root.overrideredirect(True)  # no title bar, no taskbar button
         root.attributes("-topmost", True)
         root.attributes("-alpha", 0.0)
@@ -934,6 +935,12 @@ class Overlay:
         value(r, "outlines a button or box before Toby uses it, so you can stop it" if shows else
               "Toby presses and types right away; Esc still stops it", FAINT)
 
+        r = row("Watch me type")
+        slowly = cfg.get("watch_typing", True)
+        button(r, "On" if slowly else "Off", self._toggle_watch_typing, OK if slowly else DIM)
+        value(r, "messages are typed letter by letter, so you can follow" if slowly else
+              "messages are typed as fast as the app allows", FAINT)
+
         for key, (_, _, label, about) in ahead.HELPERS.items():
             r = row(label)
             button(r, "On" if cfg.get(key) else "Off", lambda k=key: self._toggle_helper(k))
@@ -1148,6 +1155,10 @@ class Overlay:
 
     def _toggle_show_first(self) -> None:
         self.cfg["show_first"] = driving.show_first = not self.cfg.get("show_first", True)
+        self._save_settings()
+
+    def _toggle_watch_typing(self) -> None:
+        self.cfg["watch_typing"] = driving.watch_typing = not self.cfg.get("watch_typing", True)
         self._save_settings()
 
     def _toggle_helper(self, key: str) -> None:

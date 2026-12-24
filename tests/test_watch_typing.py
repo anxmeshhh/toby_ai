@@ -1,7 +1,8 @@
 """Watch Toby work (W): messages are typed so you can follow, on a pretend desktop."""
 
 import pytest
-from test_hands import CHAT, NOTES, chat, desk, toby  # noqa: F401  (fixtures)
+from test_hands import CHAT, chat, desk, toby  # noqa: F401  (fixtures)
+from test_overlay import ov, texts  # noqa: F401
 
 from toby import driving, tools, winapi
 
@@ -61,3 +62,13 @@ def test_it_notices_you_using_the_pc_between_words(toby, desk, chat, typed, monk
     monkeypatch.setattr(winapi, "type_chars", lambda t: real(t) or monkeypatch.setattr(winapi, "last_sent", clock[0]))
     toby.run_tool("reply_here", {"text": "see you"})
     assert held and set(held) == {"see "} and desk.got[CHAT] == "see you<enter>"
+
+
+def test_it_is_on_until_you_turn_it_off(ov, monkeypatch):  # noqa: F811
+    saved = []
+    monkeypatch.setattr(ov, "_save_settings", lambda: saved.append(ov.cfg["watch_typing"]))
+    assert driving.watch_typing
+    ov._show_settings()
+    assert "Watch me type" in texts(ov) and "letter by letter" in texts(ov)
+    ov._toggle_watch_typing()
+    assert saved == [False] and not driving.watch_typing
