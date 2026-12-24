@@ -148,8 +148,8 @@ def run(cfg: dict) -> int:
     ui.console.print()
     for o in results:
         if not o.passed:
-            ui.console.print(Text.assemble(("  ✗ ", "bold #ff6b6b"), (o.request, "white"), ("  →  " + o.problem, "grey70")))
-    color = "#5fd787" if passed == len(results) else "#f5b45b" if passed >= len(results) * 0.8 else "#ff6b6b"
+            ui.console.print(Text.assemble(("  ✗ ", f"bold {ui.ERR}"), (o.request, "white"), ("  →  " + o.problem, "grey70")))
+    color = ui.OK if passed == len(results) else ui.WARN if passed >= len(results) * 0.8 else ui.ERR
     ui.console.print(Text(f"\n  {passed}/{len(results)} passed · {tokens:,} tokens · {avg:.1f}s average", style=f"bold {color}"))
     return 0 if passed == len(results) else 1
 

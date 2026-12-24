@@ -146,7 +146,7 @@ def cmd_stop(_args) -> int:
                 pass
             config.PID_FILE.unlink(missing_ok=True)
             scene.subtitle = "asleep"
-            scene.line("Toby didn't answer, so it was force-closed.", "#ffaf5f")
+            scene.line("Toby didn't answer, so it was force-closed.", ui.WARN)
         else:
             scene.subtitle = "asleep"
             scene.line("Toby is asleep. toby start wakes it up.", "grey70")
@@ -200,7 +200,7 @@ def set_autostart(on: bool, quiet: bool = False) -> bool:
     if not on:
         target.unlink(missing_ok=True)
         if not quiet:
-            ui.console.print("  [bold #5fd787]✓[/] Autostart removed.")
+            ui.console.print(f"  [bold {ui.OK}]✓[/] Autostart removed.")
         return True
     # A shortcut straight to pythonw: Toby appears at login with no terminal window.
     ps = ("$s=(New-Object -ComObject WScript.Shell).CreateShortcut($env:TOBY_LNK);"
@@ -215,7 +215,7 @@ def set_autostart(on: bool, quiet: bool = False) -> bool:
         ui.warn(f"Couldn't create the startup shortcut: {done.stderr.strip()[:200]}")
         return False
     if not quiet:
-        ui.console.print(f"  [bold #5fd787]✓[/] Toby will wake up when you log in.  [grey50]{target}[/]")
+        ui.console.print(f"  [bold {ui.OK}]✓[/] Toby will wake up when you log in.  [grey50]{target}[/]")
     return True
 
 
@@ -270,7 +270,7 @@ def cmd_index(args) -> int:
             job = bar.add_task(name, total=None, file="loading the model…")
             read, added = knowledge.build(name, lambda i, n, p, job=job: bar.update(job, completed=i, total=n,
                                                                             file=p.name[:40]))
-        ui.console.print(f"  [bold #5fd787]✓[/] {name:<10} [grey70]{read} files read, {added} pieces added, "
+        ui.console.print(f"  [bold {ui.OK}]✓[/] {name:<10} [grey70]{read} files read, {added} pieces added, "
                          f"{len(semantic.index(name))} in the index[/]")
     return 0
 
@@ -295,7 +295,7 @@ def cmd_connect(args) -> int:
     except (tools.ToolError, ConnectionError) as exc:
         ui.warn(f"Not connected: {exc}.")
         return 1
-    ui.console.print(f"  [bold #5fd787]✓[/] {done}")
+    ui.console.print(f"  [bold {ui.OK}]✓[/] {done}")
     _tell_running_toby()
     return 0
 
@@ -336,7 +336,7 @@ def cmd_doctor(_args) -> int:
 def cmd_logs(args) -> int:
     from rich.text import Text
 
-    styles = {"ERROR": "#ff5f5f", "CRITICAL": "bold #ff5f5f", "WARNING": "#ffaf5f"}
+    styles = {"ERROR": ui.ERR, "CRITICAL": f"bold {ui.ERR}", "WARNING": ui.WARN}
 
     def show(line: str) -> None:
         level = next((lv for lv in styles if f" {lv} " in line), None)

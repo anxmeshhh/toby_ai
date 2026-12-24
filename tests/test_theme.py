@@ -26,3 +26,10 @@ def test_no_window_keeps_its_own_copy_of_the_accent():
 
 def test_the_fonts_toby_ships_are_there():
     assert len(list(theme.FONTS.glob("*.ttf"))) == 7
+
+
+def test_colors_are_written_only_in_the_theme():
+    own = {"theme.py", "bug.py", "widgets.py", "oauth.py"}  # the beetle's art, a see-through color, a page in the browser
+    for path in TOBY.rglob("*.py"):
+        found = set(re.findall(r"""["' ](#[0-9a-fA-F]{6})\b""", path.read_text(encoding="utf-8"))) - {"#ffffff", "#060d12"}
+        assert path.name in own or not found, f"{path.name}: {found}: put them in theme.py"
