@@ -761,6 +761,9 @@ class Overlay:
             self.hide()
         elif cmd == "/settings":
             self._show_settings()
+            if self.hud_open():  # they're in the bar, so put it on top of the HUD
+                self._appear()
+                self._focus()
             return
         elif cmd == "/hud":
             self._welcome()
@@ -884,6 +887,12 @@ class Overlay:
         main = self.cfg.get("main_screen", "hud")
         button(r, "HUD" if main == "hud" else "Bar", self._toggle_main_screen)
         value(r, "full-screen dashboard" if main == "hud" else "small floating bar", FAINT)
+
+        r = row("Colors")
+        for name in (*theme.PALETTES, "custom"):
+            color = theme.PALETTES[name][0] if name in theme.PALETTES else cfg.get("hud_accent") or FG
+            button(r, ("● " if name == cfg.get("hud_palette", "cyan") else "") + name,
+                   self._pick_color if name == "custom" else lambda n=name: self._set_color(n), color)
 
         r = row("After opening")
         after = self.cfg.get("hud_after_open", "corner")
@@ -1163,6 +1172,24 @@ class Overlay:
         self.cfg["main_screen"] = "bar" if self.cfg.get("main_screen", "hud") == "hud" else "hud"
         self._save_settings()
 
+    def _set_color(self, name: str, custom: str = "") -> None:
+        """Personal colors: one of the palettes, or any color you pick."""
+        theme.use_palette(name, custom)
+        self.cfg["hud_palette"] = name
+        if custom:
+            self.cfg["hud_accent"] = custom
+        self.recolor()
+        if self.hud_open():
+            self.hud.recolor()
+        self._save_settings()
+
+    def _pick_color(self) -> None:
+        from tkinter import colorchooser
+
+        _, chosen = colorchooser.askcolor(color=theme.ACCENT, parent=self.root, title="Pick Toby's color")
+        if chosen:
+            self._set_color("custom", chosen)
+
     def _cycle_after_open(self) -> None:
         order = ["corner", "full", "hide"]
         now = self.cfg.get("hud_after_open", "corner")
@@ -1277,11 +1304,11 @@ class Overlay:
         else:
             dictate.stop()
 
-    def _toggle_voice_input(self) -> None:
+    def _toggle_voice_input(self, redraw: bool = True) -> None:
         self.cfg["voice_input"] = not self.cfg.get("voice_input", True)
         self.input.set_hint(ICON_MIC if self.cfg["voice_input"] else ICON_ENTER)
         self._apply_wake()
-        self._save_settings()
+        self._save_settings(redraw)
 
     def _toggle_offline_ears(self) -> None:
         self.cfg["stt_offline"] = not self.cfg["stt_offline"]

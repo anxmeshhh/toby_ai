@@ -472,7 +472,8 @@ def test_hud_command_opens_dashboard(ov, monkeypatch):
 # ---- the HUD as the main screen ------------------------------------------------------
 
 @pytest.fixture
-def hud_ov(ov, hidden_hud):
+def hud_ov(ov, hidden_hud, monkeypatch):
+    monkeypatch.setattr(hud, "alerts", lambda *now: [])  # not this PC's real battery and memory
     ov.cfg["main_screen"] = "hud"
     ov.open_hud()
     yield ov
@@ -585,14 +586,24 @@ def test_scramble_settles():
 
 def test_personal_colors(hud_ov):
     h = hud_ov.hud
-    h.set_palette("amber")
+    hud_ov._set_color("amber")
     h._frame()
     assert theme.ACCENT == theme.PALETTES["amber"][0] and hud_ov.cfg["hud_palette"] == "amber"
-    h.set_palette("custom", "#ff00aa")
+    hud_ov._set_color("custom", "#ff00aa")
     h._frame()
     assert theme.ACCENT == "#ff00aa" and hud_ov.cfg["hud_accent"] == "#ff00aa"
+    hud_ov._show_settings()
+    assert "● custom" in texts(hud_ov) and "mono" in texts(hud_ov)
     assert hud_ov.outline.color == hud_ov.entry.cget("insertbackground") == "#ff00aa"  # the bar follows at once
     theme.use_palette("cyan")
+
+
+def test_settings_open_on_top_of_the_hud(hud_ov, monkeypatch):
+    seen = []
+    monkeypatch.setattr(hud_ov, "_appear", lambda: seen.append("bar"))
+    hud_ov.hud.entry.insert(0, "/settings")
+    hud_ov.hud._on_enter()
+    assert seen == ["bar"] and hud_ov.settings_open and "Colors" in texts(hud_ov)
 
 
 def test_mini_mode(hud_ov, monkeypatch):
@@ -756,6 +767,150 @@ def test_hud_tabs_fit_in_the_header(hud_ov, width, height):
     h._static(width, height)
     boxes = [h.c.bbox(f"tab_{page}") for page in hud.PAGE_KEYS]
     assert all(a[2] <= b[0] + 1 for a, b in zip(boxes, boxes[1:])), boxes
+
+
+def drawn(h, width=1920, height=1080):
+    """Draw the full-screen HUD at that size, and return its texts as {text: box}."""
+    h.c.delete("all")
+    h.size = (width, height, False, h.page)
+    h._static(width, height)
+    h._live(width, height, 1.0, 0.0)
+    return {h.c.itemcget(i, "text").replace("\u200a", ""): h.c.bbox(i) for i in h.c.find_all() if h.c.type(i) == "text"}
+
+
+def test_the_header_is_one_row(hud_ov):
+    h, now = hud_ov.hud, core.tasks.Task
+    shown = drawn(h)
+    frame, head = h._layout(1920, 1080)["frame"], h._layout(1920, 1080)["head"]
+    row = {t: b for t, b in shown.items() if b[1] >= frame[1] and b[3] <= head}
+    assert {"TOBY", "Ready", "SKILLS", time.strftime("%H:%M")} <= set(row)
+    assert max(b[1] + b[3] for b in row.values()) - min(b[1] + b[3] for b in row.values()) <= 6  # all on one line
+    assert shown[time.strftime("%a %d %b %Y").upper()][1] > 1000  # the date is in the footer
+    a, b = now(1, "one"), now(2, "two")
+    a.status, b.status = "running", "waiting"
+    assert h.status([a, b]) == "1 running" and h.status([b]) == "Waiting for you"
+    h.ov = None
+    assert h.status([]) == "Asleep"
+    h.ov = hud_ov
+
+
+@pytest.mark.parametrize("size", [(1280, 720), (1366, 768), (1536, 864), (1920, 1080), (2560, 1440), (3440, 1440)])
+def test_the_fullest_header_still_fits_on_one_row(hud_ov, monkeypatch, size):
+    h = hud_ov.hud
+    monkeypatch.setattr(hud_ov.runner, "tasks", [
+        *(task(n, "t") for n in range(3)), task(4, "t", "queued"), task(5, "t", "queued"), task(6, "t", "paused")])
+    hud_ov.wake = type("Wake", (), {"phrase": "Hey Jarvis", "close": lambda self: None})()
+    hud_ov.confirm_waiting = [{"question": "Run X?", "asked": time.time()}]
+    drawn(h, *size)
+    L = h._layout(*size)
+    (x1, y1, x2, _), head = L["frame"], L["head"]
+    row = sorted((box, h.c.itemcget(i, "text").replace("\u200a", "")) for i in h.c.find_all()
+                 if h.c.type(i) == "text" and (box := h.c.bbox(i)) and y1 < (box[1] + box[3]) / 2 < head)
+    words = [t for _, t in row]
+    assert words[0] == "TOBY" and words[1].startswith("3 running · 2") and words[2:11] == [t for _, t in hud.PAGE_TITLES]
+    assert words[11] == "1 NEEDS YOU" and words[12].startswith("● LISTENING") and len(words) == 14
+    assert all(a[2] < b[0] for (a, _), (b, _) in zip(row, row[1:])), row
+    assert x1 < row[0][0][0] and row[-1][0][2] < x2
+    hud_ov.wake, hud_ov.confirm_waiting = None, []
+
+
+def test_the_chips_in_the_header(hud_ov, monkeypatch):
+    h, clicks = hud_ov.hud, {}
+    monkeypatch.setattr(h, "_clickable", lambda tag, action: clicks.__setitem__(tag, action))
+    h.bound.clear()  # the first frame has connected them already
+    shown = drawn(h)
+    assert "MIC READY" in shown and not any("NEED" in t for t in shown)
+    clicks["chip_mic"]()
+    assert "MIC OFF" in drawn(h) and not hud_ov.settings_open
+    clicks["chip_mic"]()
+    with monkeypatch.context() as m:
+        m.setattr(hud_ov, "recorder", type("Open", (), {"recording": True, "level": 0.0})())
+        assert "● LISTENING" in drawn(h)
+    hud_ov.confirm_waiting = [{"question": "Run X?", "asked": time.time()}]
+    assert "1 NEEDS YOU" in drawn(h)
+    clicks["chip_need"]()
+    assert h.page == "approvals"
+    hud_ov.confirm_waiting = []
+
+
+def test_alerts_come_and_go_under_the_header(hud_ov, monkeypatch):
+    h, now = hud_ov.hud, [("battery", "Battery at 15%", "Plug in soon.")]
+    monkeypatch.setattr(hud, "alerts", lambda *pc: now)
+    assert h.strip() is None
+    h._sample()
+    assert "Battery at 15%. Plug in soon." in drawn(h)
+    h._strip_click("NOT NOW")
+    h._sample()
+    assert h.strip() is None and "Battery at 15%" in " ".join(drawn(h))  # still in PC pulse
+    now.append(("offline", "You're offline", "The AI needs internet."))
+    h._sample()
+    assert h.strip()[0].startswith("You're offline")
+    battery = now.pop(0)
+    h._sample()
+    h.cards.pop("alert:battery")  # it has faded
+    now[:] = [battery]
+    h._sample()
+    assert h.strip()[0].startswith("Battery")  # it came back, so it says so again
+
+
+def task(n, text, status="running", finished=0.0):
+    t = core.tasks.Task(n, text)
+    t.status, t.started, t.finished = status, time.time() - 60, finished and time.time() - finished
+    return t
+
+
+def test_task_cards_come_and_go(hud_ov, monkeypatch):
+    h, tasks = hud_ov.hud, []
+    monkeypatch.setattr(hud_ov.runner, "tasks", tasks)
+
+    def cards():
+        drawn(h)
+        return h.card_slots
+
+    def wires(side):
+        return h.c.itemcget(h.c.find_withtag(f"wires_{side}")[0], "state")
+
+    assert cards() == {} and wires("left") == "normal"
+    core_before = h.core_at
+    tasks += [task(1, "sum up my mail"), core.tasks.Task(2, "waits in the queue")]
+    assert cards() == {1: 0} and wires("left") == "hidden" and wires("right") == "normal"
+    tasks += [task(3, "sort the photos", "waiting"), task(4, "find a free slot")]
+    assert cards() == {1: 0, 3: 1, 4: 2} and h.core_at == core_before
+    tasks[0].status, tasks[0].finished = "done", time.time()
+    assert cards() == {1: 0, 3: 1, 4: 2}  # it stays a moment, and the others stay where they are
+    tasks.append(task(5, "one more"))
+    assert cards() == {5: 0, 3: 1, 4: 2}  # a running task needs the place more
+    for old in (tasks[0], tasks[-1]):
+        old.status, old.finished = "failed", time.time() - hud.TASK_SECONDS - 1
+    assert cards() == {3: 1, 4: 2}
+
+
+@pytest.mark.parametrize("size", [(1280, 720), (1920, 1080), (2560, 1440)])
+def test_the_words_stay_inside_their_card(hud_ov, monkeypatch, size):
+    h = hud_ov.hud
+    monkeypatch.setattr(hud_ov.runner, "tasks", [
+        task(1, "find every invoice from the last three months and put the totals in one sheet"), task(2, "tidy", "waiting")])
+    drawn(h, *size)
+    places = h.card_places(h._layout(*size), h.card_slots.values())
+    assert len(places) == 2
+    for x1, y1, x2, y2 in places.values():
+        inside = [h.c.bbox(i) for i in h.c.find_overlapping(x1 + 2, y1 + 2, x2 - 2, y2 - 2) if h.c.type(i) == "text"]
+        assert len(inside) >= 2 and all(x1 < b[0] and b[2] < x2 and y1 < b[1] and b[3] < y2 for b in inside)
+
+
+def test_a_small_screen_keeps_the_labels_around_the_core(hud_ov, monkeypatch):
+    h = hud_ov.hud
+    monkeypatch.setattr(hud_ov.runner, "tasks", [task(1, "tidy")])
+    assert "#1 WORKING" in drawn(h, 1024, 768) and not h.carded
+    assert h.c.itemcget(h.c.find_withtag("wires_left")[0], "state") == "normal"
+    assert "#1 WORKING" not in drawn(h) and h.carded
+
+
+def test_no_task_card_while_you_share_your_screen(hud_ov, monkeypatch):
+    monkeypatch.setattr(hud_ov.runner, "tasks", [task(1, "sum up my mail")])
+    assert any(t.startswith("sum up") for t in drawn(hud_ov.hud))
+    monkeypatch.setattr(hud.shield, "on", lambda cfg: True)
+    assert not any("mail" in t for t in drawn(hud_ov.hud)) and hud_ov.hud.card_slots == {}
 
 
 def test_approvals_page_queues_and_records_decisions(hud_ov, monkeypatch):

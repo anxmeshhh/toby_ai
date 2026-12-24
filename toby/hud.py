@@ -10,7 +10,7 @@
     bottom     ask Toby: the latest lines and the input; when Toby needs permission
                it becomes "waiting on you" with Approve and Deny
 
-Colors are personal: four palettes or any color you pick (saved in settings).
+Colors are personal: four palettes or any color you pick, in /settings.
 The screen runs nothing itself: it reads the bar's state every frame and hands what
 you type to the bar, so brain, tools, voice and Allow/Deny are shared.
 Open: hotkey tap, /hud, or `toby hud`. Esc hides it. Ctrl+M shrinks it to a corner. Ctrl+K searches
@@ -55,6 +55,7 @@ from . import (
     theme,
     tools,
     voice,
+    wake,
     web,
     winapi,
 )
@@ -71,7 +72,6 @@ from .theme import (
     MINI_W,
     MINT,
     MONO,
-    PALETTES,
     PANEL,
     RED,
     STATUS_COLOR,
@@ -89,7 +89,8 @@ ROSTER_WORD = {"running": "WORKING", "queued": "QUEUED", "waiting": "NEEDS YOU",
 TAG_COLOR = {"YOU": DIM, "FAILED": RED, "ALERT": AMBER, "MEMORY": VIOLET, "DONE": MINT}
 FPS_MS = 33
 EVENT_SECONDS = 45  # how long a result counts as fresh
-TASK_SECONDS = 25  # mini mode: a finished task stays listed this long
+CARD_MIN, CARD_GAP = 100, 12  # a task card beside the core: narrower than this isn't readable
+TASK_SECONDS = 25  # a finished task's card (and its line in mini mode) stays this long
 PLATE = 116  # mini mode: least height of the part with the beetle
 STAY = 0.4  # seconds the details stay after the mouse has left
 HAPPY_SECONDS = 6  # the mini buddy's beetle, after a job is done
@@ -371,6 +372,10 @@ class Hud:
         self.fx: list[tuple] = []  # answered approval rows sliding away
         self.core_at = (0, 0, 0)
         self.scrambles: dict[str, tuple[str, float]] = {}
+        self.hushed: set[str] = set()  # alerts you said Not now to
+        self.card_slots: dict[int, int] = {}  # task → its place beside the core (card_places)
+        self.card_y: dict[int, float] = {}
+        self.carded = False  # are there cards beside the core right now?
         self.row_y: dict[int, float] = {}  # where each approval row is, so they glide
         self.mini = False
         self.beetle = None  # where it is on the canvas, and its picture
@@ -463,6 +468,7 @@ class Hud:
             live.add(key)
             self.upsert(Card(key, "timer", str(t.label).capitalize(), side="left", ttl=None, ends=t.ends,
                              total=t.total))
+        self.hushed &= live  # once it's over, the next time counts again
         for key, card in self.cards.items():  # standing cards leave when their reason is gone
             if card.ttl is None and key.split(":")[0] in ("alert", "media", "timer") and key not in live \
                     and not card.gone:
@@ -499,17 +505,10 @@ class Hud:
                 return
         self.dismiss(key)
 
-    def set_palette(self, name: str, custom: str = "") -> None:
-        """Personal colors: one of the palettes, or any color the user picks."""
-        use_palette(name, custom)
-        self.cfg["hud_palette"] = name
-        if custom:
-            self.cfg["hud_accent"] = custom
-        config.save(self.cfg)
+    def recolor(self) -> None:
+        """You picked another color (/settings)."""
         if self.entry:
             self.entry.configure(insertbackground=theme.ACCENT)
-        if self.ov:
-            self.ov.recolor()
         self.size = (0, 0)  # redraw the fixed parts in the new colors
 
     def set_page(self, page: str) -> None:
@@ -519,13 +518,6 @@ class Hud:
             self.size = (0, 0)  # redraw the panels for this page
             if page == "usage":
                 self.history = config.usage_history()
-
-    def pick_color(self) -> None:
-        from tkinter import colorchooser
-
-        _, chosen = colorchooser.askcolor(color=theme.ACCENT, parent=self.win, title="Pick Toby's color")
-        if chosen:
-            self.set_palette("custom", chosen)
 
     # ------------------------------------------------------------------ mini mode --
 
@@ -862,7 +854,26 @@ class Hud:
         top = y0 + int(h * 0.11)  # under the greeting
         R = int(min((bottom[1] - top) * 0.42, (right[0][0] - left[0][2]) * 0.3))
         return {"frame": (fx1, fy1, fx2, fy2), "head": head, "left": left, "right": right, "bottom": bottom,
-                "cx": w // 2, "cy": (top + bottom[1]) // 2, "R": R, "y0": y0}
+                "top": top, "cx": w // 2, "cy": (top + bottom[1]) // 2, "R": R, "y0": y0}
+
+    @staticmethod
+    def card_places(L: dict, slots) -> dict[int, tuple]:
+        """{slot: box} for the task cards beside the core: 0 and 2 on the left, 1 on the right.
+        The core never makes room for them; {} on a screen too small to have any beside it."""
+        ring = int(L["R"] * 1.22) + 12
+        width = L["cx"] - ring - (L["left"][0][2] + 14)
+        if width < CARD_MIN:
+            return {}
+        height = int((L["bottom"][1] - L["top"]) * 0.46)
+        out = {}
+        for side in (0, 1):
+            here = sorted(s for s in slots if s % 2 == side)
+            x = L["cx"] + ring if side else L["cx"] - ring - width
+            y = L["cy"] - (len(here) * (height + CARD_GAP) - CARD_GAP) // 2  # centered on the core
+            for n, slot in enumerate(here):
+                top = y + n * (height + CARD_GAP)
+                out[slot] = (x, top, x + width, top + height)
+        return out
 
     def _text(self, x, y, text, size, color=TEXT, anchor="nw", font=None, tag="live", angle=0):
         return self.c.create_text(x, y, text=text, fill=color, anchor=anchor, tags=tag, angle=angle,
@@ -985,26 +996,23 @@ class Hud:
             ox, oy = x - dx * 5, y - dy * 5  # brackets just outside the frame's corners
             self.c.create_line(ox, oy + dy * 22, ox, oy, ox + dx * 22, oy, fill=theme.ACCENT, width=2, tags=S)
         self.c.create_line(fx1, L["head"], fx2, L["head"], fill=LINE, tags=S)
-        self._text(fx1 + 28, mid - 9, spaced("TOBY"), 15, theme.TITLE, "w", font=self.font, tag=S)
-        names = list(PALETTES) + ["custom"]
-        widths = [self.measure(spaced(n.upper()), 8, self.font) + 36 for n in names]
-        x = fx2 - int(w * 0.11) - sum(widths) - 6 * len(names)
-        self._text(x - 14, mid, spaced("COLORS"), 8, DIM, "e", font=self.font, tag=S)
-        self._tabs(fx1 + int(w * 0.11), x - 90, fy1, L["head"])
-        current = self.cfg.get("hud_palette", "cyan")
-        for name, cw in zip(names, widths):
-            tag, on = f"palette_{name}", name == current
-            swatch = PALETTES[name][0] if name in PALETTES else (self.cfg.get("hud_accent") or "#ffffff")
-            self.c.create_rectangle(x, mid - 13, x + cw, mid + 13, fill=blend(BG, theme.ACCENT, 0.22) if on else BG,
-                                    outline=theme.ACCENT if on else LINE, tags=(S, tag))
-            self.c.create_rectangle(x + 10, mid - 3, x + 16, mid + 3, fill=swatch, width=0, tags=(S, tag))
-            self._text(x + 24, mid, spaced(name.upper()), 8, TEXT if on else DIM, "w", font=self.font, tag=(S, tag))
-            self._clickable(tag, self.pick_color if name == "custom" else lambda n=name: self.set_palette(n))
-            x += cw + 6
+        name = self._text(fx1 + 28, mid, spaced("TOBY"), 15, theme.TITLE, "w", font=self.font, tag=S)
+        self.status_x = self.c.bbox(name)[2] + 14
+        self.chips_x = fx2 - 28 - self.measure("00:00", 16, self.mono) - 18
+        words = sum(self.measure(title, 8, self.font) for _, title in PAGE_TITLES) + 26 * len(PAGE_TITLES)
+        for self.wide in (True, False):  # small screens: a shorter status and chips, so the tabs keep their room
+            self.status_w = self.measure("3 running · 2 queued" + " · 1 paused" * self.wide, 10)
+            left = self.status_x + self.status_w + 20
+            mic = self._mic_words(True)
+            right = self.chips_x - self._chip_w(mic) - self._chip_w("10 NEED YOU") - 28
+            if right - left >= words:
+                break
+        self._tabs(left, right, fy1, L["head"])
         fy = fy2 - 14
         for x in (fx1 + 18, fx2 - 18):  # footer rules, as in the corners of a scope
             self.c.create_line(x, fy - 10, x, fy + 6, fill=LINE, tags=S)
-        self._text(fx1 + 30, fy, spaced(dict(PAGE_TITLES)[self.page]), 7, DIM, "w", font=self.mono, tag=S)
+        name = self._text(fx1 + 30, fy, spaced(dict(PAGE_TITLES)[self.page]), 7, DIM, "w", font=self.mono, tag=S)
+        self.date_x = self.c.bbox(name)[2] + 22
         self._text(fx2 - 30, fy, spaced("SHRINK  CTRL+M"), 7, theme.ACCENT, "e", font=self.mono, tag=(S, "shrink"))
         self._text(self.c.bbox("shrink")[0] - 22, fy, spaced(f"CTRL+K SEARCH     CTRL+1…{len(PAGE_KEYS)} PAGES     ESC HIDES     TOBY {__version__}"),
                    7, DIM, "e", font=self.mono, tag=S)
@@ -1062,15 +1070,16 @@ class Hud:
             self.c.create_oval(cx - R * r, cy - R * r, cx + R * r, cy + R * r, outline=LINE, tags=S)
         for side, boxes, labels in ((-1, L["left"][:2], ("LIMITS", "TIMERS")), (1, L["right"][:2], ("TOKENS",
                                                                                                   "ROSTER"))):
+            wires = (S, "wires_left" if side < 0 else "wires_right")
             for box, label in zip(boxes, labels):
                 px, py = (box[2] if side < 0 else box[0]), (box[1] + box[3]) / 2
                 bend = cx + side * R * 1.5
                 a = math.atan2(py - cy, bend - cx)
                 ex, ey = cx + R * 1.22 * math.cos(a), cy + R * 1.22 * math.sin(a)
-                self.c.create_line(px, py, bend, py, ex, ey, fill=LINE, tags=S)
+                self.c.create_line(px, py, bend, py, ex, ey, fill=LINE, tags=wires)
                 for x, y in ((px, py), (bend, py)):
-                    self.c.create_rectangle(x - 3, y - 3, x + 3, y + 3, fill=theme.ACCENT, width=0, tags=S)
-                self._text((px + bend) / 2, py - 8, spaced(label), 7, DIM, "s", font=self.font, tag=S)
+                    self.c.create_rectangle(x - 3, y - 3, x + 3, y + 3, fill=theme.ACCENT, width=0, tags=wires)
+                self._text((px + bend) / 2, py - 8, spaced(label), 7, DIM, "s", font=self.font, tag=wires)
 
     def _static_mini(self, w: int, h: int) -> None:
         self.beetle = None  # the canvas was cleared
@@ -1221,6 +1230,9 @@ class Hud:
         if change:
             action_id, what = change
             return what[:1].upper() + what[1:], [("UNDO", lambda: self.ov._undo(action_id))]
+        for key, card in self.cards.items():
+            if card.kind == "alert" and not card.gone and key not in self.hushed:
+                return f"{card.title}. {card.lines[0]}", [("NOT NOW", lambda key=key: self.hushed.add(key))]
         session = focus.current()
         if session:
             return f"Focus: {countdown(focus.left(session))} until your break", [("STOP", focus.stop)]
@@ -1260,27 +1272,58 @@ class Hud:
             self._text(x, y, text, size, color, font=font)
             x += self.measure(text, size, font)
 
+    def _mic_words(self, listening: bool) -> str:
+        phrase = self.ov.wake.phrase if self.ov and self.ov.wake else wake.phrase()
+        return f"● LISTENING FOR “{phrase.upper()}”" if listening and self.wide else "● LISTENING"
+
+    def _chip_w(self, words: str) -> int:
+        return self.measure(spaced(words) if self.wide else words, 7, self.font) + 24
+
+    def _chips(self, y: float) -> None:
+        """Left of the time: is the mic open, and is anything waiting for your OK?"""
+        ov, x2 = self.ov, self.chips_x
+        if not ov:
+            return
+        if ov.wake or ov.recorder.recording:  # the mic is open: always say so
+            chips = [(self._mic_words(bool(ov.wake)), theme.ACCENT, "chip_mic")]
+        else:
+            chips = [("MIC READY" if self.cfg.get("voice_input", True) else "MIC OFF", DIM, "chip_mic")]
+        waiting = sum("early" not in e for e in ov.confirm_waiting) or int(bool(ov.pending_confirm))
+        if waiting:
+            chips.append((f"{waiting} NEED{'S' * (waiting == 1)} YOU", AMBER, "chip_need"))
+        for words, color, tag in chips:
+            x1 = x2 - self._chip_w(words)
+            self.c.create_rectangle(x1, y - 12, x2, y + 12, fill=BG, outline=LINE if color == DIM else color,
+                                    tags=("live", tag))
+            self._text((x1 + x2) / 2, y, spaced(words) if self.wide else words, 7, color, "center", font=self.font,
+                       tag=("live", tag))
+            x2 = x1 - 8
+        self._bind_once("chip_mic", lambda: ov._toggle_voice_input(redraw=False))
+        self._bind_once("chip_need", lambda: self.set_page("approvals"))
+
+    def status(self, all_tasks: list) -> str:
+        """The one line next to Toby's name."""
+        if not self.ov:
+            return "Asleep"
+        many = {s: sum(x.status == s for x in all_tasks) for s in ("running", "queued", "paused")}
+        return " · ".join(f"{n} {s}" for s, n in many.items() if n) or \
+            ("Waiting for you" if any(x.status == "waiting" for x in all_tasks) else "Ready")
+
     def _live(self, w: int, h: int, t: float, dt_s: float) -> None:
         L, d = self._layout(w, h), self.data
-        fx1, fy1, fx2, _ = L["frame"]
+        _, fy1, fx2, fy2 = L["frame"]
         now = dt.datetime.now()
         mid = (fy1 + L["head"]) / 2
-        self._text(fx2 - 28, mid - 9, now.strftime("%H:%M:%S"), 16, theme.TITLE, "e", font=self.mono)
-        date = spaced(now.strftime("%a %d %b %Y").upper())
-        self._text(fx2 - 28, mid + 13, date, 7, DIM, "e", font=self.font)
-        if self.ov and self.ov.wake:  # the mic is open: always say so
-            self._text(fx2 - 44 - self.measure(date, 7, self.font), mid + 13, f"● LISTENING FOR “{self.ov.wake.phrase.upper()}”",
-                       7, theme.ACCENT, "e", font=self.font)
+        self._text(fx2 - 28, mid, now.strftime("%H:%M"), 16, theme.TITLE, "e", font=self.mono)
+        self._text(self.date_x, fy2 - 14, spaced(now.strftime("%a %d %b %Y").upper()), 7, DIM, "w", font=self.mono)
+        self._chips(mid)
         all_tasks = list(self.ov.runner.tasks) if self.ov else []
         running = [x for x in all_tasks if x.status == "running"]
         waiting = [x for x in all_tasks if x.status == "waiting"]
         queued = [x for x in all_tasks if x.status in ("queued", "paused") and not x.holds_slot]
         done = [x for x in all_tasks if x.status == "done"]
         busy = len(running) + len(waiting)
-        self._text(fx1 + 28, mid + 13, f"{busy} running · {len(queued)} queued", 8, DIM, "w", font=self.mono)
-        asking = len(self.ov.confirm_waiting) if self.ov else 0
-        if asking and "approvals" in getattr(self, "tab_x", {}):
-            self._text(self.tab_x["approvals"] + 6, mid, str(asking), 8, AMBER, "w", font=self.mono)
+        self._text(self.status_x, mid, self.fit(self.status(all_tasks), 10, self.status_w), 10, TEXT, "w")
         self._draw_strip(L, w)
         if self.cfg.get("rewind"):  # always in sight while it's recording
             y, x = L["frame"][3] - 14, w * 0.4
@@ -1311,6 +1354,7 @@ class Hud:
                                      if waiting else [])
         self._centered(gy + int(h * 0.055), parts, 11)
 
+        self._task_cards(L, [] if covered else all_tasks)
         self._core(L, t, dt_s, busy, len(waiting))
         lb, rb = L["left"], L["right"]
         self._limits(lb[0])
@@ -1322,7 +1366,8 @@ class Hud:
             self._text(L["bottom"][0] + 16, L["bottom"][1] + 56, self._hidden_note(), 10,
                        AMBER if self.ov and self.ov.pending_confirm else DIM)
             return
-        self._while_away((lb[0][2], gy + int(h * 0.085), rb[0][0]))
+        around = (L["cx"] - L["R"] * 1.6, L["cx"] + L["R"] * 1.6) if self.carded else (lb[0][2], rb[0][0])
+        self._while_away((around[0], gy + int(h * 0.085), around[1]))  # between the task cards
         self._timers(lb[1])
         self._roster(rb[1], all_tasks)
         self._activity(rb[2])
@@ -1381,6 +1426,51 @@ class Hud:
         word = MOOD_WORD.get(self.mood, "READY")
         sub = f"{word}  ·  {need} NEED{'S' * (need == 1)} YOU" if need else word
         self._text(cx, cy + R * 0.25, spaced(sub), 7, AMBER if need else theme.ACCENT, "center", font=self.font)
+
+    def _task_cards(self, L: dict, all_tasks: list) -> None:
+        """A card beside the core for each task that has started, until a moment after it ends."""
+        now, slots = time.time(), self.card_slots
+        show = {x.id: x for x in all_tasks if x.holds_slot or (x.started and now - x.finished < TASK_SECONDS)}
+        for gone in slots.keys() - show.keys():
+            del slots[gone]
+        for task in sorted(show.values(), key=lambda x: not x.working):
+            if task.id not in slots:  # a card keeps its place, so none jumps to the other side
+                free = {0, 1, 2} - set(slots.values())
+                spare = [i for i in slots if not show[i].working] if task.working else []
+                if free or spare:
+                    slots[task.id] = min(free) if free else slots.pop(spare[0])
+        places = self.card_places(L, slots.values())
+        self.carded = bool(places)
+        for side, n in (("left", 0), ("right", 1)):  # the card's own line takes over from the panels' lines
+            self.c.itemconfigure(f"wires_{side}", state="hidden" if any(s % 2 == n for s in places) else "normal")
+        for key in self.card_y.keys() - slots.keys():
+            del self.card_y[key]
+        for key, slot in slots.items() if places else ():
+            x1, y1, x2, y2 = places[slot]
+            y = self.card_y.get(key, y1)
+            y = self.card_y[key] = y + (y1 - y) * 0.25  # glides when another card comes or goes
+            task = show[key]
+            left = TASK_SECONDS - (now - task.finished) if not task.active else 1
+            self._task_card(L, task, (x1, y, x2, y + y2 - y1), min(1.0, (now - task.started) / 0.35, left / 0.6))
+
+    def _task_card(self, L: dict, task, box, k: float) -> None:
+        """k: how far it has faded in, 0 to 1."""
+        x1, y1, x2, y2 = box
+        cx, cy, R, mid, cut = L["cx"], L["cy"], L["R"] * 1.22, (y1 + y2) / 2, 12
+        color = STATUS_COLOR.get(task.status, theme.ACCENT)
+        edge = blend(BG, color if task.status in ("waiting", "paused", "failed") else BADGE_LINE, k)
+        a = math.atan2(mid - cy, (x1 + x2) / 2 - cx)
+        self.c.create_line(x2 if x2 < cx else x1, mid, cx + R * math.cos(a), cy + R * math.sin(a), fill=edge, tags="live")
+        self.c.create_polygon(x1, y1, x2 - cut, y1, x2, y1 + cut, x2, y2, x1 + cut, y2, x1, y2 - cut,
+                              fill=blend(BG, PANEL, k), outline=edge, tags="live")
+        room = x2 - x1 - 24
+        title = self._text(x1 + 12, y1 + 12, self.fit(task.text, 10, room * 1.7), 10, blend(BG, TEXT, k))
+        self.c.itemconfigure(title, width=room)  # on two lines
+        y = self.c.bbox(title)[3] + 6
+        word = self._text(x1 + 12, y, spaced(ROSTER_WORD[task.status]), 7, blend(BG, color, k), font=self.font)
+        side = ago(time.time() - (task.started if task.active else task.finished))
+        if self.c.bbox(word)[2] + 8 + self.measure(side, 7, self.mono) < x2 - 12:
+            self._text(x2 - 12, y, side, 7, blend(BG, DIM, k), "ne", font=self.mono)
 
     def _while_away(self, place) -> None:
         """What happened while you were away, under the greeting, until you close it or an hour later."""
@@ -1568,6 +1658,8 @@ class Hud:
             self.c.create_polygon(x, y - 6, x + 6, y, x, y + 6, x - 6, y, fill="", outline=color, tags="live")
             self.c.create_line(x - 9, y, x + 9, y, fill=color, tags="live")
             self.c.create_line(x, y - 9, x, y + 9, fill=color, tags="live")
+            if self.carded:  # the cards beside the core say it, and a label would run across them
+                continue
             label = spaced(f"#{task.id} {ROSTER_WORD[task.status]}")
             side = 1 if math.cos(a) >= 0 else -1
             item = self._text(x + side * 12, y - 10, label, 6, theme.TITLE if task.status != "queued" else DIM,
