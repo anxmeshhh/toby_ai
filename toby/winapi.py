@@ -425,6 +425,37 @@ def idle_seconds() -> float:
     return ((kernel32.GetTickCount() - last.dwTime) & 0xFFFFFFFF) / 1000  # the counter wraps every 49 days
 
 
+MIC_USERS = r"Software\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\microphone"
+
+
+def mic_in_use() -> bool:
+    """Does another app have the microphone open now, as in a call? From Windows' own list; nothing is recorded."""
+    import winreg
+
+    def users(path: str):
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, path) as key:
+            names = [winreg.EnumKey(key, i) for i in range(winreg.QueryInfoKey(key)[0])]
+        for name in names:
+            if name == "NonPackaged":  # the normal programs, by their path
+                yield from users(rf"{path}\{name}")
+            elif not name.lower().endswith(("#python.exe", "#pythonw.exe")):  # Toby itself, listening for its name
+                yield rf"{path}\{name}"
+
+    try:
+        for path in users(MIC_USERS):
+            try:
+                with winreg.OpenKey(winreg.HKEY_CURRENT_USER, path) as key:
+                    start, stop = (winreg.QueryValueEx(key, f"LastUsedTime{which}")[0] for which in ("Start", "Stop"))
+            except OSError:  # it never used it
+                continue
+            # no stop time yet: in use, unless that's left over from before the PC started. Counted from the year 1601
+            if start and not stop and start / 1e7 - 11644473600 > psutil.boot_time():
+                return True
+    except OSError:  # no such list on this PC
+        pass
+    return False
+
+
 def window_names() -> list[tuple[str, str]]:
     """(title, class) of every visible window."""
     found = []

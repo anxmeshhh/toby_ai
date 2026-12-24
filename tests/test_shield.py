@@ -6,7 +6,7 @@ from types import SimpleNamespace
 import pytest
 from test_overlay import hud_ov, ov, submit, texts, wait_until  # noqa: F401  (fixtures)
 
-from toby import buddy, hud, memory, overlay, shield, tasks, winapi
+from toby import buddy, driving, hud, memory, overlay, shield, tasks, winapi
 
 SHARING = [("meet.google.com is sharing your screen.", "Chrome_WidgetWin_1")]
 
@@ -153,3 +153,13 @@ def test_a_failed_look_keeps_the_last_answer(cfg, share, monkeypatch):
 
     monkeypatch.setattr(winapi, "window_names", fail)
     assert shield.on(cfg)
+
+
+def test_what_toby_types_is_not_on_the_hud(hud_ov, share, monkeypatch):  # noqa: F811
+    monkeypatch.setattr(driving, "SHOW_AFTER", 0.0)
+    with driving.hands("replying in WhatsApp") as drive:
+        drive.step = "WhatsApp, Mom: “SECRET”"
+        assert hud_ov.hud.strip()[0] == "Toby is driving: WhatsApp, Mom: “SECRET” (Esc stops it)"
+        share(True)
+        text, buttons = hud_ov.hud.strip()
+        assert text == "Toby is driving (Esc stops it)" and [b for b, _ in buttons] == ["STOP"]

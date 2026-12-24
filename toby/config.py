@@ -53,7 +53,7 @@ DEFAULTS = {
     "model": "openai/gpt-oss-120b",
     "voice": True,
     "voice_engine": "natural",  # "natural" (Kokoro, see kokoro.py), "groq" (orpheus.py) or "windows"
-    "natural_voice": "af_heart",  # which natural voice
+    "natural_voice": "af_heart",  # which natural voice, or a mix: "af_heart+bf_emma@30" is 30% Emma
     "groq_voice": "hannah",  # which of Groq's expressive voices
     "voice_name": "",  # part of an installed voice's name, e.g. "Zira"; empty = Windows default
     "voice_rate": 1,  # -10 (slow) .. 10 (fast)
@@ -68,7 +68,7 @@ DEFAULTS = {
     "permissions": {},  # per skill, over the defaults: {"close_app": "auto"}; "ask", "auto" or "off"
     "pro_mode": False,  # skills for developers, like starting a team of coding agents
     "nudge_budget": 3,  # suggestions you didn't ask for, per day; 0 = none
-    "chattiness": "off",  # Toby starting a casual chat: "off", "sometimes" or "chatty" (chat.py)
+    "chattiness": "sometimes",  # Toby starting a casual chat: "off", "sometimes" or "chatty" (chat.py)
     "quiet_from": "21:00",  # no chats from Toby between these two; the same time twice = no quiet hours
     "quiet_to": "08:00",
     "day_chat": False,  # after the day wrap, ask how it went and what's first tomorrow (chat.py)
@@ -84,6 +84,7 @@ DEFAULTS = {
     "screen_shield": True,  # cover private things on the HUD, and stay silent, while you share your screen
     "clipboard_history": False,  # remember copied text for a week, encrypted (clips.py)
     "show_first": True,  # outline the button or box Toby is about to use, with a moment to say stop
+    "watch_typing": True,  # type messages letter by letter, so you can follow and stop it
     "show_me": False,  # a "Show me" button: note the buttons you click, to repeat a job later (showme.py)
     "dictation": False,  # hold Ctrl+Alt+D in any app, talk, and the words are typed there
     "voice_input": True,  # hold the hotkey to talk (Groq Whisper)
