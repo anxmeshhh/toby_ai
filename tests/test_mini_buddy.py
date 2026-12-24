@@ -1,13 +1,14 @@
 """The mini buddy (M): the beetle in the HUD's corner view. No real window is shown."""
 
 import datetime as dt
+import threading
 import time
 from types import SimpleNamespace
 
 import pytest
 from test_overlay import hud_ov, ov, stub_window_manager  # noqa: F401  (fixtures)
 
-from toby import automations, bug, driving, hud, tasks, theme, tools, voice
+from toby import automations, bug, driving, hud, overlay, tasks, theme, tools, voice, winapi
 
 
 @pytest.fixture
@@ -321,3 +322,63 @@ def test_a_click_does_not_cover_the_app_toby_types_in(mini, click):
         assert click("home") == (False, "overview")
         drive.handed = True  # your turn: now you may
         assert click("home") == (True, "overview")
+
+
+# ---- never the keyboard (M3.3) -----------------------------------------------------------
+
+REAL_LEAVE = winapi.leave_keyboard
+REAL_FOCUS, REAL_SHOW = overlay.Overlay._focus, overlay.Overlay.show  # test_overlay's bar has them switched off
+
+
+@pytest.fixture
+def grabs(mini, monkeypatch):
+    """Every time Toby takes the keyboard."""
+    seen = []
+    stub_window_manager(mini, monkeypatch)
+    monkeypatch.setattr(mini.win, "focus_force", lambda: seen.append("hud"))
+    monkeypatch.setattr(mini.ov.root, "focus_force", lambda: seen.append("bar"))
+    monkeypatch.setattr(mini.win, "lift", lambda: None)
+    monkeypatch.setattr(overlay, "user32", SimpleNamespace(GetParent=lambda h: 1, GetForegroundWindow=lambda: 1))
+    monkeypatch.setattr(overlay.Overlay, "_focus", REAL_FOCUS)
+    monkeypatch.setattr(overlay.Overlay, "show", REAL_SHOW)
+    return seen
+
+
+def test_a_question_does_not_take_the_keyboard(mini, grabs):
+    """You may be typing elsewhere: your next Enter must not be a yes."""
+    done, box = threading.Event(), {}
+    mini.ov._on_confirm("Toby wants to: shut down. Allow?", done, box)
+    assert not grabs and "Enter / Esc" not in mini.draw()
+    mini.ov._answer_confirm(False)
+
+
+def test_appearing_and_listening_leave_the_keyboard_alone(mini, grabs, monkeypatch):
+    mini.ov.show()
+    mini.ov.open_hud()
+    monkeypatch.setattr(mini.ov.recorder, "start", lambda *a: None)
+    mini._mic_click()
+    mini.toggle_mini()  # to the full screen: that one may
+    assert grabs == ["hud"]
+    mini.toggle_mini()
+    assert mini.mini and grabs == ["hud"]
+
+
+def test_clicks_leave_it_alone_too_until_the_full_screen(mini, grabs, monkeypatch):
+    told = []
+    monkeypatch.setattr(winapi, "leave_keyboard", lambda hwnd, on=True: told.append((hwnd, on)))
+    monkeypatch.setattr(mini.win, "frame", lambda: "0x2a")
+    mini.draw()
+    mini.draw()
+    assert told == [(42, True)]  # once per window
+    mini.toggle_mini()
+    assert told[-1] == (42, False)
+
+
+def test_the_window_style_for_that(monkeypatch):
+    styles = {5: 0x80}
+    monkeypatch.setattr(winapi, "user32", SimpleNamespace(GetWindowLongW=lambda h, i: styles[h],
+                                                          SetWindowLongW=lambda h, i, v: styles.update({h: v})))
+    REAL_LEAVE(5)
+    assert styles[5] == 0x08000080
+    REAL_LEAVE(5, False)
+    assert styles[5] == 0x80

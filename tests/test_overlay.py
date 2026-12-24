@@ -829,7 +829,7 @@ def test_hotkey_brings_toby_back_as_it_was(hud_ov, monkeypatch):
     hud_ov.hud.toggle_mini()
     hud_ov.toggle()  # tap: hide
     hud_ov.hud._destroy()
-    monkeypatch.setattr(hud.Hud, "toggle_mini", lambda self, focus=True: setattr(self, "mini", not self.mini))
+    monkeypatch.setattr(hud.Hud, "toggle_mini", lambda self: setattr(self, "mini", not self.mini))
     hud_ov.toggle()  # tap again: back in the corner, not full screen
     assert hud_ov.hud_open() and hud_ov.hud.mini
 

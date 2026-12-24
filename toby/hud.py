@@ -55,6 +55,7 @@ from . import (
     tools,
     voice,
     web,
+    winapi,
 )
 from .theme import (
     AMBER,
@@ -369,6 +370,7 @@ class Hud:
         self.row_y: dict[int, float] = {}  # where each approval row is, so they glide
         self.mini = False
         self.beetle = None  # where it is on the canvas, and its picture
+        self.calm = 0  # the window that was told to leave you the keyboard; Tk makes a new one when it changes shape
         self.hover, self.left = False, 0.0  # the mouse is over the mini buddy; when it left
         self.page = "overview"
         self.pbox: dict[str, tuple] = {}  # panel boxes of the current page
@@ -521,9 +523,9 @@ class Hud:
 
     # ------------------------------------------------------------------ mini mode --
 
-    def toggle_mini(self, focus: bool = True) -> None:
-        """Full screen ⇄ a small always-on-top box in the corner, to watch work happen.
-        focus=False when Toby shrinks itself, so the app it just opened keeps the keyboard."""
+    def toggle_mini(self) -> None:
+        """Full screen ⇄ the mini buddy: a small always-on-top box in the corner, to watch work happen.
+        The mini buddy never takes the keyboard; only a click in its Ask Toby box does."""
         self.mini, self.hover = not self.mini, False
         if self.ov:
             self.ov.hud_mini = self.mini  # the hotkey brings it back the same way
@@ -532,10 +534,11 @@ class Hud:
             self.win.overrideredirect(True)
             self.win.attributes("-topmost", True)
             self._mini_geometry()
-            if focus:
-                self.focus()
         else:
             self._mini_h = 0
+            if self.calm:
+                winapi.leave_keyboard(self.calm, False)
+                self.calm = 0
             self.win.overrideredirect(False)
             self.win.attributes("-topmost", False)
             self.win.attributes("-fullscreen", True)
@@ -692,7 +695,7 @@ class Hud:
         """Toby just opened something: get out of its way (setting: After opening)."""
         after = self.cfg.get("hud_after_open", "corner")
         if after == "corner" and not self.mini:
-            self.toggle_mini(focus=False)
+            self.toggle_mini()
         elif after == "hide":
             self.close()
 
@@ -1146,6 +1149,10 @@ class Hud:
 
     def _live_mini(self, w: int, h: int, t: float, dt_s: float) -> None:
         self._mini_geometry()
+        window = int(self.win.frame(), 16)
+        if window != self.calm:
+            winapi.leave_keyboard(window)
+            self.calm = window
         self.phase += dt_s * MOODS.get(self.mood, MOODS["idle"])
         ov, parts, covered, top = self.ov, self._mini_parts(), shield.on(self.cfg), self._mini_top("plate")
         self._draw_buddy(t, top)
@@ -1174,7 +1181,8 @@ class Hud:
                              width=90)
             hud_pages.button(self, w - 116, y + 40, "DENY", lambda: ov._answer_confirm(False), primary=False,
                              width=70)
-            self._text(18, y + 40, "Enter / Esc", 8, DIM, "w")
+            if self.win.tk.call("focus"):  # only when the keys go to Toby
+                self._text(18, y + 40, "Enter / Esc", 8, DIM, "w")
         if strip and parts["strip"]:
             y = self._mini_top("strip") + 4
             self.c.create_rectangle(8, y - 2, w - 8, y + 54, fill=SURFACE, outline=LINE, tags="live")

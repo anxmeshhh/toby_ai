@@ -408,7 +408,8 @@ class Overlay:
     def show(self, focus: bool = True) -> None:
         if self.hud_open():  # the HUD is the main screen: bring it forward instead of the bar
             self.hud.win.lift()
-            self.hud.focus()
+            if not self.hud.mini:
+                self.hud.focus()
             return
         self._appear()
         if focus:
@@ -426,6 +427,8 @@ class Overlay:
         Windows doesn't always activate a borderless window on click, and refuses
         SetForegroundWindow from background apps, so briefly attach to the input queue
         of the window that has focus (the standard workaround), then take it."""
+        if self.hud_open() and self.hud.mini:  # the mini buddy leaves the keyboard to the app you're in
+            return
         try:
             hwnd = user32.GetParent(self.root.winfo_id())
             fg = user32.GetForegroundWindow()
@@ -577,7 +580,7 @@ class Overlay:
         """The SHOW ME button: note your clicks from now on, and get out of their way."""
         self.shown_steps = showme.start(self.cfg)
         if self.hud_open() and not self.hud.mini:
-            self.hud.toggle_mini(focus=False)
+            self.hud.toggle_mini()
 
     # ================================================================ feed ============
 
@@ -2092,7 +2095,8 @@ class Overlay:
 
         if self.hud_open():
             self.hud.win.lift()
-            self.hud.focus()
+            if not self.hud.mini:
+                self.hud.focus()
             return
         if self.visible:
             self.hide()
