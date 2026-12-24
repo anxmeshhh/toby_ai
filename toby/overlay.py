@@ -794,6 +794,18 @@ class Overlay:
             button(r, "‹", lambda: self._cycle_voice(-1))
             value(r, self._voice_label())
             button(r, "›", lambda: self._cycle_voice(1))
+            if kokoro.chosen(cfg):
+                _, second, percent = kokoro.mix(cfg["natural_voice"])
+                r = row("Mix in")
+                button(r, "‹", lambda: self._cycle_mix(-1))
+                value(r, kokoro.VOICES.get(second, second) or "nothing")
+                button(r, "›", lambda: self._cycle_mix(1))
+                if second:
+                    button(r, "–", lambda: self._change_mix(-10))
+                    value(r, f"{percent}%")
+                    button(r, "+", lambda: self._change_mix(10))
+                else:
+                    value(r, "blend in a second voice to make your own", FAINT)
             if cfg["voice_engine"] == "groq":
                 value(r, "what I say is sent to Groq · about 100 sentences a day", FAINT)
             if not kokoro.available():
@@ -1053,7 +1065,8 @@ class Overlay:
 
     def _toggle_kind(self) -> None:
         key, voices, kind = self._choices()
-        self.cfg[key] = next(v for v in voices if kind(v) != kind(self.cfg[key]))
+        self.cfg[key] = kokoro.mixed(next(v for v in voices if kind(v) != kind(self.cfg[key])),
+                                     *kokoro.mix(self.cfg[key])[1:])
         self._apply_voice()
         self._save_settings()
 
@@ -1077,9 +1090,9 @@ class Overlay:
     def _cycle_voice(self, step: int) -> None:
         if choices := self._choices():
             key, voices, kind = choices
-            now = self.cfg[key]
+            now, *added = kokoro.mix(self.cfg[key])
             same = [v for v in voices if kind(v) == kind(now)]
-            self.cfg[key] = same[(same.index(now) + step if now in same else 0) % len(same)]
+            self.cfg[key] = kokoro.mixed(same[(same.index(now) + step if now in same else 0) % len(same)], *added)
             self._apply_voice()
             self._save_settings()
             return
@@ -1089,6 +1102,21 @@ class Overlay:
         current = self.cfg["voice_name"] or (self.voice.label if self.voice else names[0])
         i = next((n for n, v in enumerate(names) if current.lower() in v.lower()), 0)
         self.cfg["voice_name"] = names[(i + step) % len(names)]
+        self._apply_voice()
+        self._save_settings()
+
+    def _cycle_mix(self, step: int) -> None:
+        """The next voice to blend in; one of the choices is none."""
+        first, second, percent = kokoro.mix(self.cfg["natural_voice"])
+        others = ["", *(v for v in kokoro.VOICES if v != first)]
+        second = others[(others.index(second) + step if second in others else 0) % len(others)]
+        self.cfg["natural_voice"] = kokoro.mixed(first, second, percent or 30)
+        self._apply_voice()
+        self._save_settings()
+
+    def _change_mix(self, step: int) -> None:
+        first, second, percent = kokoro.mix(self.cfg["natural_voice"])
+        self.cfg["natural_voice"] = kokoro.mixed(first, second, max(10, min(90, percent + step)))
         self._apply_voice()
         self._save_settings()
 

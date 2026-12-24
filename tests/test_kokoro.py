@@ -373,6 +373,28 @@ def test_the_arrows_stay_with_female_or_male(picker):
     assert seen == ["af_bella", "bf_emma", "af_heart", "af_bella"]
 
 
+def test_mixing_two_voices(picker):
+    assert "nothing" in texts(picker)
+    picker._cycle_mix(1)
+    assert picker.cfg["natural_voice"] == "af_heart+af_bella@30" and "30%" in texts(picker)
+    assert "Heart + 30% Bella" in texts(picker)
+    picker._change_mix(10)
+    assert picker.cfg["natural_voice"] == "af_heart+af_bella@40"
+    for _ in range(9):
+        picker._change_mix(10)
+    assert picker.cfg["natural_voice"] == "af_heart+af_bella@90"
+    picker._cycle_mix(1)
+    picker._toggle_kind()  # changing the first voice keeps what's mixed in
+    assert picker.cfg["natural_voice"] == "am_michael+bf_emma@90"
+    picker._cycle_voice(1)
+    assert picker.cfg["natural_voice"] == "am_fenrir+bf_emma@90"
+    for _ in range(2):
+        picker._cycle_mix(-1)
+    assert picker.cfg["natural_voice"] == "am_fenrir+af_heart@90"
+    picker._cycle_mix(-1)
+    assert picker.cfg["natural_voice"] == "am_fenrir" and "nothing" in texts(picker)
+
+
 def test_hear_it_waits_for_the_new_voice(picker):
     new = NS(wanted=picker._wanted_voice(), label="Kokoro", close=lambda: None, talking=lambda: False)
     picker._hear_it()  # just changed: the voice is still loading, so nobody hears this one
