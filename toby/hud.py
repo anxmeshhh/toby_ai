@@ -852,11 +852,11 @@ class Hud:
         self.c.create_line(fx1, L["head"], fx2, L["head"], fill=LINE, tags=S)
         name = self._text(fx1 + 28, mid, spaced("TOBY"), 15, theme.TITLE, "w", font=self.font, tag=S)
         self.status_x = self.c.bbox(name)[2] + 14
-        self.status_w = self.measure("3 running · 2 queued · 1 paused", 10)  # room for the longest usual one
         self.chips_x = fx2 - 28 - self.measure("00:00", 16, self.mono) - 18
-        left = self.status_x + self.status_w + 20
         words = sum(self.measure(title, 8, self.font) for _, title in PAGE_TITLES) + 26 * len(PAGE_TITLES)
-        for self.wide in (True, False):  # small screens: shorter chips, so the tabs keep their room
+        for self.wide in (True, False):  # small screens: a shorter status and chips, so the tabs keep their room
+            self.status_w = self.measure("3 running · 2 queued" + " · 1 paused" * self.wide, 10)
+            left = self.status_x + self.status_w + 20
             mic = self._mic_words(True)
             right = self.chips_x - self._chip_w(mic) - self._chip_w("10 NEED YOU") - 28
             if right - left >= words:

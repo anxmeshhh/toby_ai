@@ -805,7 +805,7 @@ def test_the_fullest_header_still_fits_on_one_row(hud_ov, monkeypatch, size):
     row = sorted((box, h.c.itemcget(i, "text").replace("\u200a", "")) for i in h.c.find_all()
                  if h.c.type(i) == "text" and (box := h.c.bbox(i)) and y1 < (box[1] + box[3]) / 2 < head)
     words = [t for _, t in row]
-    assert words[:2] == ["TOBY", "3 running · 2 queued · 1 paused"] and words[2:11] == [t for _, t in hud.PAGE_TITLES]
+    assert words[0] == "TOBY" and words[1].startswith("3 running · 2") and words[2:11] == [t for _, t in hud.PAGE_TITLES]
     assert words[11] == "1 NEEDS YOU" and words[12].startswith("● LISTENING") and len(words) == 14
     assert all(a[2] < b[0] for (a, _), (b, _) in zip(row, row[1:])), row
     assert x1 < row[0][0][0] and row[-1][0][2] < x2
