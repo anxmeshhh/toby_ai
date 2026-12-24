@@ -114,6 +114,14 @@ input::placeholder{color:var(--dim);opacity:1}.ask .btn{min-height:46px}
 .foot{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
 .need-card dl{display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px 16px;margin:4px 0 16px}.need-card dt{color:var(--dim)}
 .need-card h3,.alert h3{font-size:23px}.big{font-size:21px;color:var(--title)}
+
+/* ---- U0.3 Ctrl+K ---- */
+#finder{width:min(620px,calc(100vw - 24px));max-height:min(560px,76vh);margin-top:9vh;padding:0;border:1px solid var(--accent);background:var(--panel);color:var(--text);box-shadow:0 30px 80px #000c}
+#finder[open]{display:flex;flex-direction:column}#finder::backdrop{background:#05080cb8}
+#finder input{height:58px;padding:0 20px;border:0;border-bottom:1px solid var(--line);background:none;font-size:20px;outline:0}
+#hits{overflow:auto;flex:1;padding:6px 0}#hits [role=option]{display:flex;justify-content:space-between;align-items:center;gap:14px;min-height:44px;padding:4px 20px;cursor:pointer}
+#hits [aria-selected=true]{background:var(--surface);box-shadow:inset 3px 0 var(--accent);color:var(--title)}
+#finder>p{padding:9px 20px;border-top:1px solid var(--line);font-size:15px;color:var(--dim)}
 </style>
 </head>
 <body>
@@ -134,6 +142,7 @@ input::placeholder{color:var(--dim);opacity:1}.ask .btn{min-height:46px}
     </div>
   </section>
 </main>
+<dialog id="finder" aria-label="Search Toby"><input id="q" role="combobox" aria-expanded="true" aria-controls="hits" aria-label="Search pages, settings, skills and tasks" placeholder="Search pages, settings, skills and tasks" autocomplete="off"><div id="hits" role="listbox" aria-label="Results"></div><p>Arrow keys to move, Enter to open, Esc to close</p></dialog>
 <footer id="demo" aria-label="Mockup controls, not part of Toby"></footer>
 <script>
 {
@@ -315,6 +324,31 @@ Object.assign(moments, {
   problem: ['A problem', 'The ✖ shows which step failed and why, with one clear next step.', () => { S.alert = true; S.tasks = [Object.assign(SAMPLE.photos(1), {status: 'failed', why: '2 photos are open in another app'}), SAMPLE.mail(1)]; }],
   night: ['Night', 'Toby is quiet and says until when.', () => { S.night = true; }],
 });
+
+// ---- U0.3 Ctrl+K: one search for everything ----
+let hits = [], sel = 0;
+const ALSO = {Home: 'overview approvals', Activity: 'tasks schedule reminders usage log history undo', You: 'memory settings connections accounts', Skills: 'permissions ask auto off', 'Natural voice': 'speech sound', 'Toby starts a chat': 'talk first chatty', Colour: 'color theme look'};
+const everything = () => [...Object.keys(pages).map(p => [p, 'Page', p]), ...Object.keys(SETTINGS).map(n => [n, 'Setting', 'You']), ...['Gmail', 'Google Calendar', 'Slack'].map(n => [n, 'Connection', 'You']),
+  ...SKILLS.flatMap(([, l]) => l.map(([n]) => [n, 'Skill', 'Skills'])), ...S.tasks.map(t => [t.title, 'Task', 'Home'])];
+function search() {
+  const words = $('q').value.toLowerCase().split(/\s+/).filter(Boolean);
+  hits = everything().filter(([n, kind]) => words.every(w => `${n} ${kind} ${ALSO[n] || ''}`.toLowerCase().includes(w)));
+  sel = Math.max(0, Math.min(sel, hits.length - 1));
+  $('hits').innerHTML = hits.map(([n, k], i) => `<div role="option" id="hit${i}" data-do="open" data-a="${i}" aria-selected="${i === sel}"><span>${esc(n)}</span><span class="dim">${k}</span></div>`).join('') || '<p style="padding:14px 20px">Nothing found. Try a simpler word, like "voice" or "mail".</p>';
+  $('q').setAttribute('aria-activedescendant', hits.length ? 'hit' + sel : '');
+  $('hit' + sel)?.scrollIntoView({block: 'nearest'});
+}
+Object.assign(acts, {
+  find() { if ($('finder').open) return; $('q').value = ''; sel = 0; $('finder').showModal(); search(); },
+  open(i) { const [n, kind, page] = hits[i]; $('finder').close(); acts.go(page); S.hit = kind === 'Page' ? '' : n; render(); $('hit')?.scrollIntoView({block: 'center'}); $('page').focus({preventScroll: true}); },
+});
+$('q').addEventListener('input', () => { sel = 0; search(); });
+$('q').addEventListener('keydown', e => {
+  if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); sel = (sel + (e.key === 'ArrowDown' ? 1 : -1) + hits.length) % (hits.length || 1); search(); }
+  else if (e.key === 'Enter') { e.preventDefault(); if (hits.length) acts.open(sel); }
+});
+$('finder').addEventListener('click', e => { if (e.target === $('finder')) $('finder').close(); });
+document.addEventListener('keydown', e => { if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); acts.find(); } });
 
 // ---- start; #busy or #typing/small in the address opens that moment and window size ----
 const [m0, s0] = location.hash.slice(1).split('/');
