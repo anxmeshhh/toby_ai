@@ -586,11 +586,28 @@ def test_the_check_in_names_the_job_and_your_answer_can_be_a_new_request(cfg, de
                                              ({"steps": []}, False)])
 def test_a_check_in_only_after_a_long_job_that_worked(ov, desk, monkeypatch, more, checks_in):  # noqa: F811
     asked = []
-    monkeypatch.setattr(chat, "_start_moment", lambda *a: asked.append(chat._job))
+    monkeypatch.setattr(chat, "_start_moment", lambda *a: asked.append(chat._job and chat._job[0]))
     task = Task(1, "sort my downloads", **{"status": "done", "steps": [["sorting", True, "", True]], "reply": "Sorted.",
                                            "started": time.time() - 300, "finished": time.time(), **more})
     ov._on_task_done(task)
     assert ("sort my downloads" in asked) is checks_in
+
+
+@pytest.mark.parametrize("gone, checks_in", [(3, True), (30, True), (90, False)])
+def test_the_check_in_waits_until_you_are_back(cfg, desk, shown, gone, checks_in):
+    cfg["chattiness"] = "sometimes"
+    chat.job_done("sort my downloads", 300, cfg)
+    for minute in range(gone):
+        desk.idle = 100.0 + 60 * minute
+        desk.later(60)
+        chat.tick(cfg, False)
+    assert shown == []  # nobody there to read it
+    desk.idle = 5.0
+    chat.tick(cfg, False)
+    assert shown == []
+    desk.later(8)
+    chat.tick(cfg, False)
+    assert ["sort my downloads" in m.text for m in shown] == [True] * checks_in
 
 
 def test_the_same_reason_twice_is_worth_less(cfg, desk, shown):
@@ -761,7 +778,7 @@ def test_why_an_opener(cfg, desk, shown, assistant):
 def test_every_reason_can_be_explained(desk, monkeypatch):
     memory.remember("my exam is on 5 March")
     monkeypatch.setattr(chat.memory, "facts", lambda: [{"fact": "x", "on": "2030-03-05", "added": "2030-03-01"}])
-    chat._meeting, chat._job = ("Budget", NOON), "sort my downloads"
+    chat._meeting, chat._job = ("Budget", NOON), ("sort my downloads", 0.0)
     kinds = {kind for moment in ("back", "job") for _, kind, _ in chat.reasons(moment, 1e6)}
     assert kinds == set(chat.BECAUSE)
 

@@ -49,6 +49,8 @@ LONG_WORK, LONG_JOB = 90 * 60, 60  # seconds
 JUST_ENDED = dt.timedelta(minutes=20)
 SETTLE = 6  # seconds after the moment, so you can read the answer first
 WINDOW = 90  # seconds after which the moment has passed
+LOOKING = 60  # seconds without a key or the mouse after which you may not be looking: a check-in waits for you
+OLD_NEWS = 3600  # but not longer than this
 OVER = 600  # seconds of silence that end a chat
 KEEP_LINES = 12
 
@@ -95,7 +97,7 @@ _turn = threading.Lock()  # one answer at a time
 _talk: Talk | None = None
 _idle = 0.0  # at the last look
 _moment: tuple[str, float, float] | None = None  # ("job" or "back", when, seconds the job took or you had worked)
-_job = ""  # the long job that just finished, in your words
+_job: tuple[str, float] | None = None  # the long job that just finished: (your words, when)
 _meeting: tuple[str, dt.datetime] | None = None  # the last one that ended: (title, when)
 _because: str | tuple[str, str] = ""  # what led to the last thing Toby said, or (request, answer) of a normal one
 _since = _left = 0.0  # you've been at the PC since then, and until then
@@ -103,7 +105,7 @@ _since = _left = 0.0  # you've been at the PC since then, and until then
 
 def reset() -> None:
     global _talk, _idle, _moment, _since, _left, _job, _meeting, _because
-    _talk, _idle, _moment, _since, _left, _job, _meeting, _because = None, 0.0, None, 0.0, 0.0, "", None, ""
+    _talk, _idle, _moment, _since, _left, _job, _meeting, _because = None, 0.0, None, 0.0, 0.0, None, None, ""
 
 
 def talking() -> Talk | None:
@@ -205,7 +207,8 @@ def why(t: str) -> str | None:
 def job_done(text: str, took: float, cfg: dict) -> None:
     """Something you asked for just worked. took: the seconds Toby needed, without waiting for you."""
     global _job
-    _job = textwrap.shorten(text, 70, placeholder="…").rstrip(".!? ") if took >= LONG_JOB else ""
+    if took >= LONG_JOB:
+        _job = textwrap.shorten(text, 70, placeholder="…").rstrip(".!? "), time.time()
     _start_moment("job", took, cfg)
 
 
@@ -233,7 +236,7 @@ def _look_for_meeting() -> None:
 
 def tick(cfg: dict, working: bool) -> None:
     """The bar calls this every second. working: Toby is busy with a task."""
-    global _idle, _moment, _since, _left
+    global _idle, _moment, _since, _left, _job
     was, _idle, now = _idle, winapi.idle_seconds(), time.time()
     _since = _since or now
     if _talk and _talk.mine and len(_talk.lines) == 1 and not talking():  # you never answered: that's a "not now"
@@ -250,11 +253,15 @@ def tick(cfg: dict, working: bool) -> None:
     if not _moment:
         return
     kind, when, seconds = _moment
-    if now - when > WINDOW or not may_open(cfg):
-        _moment = None
+    if _job and now - _job[1] > OLD_NEWS:
+        _job = None
+    if _job and _idle >= LOOKING:
+        _moment = kind, now, seconds
+    elif now - when > WINDOW or not may_open(cfg):
+        _moment = _job = None
     elif now - when >= SETTLE and _calm(working):
-        _moment = None
         best = best_reason(kind, seconds, cfg)
+        _moment = _job = None
         if best:
             _open(best, cfg)
 
@@ -275,9 +282,9 @@ def reasons(moment: str, seconds: float) -> list[tuple[int, str, list[str]]]:
     if moment == "back" and seconds >= LONG_WORK:
         found.append((60, "break", [f"Welcome back. That was a long stretch before your break. How's your {day}?",
                                     f"Good that you took a break after all that. How's your {day} going?"]))
-    if moment == "job" and _job:
-        found.append((50, "long job", [f"That one took a while: \"{_job}\". Did it turn out the way you wanted?",
-                                       f"About that long job, \"{_job}\": is it what you had in mind?"]))
+    if _job:
+        found.append((50, "long job", [f"That one took a while: \"{_job[0]}\". Did it turn out the way you wanted?",
+                                       f"About that long job, \"{_job[0]}\": is it what you had in mind?"]))
     if _meeting and dt.datetime.now() - _meeting[1] <= JUST_ENDED:
         found.append((70, "meeting", [f"\"{_meeting[0]}\" is over. How did it go?"]))
     today = dt.date.today().isoformat()
