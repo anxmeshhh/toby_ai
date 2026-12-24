@@ -792,6 +792,25 @@ def test_the_header_is_one_row(hud_ov):
     h.ov = hud_ov
 
 
+def test_the_chips_in_the_header(hud_ov, monkeypatch):
+    h, clicks = hud_ov.hud, {}
+    monkeypatch.setattr(h, "_clickable", lambda tag, action: clicks.__setitem__(tag, action))
+    h.bound.clear()  # the first frame has connected them already
+    shown = drawn(h)
+    assert "MIC READY" in shown and not any("NEED" in t for t in shown)
+    clicks["chip_mic"]()
+    assert "MIC OFF" in drawn(h) and not hud_ov.settings_open
+    clicks["chip_mic"]()
+    with monkeypatch.context() as m:
+        m.setattr(hud_ov, "recorder", type("Open", (), {"recording": True, "level": 0.0})())
+        assert "● LISTENING" in drawn(h)
+    hud_ov.confirm_waiting = [{"question": "Run X?", "asked": time.time()}]
+    assert "1 NEEDS YOU" in drawn(h)
+    clicks["chip_need"]()
+    assert h.page == "approvals"
+    hud_ov.confirm_waiting = []
+
+
 def task(n, text, status="running", finished=0.0):
     t = core.tasks.Task(n, text)
     t.status, t.started, t.finished = status, time.time() - 60, finished and time.time() - finished
