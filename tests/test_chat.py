@@ -90,8 +90,13 @@ def ai(monkeypatch):
 
 # ---- when Toby may start one ----------------------------------------------------------------
 
-def test_off_until_you_turn_it_on(cfg, desk, shown):
-    assert config.DEFAULTS["chattiness"] == "off"
+def test_sometimes_by_default_and_your_own_choice_stays():
+    assert config.load()["chattiness"] == "sometimes"
+    config.save({**config.load(), "chattiness": "off"})
+    assert config.load()["chattiness"] == "off"
+
+
+def test_off_is_off(cfg, desk, shown):
     cfg["chattiness"] = "off"
     job(cfg, desk, 100)
     assert shown == []
@@ -223,6 +228,7 @@ def test_chat_counts_in_the_token_budget(desk, cfg, assistant, ai):
 
 
 def test_not_now_button_ends_it_and_settings(ov, desk, ai):  # noqa: F811
+    ov.cfg["chattiness"] = "off"
     buddy.start(ov._on_buddy, ov.cfg)
     ov._show_settings()
     ov._cycle_chat()

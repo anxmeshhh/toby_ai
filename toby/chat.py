@@ -1,4 +1,4 @@
-"""Casual chat between work. Toby starting one is off until you turn it on in /settings.
+"""Casual chat between work. Toby may start one "sometimes", unless you choose off or chatty in /settings.
 
     when Toby opens a chat   only after a job just finished, or when you came back to the PC, and then only
                              if you aren't typing, focusing, sharing, in full screen, in a call (another app uses the
@@ -6,8 +6,10 @@
     how often                Sometimes: once a day. Chatty: up to 3 times. Never in your quiet hours. It also costs
                              from the daily suggestions, and has Not now and Never (buddy.notify)
     what it says             it needs a reason: a break after long work, how a long job turned out, a curious question
-                             (Sometimes: only when you come back from a break in the afternoon), a meeting that just ended (if Google Calendar is on Auto), or something
-                             you asked Toby to remember: on its day, and once after it ("How did it go?"). Each has a score; below the bar, Toby stays silent. No AI in this
+                             (Sometimes: only when you come back from a break in the afternoon), a meeting that just
+                             ended (if Google Calendar is on Auto), or something you asked Toby to remember: on its
+                             day, and once after it ("How did it go?"). Each has a score; below the bar, Toby stays
+                             silent. No AI in this
     "let's chat"             you start one, also when the setting is off
 
 While a chat is open, what you type goes to the AI without any skills, so a chat can't do anything on the

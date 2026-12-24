@@ -68,7 +68,7 @@ DEFAULTS = {
     "permissions": {},  # per skill, over the defaults: {"close_app": "auto"}; "ask", "auto" or "off"
     "pro_mode": False,  # skills for developers, like starting a team of coding agents
     "nudge_budget": 3,  # suggestions you didn't ask for, per day; 0 = none
-    "chattiness": "off",  # Toby starting a casual chat: "off", "sometimes" or "chatty" (chat.py)
+    "chattiness": "sometimes",  # Toby starting a casual chat: "off", "sometimes" or "chatty" (chat.py)
     "quiet_from": "21:00",  # no chats from Toby between these two; the same time twice = no quiet hours
     "quiet_to": "08:00",
     "day_chat": False,  # after the day wrap, ask how it went and what's first tomorrow (chat.py)
