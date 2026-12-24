@@ -591,6 +591,7 @@ def test_personal_colors(hud_ov):
     h.set_palette("custom", "#ff00aa")
     h._frame()
     assert theme.ACCENT == "#ff00aa" and hud_ov.cfg["hud_accent"] == "#ff00aa"
+    assert hud_ov.outline.color == hud_ov.entry.cget("insertbackground") == "#ff00aa"  # the bar follows at once
     theme.use_palette("cyan")
 
 
