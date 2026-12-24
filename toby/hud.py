@@ -87,7 +87,7 @@ TAG_COLOR = {"YOU": DIM, "FAILED": RED, "ALERT": AMBER, "MEMORY": VIOLET, "DONE"
 FPS_MS = 33
 EVENT_SECONDS = 45  # how long a result counts as fresh
 TASK_SECONDS = 25  # mini mode: a finished task stays listed this long
-PLATE = 116  # mini mode: height of the part with the beetle
+PLATE = 116  # mini mode: least height of the part with the beetle
 HAPPY_SECONDS = 6  # the mini buddy's beetle, after a job is done
 OPENERS = ("open_app", "open_web", "open_path", "vscode_open", "compose", "type_into", "rewrite_selection", "reply_here",
            "message_contact", "tell_claude", "coding_agents")  # results that put something on screen
@@ -536,11 +536,46 @@ class Hud:
             self.win.attributes("-fullscreen", True)
             self.focus()
 
+    def _line_height(self, size: int) -> int:
+        return int(self.win.tk.call("font", "metrics", (self.body, size), "-linespace"))
+
+    def _plate(self) -> int:
+        """Height of the part with the beetle: Windows' text size decides how much the lines beside it need."""
+        return max(PLATE, 24 + 2 * self._line_height(11) + 3 * self._line_height(8) + 4)
+
+    def _doing(self) -> str:
+        """What Toby is doing now, in a few words."""
+        ov, drive = self.ov, driving.shown()
+        if not ov:
+            return "Watching over your PC."
+        if ov.pending_confirm:
+            return "I need your OK"
+        if drive:
+            return f"Your turn: {drive.yours}" if drive.handed else drive.yours or drive.step or drive.what
+        if self.mood not in ("listening", "talking"):
+            now = time.time()
+            for task in reversed(ov.runner.tasks):
+                if task.status == "failed" and now - task.finished < TASK_SECONDS:
+                    return f"Problem: {task.text}"
+            running = [task for task in ov.runner.tasks if task.status == "running"]
+            if running:
+                return task_detail(running[-1])
+        return ov.subtitle.cget("text")
+
+    def _counts(self) -> tuple[str, str]:
+        """("2 running, 1 waiting for you", its color)"""
+        listed = self._mini_tasks()
+        parts = [f"{n} {word}" for status, word in (("running", "running"), ("waiting", "waiting for you"), ("queued", "queued"),
+                                                    ("paused", "paused"), ("failed", "with a problem"))
+                 if (n := sum(task.status == status for task in listed))]
+        urgent = any(task.status in ("waiting", "failed") for task in listed)
+        return ", ".join(parts) or "No tasks running", AMBER if urgent else theme.ACCENT if parts else DIM
+
     def _mini_height(self) -> int:
         if shield.on(self.cfg):
-            return PLATE + 86 + (52 if self.entry else 0)
+            return self._plate() + 86 + (52 if self.entry else 0)
         asking = bool(self.ov and self.ov.pending_confirm)
-        return PLATE + 10 + 42 * max(1, min(4, len(self._mini_tasks()))) + (64 if asking else 0) + (52 if self.entry else 0) \
+        return self._plate() + 10 + 42 * max(1, min(4, len(self._mini_tasks()))) + (64 if asking else 0) + (52 if self.entry else 0) \
             + (64 if self.strip() else 0)
 
     def _mini_geometry(self) -> None:
@@ -1021,19 +1056,29 @@ class Hud:
                 self.c.create_rectangle(31 + same.start() * 3, 32 + y * 3, 31 + same.end() * 3, 35 + y * 3,
                                         fill=bug.PALETTE[same[1]], width=0, tags="beetle")
 
+    def _buddy_lines(self, w: int, covered: bool) -> None:
+        """Beside the beetle: what it's doing, and how much there is to do."""
+        from . import hud_pages
+
+        x, y, width = 122, 24, w - 122 - 14
+        doing = hud_pages.wrapped(self, "Private things are hidden." if covered else " ".join(self._doing().split()), 11, width)
+        for n, line in enumerate(doing[:2]):
+            more = n == 1 and len(doing) > 2
+            self._text(x, y + n * self._line_height(11), self.fit(line + "…", 11, width) if more else line, 11, theme.TITLE)
+        y += 2 * self._line_height(11)
+        text, color = self._counts()
+        self._text(x, y, self.fit(text, 8, width), 8, color)
+
     def _live_mini(self, w: int, h: int, t: float, dt_s: float) -> None:
         self._mini_geometry()
         self.phase += dt_s * MOODS.get(self.mood, MOODS["idle"])
         self._draw_buddy(t)
         ov = self.ov
         covered = shield.on(self.cfg)
-        status = "Private things are hidden." if covered else ov.subtitle.cget("text") if ov else \
-            "Watching over your PC."
-        self._text(122, 34, spaced("TOBY"), 11, theme.TITLE, font=self.font)
+        self._buddy_lines(w, covered)
         if self.cfg.get("rewind"):
             self._text(w - 36, 15, spaced("●  REWIND ON"), 6, AMBER, "ne", font=self.mono)
-        self._text(122, 58, self.fit(status, 9, w - 140), 9, ov.subtitle.cget("fg") if ov else DIM)
-        y = PLATE + 4
+        y = self._plate() + 4
         if covered:
             text, buttons = self.strip()
             self._text(18, y + 4, self.fit(self._hidden_note(), 9, w - 36), 9, AMBER if ov and ov.pending_confirm else DIM)

@@ -58,10 +58,12 @@ def test_it_watches_the_typing_and_asks_for_you(hud_ov, late):  # noqa: F811
 # ---- the corner view (M1.3) ------------------------------------------------------------
 
 @pytest.fixture
-def mini(hud_ov, late):  # noqa: F811
+def mini(hud_ov, late, monkeypatch):  # noqa: F811
     """The corner view, drawn once. mini.draw(): draw it again; returns its texts."""
     h = hud_ov.hud
     hud_ov.bug_state, h.mini = "idle", True
+    monkeypatch.setattr(h.c, "winfo_width", lambda: hud.MINI_W if h.mini else 1920)
+    monkeypatch.setattr(h.c, "winfo_height", lambda: h._mini_height() if h.mini else 1080)
 
     def draw():
         h._frame()
@@ -81,7 +83,7 @@ def test_the_beetle_sits_inside_the_ring(mini, monkeypatch):
     arcs = [i for i in mini.c.find_withtag("live") if mini.c.type(i) == "arc"]
     x1, y1, x2, y2 = mini.c.bbox("beetle")
     rx1, ry1, rx2, ry2 = mini.c.bbox(*arcs)
-    assert len(arcs) == 12 and rx1 < x1 and ry1 < y1 and x2 < rx2 and y2 < ry2 and ry2 <= hud.PLATE
+    assert len(arcs) == 12 and rx1 < x1 and ry1 < y1 and x2 < rx2 and y2 < ry2 and ry2 <= hud.PLATE <= mini._plate()
     assert bug.PALETTE["C"] in colors(mini, "beetle") and theme.ACCENT in colors(mini, "live")
     items = mini.c.find_withtag("beetle")
     monkeypatch.setattr(bug, "frame", lambda *a, same=list(mini.beetle): same)
@@ -103,3 +105,33 @@ def test_it_comes_back_after_the_full_screen(mini):
     mini.mini = True
     mini.draw()
     assert mini.c.find_withtag("beetle")
+
+
+# ---- the info strip (M2) -----------------------------------------------------------------
+
+def test_it_says_what_toby_does_and_how_much_there_is(mini, monkeypatch):
+    monkeypatch.setattr(driving, "SHOW_AFTER", 0.0)
+    put(mini.ov)
+    assert {mini.ov.subtitle.cget("text"), "No tasks running"} <= set(mini.draw())
+    put(mini.ov, ("running", None), ("running", None), ("queued", None))
+    mini.ov.runner.tasks[1].steps = [["searching your documents", None, ""]]
+    assert {"Searching your documents…", "2 running, 1 queued"} <= set(mini.draw())
+    with driving.hands("replying in WhatsApp") as drive:
+        drive.step = "WhatsApp, Mom: “hi”"
+        assert "WhatsApp, Mom: “hi”" in mini.draw()
+    put(mini.ov, ("running", None), ("failed", 1))
+    assert {"Problem: job 1", "1 running, 1 with a problem"} <= set(mini.draw())
+    mini.ov.pending_confirm = (None, {}, None)
+    assert "I need your OK" in mini.draw()
+    mini.ov.pending_confirm = None
+
+
+def test_long_words_stay_inside_two_lines(mini):
+    put(mini.ov, ("failed", 1))
+    mini.ov.runner.tasks[0].text = "a very long request " * 20
+    mini.draw()
+    lines = [i for i in mini.c.find_withtag("live") if mini.c.type(i) == "text" and mini.c.coords(i)[0] == 122]
+    texts = [mini.c.itemcget(i, "text") for i in lines]
+    assert texts[0].startswith("Problem: a very") and texts[1].endswith("…") and "problem" in texts[2] and len(texts) == 3
+    x1, y1, x2, y2 = mini.c.bbox(*lines)
+    assert x2 <= hud.MINI_W and y2 <= mini._plate()
