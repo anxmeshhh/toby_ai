@@ -37,7 +37,23 @@ from tkinter import font as tkfont
 
 import psutil
 
-from . import __version__, away, buddy, config, details, driving, focus, shield, showme, steps, tasks, theme, tools, web
+from . import (
+    __version__,
+    away,
+    buddy,
+    config,
+    details,
+    driving,
+    focus,
+    shield,
+    showme,
+    steps,
+    tasks,
+    theme,
+    tools,
+    voice,
+    web,
+)
 from .theme import (
     AMBER,
     BADGE_LINE,
@@ -70,6 +86,7 @@ TAG_COLOR = {"YOU": DIM, "FAILED": RED, "ALERT": AMBER, "MEMORY": VIOLET, "DONE"
 FPS_MS = 33
 EVENT_SECONDS = 45  # how long a result counts as fresh
 TASK_SECONDS = 25  # mini mode: a finished task stays listed this long
+HAPPY_SECONDS = 6  # the mini buddy's beetle, after a job is done
 OPENERS = ("open_app", "open_web", "open_path", "vscode_open", "compose", "type_into", "rewrite_selection", "reply_here",
            "message_contact", "tell_claude", "coding_agents")  # results that put something on screen
 
@@ -369,6 +386,25 @@ class Hud:
     @property
     def mood(self) -> str:
         return self.ov.bug_state if self.ov else "idle"
+
+    @property
+    def buddy_move(self) -> str:
+        """What the mini buddy's beetle does now, one of bug.STATES. What needs you comes first."""
+        ov, drive = self.ov, driving.now()
+        if ov and ov.pending_confirm or drive and drive.handed:
+            return "asking"
+        if drive:
+            return "watching"
+        if self.mood in ("listening", "talking") or not ov:
+            return self.mood
+        ended = {t.status: time.time() - t.finished for t in ov.runner.tasks if not t.active}  # the newest of each kind
+        if self.mood == "error" or ended.get("failed", TASK_SECONDS) < TASK_SECONDS:
+            return "worried"
+        if any(t.status in ("running", "waiting") for t in ov.runner.tasks):
+            return "thinking" if self.mood == "thinking" else "working"
+        if ended.get("done", HAPPY_SECONDS) < HAPPY_SECONDS:
+            return "done"
+        return "dozing" if self.mood == "idle" and voice.late(self.cfg) else self.mood
 
     @property
     def level(self) -> float:
