@@ -15,6 +15,8 @@ BG, GRID, PANEL, LINE = "#05080c", "#0c1820", "#0a1219", "#1d3a48"
 SURFACE = "#0f1e28"  # the running task, the input, highlighted rows
 TEXT, DIM, BADGE_LINE = "#cdebf2", "#6a8a95", "#2a6f82"
 AMBER, RED, VIOLET, MINT = "#f5a742", "#ff5a5a", "#a99bff", "#5fe0a0"
+FAINT, HOVER = "#56737e", "#16303d"  # hints and quiet icons; a chip under the mouse
+YES_FILL, YES_HOVER, NO_FILL, NO_HOVER = "#15261c", "#1c3426", "#2a1818", "#3a1f1f"  # Allow / Deny, GO ON / STOP
 # Personal colors: (accent, title). "custom" uses the color the user picked.
 PALETTES = {"cyan": ("#3fd8f0", "#a8f2ff"), "blue": ("#4f8dff", "#b5ceff"), "amber": ("#f5a742", "#ffd9a8"),
             "mono": ("#d8e2e6", "#ffffff")}
@@ -22,6 +24,7 @@ ACCENT, TITLE = PALETTES["cyan"]
 STATUS_COLOR = {"running": ACCENT, "queued": DIM, "waiting": AMBER, "paused": AMBER, "done": MINT, "failed": RED, "cancelled": DIM}
 
 MINI_W = 400  # the HUD's corner view
+BAR_W, PAD = 640, 18  # the bar and its margin, at 100% scaling
 
 # The first family the PC has is used. Chakra Petch, Saira and JetBrains Mono ship with Toby (OFL).
 HEAD = ("Chakra Petch SemiBold", "Chakra Petch", "Bahnschrift SemiBold SemiConden", "Bahnschrift", "Segoe UI Semibold")

@@ -495,6 +495,8 @@ class Hud:
         config.save(self.cfg)
         if self.entry:
             self.entry.configure(insertbackground=theme.ACCENT)
+        if self.ov:
+            self.ov.recolor()
         self.size = (0, 0)  # redraw the fixed parts in the new colors
 
     def set_page(self, page: str) -> None:
