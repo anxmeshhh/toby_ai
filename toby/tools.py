@@ -51,6 +51,8 @@ rewrite_text = None
 look_up = None
 # And see(jpeg, question): Groq's picture model answers about one picture.
 see = None
+# And ask_you(question, tool name, args): a yes or no in the middle of a step.
+ask_you = None
 
 
 def tool(description: str, params: dict | None = None, required: list[str] | None = None,
@@ -532,6 +534,10 @@ def _words_only(text: str) -> str:
     return re.sub(r"[\W_]+", "", text).casefold()  # apps change quotes, dashes and spaces on their own
 
 
+class LooksDifferent(ToolError):
+    """The text is in the box, but not as it was typed."""
+
+
 def _arrived(before: uia.Field | None, text: str) -> bool | None:
     """Whether `text` is in the box now. None: can't tell, because the app doesn't share what's in it."""
     wanted, now = _words_only(text), before
@@ -545,7 +551,7 @@ def _arrived(before: uia.Field | None, text: str) -> bool | None:
             return True
         time.sleep(0.1)
     if now.text != before.text:
-        raise ToolError("I typed it, but it doesn't look right in the box, so I stopped there. Ask the user to look at it")
+        raise LooksDifferent("I typed it, but it doesn't look right in the box, so I stopped there. Ask the user to look at it")
     return False
 
 
@@ -566,6 +572,74 @@ def _sent(box: str, text: str) -> bool | None:
 
 
 NOT_SEEN = "I typed it, but can't see it in the box, so I didn't send it"
+
+
+TYPED = "typed it ✔"
+NOT_SENT = "typed it but didn't send it"
+LOOKALIKES = str.maketrans({"\u2018": "'", "\u2019": "'", "\u201c": '"', "\u201d": '"', "\u2013": "-", "\u2014": "-", "\u2026": "..."})
+
+
+def _plain(text: str) -> str:
+    """To compare a box with what you approved: only spaces and the shape of quotes and dashes may differ."""
+    return re.sub(r"[\s\u200b\ufeff]+", "", text.translate(LOOKALIKES))
+
+
+def _reads(box: uia.Box | None) -> list[str]:
+    """What the message box holds, from each of the two ways to look. []: the app doesn't share it."""
+    now = uia.cursor()
+    return [t for t in (now and now.text, box and box.text) if t and t.strip()]
+
+
+def _type_and_send(win: winapi.Window, text: str, where: str, keys: tuple[str, ...], same_box, draft: str = "") -> list[str] | None:
+    """Type a message and send it, if the box then holds exactly what you approved. Otherwise nothing is sent, and
+    you get what the box holds, for _send_anyway(). Only inside driving.hands().
+    same_box(problem): the message box, or an error if it's not the one you approved any more."""
+    with driving.hands(f"typing into {where}") as drive:
+        try:
+            if type_text(win, text, message=True, where=where) is False:
+                raise ToolError(NOT_SEEN)
+        except LooksDifferent:
+            pass  # you decide
+        time.sleep(0.15)  # let the app take in the text first
+        held = _reads(same_box(NOT_SENT))
+        approved = {_plain(draft + text), _plain(text + draft)}
+        if not held or any(_plain(h) not in approved for h in held):
+            return held
+        drive.step = TYPED
+        driving.note(TYPED)
+        if driving.watch_typing:
+            time.sleep(driving.POINT)  # time to see it, and to say stop
+        _press_send(win, text, keys, same_box, held)
+    return None
+
+
+def _press_send(win: winapi.Window, text: str, keys: tuple[str, ...], same_box, held: list[str]) -> None:
+    _still_in_front(win, NOT_SENT)
+    box = same_box(NOT_SENT)
+    if _reads(box) != held:
+        raise ToolError(f"the text in the message box changed, so I {NOT_SENT}")
+    _still_in_front(win, NOT_SENT)
+    winapi.press(*keys)
+    buddy.take_undo()  # sent: taking it out of the box is no undo any more
+    now = uia.cursor()
+    _sent(box.name if box else now.name if now else "", text)
+
+
+def _send_anyway(win: winapi.Window, text: str, where: str, keys: tuple[str, ...], same_box, held: list[str]) -> None:
+    """Show what the box holds and ask. Not inside driving.hands(): you need the keyboard to answer."""
+    says = next((h for h in held if _plain(h) != _plain(text)), "").strip()
+    if len(says) > SHOWN_IN_FULL:
+        raise ToolError(f"the box in {where} holds more than I can show you, so I {NOT_SENT}. Ask the user to look at it")
+    if not ask_you(f"I typed it in {where}, but " + (f"the box says “{says}”" if says else
+                   f"I can't read the box back. Check that it says “{text}”") + ". Send anyway?",
+                   "type_into", {"window": where, "text": says or text, "press_enter": True}):
+        raise ToolError("the user didn't say yes to sending it, so it's still in the box, not sent. Don't send it another way")
+    with driving.hands(f"sending in {where}"):
+        bring_to_front(win)
+        box = same_box(NOT_SENT)
+        if box and not uia.focus(box):  # the question took the cursor
+            raise ToolError(f"I couldn't put the cursor back in the message box, so I {NOT_SENT}")
+        _press_send(win, text, keys, same_box, held)
 
 
 def _offer_untype(win: winapi.Window, before: uia.Field) -> None:
@@ -1018,6 +1092,7 @@ def reply_here(text: str, chat: str = "", send: bool = True, win: winapi.Window 
             raise ToolError(f"another chat is open now, so I {problem}")
         return box
 
+    where, held = f"{app}, {(to or chat)[:30]}", None
     with driving.hands(f"replying in {app}"):
         bring_to_front(win)
         box = same_chat("typed nothing")
@@ -1025,16 +1100,12 @@ def reply_here(text: str, chat: str = "", send: bool = True, win: winapi.Window 
             raise ToolError("the text in the message box changed, so I typed nothing")
         if not uia.focus(box):  # outside the box, letters are shortcuts: in Gmail they archive and delete
             raise ToolError("I couldn't put the cursor in the message box, so I typed nothing")
-        seen = type_text(win, text, message=True, where=f"{app}, {(to or chat)[:30]}")
         if send:
-            if seen is False:
-                raise ToolError(NOT_SEEN)
-            time.sleep(0.15)
-            same_chat("typed it but didn't send it")
-            _still_in_front(win, "typed it but didn't send it")
-            winapi.press(*MESSENGERS[app][1])
-            buddy.take_undo()  # sent: taking it out of the box is no undo any more
-            _sent(box.name, text)
+            held = _type_and_send(win, text, where, MESSENGERS[app][1], same_chat, draft)
+        else:
+            type_text(win, text, message=True, where=where)
+    if held is not None:
+        _send_anyway(win, text, where, MESSENGERS[app][1], same_chat, held)
     return f"{'Sent to' if send else 'Drafted for'} {to or chat} in {app}{'' if send else ', not sent'}."
 
 

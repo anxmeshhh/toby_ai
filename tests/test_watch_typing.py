@@ -2,10 +2,10 @@
 
 import pytest
 from test_driving import quiet_bar  # noqa: F401
-from test_hands import CHAT, chat, desk, toby  # noqa: F401  (fixtures)
+from test_hands import CHAT, asked, chat, desk, toby  # noqa: F401  (fixtures)
 from test_overlay import ov, texts  # noqa: F401
 
-from toby import driving, tools, winapi
+from toby import details, driving, tasks, tools, uia, winapi
 
 
 @pytest.fixture
@@ -87,3 +87,70 @@ def test_the_bar_shows_the_app_the_person_and_the_words(ov, quiet_bar, toby, des
 def test_long_text_keeps_the_newest_words_in_the_bar():
     shown = tools._typing_now("WhatsApp, Mom", "word " * 50 + "the end")
     assert shown.startswith("WhatsApp, Mom: “…") and shown.endswith("the end”") and len(shown) < 65
+
+
+# ---- read it back before sending (W3) --------------------------------------------------
+
+@pytest.fixture
+def shows(chat, desk, monkeypatch):  # noqa: F811
+    """shows(change): the message box shows change(what was typed)."""
+    def use(change):
+        monkeypatch.setattr(uia, "message_boxes", lambda hwnd: [b._replace(text=change(desk.box(CHAT))) for b in chat.boxes])
+
+    return use
+
+
+def reply(toby, text="don't be late"):  # noqa: F811
+    return toby.run_tool("reply_here", {"text": text})
+
+
+@pytest.mark.parametrize("change", [lambda t: t, lambda t: t.replace("'", "\u2019") + "\n"])
+def test_sent_without_a_second_question_when_the_box_is_right(toby, desk, events, shows, change):  # noqa: F811
+    shows(change)
+    assert reply(toby) == "Sent to Mom in WhatsApp." and len(asked(events)) == 1
+    assert events.log[-1] == ("end", True, "typed it ✔")
+
+
+@pytest.mark.parametrize("change, says", [
+    (lambda t: t.replace("late", "lame"), "the box says “don't be lame”. Send anyway?"),
+    (lambda t: t.replace("n't", "nt"), "the box says “dont be late”. Send anyway?"),
+    (lambda t: "", "I can't read the box back. Check that it says “don't be late”. Send anyway?")])
+@pytest.mark.parametrize("yes", [True, False])
+def test_asks_again_when_it_is_not_what_you_approved(toby, desk, events, shows, change, says, yes):  # noqa: F811
+    shows(change)
+    questions = []
+
+    def answer(question):
+        questions.append(question)
+        if len(questions) == 2:
+            assert not driving.now() and "<enter>" not in desk.got[CHAT]  # the keyboard is yours, and nothing is sent
+            desk.front = 99  # you click in Toby's bar
+            return yes
+        return True
+
+    events.confirm = answer
+    out = reply(toby)
+    assert len(questions) == 2 and questions[1] == f"I typed it in WhatsApp, Mom, but {says}"
+    assert out == "Sent to Mom in WhatsApp." if yes else "not sent" in out and out.startswith("error")
+    assert desk.got[CHAT] == "don't be late" + "<enter>" * yes
+
+
+@pytest.mark.parametrize("meanwhile, says", [
+    (lambda d, c, shows: shows(lambda t: "something else"), "changed"),
+    (lambda d, c, shows: setattr(c, "boxes", [uia.Box("Type a message to Boss", "", None)]), "another chat"),
+    (lambda d, c, shows: setattr(c, "can_focus", False), "couldn't put the cursor back")])
+def test_your_yes_counts_only_for_what_you_saw(toby, desk, events, chat, shows, meanwhile, says):  # noqa: F811
+    shows(lambda t: t.replace("late", "lame"))
+    events.confirm = lambda question: "anyway" not in question or meanwhile(desk, chat, shows) is None
+    out = reply(toby)
+    assert out.startswith("error") and says in out and "<enter>" not in desk.got[CHAT]
+
+
+def test_a_small_view_makes_you_look_at_what_the_box_says(toby, desk, events, shows, monkeypatch):  # noqa: F811
+    shows(lambda t: t.replace("late", "lame"))
+    task, entries = tasks.Task(1, "x"), []
+    monkeypatch.setattr(tasks._local, "task", task, raising=False)
+    events.confirm = lambda q: entries.append({"question": q, "tool": task.asking[0], "args": task.asking[1]}) or True
+    reply(toby)
+    assert ("Text", "don't be lame") in details.of(entries[1]) and details.must_read(entries[1])
+    assert not details.may_ok_rest(entries[1])
