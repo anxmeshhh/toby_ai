@@ -88,7 +88,7 @@ def test_the_beetle_sits_inside_the_ring(mini, monkeypatch):
     assert len(arcs) == 12 and rx1 < x1 and ry1 < y1 and x2 < rx2 and y2 < ry2 and ry2 <= hud.PLATE <= mini._plate()
     assert bug.PALETTE["C"] in colors(mini, "beetle") and theme.ACCENT in colors(mini, "live")
     items = mini.c.find_withtag("beetle")
-    monkeypatch.setattr(bug, "frame", lambda *a, same=list(mini.beetle): same)
+    monkeypatch.setattr(bug, "frame", lambda *a, same=list(mini.beetle[1]): same)
     mini.draw()
     assert mini.c.find_withtag("beetle") == items  # the same picture isn't drawn again
 
@@ -224,3 +224,58 @@ def test_nothing_private_beside_the_beetle_while_you_share(mini, monkeypatch):
     monkeypatch.setattr(shield, "on", lambda cfg: True)
     shown = mini.draw()
     assert "SECRET" not in " ".join(shown) and {"Private things are hidden.", "1 with a problem"} <= set(shown)
+
+
+# ---- hover for details (M3.1) ------------------------------------------------------------
+
+def test_hovering_opens_the_tasks_and_the_ask_box_above_the_beetle(mini):
+    put(mini.ov, ("running", None), ("queued", None))
+    closed = mini.draw()
+    assert not {"job 0", "job 1"} & set(closed)
+    assert not any(mini.c.type(i) == "window" for i in mini.c.find_all())
+    low = mini._mini_height()
+    assert low == mini._plate()
+
+    def from_bottom():
+        return mini._mini_height() - min(mini.c.bbox(i)[1] for i in mini.c.find_withtag("live") if mini.c.type(i) == "arc")
+
+    ring = from_bottom()
+    mini._pointer(True)
+    assert {"job 0", "job 1"} <= set(mini.draw())
+    assert any(mini.c.type(i) == "window" for i in mini.c.find_all())  # the Ask Toby box
+    assert mini._mini_height() > low and from_bottom() == ring  # it didn't move
+
+
+def test_the_details_close_soon_after_you_leave(mini, monkeypatch):
+    mini._pointer(True)
+    mini._pointer(False)
+    assert mini.details_open  # you may only be on the way to the box
+    mini._pointer(True)
+    mini.left = 0.0
+    assert mini.details_open
+    mini._pointer(False)
+    mini.left -= hud.STAY + 1
+    assert not mini.details_open
+    monkeypatch.setattr(mini.entry, "focus_get", lambda: mini.entry)
+    assert mini.details_open  # you're typing there
+
+
+def test_every_part_has_its_own_place(mini):
+    """Nothing is drawn over something else, with everything there is at once."""
+    o = mini.ov
+    put(o, ("running", None), ("queued", None), ("failed", 1))
+    o.confirm_waiting.append({"question": "Toby wants to: x. Allow?", "shown": True, "asked": 1.0, "tool": "", "args": {}})
+    o.pending_confirm = (None, {}, None)
+    mini._pointer(True)
+    with driving.hands("typing into Notepad") as drive:
+        drive.since = 1.0
+        mini.draw()
+        assert all(mini._mini_parts().values())
+        edges = [mini._mini_top(part) for part in mini._mini_parts()][1:]
+        for i in mini.c.find_all():
+            if mini.c.type(i) == "text" and mini.c.itemcget(i, "text"):
+                x1, y1, x2, y2 = mini.c.bbox(i)
+                assert 0 <= x1 and x2 <= hud.MINI_W and y2 <= mini._mini_height(), mini.c.itemcget(i, "text")
+                assert not any(y1 + 3 < edge < y2 - 3 for edge in edges), mini.c.itemcget(i, "text")
+    o.confirm_waiting.clear()
+    o.pending_confirm = None

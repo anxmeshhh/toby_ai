@@ -606,6 +606,7 @@ def test_mini_mode(hud_ov, monkeypatch):
         monkeypatch.setattr(h.win, wm, lambda *a, **k: None)
     h.toggle_mini()
     assert h.mini
+    h._pointer(True)  # the tasks show while you hover
     h._frame()
     shown = [h.c.itemcget(i, "text") for i in h.c.find_withtag("live") if h.c.type(i) == "text"]
     assert "check my calendar" in shown and "Calendar is clear." in shown
