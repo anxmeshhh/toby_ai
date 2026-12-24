@@ -86,6 +86,19 @@ Type `/settings`. Other commands: `/help`, `/hud`, `/mute`, `/unmute`, `/clear`,
 
 Ask, Auto or Off for each skill is on the Approvals page.
 
+## Voices
+
+All free. Pick one in `/settings`.
+
+| Voice | Today | Planned (R4, paused) |
+| --- | --- | --- |
+| **Orpheus** (Groq, online) | off until you choose it and accept its terms on Groq once; about 100 sentences a day, each one sent to Groq | the main voice, for the moments that matter |
+| **Kokoro** (on this PC) | the voice Toby starts with; takes over when Groq says no | the always-ready backup, and routine lines |
+| **Windows** | speaks until Kokoro is installed | the last resort |
+| **Phonon 31M** (on this PC) | not in Toby | to be tried; added only if it sounds good |
+
+Audio samples of every voice will be listed here. There are none yet.
+
 ## Safety
 
 - **Always asks first:** shutting down, restarting, sleeping, signing out, PowerShell, opening `.exe` or
@@ -270,11 +283,21 @@ TOBY
     │   ├── ✅ T3 Follow up on what you told Toby                #151 theta
     │   └── ✅ T4 Small talk at natural breaks, else quiet       #152 theta
     │
-    ├── Phase R  A REAL VOICE                        ✅ merged, PR #161 (beta); R4 waits for you
+    ├── Phase R  A REAL VOICE                        ✅ merged, PR #161 (beta); R4 is paused
     │   ├── ✅ R1 Notice when the natural voice is missing       #153 beta
     │   ├── ✅ R2 Better pauses and emphasis                     #154 beta
     │   ├── ✅ R3 Mix two voices into your own sound             #155 beta
-    │   └── ⬜ R4 A custom-trained voice (you choose how)        #156 beta
+    │   └── ⬜ R4 The best free voice: Orpheus first, Kokoro backup #156 beta
+    │       ├── ✅ R4.1 Rest only as long as Groq asks              PR #175
+    │       ├── ⬜ R4.2 Make the free limit last: join short sentences
+    │       ├── ⬜ R4.3 "Best" mode: Orpheus for moments that matter
+    │       ├── ⬜ R4.4 Kokoro always ready as the backup
+    │       ├── ⬜ R4.5 Count today's Orpheus use
+    │       ├── ⬜ R4.6 Short lines kept on this PC: instant, free
+    │       ├── ⬜ R4.7 A little emotion where it fits
+    │       ├── ⬜ R4.8 One-time setup and a voice picker
+    │       ├── ⬜ R4.9 Try Phonon 31M on this PC
+    │       └── ⬜ R4.10 A sample of every voice for the README
     │
     ├── Phase 7  MORE PLATFORMS                                       #19-#25
     │   ├── Work       ⬜ GitHub  ⬜ Slack  ⬜ Notion  ⬜ Zoom
