@@ -198,7 +198,8 @@ def model(monkeypatch):
     kokoro.folder().mkdir(parents=True, exist_ok=True)
     (kokoro.folder() / "words.safetensors").write_bytes(_words_file())
     with (kokoro.folder() / "voices.npz").open("wb") as f:
-        np.savez(f, af_heart=np.arange(510, dtype="f4").reshape(510, 1, 1).repeat(256, 2))
+        heart = np.arange(510, dtype="f4").reshape(510, 1, 1).repeat(256, 2)
+        np.savez(f, af_heart=heart, bf_emma=heart + 100)
     yield NS(runs=runs, speaker=speaker)
     kokoro._model.cache_clear()
     kokoro._words.cache_clear()
@@ -224,6 +225,22 @@ def test_a_long_sentence_starts_at_its_first_comma(model):
     engine, at_once = kokoro.Natural("af_heart"), lambda: not model.speaker.played
     engine.say(long, 1, 100, at_once)  # told to stop after the first part
     assert len(model.runs) == 1 and len(model.speaker.played) == 1
+
+
+def test_two_voices_become_one(model):
+    engine = kokoro.Natural("af_heart+bf_emma@30")
+    engine.make("hi, tom", 1)
+    style = model.runs[0]["style"]
+    assert style.dtype == "f4" and style[0, 0] == pytest.approx(6 + 30)  # 70% of 6 and 30% of 106
+
+
+def test_the_name_of_a_mix(cfg, monkeypatch):
+    monkeypatch.setattr(kokoro, "available", lambda: True)
+    assert kokoro.mix("af_heart") == ("af_heart", "", 0)
+    assert kokoro.mix(kokoro.mixed("af_heart", "am_puck", 40)) == ("af_heart", "am_puck", 40)
+    assert kokoro.mixed("af_heart", "af_heart", 40) == kokoro.mixed("af_heart", "", 40) == "af_heart"
+    cfg["natural_voice"] = "af_heart+am_puck@40"
+    assert kokoro.label(cfg) == "Heart + 40% Puck" and kokoro.kind(cfg["natural_voice"]) == "female"
 
 
 def test_not_is_stressed(model, monkeypatch):

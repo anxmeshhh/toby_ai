@@ -244,6 +244,16 @@ def _words(british: bool):
     return en.G2P(trf=False, british=british, unk="", fallback=lambda token: (spell(token.text) or None, 2))
 
 
+def mix(voice: str) -> tuple[str, str, int]:
+    """The setting "af_heart+bf_emma@30" is Heart with 30% Emma: (first, second, percent). Plain: (voice, "", 0)."""
+    m = re.fullmatch(r"(\w+)\+(\w+)@(\d\d?)", voice)
+    return (m[1], m[2], int(m[3])) if m else (voice, "", 0)
+
+
+def mixed(first: str, second: str, percent: int) -> str:
+    return f"{first}+{second}@{percent}" if second and second != first else first
+
+
 def kind(voice: str) -> str:
     return "male" if voice[1:2] == "m" else "female"
 
@@ -258,7 +268,8 @@ def label(cfg: dict) -> str:
     if cfg.get("voice_engine") == "groq":
         return cfg["groq_voice"].title()
     if chosen(cfg):
-        return VOICES.get(cfg["natural_voice"], cfg["natural_voice"])
+        first, second, percent = mix(cfg["natural_voice"])
+        return VOICES.get(first, first) + (f" + {percent}% {VOICES.get(second, second)}" if second else "")
     return cfg["voice_name"].replace("Microsoft ", "").replace(" Desktop", "")
 
 
@@ -307,7 +318,10 @@ class Natural:
         self.playing, self.cut = self.speaker.playing, self.speaker.cut
         self.words, self.model = _words(name.startswith("b")), _model()
         with np.load(folder() / "voices.npz") as styles:
-            self.style = styles[name]
+            first, second, percent = mix(name)
+            self.style = styles[first]
+            if second:
+                self.style = self.style * (1 - percent / 100) + styles[second] * (percent / 100)
         self.voices = [name]
 
     def make(self, text: str, rate: int):
