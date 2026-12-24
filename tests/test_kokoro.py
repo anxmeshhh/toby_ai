@@ -23,8 +23,15 @@ install = kokoro.install  # the real one; conftest swaps it out
     ("See you at 5:30, not 5:05 or 17:00.", "See you at 5 30, not 5 oh 5 or 17."),
     ("I saved notes.md.", "I saved notes dot md."),
     ("Version 1.5, e.g. at 5 p.m.", "Version 1.5, e.g. at 5 p.m."),
+    ("- eggs", "eggs"),
+    ("At five - not six.", "At five — not six."),
+    ("Open 9–5, or 9:30-17:00.", "Open 9 to 5, or 9 30 to 17."),
+    ("Call 555-1234 on 2026-12-24.", "Call 555-1234 on 2026-12-24."),
+    ("₹1,250.50, ₹20.00, ₹1.", "1,250 rupees and 50 paise, 20 rupees, 1 rupee."),
+    ("₹5 lakh, or ₹1.5 crore", "5 lakh rupees, or 1.5 crore rupees"),
+    ("21°C, 70 °F, 1°, 20 km/h", "21 degrees, 70 degrees Fahrenheit, 1 degree, 20 kilometers an hour"),
 ])
-def test_times_and_file_names(text, said):
+def test_times_files_and_signs(text, said):
     assert kokoro.readable(text) == said
 
 

@@ -136,9 +136,24 @@ def _clock(m: re.Match) -> str:
     return hour if minute == "00" else f"{hour} oh {minute[1]}" if minute[0] == "0" else f"{hour} {minute}"
 
 
+def _rupees(m: re.Match) -> str:
+    whole, _, paise = m[1].partition(".")
+    if m[2] or len(paise) != 2:
+        return f"{m[1]}{m[2] or ''} rupees"
+    return f"{whole} rupees" + (f" and {paise} paise" if paise != "00" else "")
+
+
 def readable(text: str) -> str:
-    """Times and file names the way people say them: "5 30", "notes dot md"."""
+    """Times, file names and signs the way people say them: "5 30", "notes dot md", "500 rupees".
+    misaki skips a number next to a sign it doesn't know, and reads a lone "-" as "dee"."""
+    text = re.sub(r"^\s*[-–—•]\s+", "", text)  # the mark in front of a list item
+    text = re.sub(r"(?<=\d)\s?–\s?(?=\d)|(?<=:\d\d)\s?-\s?(?=\d)", " to ", text)
+    text = re.sub(r"\s[-–]\s", " — ", text)
     text = re.sub(r"\b(\d{1,2}):([0-5]\d)\b", _clock, text)
+    text = re.sub(r"₹\s?([\d,.]*\d)( (?:thousand|lakh|crore|million|billion)\b)?", _rupees, text)
+    text = re.sub(r"\s?°\s?(C\b|F\b)?", lambda m: " degrees" + (" Fahrenheit" if m[1] == "F" else ""), text)
+    text = re.sub(r"(?<![\d.,])1 (rupee|degree)s", r"1 \1", text)
+    text = text.replace("km/h", "kilometers an hour")
     return re.sub(r"(?<=\w{2})\.(?=[A-Za-z]\w)", " dot ", text)
 
 
