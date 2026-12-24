@@ -1,11 +1,13 @@
 """The mini buddy (M): the beetle in the HUD's corner view. No real window is shown."""
 
+import datetime as dt
 import time
+from types import SimpleNamespace
 
 import pytest
 from test_overlay import hud_ov, ov  # noqa: F401  (fixtures)
 
-from toby import bug, driving, hud, tasks, theme, voice
+from toby import automations, bug, driving, hud, tasks, theme, tools, voice
 
 
 @pytest.fixture
@@ -132,6 +134,49 @@ def test_long_words_stay_inside_two_lines(mini):
     mini.draw()
     lines = [i for i in mini.c.find_withtag("live") if mini.c.type(i) == "text" and mini.c.coords(i)[0] == 122]
     texts = [mini.c.itemcget(i, "text") for i in lines]
-    assert texts[0].startswith("Problem: a very") and texts[1].endswith("…") and "problem" in texts[2] and len(texts) == 3
+    assert texts[0].startswith("Problem: a very") and texts[1].endswith("…") and "problem" in texts[2] and len(texts) == 5
     x1, y1, x2, y2 = mini.c.bbox(*lines)
     assert x2 <= hud.MINI_W and y2 <= mini._plate()
+
+
+def at(hour, minute=0):
+    return dt.datetime(2026, 12, 24, hour, minute).timestamp()
+
+
+def test_when_a_daily_rule_runs_next():
+    rule = {"trigger": "time", "value": "19:30", "paused": False}
+    assert automations.next_at(rule, at(9)) == at(19, 30)
+    assert automations.next_at(rule, at(19, 30)) == at(19, 30) + 86400  # it just ran: tomorrow
+    assert automations.next_at({**rule, "paused": True}, at(9)) is None
+    assert automations.next_at({**rule, "trigger": "app_opens", "value": "Word"}, at(9)) is None
+
+
+def test_the_next_reminder_is_the_soonest(mini, monkeypatch):
+    assert "No reminders" in mini.draw()
+    now = time.time()
+    clock = lambda ts: f"{dt.datetime.fromtimestamp(ts):%H:%M}"  # noqa: E731
+    monkeypatch.setattr(tools, "active_timers", lambda: [SimpleNamespace(label="call the landlord", ends=now + 7200, total=9000),
+                                                         SimpleNamespace(label="tea", ends=now + 9000, total=9000)])
+    assert f"{clock(now + 7200)}  Call the landlord" in mini.draw()
+    soon = now + 3600
+    monkeypatch.setattr(automations, "rules", lambda: [{"id": "1", "trigger": "time", "value": clock(soon), "does": "play lofi",
+                                                        "paused": False, "steps": []}])
+    assert f"{clock(soon)}  Play lofi" in mini.draw()
+
+
+def test_the_mic_line_is_honest_and_a_click_switches_it(mini, monkeypatch):
+    o, did = mini.ov, []
+    monkeypatch.setattr(o, "_mic_clicked", lambda: did.append("talk"))
+    monkeypatch.setattr(o, "_toggle_wake", lambda: did.append("wake off"))
+    assert "●  Mic off" in mini.draw()
+    mini._mic_click()
+    monkeypatch.setattr(o, "wake", SimpleNamespace(phrase="Hey Jarvis", close=lambda: None))
+    assert "●  Mic on: waiting for “Hey Jarvis”" in mini.draw()
+    mini._mic_click()
+    monkeypatch.setattr(type(o.recorder), "recording", property(lambda self: True))
+    assert "●  Mic on: listening to you" in mini.draw()
+    mini._mic_click()
+    mini.cfg["voice_input"] = False
+    assert "●  Mic off in the settings" in mini.draw()
+    mini._mic_click()
+    assert did == ["talk", "wake off", "talk"]

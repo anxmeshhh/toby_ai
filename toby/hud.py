@@ -39,6 +39,7 @@ import psutil
 
 from . import (
     __version__,
+    automations,
     away,
     buddy,
     bug,
@@ -571,6 +572,32 @@ class Hud:
         urgent = any(task.status in ("waiting", "failed") for task in listed)
         return ", ".join(parts) or "No tasks running", AMBER if urgent else theme.ACCENT if parts else DIM
 
+    def _next_up(self) -> str:
+        """The next timer, or the next rule for a time of day."""
+        now = time.time()
+        coming = [(t.ends, str(t.label)) for t in tools.active_timers()]
+        coming += [(at, r["does"]) for r in automations.rules() if (at := automations.next_at(r, now))]
+        if not coming:
+            return "No reminders"
+        at, what = min(coming)
+        return f"{dt.datetime.fromtimestamp(at):%H:%M}  {what[:1].upper()}{what[1:]}"
+
+    def _mic(self) -> tuple[str, str, object]:
+        """What the mic does, its color, and what a click changes (None: nothing)."""
+        ov = self.ov
+        if not ov or not self.cfg.get("voice_input", True):
+            return "Mic off in the settings", DIM, None
+        if ov.recorder.recording:
+            return "Mic on: listening to you", theme.ACCENT, ov._mic_clicked
+        if ov.wake:
+            return f"Mic on: waiting for “{ov.wake.phrase}”", theme.ACCENT, ov._toggle_wake
+        return "Mic off", DIM, ov._mic_clicked
+
+    def _mic_click(self) -> None:
+        action = self._mic()[2]
+        if action:
+            action()
+
     def _mini_height(self) -> int:
         if shield.on(self.cfg):
             return self._plate() + 86 + (52 if self.entry else 0)
@@ -1057,7 +1084,7 @@ class Hud:
                                         fill=bug.PALETTE[same[1]], width=0, tags="beetle")
 
     def _buddy_lines(self, w: int, covered: bool) -> None:
-        """Beside the beetle: what it's doing, and how much there is to do."""
+        """Beside the beetle: what it's doing, how much there is to do, what's next, and the mic."""
         from . import hud_pages
 
         x, y, width = 122, 24, w - 122 - 14
@@ -1068,6 +1095,11 @@ class Hud:
         y += 2 * self._line_height(11)
         text, color = self._counts()
         self._text(x, y, self.fit(text, 8, width), 8, color)
+        y += self._line_height(8)
+        self._text(x, y, "" if covered else self.fit(self._next_up(), 8, width), 8, DIM)
+        text, color, _ = self._mic()
+        self._text(x, y + self._line_height(8), self.fit(f"●  {text}", 8, width), 8, color, tag=("live", "mic"))
+        self._bind_once("mic", self._mic_click)
 
     def _live_mini(self, w: int, h: int, t: float, dt_s: float) -> None:
         self._mini_geometry()
