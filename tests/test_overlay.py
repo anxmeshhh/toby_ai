@@ -792,6 +792,66 @@ def test_the_header_is_one_row(hud_ov):
     h.ov = hud_ov
 
 
+def task(n, text, status="running", finished=0.0):
+    t = core.tasks.Task(n, text)
+    t.status, t.started, t.finished = status, time.time() - 60, finished and time.time() - finished
+    return t
+
+
+def test_task_cards_come_and_go(hud_ov, monkeypatch):
+    h, tasks = hud_ov.hud, []
+    monkeypatch.setattr(hud_ov.runner, "tasks", tasks)
+
+    def cards():
+        drawn(h)
+        return h.card_slots
+
+    def wires(side):
+        return h.c.itemcget(h.c.find_withtag(f"wires_{side}")[0], "state")
+
+    assert cards() == {} and wires("left") == "normal"
+    core_before = h.core_at
+    tasks += [task(1, "sum up my mail"), core.tasks.Task(2, "waits in the queue")]
+    assert cards() == {1: 0} and wires("left") == "hidden" and wires("right") == "normal"
+    tasks += [task(3, "sort the photos", "waiting"), task(4, "find a free slot")]
+    assert cards() == {1: 0, 3: 1, 4: 2} and h.core_at == core_before
+    tasks[0].status, tasks[0].finished = "done", time.time()
+    assert cards() == {1: 0, 3: 1, 4: 2}  # it stays a moment, and the others stay where they are
+    tasks.append(task(5, "one more"))
+    assert cards() == {5: 0, 3: 1, 4: 2}  # a running task needs the place more
+    for old in (tasks[0], tasks[-1]):
+        old.status, old.finished = "failed", time.time() - hud.TASK_SECONDS - 1
+    assert cards() == {3: 1, 4: 2}
+
+
+@pytest.mark.parametrize("size", [(1280, 720), (1920, 1080), (2560, 1440)])
+def test_the_words_stay_inside_their_card(hud_ov, monkeypatch, size):
+    h = hud_ov.hud
+    monkeypatch.setattr(hud_ov.runner, "tasks", [
+        task(1, "find every invoice from the last three months and put the totals in one sheet"), task(2, "tidy", "waiting")])
+    drawn(h, *size)
+    places = h.card_places(h._layout(*size), h.card_slots.values())
+    assert len(places) == 2
+    for x1, y1, x2, y2 in places.values():
+        inside = [h.c.bbox(i) for i in h.c.find_overlapping(x1 + 2, y1 + 2, x2 - 2, y2 - 2) if h.c.type(i) == "text"]
+        assert len(inside) >= 2 and all(x1 < b[0] and b[2] < x2 and y1 < b[1] and b[3] < y2 for b in inside)
+
+
+def test_a_small_screen_keeps_the_labels_around_the_core(hud_ov, monkeypatch):
+    h = hud_ov.hud
+    monkeypatch.setattr(hud_ov.runner, "tasks", [task(1, "tidy")])
+    assert "#1 WORKING" in drawn(h, 1024, 768) and not h.carded
+    assert h.c.itemcget(h.c.find_withtag("wires_left")[0], "state") == "normal"
+    assert "#1 WORKING" not in drawn(h) and h.carded
+
+
+def test_no_task_card_while_you_share_your_screen(hud_ov, monkeypatch):
+    monkeypatch.setattr(hud_ov.runner, "tasks", [task(1, "sum up my mail")])
+    assert any(t.startswith("sum up") for t in drawn(hud_ov.hud))
+    monkeypatch.setattr(hud.shield, "on", lambda cfg: True)
+    assert not any("mail" in t for t in drawn(hud_ov.hud)) and hud_ov.hud.card_slots == {}
+
+
 def test_approvals_page_queues_and_records_decisions(hud_ov, monkeypatch):
     from toby import config
 

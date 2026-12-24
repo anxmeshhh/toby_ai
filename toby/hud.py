@@ -69,7 +69,7 @@ TAG_COLOR = {"YOU": DIM, "FAILED": RED, "ALERT": AMBER, "MEMORY": VIOLET, "DONE"
 FPS_MS = 33
 EVENT_SECONDS = 45  # how long a result counts as fresh
 CARD_MIN, CARD_GAP = 100, 12  # a task card beside the core: narrower than this isn't readable
-TASK_SECONDS = 25  # mini mode: a finished task stays listed this long
+TASK_SECONDS = 25  # a finished task's card (and its line in mini mode) stays this long
 OPENERS = ("open_app", "open_web", "open_path", "vscode_open", "compose", "type_into", "rewrite_selection", "reply_here",
            "message_contact", "tell_claude", "coding_agents")  # results that put something on screen
 
@@ -343,6 +343,9 @@ class Hud:
         self.fx: list[tuple] = []  # answered approval rows sliding away
         self.core_at = (0, 0, 0)
         self.scrambles: dict[str, tuple[str, float]] = {}
+        self.card_slots: dict[int, int] = {}  # task → its place beside the core (card_places)
+        self.card_y: dict[int, float] = {}
+        self.carded = False  # are there cards beside the core right now?
         self.row_y: dict[int, float] = {}  # where each approval row is, so they glide
         self.mini = False
         self.page = "overview"
@@ -936,15 +939,16 @@ class Hud:
             self.c.create_oval(cx - R * r, cy - R * r, cx + R * r, cy + R * r, outline=LINE, tags=S)
         for side, boxes, labels in ((-1, L["left"][:2], ("LIMITS", "TIMERS")), (1, L["right"][:2], ("TOKENS",
                                                                                                   "ROSTER"))):
+            wires = (S, "wires_left" if side < 0 else "wires_right")
             for box, label in zip(boxes, labels):
                 px, py = (box[2] if side < 0 else box[0]), (box[1] + box[3]) / 2
                 bend = cx + side * R * 1.5
                 a = math.atan2(py - cy, bend - cx)
                 ex, ey = cx + R * 1.22 * math.cos(a), cy + R * 1.22 * math.sin(a)
-                self.c.create_line(px, py, bend, py, ex, ey, fill=LINE, tags=S)
+                self.c.create_line(px, py, bend, py, ex, ey, fill=LINE, tags=wires)
                 for x, y in ((px, py), (bend, py)):
-                    self.c.create_rectangle(x - 3, y - 3, x + 3, y + 3, fill=theme.ACCENT, width=0, tags=S)
-                self._text((px + bend) / 2, py - 8, spaced(label), 7, DIM, "s", font=self.font, tag=S)
+                    self.c.create_rectangle(x - 3, y - 3, x + 3, y + 3, fill=theme.ACCENT, width=0, tags=wires)
+                self._text((px + bend) / 2, py - 8, spaced(label), 7, DIM, "s", font=self.font, tag=wires)
 
     def _static_mini(self, w: int, h: int) -> None:
         S = "static"
@@ -1147,6 +1151,7 @@ class Hud:
                                      if waiting else [])
         self._centered(gy + int(h * 0.055), parts, 11)
 
+        self._task_cards(L, [] if covered else all_tasks)
         self._core(L, t, dt_s, busy, len(waiting))
         lb, rb = L["left"], L["right"]
         self._limits(lb[0])
@@ -1158,7 +1163,8 @@ class Hud:
             self._text(L["bottom"][0] + 16, L["bottom"][1] + 56, self._hidden_note(), 10,
                        AMBER if self.ov and self.ov.pending_confirm else DIM)
             return
-        self._while_away((lb[0][2], gy + int(h * 0.085), rb[0][0]))
+        around = (L["cx"] - L["R"] * 1.6, L["cx"] + L["R"] * 1.6) if self.carded else (lb[0][2], rb[0][0])
+        self._while_away((around[0], gy + int(h * 0.085), around[1]))  # between the task cards
         self._timers(lb[1])
         self._roster(rb[1], all_tasks)
         self._activity(rb[2])
@@ -1217,6 +1223,51 @@ class Hud:
         word = MOOD_WORD.get(self.mood, "READY")
         sub = f"{word}  ·  {need} NEED{'S' * (need == 1)} YOU" if need else word
         self._text(cx, cy + R * 0.25, spaced(sub), 7, AMBER if need else theme.ACCENT, "center", font=self.font)
+
+    def _task_cards(self, L: dict, all_tasks: list) -> None:
+        """A card beside the core for each task that has started, until a moment after it ends."""
+        now, slots = time.time(), self.card_slots
+        show = {x.id: x for x in all_tasks if x.holds_slot or (x.started and now - x.finished < TASK_SECONDS)}
+        for gone in slots.keys() - show.keys():
+            del slots[gone]
+        for task in sorted(show.values(), key=lambda x: not x.working):
+            if task.id not in slots:  # a card keeps its place, so none jumps to the other side
+                free = {0, 1, 2} - set(slots.values())
+                spare = [i for i in slots if not show[i].working] if task.working else []
+                if free or spare:
+                    slots[task.id] = min(free) if free else slots.pop(spare[0])
+        places = self.card_places(L, slots.values())
+        self.carded = bool(places)
+        for side, n in (("left", 0), ("right", 1)):  # the card's own line takes over from the panels' lines
+            self.c.itemconfigure(f"wires_{side}", state="hidden" if any(s % 2 == n for s in places) else "normal")
+        for key in self.card_y.keys() - slots.keys():
+            del self.card_y[key]
+        for key, slot in slots.items() if places else ():
+            x1, y1, x2, y2 = places[slot]
+            y = self.card_y.get(key, y1)
+            y = self.card_y[key] = y + (y1 - y) * 0.25  # glides when another card comes or goes
+            task = show[key]
+            left = TASK_SECONDS - (now - task.finished) if not task.active else 1
+            self._task_card(L, task, (x1, y, x2, y + y2 - y1), min(1.0, (now - task.started) / 0.35, left / 0.6))
+
+    def _task_card(self, L: dict, task, box, k: float) -> None:
+        """k: how far it has faded in, 0 to 1."""
+        x1, y1, x2, y2 = box
+        cx, cy, R, mid, cut = L["cx"], L["cy"], L["R"] * 1.22, (y1 + y2) / 2, 12
+        color = STATUS_COLOR.get(task.status, theme.ACCENT)
+        edge = blend(BG, color if task.status in ("waiting", "paused", "failed") else BADGE_LINE, k)
+        a = math.atan2(mid - cy, (x1 + x2) / 2 - cx)
+        self.c.create_line(x2 if x2 < cx else x1, mid, cx + R * math.cos(a), cy + R * math.sin(a), fill=edge, tags="live")
+        self.c.create_polygon(x1, y1, x2 - cut, y1, x2, y1 + cut, x2, y2, x1 + cut, y2, x1, y2 - cut,
+                              fill=blend(BG, PANEL, k), outline=edge, tags="live")
+        room = x2 - x1 - 24
+        title = self._text(x1 + 12, y1 + 12, self.fit(task.text, 10, room * 1.7), 10, blend(BG, TEXT, k))
+        self.c.itemconfigure(title, width=room)  # on two lines
+        y = self.c.bbox(title)[3] + 6
+        word = self._text(x1 + 12, y, spaced(ROSTER_WORD[task.status]), 7, blend(BG, color, k), font=self.font)
+        side = ago(time.time() - (task.started if task.active else task.finished))
+        if self.c.bbox(word)[2] + 8 + self.measure(side, 7, self.mono) < x2 - 12:
+            self._text(x2 - 12, y, side, 7, blend(BG, DIM, k), "ne", font=self.mono)
 
     def _while_away(self, place) -> None:
         """What happened while you were away, under the greeting, until you close it or an hour later."""
@@ -1404,6 +1455,8 @@ class Hud:
             self.c.create_polygon(x, y - 6, x + 6, y, x, y + 6, x - 6, y, fill="", outline=color, tags="live")
             self.c.create_line(x - 9, y, x + 9, y, fill=color, tags="live")
             self.c.create_line(x, y - 9, x, y + 9, fill=color, tags="live")
+            if self.carded:  # the cards beside the core say it, and a label would run across them
+                continue
             label = spaced(f"#{task.id} {ROSTER_WORD[task.status]}")
             side = 1 if math.cos(a) >= 0 else -1
             item = self._text(x + side * 12, y - 10, label, 6, theme.TITLE if task.status != "queued" else DIM,
