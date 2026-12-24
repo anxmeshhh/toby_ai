@@ -52,6 +52,7 @@ from toby import (  # noqa: E402  (must come after TOBY_HOME and the keyring are
     chat,
     config,
     connectors,
+    cursor,
     driving,
     focus,
     kokoro,
@@ -135,6 +136,7 @@ def pc(monkeypatch):
     monkeypatch.setattr(winapi, "escape_pressed", lambda: False)
     monkeypatch.setattr(winapi, "window_names", lambda: [])
     monkeypatch.setattr(winapi, "place", lambda hwnd: None)
+    monkeypatch.setattr(cursor.Cursors, "show", lambda self: None)  # the bar's clock never puts one on the screen
     monkeypatch.setattr(driving, "show_first", False)  # the bar turns it on; no test waits for an outline
     buddy.start(None)
     chat.reset()

@@ -45,6 +45,7 @@ from . import (
     chat,
     clips,
     config,
+    cursor,
     details,
     dictate,
     driving,
@@ -235,6 +236,7 @@ class Overlay:
         root.configure(bg=LINE)
         root.report_callback_exception = lambda *exc: log.error("tk error", exc_info=exc)
         self.scale = root.winfo_fpixels("1i") / 96
+        self.cursors = cursor.Cursors(root, self.scale, self.font)  # where Toby works on your screen
         self.width = round(BAR_W * self.scale)
         self.px = max(2, round(3 * self.scale))  # one beetle pixel
 
@@ -528,6 +530,7 @@ class Overlay:
         if self.recorder.recording and self.recorder.seconds >= ears.MAX_SECONDS:
             self._on_talk_stop()
         self._show_driving()
+        self.cursors.show()
         self.root.after(40, self._tick)
 
     def _show_driving(self) -> None:
