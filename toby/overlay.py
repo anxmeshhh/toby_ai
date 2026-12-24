@@ -1780,6 +1780,9 @@ class Overlay:
         self.hello_due = False
         if self.sample_due:
             self._hear_it()
+        if self.cfg["voice_engine"] == "natural" and not kokoro.available():
+            buddy.notify("This is a Windows voice: my natural one isn't installed on this PC. It's free, and works "
+                         "offline. Shall I get it?", "voice", button=("Install it", self._install_voice))
 
     def _on_voice_kept(self) -> None:
         self._update_voice_status()
@@ -1798,7 +1801,9 @@ class Overlay:
             self._set_status(self.voice_status, WARN, "Muted")
         elif self.voice:
             stand_in = self.cfg["voice_engine"] != "windows" and self.voice.label not in ("Kokoro", "Orpheus")
-            self._set_status(self.voice_status, OK, "Voice on (Windows voice for now)" if stand_in else "Voice on")
+            stuck = self.cfg["voice_engine"] == "natural" and not kokoro.available()
+            self._set_status(self.voice_status, OK, "Voice on (natural voice not installed)" if stuck else
+                             "Voice on (Windows voice for now)" if stand_in else "Voice on")
         else:
             self._set_status(self.voice_status, FAINT, "Voice starting…")
 

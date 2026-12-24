@@ -286,7 +286,8 @@ def test_choosing_windows_downloads_nothing(ov, start, web):  # noqa: F811
     assert start() == ["Zira"] and web.asked == []
 
 
-def test_the_greeting_waits_for_the_voice(ov):  # noqa: F811
+def test_the_greeting_waits_for_the_voice(ov, monkeypatch):  # noqa: F811
+    monkeypatch.setattr(kokoro, "available", lambda: True)
     ready = NS(wanted=ov._wanted_voice(), label="Zira", close=lambda: None, talking=lambda: False)
     ov.hello_due = True
     ov._on_voice_ready(ready)
@@ -369,6 +370,28 @@ def test_settings_offers_the_missing_voice(ov, monkeypatch):  # noqa: F811
     monkeypatch.setattr(kokoro, "available", lambda: True)
     ov._show_settings()
     assert "Install it" not in texts(ov)
+
+
+def test_toby_says_once_that_the_natural_voice_is_missing(ov, monkeypatch):  # noqa: F811
+    def ready():
+        ov._on_voice_ready(NS(wanted=ov._wanted_voice(), label="Zira", close=lambda: None, talking=lambda: False))
+
+    monkeypatch.setattr(buddy, "is_busy", lambda: False)
+    monkeypatch.setattr(ov, "_get_voice", lambda: None)
+    buddy.start(ov._on_buddy, ov.cfg)
+    ov.cfg["voice_engine"] = "windows"  # your own choice: nothing to say
+    ready()
+    assert not buddy.current()
+    ov.cfg["voice_engine"] = "natural"
+    ready()
+    assert "isn't installed" in buddy.current().text
+    assert len(ov.nudge_row.winfo_children()) == 3  # Install it, Not now, Never
+    assert "not installed" in ov.voice_status["text"].cget("text")
+    ov._accept_nudge(buddy.current())
+    assert ov.voice_installing and "I'll switch when it's ready" in texts(ov)
+    ready()  # the next start
+    assert not buddy.current()
+    ov.voice = None
 
 
 def test_a_failed_install_keeps_the_voice_and_says_so(ov, monkeypatch):  # noqa: F811
