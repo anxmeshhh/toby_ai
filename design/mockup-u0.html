@@ -136,6 +136,21 @@ input::placeholder{color:var(--dim);opacity:1}
 #lines{flex:1;display:grid;gap:.1rem}#lines button{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#lines button:hover{text-decoration:underline}#lines .now{font-size:1.12rem;color:var(--title);white-space:normal;line-height:1.2}
 #more{padding:.4rem .9rem;margin-bottom:6px;overflow:hidden}#more>div{overflow:auto}
 #more .row>.grow{flex:1 1 9rem}#more .title:hover{text-decoration:underline}#more .ask{margin:.5rem 0}
+
+/* ---- U0.11 the bar while Toby types, over another app ---- */
+#bar{position:absolute;z-index:5;left:50%;top:16px;translate:-50% 0;width:min(46rem,calc(100% - 32px));padding:.9rem 1.2rem 1.1rem;filter:drop-shadow(0 14px 24px #000a)}
+#bar.typing{--c:var(--badge)}#bar.ask-now{--c:var(--amber);--b:var(--amber)}#bar.sent{--c:var(--mint);--b:var(--mint)}
+#bar .head{display:flex;align-items:center;gap:.5rem .8rem;flex-wrap:wrap}#bar .who{flex:1 1 12rem;color:var(--title);font-size:.92rem}
+.where b{font-weight:500;color:var(--accent)}#bar .words{margin-top:.7rem;padding:.7rem .9rem;background:var(--surface);font:1.05rem/1.5 var(--mono);overflow-wrap:anywhere}
+#bar .todo{color:var(--dim)}#bar .btn.stop{min-height:40px;padding:0 1.2rem;font-size:.95rem;background:#3a1418;border-color:var(--red);color:#ffb3b3}
+.dot.cyan{background:var(--accent)}.dot.amber{background:var(--amber)}
+.caret{display:inline-block;width:2px;height:1.1em;vertical-align:-.2em;background:var(--accent)}
+#app{position:absolute;left:max(16px,calc(50% - 460px));top:176px;bottom:16px;width:min(560px,calc(100% - 32px));display:grid;grid-template:44px minmax(0,1fr) auto/150px minmax(0,1fr);background:#f4f5f3;color:#22282b;font:15px/1.4 "Segoe UI",system-ui,sans-serif;box-shadow:0 18px 50px #0008}
+#app header{grid-column:1/-1;display:flex;align-items:center;padding:0 16px;background:#e3e6e3;font-weight:600}
+#app ul{grid-row:2/4;border-right:1px solid #d6dad6}#app ul li{padding:13px 16px}#app .on{background:#dfe5e1;font-weight:600}
+#app .talk{padding:16px;display:flex;flex-direction:column;gap:8px;justify-content:flex-end;overflow:hidden}#app .talk p{max-width:85%;padding:8px 12px;background:#fff;border-radius:8px;align-self:flex-start}#app .talk .me{align-self:flex-end;background:#d5ead9}
+#app .box{margin:12px;padding:10px 12px;min-height:42px;background:#fff;border:1px solid #c3c9c4;border-radius:6px;overflow-wrap:anywhere}#app .box .caret{background:#22282b}
+@media(max-width:700px){#app{top:230px;grid-template-columns:84px minmax(0,1fr)}#app ul li{padding:12px 8px}}
 </style>
 </head>
 <body>
@@ -157,6 +172,8 @@ input::placeholder{color:var(--dim);opacity:1}
   </section>
   <aside id="buddy" aria-label="Mini buddy" hidden><div id="more" class="pan" hidden><div id="moreList"></div><form class="ask"><label class="vh" for="askmini">Ask Toby</label><input id="askmini" autocomplete="off" placeholder="Ask Toby anything"><button class="btn go">Ask</button></form></div>
     <div id="plate" class="pan"><div id="leaves"></div><button data-do="go" data-a="Overview" aria-label="Open Toby's full screen"><canvas id="bug" width="208" height="208"></canvas></button><div id="lines"></div></div></aside>
+  <section id="app" aria-label="A pretend chat app" hidden></section>
+  <section id="bar" class="pan" aria-label="Toby's bar" hidden></section>
 </main>
 <dialog id="finder" aria-label="Search Toby"><input id="q" role="combobox" aria-expanded="true" aria-controls="hits" aria-label="Search pages, settings, skills and tasks" placeholder="Search pages, settings, skills and tasks" autocomplete="off"><div id="hits" role="listbox" aria-label="Results"></div><p>Arrow keys to move, Enter to open, Esc to close</p></dialog>
 <footer id="demo" aria-label="Mockup controls, not part of Toby"></footer>
@@ -483,6 +500,44 @@ demo.splice(1, 0, ['View', 'size', () => [['full', 'Full screen'], ['mini', 'Min
 demo.push(['Buddy moves', 'move', () => [['auto', 'By itself'], ['blink', 'Blink'], ['watching', 'Look at the typing'], ['happy', 'Happy'], ['worried', 'Worried'], ['asking', 'Asking'], ['doze', 'Doze']], () => S.move || 'auto', mini]);
 demo.push(['Hover details', 'peek', () => [['1', S.peek ? 'Shown' : 'Show']], () => S.peek ? '1' : '', mini]);
 const full = acts.go; acts.go = p => { hover = false; full(p); };
+
+// ---- U0.11 the bar while Toby types ----
+const caret = '<i class="caret"></i>';
+views.push(function bar() {
+  const d = S.drive; $('bar').hidden = $('app').hidden = !d; if (!d) return;
+  const typed = d.text.slice(0, d.at), rest = d.text.slice(d.at), where = `<span class="where"><b>${d.app}</b> to <b>${d.contact}</b></span>`;
+  $('bar').className = 'pan ' + ({ask: 'ask-now'}[d.phase] || d.phase);
+  put($('bar'), `<div class="head">${{
+    typing: `<i class="dot cyan"></i><span class="who cap">Toby is driving</span>${where}${btn('Stop&ensp;Esc', 'halt', '', 'stop')}`,
+    ask: `<i class="dot amber"></i><span class="who cap">Typed it. Send?</span>${where}<span class="btns">${btn('SEND', 'send', '', 'go')}${btn("DON'T SEND", 'halt')}</span>`,
+    sent: `<b class="ok">✔</b><span class="who cap">Sent, and it shows in the chat</span>${where}${btn('Close', 'closebar')}`,
+    stopped: `<i class="dot off"></i><span class="who cap">Stopped. Nothing was sent</span>${where}<span class="btns">${btn('Start again', 'moment', 'typing')}${btn('Close', 'closebar')}</span>`}[d.phase]}</div>
+    <p class="words">${esc(typed)}${d.phase === 'typing' ? caret : ''}<span class="todo">${esc(rest)}</span></p>`);
+  put($('app'), `<header>${d.app}</header><ul><li>Sam</li><li class="on">${d.contact}</li><li>Study group</li></ul><div class="talk"><p>Dinner is at seven, ok?</p>${d.phase === 'sent' ? `<p class="me">${esc(d.text)}</p>` : ''}</div>
+    <div class="box">${d.phase === 'sent' ? '<span style="color:#667">Type a message</span>' : esc(typed) + (d.phase === 'typing' ? caret : '')}</div>`);
+});
+function type(d) { // one letter at a time, with a short rest after a comma, a full stop or a word
+  if (S.drive !== d || d.phase !== 'typing') return;
+  if (d.at >= d.text.length) { d.phase = 'ask'; byId(d.task).status = 'waiting'; return render(); }
+  const c = d.text[d.at++]; render();
+  setTimeout(type, /[,.]/.test(c) ? 380 : c === ' ' ? 120 : 55 + Math.random() * 60, d);
+}
+const end = (phase, st) => { S.drive.phase = phase; const t = byId(S.drive.task); t.status = st; if (st === 'done') t.at = t.steps.length - 1; render(); };
+Object.assign(acts, {
+  halt() { end('stopped', 'stopped'); }, send() { end('sent', 'done'); },
+  closebar() { acts.moment('quiet'); },
+});
+for (const [name, phase] of [['stop', 'stopped'], ['pause', 'stopped']]) { // STOP on the task also stops the typing
+  const was = acts[name]; acts[name] = id => S.drive?.task === id ? acts.halt() : was(id);
+}
+const go = acts.go; acts.go = p => { if (S.drive) { if (S.drive.phase === 'typing') return; } go(p); };
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && S.drive?.phase === 'typing' && !$('finder').open) { e.preventDefault(); acts.halt(); } });
+moments.typing = ['Typing a message', 'The bar shows the app, the person and the exact words. Press STOP or Esc at any time. Toby reads it back before SEND.', () => {
+  const t = task('Message Mom on WhatsApp', ['Find the chat', 'Check it is Mom', 'Type the words', 'Send, after your OK'], 2, 'running', {fixed: true});
+  S.tasks = [t]; S.back = S.back || S.size; S.size = 'mini';
+  const d = S.drive = {app: 'WhatsApp', contact: 'Mom', text: "I'll be 20 minutes late, please start dinner without me.", at: 0, phase: 'typing', task: t.id};
+  setTimeout(type, 700, d);
+}];
 
 // ---- start; #busy or #need/mini in the address opens that moment and view ----
 const [m0, s0] = location.hash.slice(1).split('/');
