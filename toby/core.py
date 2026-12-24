@@ -80,6 +80,8 @@ def greeting(cfg: dict) -> str:
 REPEAT = re.compile(r"(do )?(that|it) again|again|repeat( that| it)?|one more time|same again")
 
 
+# "open whatsapp and message sam hi": two jobs; a shortcut would do only the first
+TWO_JOBS = re.compile(r"\b(and|then|also|after that)\b|,")
 MEMORY_IN_CHAT = re.compile(r"^remember that\b|^fix memory \d|\b(?:know|remember) about me$")
 
 
@@ -271,6 +273,8 @@ class Assistant:
                 return f"{reason[:1].upper()}{reason[1:]}."
             return self._said(result, f"Focusing for {m[1]} {m[2]}{'' if m[1] == '1' else 's'}. "
                               "I'll keep quiet until your break.")
+        if TWO_JOBS.search(t):
+            return None
         m = re.fullmatch(r"(?:open|launch|start)\s+(.+)", t)
         if not m:
             return self.meaning_intent(t)

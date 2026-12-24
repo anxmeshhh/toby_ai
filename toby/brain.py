@@ -249,6 +249,7 @@ class Brain:
             except groq.APIConnectionError:
                 raise BrainError("I can't reach Groq. Check the internet connection.") from None
             except groq.BadRequestError as exc:
+                log.warning("Groq refused the request: %s", str(exc)[:600])
                 if not retried and "tool_use_failed" in str(exc):
                     retried = True
                     if options.get("offer_tools", True):
