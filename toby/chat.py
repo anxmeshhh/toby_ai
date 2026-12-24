@@ -5,8 +5,8 @@
                              microphone) or in a meeting (if Google Calendar is on Auto), and nothing is running
     how often                Sometimes: once a day. Chatty: up to 3 times. Never in your quiet hours. It also costs
                              from the daily suggestions, and has Not now and Never (buddy.notify)
-    what it says             it needs a reason: a break after long work, how a long job turned out, a curious question (Chatty
-                             only), a meeting that just ended (if Google Calendar is on Auto), or something
+    what it says             it needs a reason: a break after long work, how a long job turned out, a curious question
+                             (Sometimes: only when you come back from a break in the afternoon), a meeting that just ended (if Google Calendar is on Auto), or something
                              you asked Toby to remember: on its day, and once after it ("How did it go?"). Each has a score; below the bar, Toby stays silent. No AI in this
     "let's chat"             you start one, also when the setting is off
 
@@ -47,6 +47,7 @@ AWAY = 300  # seconds without a key or the mouse: you were away
 BAR = {"sometimes": 50, "chatty": 30}  # a reason must score at least this
 SAME_AGAIN, WEARS_OFF = 25, 2 * 86400  # less for the same kind of reason as last time, for so many seconds
 LONG_WORK, LONG_JOB = 90 * 60, 60  # seconds
+AFTERNOON = 15  # from this hour, small talk is reason enough: the day brought nothing better
 JUST_ENDED = dt.timedelta(minutes=20)
 SETTLE = 6  # seconds after the moment, so you can read the answer first
 WINDOW = 90  # seconds after which the moment has passed
@@ -296,12 +297,13 @@ CURIOUS = ["What's something small that went well today?", "Learned anything int
 
 def reasons(moment: str, seconds: float) -> list[tuple[int, str, list[str]]]:
     """What Toby could start a chat about now: (score, kind, ways to say it)."""
-    day, found = f"{dt.datetime.now():%A}", [(35, "curious", CURIOUS)]
+    now = dt.datetime.now()
+    day, found = f"{now:%A}", [(50 if moment == "back" and now.hour >= AFTERNOON else 35, "curious", CURIOUS)]
     if moment == "back" and seconds >= LONG_WORK:
         found.append((60, "break", [f"Welcome back. That was a long stretch before your break. How's your {day}?",
                                     f"Good that you took a break after all that. How's your {day} going?"]))
     if _job:
-        found.append((50, "long job", [f"That one took a while: \"{_job[0]}\". Did it turn out the way you wanted?",
+        found.append((55, "long job", [f"That one took a while: \"{_job[0]}\". Did it turn out the way you wanted?",
                                        f"About that long job, \"{_job[0]}\": is it what you had in mind?"]))
     if _meeting and dt.datetime.now() - _meeting[1] <= JUST_ENDED:
         found.append((70, "meeting", [f"\"{_meeting[0]}\" is over. How did it go?"]))

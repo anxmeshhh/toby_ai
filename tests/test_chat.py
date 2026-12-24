@@ -567,6 +567,20 @@ def test_sometimes_needs_a_better_reason_than_chatty(cfg, desk, shown):
     assert shown[0].text in chat.CURIOUS
 
 
+def test_small_talk_on_sometimes_is_for_an_afternoon_break(cfg, desk, shown):
+    cfg["chattiness"] = "sometimes"
+    for day, hour, said in ((0, 11, 0), (0, 16, 1), (1, 16, 1), (2, 16, 2)):  # and not two days in a row
+        desk.now = NOON.replace(hour=hour) + dt.timedelta(days=day)
+        chat._since = 0.0
+        away_and_back(cfg, desk, 20)
+        chat.close()
+        assert len(shown) == said
+    assert {m.text for m in shown} <= set(chat.CURIOUS)
+    desk.now += dt.timedelta(days=3)
+    job(cfg, desk, took=5)
+    assert len(shown) == 2  # after a job, it needs a better reason
+
+
 @pytest.mark.parametrize("worked, asks", [(100, True), (60, False)])
 def test_a_break_after_long_work_is_a_reason(cfg, desk, shown, worked, asks):
     cfg["chattiness"] = "sometimes"
