@@ -240,38 +240,40 @@ TOBY
     │   ├── ✅ H6 Jobs on whole files: PDF, convert, photos (6 tasks)       #99
     │   └── ✅ H7 See my screen: one window you pick (3 tasks)              #100
     │
-    ├── Phase U  THE NEW LOOK                        ⬜ next (alpha, beta)
-    │   ├── ⬜ U0 A clickable mockup, for your OK first          #135 alpha
-    │   ├── ⬜ U1 One theme file for every window                #136 alpha
-    │   ├── ⬜ U2 A calm header: one clean row                   #137 beta
-    │   ├── ⬜ U3 Dynamic layout: cards that fit the moment      #138 beta
-    │   └── ⬜ U4 4 pages instead of 9, plus Ctrl+K search       #139 alpha
+    ├── Phase U  THE NEW LOOK                        ✅ merged, PR #158, #162, #163 (alpha), PR #169 (beta)
+    │   ├── ✅ U0 A clickable mockup, for your OK first          #135 alpha
+    │   ├── ✅ U1 One theme file for every window                #136 alpha
+    │   ├── ✅ U2 A calm header: one clean row                   #137 beta
+    │   ├── ✅ U3 Dynamic layout: cards that fit the moment      #138 beta
+    │   └── ✅ U4 All 9 tabs restyled, plus Ctrl+K search        #139 alpha
     │
-    ├── Phase M  MINI BUDDY                          ⬜ next (gamma)
-    │   ├── ⬜ M1 Small new moves: blink, doze, happy, worried   #140 gamma
-    │   ├── ⬜ M2 A tiny info strip under the buddy              #141 gamma
-    │   └── ⬜ M3 Hover for details, click to open               #142 gamma
+    ├── Phase M  MINI BUDDY                          ✅ merged, PR #167 (gamma)
+    │   ├── ✅ M1 Small new moves: blink, doze, happy, worried   #140 gamma
+    │   ├── ✅ M2 A tiny info strip under the buddy              #141 gamma
+    │   └── ✅ M3 Hover for details, click to open               #142 gamma
     │
-    ├── Phase P  PARALLEL WORK YOU CAN SEE           ⬜ next (alpha)
-    │   ├── ⬜ P1 Every running task as a live card              #143 alpha
-    │   ├── ⬜ P2 A task stack in the mini buddy                 #144 alpha
-    │   └── ⬜ P3 Pause or stop any task from either window      #145 alpha
+    ├── Phase P  PARALLEL WORK YOU CAN SEE           ✅ merged, PR #168, #170 (alpha)
+    │   ├── ✅ P1 Every running task as a live card              #143 alpha
+    │   ├── ✅ P2 A task stack in the mini buddy                 #144 alpha
+    │   └── ✅ P3 Pause or stop any task from either window      #145 alpha
     │
-    ├── Phase W  WATCH TOBY WORK                     ⬜ next (gamma)
-    │   ├── ⬜ W1 Natural letter-by-letter typing                #146 gamma
-    │   ├── ⬜ W2 The bar shows app, contact and exact words     #147 gamma
-    │   └── ⬜ W3 Read it back before sending                    #148 gamma
+    ├── Phase W  WATCH TOBY WORK                     ✅ merged, PR #159, #166 (gamma)
+    │   ├── ✅ W1 Natural letter-by-letter typing                #146 gamma
+    │   ├── ✅ W2 The bar shows app, contact and exact words     #147 gamma
+    │   ├── ✅ W3 Read it back before sending                    #148 gamma
+    │   ├── ✅ W4 Toby's own little cursor on your screen        #164 gamma
+    │   └── ✅ W5 One cursor per task when tasks run together    #165 gamma
     │
-    ├── Phase T  TOBY TALKS FIRST                    ⬜ next (theta)
-    │   ├── ⬜ T1 Tune the chats Toby already starts             #149 theta
-    │   ├── ⬜ T2 A check-in after a long task                   #150 theta
-    │   ├── ⬜ T3 Follow up on what you told Toby                #151 theta
-    │   └── ⬜ T4 Small talk at natural breaks, else quiet       #152 theta
+    ├── Phase T  TOBY TALKS FIRST                    ✅ merged, PR #160 (theta)
+    │   ├── ✅ T1 Tune the chats Toby already starts             #149 theta
+    │   ├── ✅ T2 A check-in after a long task                   #150 theta
+    │   ├── ✅ T3 Follow up on what you told Toby                #151 theta
+    │   └── ✅ T4 Small talk at natural breaks, else quiet       #152 theta
     │
-    ├── Phase R  A REAL VOICE                        ⬜ next (beta)
-    │   ├── ⬜ R1 Notice when the natural voice is missing       #153 beta
-    │   ├── ⬜ R2 Better pauses and emphasis                     #154 beta
-    │   ├── ⬜ R3 Mix two voices into your own sound             #155 beta
+    ├── Phase R  A REAL VOICE                        ✅ merged, PR #161 (beta); R4 waits for you
+    │   ├── ✅ R1 Notice when the natural voice is missing       #153 beta
+    │   ├── ✅ R2 Better pauses and emphasis                     #154 beta
+    │   ├── ✅ R3 Mix two voices into your own sound             #155 beta
     │   └── ⬜ R4 A custom-trained voice (you choose how)        #156 beta
     │
     ├── Phase 7  MORE PLATFORMS                                       #19-#25
