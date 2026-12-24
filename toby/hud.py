@@ -359,6 +359,7 @@ class Hud:
         self.fx: list[tuple] = []  # answered approval rows sliding away
         self.core_at = (0, 0, 0)
         self.scrambles: dict[str, tuple[str, float]] = {}
+        self.hushed: set[str] = set()  # alerts you said Not now to
         self.card_slots: dict[int, int] = {}  # task → its place beside the core (card_places)
         self.card_y: dict[int, float] = {}
         self.carded = False  # are there cards beside the core right now?
@@ -430,6 +431,7 @@ class Hud:
             live.add(key)
             self.upsert(Card(key, "timer", str(t.label).capitalize(), side="left", ttl=None, ends=t.ends,
                              total=t.total))
+        self.hushed &= live  # once it's over, the next time counts again
         for key, card in self.cards.items():  # standing cards leave when their reason is gone
             if card.ttl is None and key.split(":")[0] in ("alert", "media", "timer") and key not in live \
                     and not card.gone:
@@ -1077,6 +1079,9 @@ class Hud:
         if change:
             action_id, what = change
             return what[:1].upper() + what[1:], [("UNDO", lambda: self.ov._undo(action_id))]
+        for key, card in self.cards.items():
+            if card.kind == "alert" and not card.gone and key not in self.hushed:
+                return f"{card.title}. {card.lines[0]}", [("NOT NOW", lambda key=key: self.hushed.add(key))]
         session = focus.current()
         if session:
             return f"Focus: {countdown(focus.left(session))} until your break", [("STOP", focus.stop)]
