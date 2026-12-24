@@ -143,7 +143,7 @@ def step_voice(cfg: dict) -> None:
         return
     if cfg["voice_engine"] == "natural":
         _say("My natural voice isn't installed on this PC. Get it later with \"Install it\" in /settings.",
-             "Until then I use a Windows voice.", "", style="#f5b45b")
+             "Until then I use a Windows voice.", "", style=ui.WARN)
     with ui.console.status("  loading voices…", spinner="dots"):
         probe = Voice(True)
         voices = probe.voices()
