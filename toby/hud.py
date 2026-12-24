@@ -1565,7 +1565,7 @@ class Hud:
                 self.c.create_rectangle(x1 + 6, y - 4, x2 - 6, y + 19, fill=SURFACE, width=0, tags="live")
             self._text(x1 + 14, y, f"#{task.id}", 9, DIM, font=self.mono)
             self._text(x1 + 50, y, self.fit(task.text, 10, (x2 - x1) * 0.45), 10, TEXT if task.active else DIM)
-            self._text(x2 - 64, y + 2, spaced(ROSTER_WORD[task.status]), 7, color, "ne", font=self.font)
+            self._text(x2 - 64, y + 2, spaced(task_word(task)), 7, color, "ne", font=self.font)
             self._text(x2 - 32, y + 1, ago(now - (task.created if task.active else task.finished)), 8, DIM, "ne",
                        font=self.mono)
             if task.active:
