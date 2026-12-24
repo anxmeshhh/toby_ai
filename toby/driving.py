@@ -57,6 +57,8 @@ class Drive:
     over: threading.Event = field(default_factory=threading.Event)
     step: str = ""  # the part it's at: "pressing “Export”"
     aim: tuple[int, int, int, int] | None = None  # what to outline now: left, top, right, bottom on the screen
+    window: int = 0  # the one it works in
+    at: tuple[int, int] | None = None  # the spot it works at, for Toby's own cursor (cursor.py)
 
 
 _drives: list[Drive] = []
@@ -73,6 +75,16 @@ def shown() -> Drive | None:
     """The job to show on screen as "Toby is driving"."""
     drive = now()
     return drive if drive and time.time() - drive.since >= SHOW_AFTER else None
+
+
+def pointers() -> list[tuple[Drive, tuple[int, int], int]]:
+    """The jobs to show a cursor for: (the job, its spot, its place in the line). 0: it had its turn at the keyboard
+    already. 1, 2 …: it still waits for that, at the spot of the job that has the keyboard."""
+    drives, at_work = list(_drives), now()
+    found = [(d, d.at, 0) for d in drives if d.since and d.at]
+    if at_work and at_work.at:
+        found += [(d, at_work.at, i) for i, d in enumerate((d for d in drives if not d.since), 1)]
+    return found
 
 
 @contextlib.contextmanager
@@ -177,13 +189,28 @@ def go_on(said: str = "") -> bool:
     return True
 
 
+def arrive(hwnd: int) -> None:
+    """This job's window is in front now: that's where Toby is, until it points at something in it."""
+    drive = getattr(_mine, "drive", None)
+    if drive and drive.window != hwnd:
+        drive.window, rect = hwnd, winapi.place(hwnd)
+        drive.at = _middle(rect) if rect else None
+
+
+def _middle(rect: tuple[int, int, int, int]) -> tuple[int, int]:
+    return (rect[0] + rect[2]) // 2, (rect[1] + rect[3]) // 2
+
+
 def point(rect: tuple[int, int, int, int] | None, step: str) -> bool:
     """Say what's next ("pressing “Export”"), outline it, and give the user a moment to say stop.
     True: that took time, so check() and look at the window again."""
     drive = getattr(_mine, "drive", None)
     if drive:
         drive.step = step
-    if not (show_first and drive and rect and rect[2] > rect[0] and rect[3] > rect[1]):
+    if not (drive and rect and rect[2] > rect[0] and rect[3] > rect[1]):
+        return False
+    drive.at = _middle(rect)
+    if not show_first:
         return False
     drive.aim = rect
     try:

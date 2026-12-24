@@ -35,11 +35,24 @@ class Chip(tk.Canvas):
         self.bind("<Button-1>", lambda e: command())
 
 
-class Outline:
-    """A frame around something in another app. Only to look at: clicks go through it, and it never takes
-    the keyboard."""
+HOLE = "#010203"  # this color is see-through
 
-    HOLE = "#010203"  # this color is see-through
+
+def look_only(root: tk.Tk, **look) -> tk.Toplevel:
+    """A see-through window over other apps, still hidden. Only to look at: clicks go through it, and it never
+    takes the keyboard."""
+    win = tk.Toplevel(root, bg=HOLE, **look)
+    win.withdraw()
+    win.overrideredirect(True)
+    win.attributes("-topmost", True, "-transparentcolor", HOLE)
+    win.update_idletasks()
+    winapi.click_through(int(win.frame(), 16))
+    return win
+
+
+class Outline:
+    """A frame around something in another app."""
+
     GAP, LINE = 4, 3
 
     def __init__(self, root: tk.Tk, color: str):
@@ -56,13 +69,8 @@ class Outline:
             self.win.withdraw()
             return
         if not self.win:
-            self.win = tk.Toplevel(self.root, bg=self.HOLE, highlightthickness=self.LINE,
-                                   highlightbackground=self.color, highlightcolor=self.color)
-            self.win.withdraw()
-            self.win.overrideredirect(True)
-            self.win.attributes("-topmost", True, "-transparentcolor", self.HOLE)
-            self.win.update_idletasks()
-            winapi.click_through(int(self.win.frame(), 16))
+            self.win = look_only(self.root, highlightthickness=self.LINE, highlightbackground=self.color,
+                                 highlightcolor=self.color)
         left, top, right, bottom = rect
         edge = self.GAP + self.LINE
         # "+-5" is 5 pixels left of the main screen; "-5" would count from its right side

@@ -52,6 +52,7 @@ from toby import (  # noqa: E402  (must come after TOBY_HOME and the keyring are
     chat,
     config,
     connectors,
+    cursor,
     driving,
     focus,
     kokoro,
@@ -127,6 +128,7 @@ def pc(monkeypatch):
     monkeypatch.setattr(uia, "cursor", lambda: None)
     monkeypatch.setattr(uia, "needs_you", lambda hwnd: "")
     monkeypatch.setattr(winapi, "note_front", lambda: None)
+    monkeypatch.setattr(winapi, "leave_keyboard", lambda hwnd, on=True: None)
     monkeypatch.setattr(winapi, "last_window", 0)
     monkeypatch.setattr(winapi, "front_window", lambda: None)  # nobody at the keyboard, nothing open
     monkeypatch.setattr(winapi, "idle_seconds", lambda: 999.0)
@@ -134,6 +136,8 @@ def pc(monkeypatch):
     monkeypatch.setattr(away, "report", None)
     monkeypatch.setattr(winapi, "escape_pressed", lambda: False)
     monkeypatch.setattr(winapi, "window_names", lambda: [])
+    monkeypatch.setattr(winapi, "place", lambda hwnd: None)
+    monkeypatch.setattr(cursor.Cursors, "show", lambda self, private: None)  # the bar's clock never puts one on the screen
     monkeypatch.setattr(winapi, "mic_in_use", lambda: False)
     monkeypatch.setattr(driving, "show_first", False)  # the bar turns it on; no test waits for an outline
     monkeypatch.setattr(driving, "watch_typing", False)  # same

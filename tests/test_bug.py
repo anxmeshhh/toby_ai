@@ -38,3 +38,13 @@ def test_terminal_rendering_halves_the_height():
     lines = text.plain.split("\n")
     assert len(lines) == bug.HEIGHT // 2
     assert all(len(line) == bug.WIDTH for line in lines)
+
+
+def test_the_buddy_moves_show_what_they_mean():
+    def drawn(state, letter):
+        return all(letter in "".join(bug.frame(state, t / 10)) for t in range(60))
+
+    assert drawn("asking", "Y") and drawn("done", "G") and drawn("dozing", "M")
+    assert drawn("worried", "Y") and drawn("worried", "B")
+    assert any("HPWHHPWH" in row for row in bug.frame("watching", 1.0))  # both pupils to the left
+    assert not set("YGMB") & set("".join("".join(bug.frame(s, 1.0)) for s in bug.STATES[:8]))  # the old moves are as they were
