@@ -5,7 +5,7 @@ import time
 from types import SimpleNamespace
 
 import pytest
-from test_overlay import hud_ov, ov  # noqa: F401  (fixtures)
+from test_overlay import hud_ov, ov, stub_window_manager  # noqa: F401  (fixtures)
 
 from toby import automations, bug, driving, hud, tasks, theme, tools, voice
 
@@ -279,3 +279,45 @@ def test_every_part_has_its_own_place(mini):
                 assert not any(y1 + 3 < edge < y2 - 3 for edge in edges), mini.c.itemcget(i, "text")
     o.confirm_waiting.clear()
     o.pending_confirm = None
+
+
+# ---- click to open (M3.2) ----------------------------------------------------------------
+
+@pytest.fixture
+def click(mini, monkeypatch):
+    """click(tag): what a click there opens: (full screen?, page)."""
+    stub_window_manager(mini, monkeypatch)
+    monkeypatch.setattr(mini, "focus", lambda: None)
+
+    def use(tag):
+        mini.draw()
+        assert mini.c.find_withtag(tag) and mini.c.tag_bind(tag, "<Button-1>")
+        {"home": mini._open_home, "next": lambda: mini.open_page("schedule")}[tag]()
+        return not mini.mini, mini.page
+
+    return use
+
+
+def test_a_click_opens_the_page_it_is_about(mini, click):
+    mini.page = "log"
+    assert click("home") == (True, "overview")
+    mini.mini = True
+    assert click("next") == (True, "schedule")
+    mini.mini, mini.ov.pending_confirm = True, (None, {}, None)
+    assert click("home") == (True, "approvals")
+    mini.ov.pending_confirm = None
+
+
+def test_the_whole_ring_can_be_clicked(mini):
+    mini.draw()
+    top = mini._mini_top("plate")
+    for x, y in ((58, top + 58), (40, top + 20), (15, top + 15)):
+        item = mini.c.find_overlapping(x, y, x, y)[-1]
+        assert "home" in mini.c.gettags(item)
+
+
+def test_a_click_does_not_cover_the_app_toby_types_in(mini, click):
+    with driving.hands("typing into Notepad") as drive:
+        assert click("home") == (False, "overview")
+        drive.handed = True  # your turn: now you may
+        assert click("home") == (True, "overview")
