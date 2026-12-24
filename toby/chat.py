@@ -1,8 +1,8 @@
 """Casual chat between work. Toby starting one is off until you turn it on in /settings.
 
     when Toby opens a chat   only after a job just finished, or when you came back to the PC, and then only
-                             if you aren't typing, focusing, sharing, in full screen or in a meeting (if Google Calendar
-                             is on Auto), and nothing is running
+                             if you aren't typing, focusing, sharing, in full screen, in a call (another app uses the
+                             microphone) or in a meeting (if Google Calendar is on Auto), and nothing is running
     how often                Sometimes: once a day. Chatty: up to 3 times. Never in your quiet hours. It also costs
                              from the daily suggestions, and has Not now and Never (buddy.notify)
     what it says             it needs a reason: a break after long work, how a long job turned out, a curious question (Chatty
@@ -284,7 +284,8 @@ def tick(cfg: dict, working: bool) -> None:
 
 
 def _calm(working: bool) -> bool:
-    return not (working or talking() or buddy.current() or winapi.idle_seconds() >= AWAY or in_meeting() or buddy.is_busy())
+    return not (working or talking() or buddy.current() or winapi.idle_seconds() >= AWAY or in_meeting() or buddy.is_busy()
+                or winapi.mic_in_use())
 
 
 CURIOUS = ["What's something small that went well today?", "Learned anything interesting lately?",

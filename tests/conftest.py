@@ -134,6 +134,7 @@ def pc(monkeypatch):
     monkeypatch.setattr(away, "report", None)
     monkeypatch.setattr(winapi, "escape_pressed", lambda: False)
     monkeypatch.setattr(winapi, "window_names", lambda: [])
+    monkeypatch.setattr(winapi, "mic_in_use", lambda: False)
     monkeypatch.setattr(driving, "show_first", False)  # the bar turns it on; no test waits for an outline
     buddy.start(None)
     chat.reset()

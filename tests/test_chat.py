@@ -687,6 +687,12 @@ def test_silent_in_a_meeting(cfg, desk, shown, agenda, starts, ends, more, silen
     assert len(shown) == (not silent)
 
 
+def test_silent_in_a_call(cfg, desk, shown, monkeypatch):
+    monkeypatch.setattr(winapi, "mic_in_use", lambda: True)
+    job(cfg, desk, 100)
+    assert shown == []
+
+
 def test_no_chat_before_the_calendar_answered(cfg, desk, shown, agenda):
     job(cfg, desk, 20)
     assert shown == []
