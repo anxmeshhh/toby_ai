@@ -173,6 +173,7 @@ class Overlay:
         self.voice: Voice | None = None
         self.hello_due = False  # the greeting waits for the voice to load
         self.sample_due = False  # and so does "Hear it"
+        self.voice_installing = False
         self.muted = False
         self.busy = False
         self.visible = True
@@ -795,6 +796,13 @@ class Overlay:
             button(r, "›", lambda: self._cycle_voice(1))
             if cfg["voice_engine"] == "groq":
                 value(r, "what I say is sent to Groq · about 100 sentences a day", FAINT)
+            if not kokoro.available():
+                r = row("Natural voice")
+                if self.voice_installing:
+                    value(r, "installing…", FAINT)
+                else:
+                    button(r, "Install it", lambda: (self._install_voice(), self._show_settings()))
+                    value(r, "not on this PC yet · free, works offline, about 124 MB", FAINT)
             r = row("Speed")
             button(r, "–", lambda: self._change_rate(-1))
             value(r, f"{cfg['voice_rate']:+d}")
@@ -1009,6 +1017,27 @@ class Overlay:
 
     def _engines(self) -> list[str]:
         return [*(["natural"] if kokoro.available() else []), *(["groq"] if config.api_key(self.cfg) else []), "windows"]
+
+    def _install_voice(self) -> str:
+        """You said yes to the natural voice: get it in the background, then switch to it."""
+        if not self.voice_installing:
+            self.voice_installing = True
+            self.cfg["voice_engine"] = "natural"
+            self._save_settings(redraw=False)
+            threading.Thread(target=self._get_voice, daemon=True, name="toby-voice-install").start()
+        return "Okay, I'm getting it. I'll switch when it's ready."
+
+    def _get_voice(self) -> None:
+        try:
+            kokoro.install()
+        except OSError as exc:
+            log.warning("couldn't install the natural voice: %s", exc)
+            buddy.notify("I couldn't install my natural voice. In the toby_ai folder, run: pip install -e .",
+                         "voice", asked=True)
+        else:
+            self._start_voice()
+        finally:
+            self.voice_installing = False
 
     def _choices(self) -> tuple | None:
         """(setting, voices, function that says female or male) of the engine you chose; None for Windows."""

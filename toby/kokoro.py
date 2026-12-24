@@ -18,6 +18,8 @@ import math
 import re
 import shutil
 import struct
+import subprocess
+import sys
 import threading
 import time
 import unicodedata
@@ -36,6 +38,14 @@ FILES = {  # name: (address, size, sha256)
     "voices.npz": (_KOKORO + "voices-v1.0.bin", 28214398,
                    "bca610b8308e8d99f32e6fe4197e7ec01679264efed0cac9140fe9c29f1fbf7d"),
     "words.safetensors": (_WORDS, 3011692, "dc4a02e62d4fcb4bb4097ecf00db89b8e1a12a549a52ab6adfbba220b80a55c5"),
+}
+NEEDS = {  # module: what pip installs for it (the same as in pyproject.toml)
+    "onnxruntime": "fastembed>=0.4",
+    "misaki": "misaki>=0.9.4",
+    "num2words": "num2words>=0.5.14",
+    "spacy": "spacy>=3.8,<3.9",
+    "en_core_web_sm": "en_core_web_sm @ https://github.com/explosion/spacy-models/releases/download/"
+                      "en_core_web_sm-3.8.0/en_core_web_sm-3.8.0-py3-none-any.whl",
 }
 # the best-sounding ones; the second letter says female or male
 VOICES = {"af_heart": "Heart", "af_bella": "Bella", "bf_emma": "Emma (British)",
@@ -64,9 +74,27 @@ def folder():
     return config.HOME / "voice"
 
 
+def missing() -> list[str]:
+    return [m for m in NEEDS if not importlib.util.find_spec(m)]
+
+
 def available() -> bool:
     """Are the Python packages there? (misaki would try to pip install a missing language model by itself.)"""
-    return all(importlib.util.find_spec(m) for m in ("onnxruntime", "misaki", "num2words", "en_core_web_sm"))
+    return not missing()
+
+
+def install() -> None:
+    """Get the missing packages, after the user said yes. Raises OSError if that didn't work.
+    Only those, not `pip install -e .`: that would replace toby.exe while it's running."""
+    try:
+        done = subprocess.run([sys.executable, "-m", "pip", "install", *(NEEDS[m] for m in missing())],
+                              capture_output=True, text=True, errors="replace", timeout=900,
+                              creationflags=subprocess.CREATE_NO_WINDOW)
+    except subprocess.TimeoutExpired:
+        raise OSError("pip took too long") from None
+    importlib.invalidate_caches()  # so this running Toby sees them
+    if done.returncode or missing():
+        raise OSError(f"pip couldn't install {', '.join(missing())}: {done.stderr.strip()[-500:]}")
 
 
 def downloaded(files: dict | None = None) -> bool:

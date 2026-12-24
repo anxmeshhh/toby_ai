@@ -5,14 +5,18 @@ import io
 import json
 import struct
 import sys
+import threading
 import time
+from pathlib import Path
 from types import SimpleNamespace as NS
 
 import numpy as np
 import pytest
 from test_overlay import ov, texts  # noqa: F401  (fixtures)
 
-from toby import kokoro, overlay, voice
+from toby import buddy, kokoro, overlay, voice
+
+install = kokoro.install  # the real one; conftest swaps it out
 
 
 @pytest.mark.parametrize("text, said", [
@@ -66,6 +70,44 @@ def test_nothing_is_downloaded_onto_a_full_disk(web, monkeypatch):
     with pytest.raises(OSError):
         kokoro.download()
     assert web.asked == []
+
+
+# ---- the packages --------------------------------------------------------------------
+
+
+@pytest.fixture
+def pip(monkeypatch):
+    """A pretend pip on a PC without misaki. `works`: does the install succeed?"""
+    fake = NS(works=True, ran=[], here=set(kokoro.NEEDS) - {"misaki", "num2words"})
+
+    def run(command, **options):
+        fake.ran.append(command)
+        if fake.works:
+            fake.here |= set(kokoro.NEEDS)
+        return NS(returncode=0 if fake.works else 1, stderr="no internet")
+
+    monkeypatch.setattr(kokoro, "install", install)
+    monkeypatch.setattr(kokoro.importlib.util, "find_spec", lambda name: name in fake.here or None)
+    monkeypatch.setattr(kokoro.subprocess, "run", run)
+    return fake
+
+
+def test_only_the_missing_packages_are_installed(pip):
+    assert kokoro.missing() == ["misaki", "num2words"]
+    kokoro.install()
+    assert pip.ran == [[sys.executable, "-m", "pip", "install", "misaki>=0.9.4", "num2words>=0.5.14"]]
+    assert kokoro.missing() == []
+
+
+def test_a_failed_install_says_why(pip):
+    pip.works = False
+    with pytest.raises(OSError, match="misaki, num2words: no internet"):
+        kokoro.install()
+
+
+def test_the_packages_are_the_ones_in_pyproject():
+    project = (Path(kokoro.__file__).parents[1] / "pyproject.toml").read_text("utf-8")
+    assert all(f'"{needed}"' in project for needed in kokoro.NEEDS.values())
 
 
 # ---- unknown words -------------------------------------------------------------------
@@ -298,3 +340,45 @@ def test_hear_it_waits_for_the_new_voice(picker):
     picker._hear_it()
     assert len(picker.spoken) == 2 and not picker.sample_due
     picker.voice = None
+
+
+# ---- getting the natural voice ---------------------------------------------------------
+
+
+def _wait_for_install(ov):  # noqa: F811
+    end = time.time() + 3
+    while ov.voice_installing and time.time() < end:
+        time.sleep(0.01)
+    assert not ov.voice_installing
+
+
+def test_settings_offers_the_missing_voice(ov, monkeypatch):  # noqa: F811
+    go, steps = threading.Event(), []
+    monkeypatch.setattr(kokoro, "install", lambda: (go.wait(3), steps.append("installed")))
+    monkeypatch.setattr(ov, "_start_voice", lambda: steps.append("started"))
+    ov.cfg.update(voice=True, voice_engine="windows")
+    ov._show_settings()
+    assert "Install it" in texts(ov)
+    said = ov._install_voice()
+    assert ov._install_voice() == said  # a second click changes nothing
+    ov._show_settings()
+    assert "installing…" in texts(ov) and "Install it" not in texts(ov)
+    go.set()
+    _wait_for_install(ov)
+    assert steps == ["installed", "started"] and ov.cfg["voice_engine"] == "natural"
+    monkeypatch.setattr(kokoro, "available", lambda: True)
+    ov._show_settings()
+    assert "Install it" not in texts(ov)
+
+
+def test_a_failed_install_keeps_the_voice_and_says_so(ov, monkeypatch):  # noqa: F811
+    def fails():
+        raise OSError("no internet")
+
+    told = []
+    monkeypatch.setattr(kokoro, "install", fails)
+    monkeypatch.setattr(ov, "_start_voice", lambda: pytest.fail("nothing new to start"))
+    monkeypatch.setattr(buddy, "notify", lambda text, kind, **how: told.append((text, how)))
+    ov._install_voice()
+    _wait_for_install(ov)
+    assert "pip install -e ." in told[0][0] and told[0][1] == {"asked": True}
