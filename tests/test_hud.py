@@ -133,3 +133,25 @@ def test_recall_cards(kind, text, path, title):
 def test_copied_text_is_not_shown_on_a_card():
     assert hud.card_for_result("clipboard", {"action": "read"}, "my password") is None
     assert hud.card_for_result("clipboard", {"action": "write"}, "replaced the clipboard")[0] == "done"
+
+
+@pytest.mark.parametrize("width, height, core", [
+    (1280, 720, 135), (1366, 768, 144), (1440, 900, 169), (1536, 864, 162), (1920, 1080, 203), (1920, 1200, 225),
+    (2560, 1440, 271), (3440, 1440, 271),
+])
+def test_task_cards_fit_around_a_full_size_core(width, height, core):
+    L = hud.Hud._layout(None, width, height)
+    assert L["R"] == core  # the owner's rule: the core never shrinks for the cards
+    for slots in ({0}, {0, 1}, {0, 1, 2}, {1, 2}):
+        places = hud.Hud.card_places(L, slots)
+        assert set(places) == slots
+        for x1, y1, x2, y2 in places.values():
+            assert x2 - x1 >= hud.CARD_MIN and L["top"] <= y1 and y2 <= L["bottom"][1]
+            assert L["left"][0][2] < x1 and x2 < L["right"][0][0]
+            assert x2 < L["cx"] - core * 1.22 or x1 > L["cx"] + core * 1.22
+        if 0 in slots and 2 in slots:
+            assert places[0][3] < places[2][1]
+
+
+def test_no_cards_beside_the_core_on_a_small_screen():
+    assert hud.Hud.card_places(hud.Hud._layout(None, 1024, 768), {0, 1}) == {}

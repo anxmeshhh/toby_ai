@@ -68,6 +68,7 @@ ROSTER_WORD = {"running": "WORKING", "queued": "QUEUED", "waiting": "NEEDS YOU",
 TAG_COLOR = {"YOU": DIM, "FAILED": RED, "ALERT": AMBER, "MEMORY": VIOLET, "DONE": MINT}
 FPS_MS = 33
 EVENT_SECONDS = 45  # how long a result counts as fresh
+CARD_MIN, CARD_GAP = 100, 12  # a task card beside the core: narrower than this isn't readable
 TASK_SECONDS = 25  # mini mode: a finished task stays listed this long
 OPENERS = ("open_app", "open_web", "open_path", "vscode_open", "compose", "type_into", "rewrite_selection", "reply_here",
            "message_contact", "tell_claude", "coding_agents")  # results that put something on screen
@@ -688,7 +689,26 @@ class Hud:
         top = y0 + int(h * 0.11)  # under the greeting
         R = int(min((bottom[1] - top) * 0.42, (right[0][0] - left[0][2]) * 0.3))
         return {"frame": (fx1, fy1, fx2, fy2), "head": head, "left": left, "right": right, "bottom": bottom,
-                "cx": w // 2, "cy": (top + bottom[1]) // 2, "R": R, "y0": y0}
+                "top": top, "cx": w // 2, "cy": (top + bottom[1]) // 2, "R": R, "y0": y0}
+
+    @staticmethod
+    def card_places(L: dict, slots) -> dict[int, tuple]:
+        """{slot: box} for the task cards beside the core: 0 and 2 on the left, 1 on the right.
+        The core never makes room for them; {} on a screen too small to have any beside it."""
+        ring = int(L["R"] * 1.22) + 12
+        width = L["cx"] - ring - (L["left"][0][2] + 14)
+        if width < CARD_MIN:
+            return {}
+        height = int((L["bottom"][1] - L["top"]) * 0.46)
+        out = {}
+        for side in (0, 1):
+            here = sorted(s for s in slots if s % 2 == side)
+            x = L["cx"] + ring if side else L["cx"] - ring - width
+            y = L["cy"] - (len(here) * (height + CARD_GAP) - CARD_GAP) // 2  # centered on the core
+            for n, slot in enumerate(here):
+                top = y + n * (height + CARD_GAP)
+                out[slot] = (x, top, x + width, top + height)
+        return out
 
     def _text(self, x, y, text, size, color=TEXT, anchor="nw", font=None, tag="live", angle=0):
         return self.c.create_text(x, y, text=text, fill=color, anchor=anchor, tags=tag, angle=angle,
