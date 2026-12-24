@@ -28,6 +28,8 @@ from urllib.request import urlopen
 from . import config
 
 RATE = 24000
+PAUSE = 0.4  # seconds of quiet after a sentence, at normal speed
+PAUSES = {",": 0.15, ";": 0.2, ":": 0.25, "\n": 0.75}  # after a piece that ends in one of these
 SPARE = 500_000_000  # leave at least this much room on the disk
 _KOKORO = "https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0/"
 _WORDS = ("https://huggingface.co/KittenML/kitten-tts-2-mini/resolve/8e89ae2a718ee4bb893c67d67657e520e6112faf/"
@@ -319,8 +321,11 @@ class Natural:
                for p in pieces if any(s > 16 for s in p)]  # more than punctuation
         if not out:
             return None
-        audio = np.concatenate(out)
-        return audio[max(0, int((abs(audio) > 0.01).argmax()) - RATE // 20):]  # skip the silence it starts with
+        # its own silence is as long after a comma as after a full stop, so it gets ours instead
+        rest = int(RATE * PAUSES.get(text[-1], PAUSE) / speed)
+        audio = np.concatenate([*out, np.zeros(rest, "f4")])
+        loud = np.flatnonzero(abs(audio) > 0.01)
+        return audio[max(0, loud[0] - RATE // 20):loud[-1] + 1 + rest] if loud.size else None
 
     def say(self, text: str, rate: int, volume: int, going) -> None:
         """Makes the sentence while the one before still plays, then starts it and returns."""

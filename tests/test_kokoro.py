@@ -210,7 +210,8 @@ def test_a_sentence_becomes_sound(model):
     feed = model.runs[0]
     assert feed["tokens"].tolist() == [[0, *(kokoro.SOUNDS[c] for c in "hi, tom"), 0]]
     assert feed["style"][0, 0] == 6 and feed["speed"][0] == 1  # the style for 7 sounds
-    assert model.speaker.played == [(2400 * 7 + kokoro.RATE // 20, 0.6)]  # without the silence in front
+    lead, rest = kokoro.RATE // 20, int(kokoro.RATE * kokoro.PAUSE)
+    assert model.speaker.played == [(lead + 2400 * 7 + rest, 0.6)]  # without the silence in front
     assert engine.playing()
     engine.cut()
     assert not engine.playing()
@@ -223,6 +224,17 @@ def test_a_long_sentence_starts_at_its_first_comma(model):
     engine, at_once = kokoro.Natural("af_heart"), lambda: not model.speaker.played
     engine.say(long, 1, 100, at_once)  # told to stop after the first part
     assert len(model.runs) == 1 and len(model.speaker.played) == 1
+
+
+def test_the_pause_fits_what_comes_next(model):
+    engine = kokoro.Natural("af_heart")
+
+    def pause(text, rate=1):
+        audio = engine.make(text, rate)
+        return round((len(audio) - np.flatnonzero(audio)[-1] - 1) / kokoro.RATE, 2)
+
+    assert [pause(t) for t in ("hi,", "hi.", "hi", "hi.\n")] == [0.15, 0.4, 0.4, 0.75]
+    assert pause("hi.", rate=-3) > 0.5  # a slow voice also rests longer
 
 
 def test_what_it_cannot_say_is_skipped(model):
