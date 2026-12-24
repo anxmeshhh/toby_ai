@@ -748,9 +748,25 @@ def _typing_line(a: dict) -> str:
       confirm=_typing_is_risky, describe=_typing_line, risk="write", prepare=_prepare_typing)
 def type_into(window: str, text: str, press_enter: bool = False, win: winapi.Window | None = None) -> str:
     win = win or find_window(window)
+    app, held = _messenger(win), None
+
+    def same_box(problem: str) -> uia.Box | None:
+        boxes = uia.message_boxes(win.hwnd)
+        box = boxes[0] if len(boxes) == 1 else None
+        if (box and box.name) != name:
+            raise ToolError(f"another chat is open now, so I {problem}")
+        return box
+
     with driving.hands(f"typing into {_app_name(win)}"):
         your_window_first(win, "typed nothing")
-        type_text(win, text, ("enter",) if press_enter else (), message=bool(_messenger(win)))
+        if app and press_enter:
+            boxes = uia.message_boxes(win.hwnd)
+            name = boxes[0].name if len(boxes) == 1 else None
+            held = _type_and_send(win, text, app, ("enter",), same_box)
+        else:
+            type_text(win, text, ("enter",) if press_enter else (), message=bool(app))
+    if held is not None:
+        _send_anyway(win, text, app, ("enter",), same_box, held)
     return f"{'Sent in' if press_enter else 'Typed into'} {_app_name(win)}."
 
 

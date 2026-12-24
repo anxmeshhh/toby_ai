@@ -154,3 +154,16 @@ def test_a_small_view_makes_you_look_at_what_the_box_says(toby, desk, events, sh
     reply(toby)
     assert ("Text", "don't be lame") in details.of(entries[1]) and details.must_read(entries[1])
     assert not details.may_ok_rest(entries[1])
+
+
+@pytest.mark.parametrize("change, asks", [(lambda t: t, 1), (lambda t: "half a thought " + t, 2), (lambda t: "", 2)])
+def test_typing_with_enter_into_a_messenger_is_checked_too(toby, desk, events, shows, change, asks):  # noqa: F811
+    shows(change)
+    assert toby.run_tool("type_into", {"window": "whatsapp", "text": "on my way", "press_enter": True}).startswith("Sent in")
+    assert len(asked(events)) == asks and desk.got[CHAT] == "on my way<enter>"
+
+
+def test_not_sent_to_another_chat_that_opened_meanwhile(toby, desk, chat):  # noqa: F811
+    desk.on_type = lambda: setattr(chat, "boxes", [uia.Box("Type a message to Boss", "", None)])
+    out = toby.run_tool("type_into", {"window": "whatsapp", "text": "love you", "press_enter": True})
+    assert "another chat" in out and "<enter>" not in desk.got[CHAT]

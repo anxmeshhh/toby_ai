@@ -75,6 +75,9 @@ def desk(monkeypatch):
     monkeypatch.setattr(winapi, "window", lambda hwnd: next((w for w in d.windows() if w.hwnd == hwnd), None))
     monkeypatch.setattr(winapi, "last_window", NOTES)
     monkeypatch.setattr(tools.time, "sleep", lambda s: None)
+    monkeypatch.setattr(tools.uia, "message_boxes", lambda hwnd: [tools.uia.Box("Type a message", d.box(hwnd), None)]
+                        if hwnd in d.got and "WhatsApp" in d.titles.get(hwnd, "") else [])
+    monkeypatch.setattr(tools.uia, "focus", lambda box: True)
     return d
 
 
