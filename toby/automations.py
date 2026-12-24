@@ -85,6 +85,15 @@ def when(rule: dict) -> str:
             }[rule["trigger"]]
 
 
+def next_at(rule: dict, now: float) -> float | None:
+    """When a rule for a time of day runs next. None: it's another kind of rule, or paused."""
+    if rule["trigger"] != "time" or rule["paused"]:
+        return None
+    hour, minute = map(int, rule["value"].split(":"))
+    at = dt.datetime.fromtimestamp(now).replace(hour=hour, minute=minute, second=0, microsecond=0)
+    return (at if at.timestamp() > now else at + dt.timedelta(days=1)).timestamp()
+
+
 def words(rule: dict) -> str:
     return f"{when(rule)}: {rule['does']}"
 

@@ -617,6 +617,7 @@ def test_mini_mode(hud_ov, monkeypatch):
         monkeypatch.setattr(h.win, wm, lambda *a, **k: None)
     h.toggle_mini()
     assert h.mini
+    h._pointer(True)  # the tasks show while you hover
     h._frame()
     shown = [h.c.itemcget(i, "text") for i in h.c.find_withtag("live") if h.c.type(i) == "text"]
     assert "check my calendar" in shown and "Calendar is clear." in shown
@@ -983,7 +984,7 @@ def test_hotkey_brings_toby_back_as_it_was(hud_ov, monkeypatch):
     hud_ov.hud.toggle_mini()
     hud_ov.toggle()  # tap: hide
     hud_ov.hud._destroy()
-    monkeypatch.setattr(hud.Hud, "toggle_mini", lambda self, focus=True: setattr(self, "mini", not self.mini))
+    monkeypatch.setattr(hud.Hud, "toggle_mini", lambda self: setattr(self, "mini", not self.mini))
     hud_ov.toggle()  # tap again: back in the corner, not full screen
     assert hud_ov.hud_open() and hud_ov.hud.mini
 

@@ -498,6 +498,7 @@ def bring_to_front(win: winapi.Window) -> None:
     winapi.focus(win.hwnd)
     for _ in range(20):  # switching takes a moment, and so does letting go of the hotkey
         if winapi.front() == win.hwnd and not winapi.modifier_held():
+            driving.arrive(win.hwnd)
             return
         time.sleep(0.05)
     _still_in_front(win, "typed nothing")
