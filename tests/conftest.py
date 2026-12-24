@@ -136,7 +136,7 @@ def pc(monkeypatch):
     monkeypatch.setattr(winapi, "escape_pressed", lambda: False)
     monkeypatch.setattr(winapi, "window_names", lambda: [])
     monkeypatch.setattr(winapi, "place", lambda hwnd: None)
-    monkeypatch.setattr(cursor.Cursors, "show", lambda self: None)  # the bar's clock never puts one on the screen
+    monkeypatch.setattr(cursor.Cursors, "show", lambda self, private: None)  # the bar's clock never puts one on the screen
     monkeypatch.setattr(driving, "show_first", False)  # the bar turns it on; no test waits for an outline
     buddy.start(None)
     chat.reset()

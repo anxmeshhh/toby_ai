@@ -76,7 +76,10 @@ class Cursor:
             self.drawn = place
 
 
-def name(task) -> str:
+def name(task, private: bool = False) -> str:
+    """private: others can see your screen, so they get a number and not what you asked."""
+    if private and task:
+        return f"Task {task.id}"
     return textwrap.shorten(task.text, 32, placeholder="…") if task and task.text.strip() else "Toby"
 
 
@@ -85,7 +88,7 @@ class Cursors:
         self.root, self.scale, self.font = root, scale, font
         self.all: dict = {}  # a task's id, or the job itself if there's no task: its cursor
 
-    def show(self) -> None:
+    def show(self, private: bool = False) -> None:
         now, here = time.time(), set()
         for drive, spot, line in driving.pointers():
             key = drive.task.id if drive.task else drive
@@ -95,7 +98,7 @@ class Cursors:
                 cursor = self.all[key] = Cursor(self.root, self.scale, self.font, spot)
             cursor.gone = 0.0
             state = " · waiting" if line else " · your turn" if drive.yours else ""
-            cursor.draw(name(drive.task) + state, theme.task_color(drive.task.id if drive.task else 1), arrow=not line)
+            cursor.draw(name(drive.task, private) + state, theme.task_color(drive.task.id if drive.task else 1), arrow=not line)
             cursor.go((spot[0], spot[1] + line * cursor.row), now)
         for key, cursor in list(self.all.items()):
             if key not in here:

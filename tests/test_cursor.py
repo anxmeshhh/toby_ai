@@ -6,7 +6,7 @@ import pytest
 from test_hands import CHAT, NOTES, desk  # noqa: F401  (the pretend desktop)
 from test_overlay import ov  # noqa: F401
 
-from toby import cursor, driving, tasks, theme, tools, uia, widgets, winapi
+from toby import buddy, cursor, driving, shield, tasks, theme, tools, uia, widgets, winapi
 
 BOX = (10, 20, 110, 40)
 show = cursor.Cursors.show  # the real one: conftest swaps it
@@ -146,6 +146,25 @@ def test_your_turn_shows_while_another_task_goes_on(screen, side_by_side):
     second.since, second.at = 2.0, (500, 500)
     screen.show()
     assert words(screen.cursors.all[1])[0].endswith(" · your turn") and words(screen.cursors.all[2]) == ["message Mom"]
+
+
+def test_no_names_while_you_share_your_screen(screen, side_by_side):
+    side_by_side[0].at = (100, 100)
+    show(screen.cursors, True)
+    assert [words(c) for c in screen.cursors.all.values()] == [["Task 1"], ["Task 2 · waiting"]]
+    show(screen.cursors, False)
+    assert words(screen.cursors.all[2]) == ["message Mom · waiting"]
+
+
+def test_the_bar_moves_the_cursors_and_knows_when_you_share(ov, monkeypatch):  # noqa: F811
+    seen = []
+    monkeypatch.setattr(cursor.Cursors, "show", lambda self, private: seen.append(private))
+    monkeypatch.setattr(ov.root, "after", lambda *a: None)
+    for sharing in (False, True):
+        shield.reset()
+        monkeypatch.setattr(buddy, "sharing_screen", lambda now=sharing: now)
+        ov._tick()
+    assert seen == [False, True]
 
 
 def test_task_colors_differ_and_go_round():

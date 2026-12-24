@@ -530,7 +530,7 @@ class Overlay:
         if self.recorder.recording and self.recorder.seconds >= ears.MAX_SECONDS:
             self._on_talk_stop()
         self._show_driving()
-        self.cursors.show()
+        self.cursors.show(shield.on(self.cfg))
         self.root.after(40, self._tick)
 
     def _show_driving(self) -> None:
