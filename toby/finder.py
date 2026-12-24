@@ -50,9 +50,9 @@ def search(items: list, typed: str) -> list:
 
 
 def _setting(h, name: str) -> None:
-    h.close()
-    h.ov.show()
     h.ov._show_settings(name)
+    h.ov._appear()  # settings are in the bar: put it on top of the main screen
+    h.ov._focus()
 
 
 def _skill(h, name: str) -> None:

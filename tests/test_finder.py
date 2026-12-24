@@ -57,11 +57,14 @@ def test_opening_a_page_and_a_skill(h):
 
 
 def test_opening_a_setting_shows_it_lit_in_the_bar(h, monkeypatch):
-    monkeypatch.setattr(h.ov, "show", lambda: None)
+    seen = []
+    monkeypatch.setattr(h.ov, "_appear", lambda: seen.append("bar"))
+    monkeypatch.setattr(h.ov, "_focus", lambda: seen.append("focus"))
     look_for(h, "hotkey").open()
     lit = [w.cget("text") for r in h.ov.feed.winfo_children() for w in r.winfo_children()
            if isinstance(w, tk.Label) and w.cget("bg") == finder.theme.HOVER]
-    assert h.closing and h.ov.settings_open and lit == ["Hotkey"]
+    assert seen == ["bar", "focus"] and not h.closing  # on top of the main screen, which stays open
+    assert h.ov.settings_open and lit == ["Hotkey"]
 
 
 def test_arrows_move_and_new_words_start_at_the_top(h):
