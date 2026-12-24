@@ -660,6 +660,41 @@ def test_a_meeting_that_just_ended_is_a_reason(cfg, desk, shown, monkeypatch, en
     assert [m.text for m in shown] == ['"Budget review" is over. How did it go?'] * asks and bool(asked) is allowed
 
 
+@pytest.fixture
+def agenda(monkeypatch):
+    """The calendar: agenda.look() is the worker thread's work, done when the test says so."""
+    agenda = SimpleNamespace(events=[], look=lambda: None)
+    monkeypatch.setattr("toby.connectors.calendar._events", lambda a, b: [
+        e for e in agenda.events if dt.datetime.fromisoformat(e["end"]["dateTime"]) > a.astimezone()
+        and dt.datetime.fromisoformat(e["start"]["dateTime"]) < b.astimezone()])
+    monkeypatch.setattr(chat.tools, "may_alone", lambda name, cfg: True)
+    monkeypatch.setattr(chat.threading, "Thread",
+                        lambda target, **k: SimpleNamespace(start=lambda: setattr(agenda, "look", target)))
+    return agenda
+
+
+@pytest.mark.parametrize("starts, ends, more, silent", [
+    (-30, 30, {}, True), (0.5, 30, {}, True), (30, 60, {}, False), (-30, 30, {"transparency": "transparent"}, False)])
+def test_silent_in_a_meeting(cfg, desk, shown, agenda, starts, ends, more, silent):
+    start, end = (NOON + dt.timedelta(minutes=m) for m in (starts, ends))
+    agenda.events = [{"summary": "Budget review", "start": at(start), "end": at(end), **more}]
+    chat.job_done("sort my downloads", 120, cfg)
+    agenda.look()
+    desk.later(31)
+    for _ in range(100):
+        chat.tick(cfg, False)
+        desk.later(1)
+    assert len(shown) == (not silent)
+
+
+def test_no_chat_before_the_calendar_answered(cfg, desk, shown, agenda):
+    job(cfg, desk, 20)
+    assert shown == []
+    agenda.look()
+    chat.tick(cfg, False)
+    assert len(shown) == 1
+
+
 def test_no_look_at_the_calendar_when_chat_is_off_or_offline(cfg, desk, shown, monkeypatch):
     asked = []
     monkeypatch.setattr("toby.connectors.calendar._events", lambda a, b: asked.append(1) or 1 / 0)

@@ -1,7 +1,8 @@
 """Casual chat between work. Toby starting one is off until you turn it on in /settings.
 
     when Toby opens a chat   only after a job just finished, or when you came back to the PC, and then only
-                             if you aren't typing, focusing, sharing or in full screen, and nothing is running
+                             if you aren't typing, focusing, sharing, in full screen or in a meeting (if Google Calendar
+                             is on Auto), and nothing is running
     how often                Sometimes: once a day. Chatty: up to 3 times. Never in your quiet hours. It also costs
                              from the daily suggestions, and has Not now and Never (buddy.notify)
     what it says             it needs a reason: a break after long work, how a long job turned out, a curious question (Chatty
@@ -99,12 +100,15 @@ _idle = 0.0  # at the last look
 _moment: tuple[str, float, float] | None = None  # ("job" or "back", when, seconds the job took or you had worked)
 _job: tuple[str, float] | None = None  # the long job that just finished: (your words, when)
 _meeting: tuple[str, dt.datetime] | None = None  # the last one that ended: (title, when)
+_busy: list[tuple[dt.datetime, dt.datetime]] = []  # meetings going on or coming up, from the last look
+_looking = False  # at the calendar, right now
 _because: str | tuple[str, str] = ""  # what led to the last thing Toby said, or (request, answer) of a normal one
 _since = _left = 0.0  # you've been at the PC since then, and until then
 
 
 def reset() -> None:
-    global _talk, _idle, _moment, _since, _left, _job, _meeting, _because
+    global _talk, _idle, _moment, _since, _left, _job, _meeting, _because, _busy, _looking
+    _busy, _looking = [], False
     _talk, _idle, _moment, _since, _left, _job, _meeting, _because = None, 0.0, None, 0.0, 0.0, None, None, ""
 
 
@@ -214,25 +218,37 @@ def job_done(text: str, took: float, cfg: dict) -> None:
 
 
 def _start_moment(kind: str, seconds: float, cfg: dict) -> None:
-    global _moment
+    global _moment, _looking
     _moment = (kind, time.time(), seconds)
     if may_open(cfg) and tools.may_alone("calendar_agenda", cfg):  # answered before the moment is used, or too late
+        _looking = True
         threading.Thread(target=_look_for_meeting, daemon=True, name="toby-chat").start()
 
 
 def _look_for_meeting() -> None:
-    """Worker thread: did a meeting end just now?"""
-    global _meeting
+    """Worker thread: did a meeting end just now, and when are you in one?"""
+    global _meeting, _busy, _looking
     from .connectors import calendar
 
     try:
-        now = dt.datetime.now()
-        for event in calendar._events(now - JUST_ENDED, now):
+        now, busy = dt.datetime.now(), []
+        for event in calendar._events(now - JUST_ENDED, now + dt.timedelta(seconds=OLD_NEWS)):
             start, end, all_day = calendar._times(event)
+            if not all_day and end > now and event.get("transparency") != "transparent":  # that means "free"
+                busy.append((start, end))
             if not all_day and now - JUST_ENDED <= end <= now and event.get("summary"):
                 _meeting = str(event["summary"])[:80], end
+        _busy = busy
     except Exception as exc:  # offline, or a sign-in that ended: then it's just not a reason
         log.info("no calendar for a chat: %s", exc)
+    finally:
+        _looking = False
+
+
+def in_meeting() -> bool:
+    """Also True while Toby is still asking the calendar: better silent than wrong."""
+    now = dt.datetime.now()
+    return _looking or any(start <= now < end for start, end in _busy)
 
 
 def tick(cfg: dict, working: bool) -> None:
@@ -268,7 +284,7 @@ def tick(cfg: dict, working: bool) -> None:
 
 
 def _calm(working: bool) -> bool:
-    return not (working or talking() or buddy.current() or winapi.idle_seconds() >= AWAY or buddy.is_busy())
+    return not (working or talking() or buddy.current() or winapi.idle_seconds() >= AWAY or in_meeting() or buddy.is_busy())
 
 
 CURIOUS = ["What's something small that went well today?", "Learned anything interesting lately?",
