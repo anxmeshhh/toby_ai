@@ -115,6 +115,18 @@ input::placeholder{color:var(--dim);opacity:1}
 #strip:not([hidden])+.body{padding-top:.7rem}
 #strip{flex:none;align-self:center;margin:.6rem 1rem 0;display:flex;align-items:center;gap:.5rem 1rem;flex-wrap:wrap;padding:.4rem .5rem .4rem .9rem;background:var(--surface);border:1px solid var(--amber);max-width:calc(100% - 2rem)}
 @media(max-width:980px){#cardsL,#cardsR{grid-row:auto;width:100%;justify-self:stretch}#askPan{grid-row:auto}.live{max-height:none!important}.lanes .queue{display:none}.lanes{grid-template-columns:1fr 1fr}}
+
+/* ---- U0.9 the other pages keep the core; Ctrl+K ---- */
+.row{display:flex;align-items:center;gap:.4rem .7rem;flex-wrap:wrap;padding:.38rem 0;border-top:1px solid var(--line)}.row:first-child{border-top:0}.row>.grow{flex:1 1 8rem}
+.row.hit{background:var(--surface);outline:1px solid var(--accent);outline-offset:-1px;padding-inline:.5rem}
+.row .btn{min-height:28px;padding:0 .6rem}.seg{display:inline-flex;border:1px solid var(--line)}
+.seg button{min-height:28px;padding:0 .55rem;color:var(--dim);font-size:.92rem}.seg button:hover{color:var(--text)}.seg [aria-pressed=true]{background:var(--surface);color:var(--title);box-shadow:inset 0 -2px var(--accent)}
+.sw{display:inline-block;width:9px;height:9px;margin-right:.35rem}
+#finder{width:min(38rem,calc(100vw - 24px));max-height:min(34rem,76vh);margin-top:10vh;padding:0;border:1px solid var(--accent);background:var(--panel);color:var(--text);box-shadow:0 30px 80px #000c}
+#finder[open]{display:flex;flex-direction:column}#finder::backdrop{background:#05080cb8}
+#finder input{height:54px;padding:0 1.2rem;border:0;border-bottom:1px solid var(--line);background:none;font-size:1.2rem;outline:0}
+#hits{overflow:auto;flex:1;padding:6px 0}#hits [role=option]{display:flex;justify-content:space-between;align-items:center;gap:1rem;min-height:40px;padding:0 1.2rem;cursor:pointer}
+#hits [aria-selected=true]{background:var(--surface);box-shadow:inset 3px 0 var(--accent);color:var(--title)}#finder>p{padding:.5rem 1.2rem;border-top:1px solid var(--line);color:var(--dim)}
 </style>
 </head>
 <body>
@@ -135,6 +147,7 @@ input::placeholder{color:var(--dim);opacity:1}
     </div>
   </section>
 </main>
+<dialog id="finder" aria-label="Search Toby"><input id="q" role="combobox" aria-expanded="true" aria-controls="hits" aria-label="Search pages, settings, skills and tasks" placeholder="Search pages, settings, skills and tasks" autocomplete="off"><div id="hits" role="listbox" aria-label="Results"></div><p>Arrow keys to move, Enter to open, Esc to close</p></dialog>
 <footer id="demo" aria-label="Mockup controls, not part of Toby"></footer>
 <script>
 {
@@ -343,6 +356,58 @@ Object.assign(moments, {
   problem: ['A problem', 'The ✖ says what went wrong, PC pulse shows the alert, and one line under the header offers a fix.', () => { S.alert = true; S.tasks = [Object.assign(SAMPLE.photos(1), {status: 'failed', why: '2 photos are open in another app'}), SAMPLE.mail(1)]; }],
   night: ['Night', 'The core slows down and Toby says until when it is quiet.', () => { S.night = true; }],
 });
+
+// ---- U0.9 the other pages: only the side panels change, the core and Ask Toby stay ----
+const SETTINGS = {'Colour': ['Cyan', 'Blue', 'Amber', 'White'], 'Natural voice': ['On', 'Off'], 'Toby starts a chat': ['Off', 'Sometimes', 'Chatty'], 'Living summaries': ['Off', 'On']};
+// "always" = sending and deleting: Toby asks every time, and that can't be switched off
+const SKILLS = [
+  ['Mail and messages', [['Read and search mail', 'Auto'], ['Write a draft', 'Auto'], ['Send a mail', 'always'], ['Message someone by name', 'always']]],
+  ['Files and documents', [['Make and update documents', 'Ask'], ['Tidy a folder', 'Ask'], ['Convert files and photos', 'Auto'], ['Delete files', 'always']]],
+  ['Your PC', [['Open apps', 'Auto'], ['Move and snap windows', 'Auto'], ['Change PC settings', 'Ask'], ['Look at one window', 'Off']]],
+  ['Calendar and web', [['Read your calendar', 'Auto'], ['Add an event', 'Ask'], ['Answers from the web', 'Auto']]]];
+const seg = (name, act, opts, cur) => `<span class="seg" role="group" aria-label="${esc(name)}">${opts.map(o => `<button data-do="${act}" data-a="${esc(name + '|' + o)}" aria-pressed="${o === cur}">${name === 'Colour' ? `<i class="sw" style="background:${COLOURS[o][0]}"></i>` : ''}${o}</button>`).join('')}</span>`;
+const row = (name, inner) => `<div class="row${S.hit === name ? ' hit' : ''}"${S.hit === name ? ' id="hit"' : ''}>${inner}</div>`;
+const list = rows => `<div class="scroll">${rows.join('')}</div>`;
+const skill = i => pan(SKILLS[i][0], '', list(SKILLS[i][1].map(([n, p]) => row(n, `<span class="grow">${n}</span>${p === 'always' ? '<span class="wait">Always asks</span>' : seg(n, 'perm', ['Ask', 'Auto', 'Off'], S.perm[n] || p)}`))));
+Object.assign(pages, {
+  Activity: {what: 'What Toby did, is doing and will do.',
+    left: () => pan('Today', badge('Log'), list([['✔', 'ok', 'Moved 31 files out of Downloads', '17:42', 'Undo'], ['✔', 'ok', 'Added "Dentist" to your calendar', '15:10', 'Undo'], ['✖', 'bad', 'Budget sheet: the file was not found', '14:55', 'Try again'], ['✔', 'ok', 'Answered 6 questions', '09:20', '']]
+      .map(([i, c, t, at, b]) => `<div class="row"><b class="${c}">${i}</b><span class="grow">${esc(t)}</span><span class="num dim">${at}</span>${b ? btn(S.did?.[t] || b, 'did', t) : ''}</div>`))) + pan('Coming up', badge('Schedule'), list([['19:30', 'Call the landlord'], ['Fri 10:00', 'Study with Sam'], ['Tue 10:00', 'Dentist']].map(([a, b]) => `<div class="row"><span class="num acc" style="width:6rem">${a}</span><span class="grow">${b}</span></div>`))),
+    right: () => PANELS.roster() + PANELS.tokens()},
+  You: {what: 'What Toby knows about you, and how it looks and talks.',
+    left: () => pan('What I learned about you', badge(`${S.facts.length} facts`), list(S.facts.map(f => `<div class="row"><span class="grow">${esc(f)}</span>${btn('Forget', 'forget', f)}</div>`))) + pan('Connections', '', list([['Gmail', 1], ['Google Calendar', 1], ['Slack', 0]].map(([n, on]) => row(n, `<i class="dot ${on ? '' : 'off'}"></i><span class="grow">${n}</span><span class="dim">${on ? 'Connected' : 'Comes in Phase 7'}</span>`)))),
+    right: () => pan('Look, voice and chat', '', list(Object.entries(SETTINGS).map(([n, o]) => row(n, `<span class="grow">${n}</span>${seg(n, 'setting', o, S.set[n])}`)))) + PANELS.limits()},
+  Skills: {what: 'What Toby may do on its own. Sending and deleting always ask first.', left: () => skill(0) + skill(1), right: () => skill(2) + skill(3)},
+});
+Object.assign(acts, {
+  setting(a) { const [n, v] = a.split('|'); S.set[n] = v; render(); }, perm(a) { const [n, v] = a.split('|'); S.perm[n] = v; render(); },
+  forget(f) { S.facts = S.facts.filter(x => x !== f); render(); }, did(t) { S.did = {...S.did, [t]: 'Done'}; render(); },
+});
+
+// ---- Ctrl+K: one search for everything ----
+let hits = [], sel = 0;
+const ALSO = {Overview: 'home approvals limits timers pc', Activity: 'tasks schedule reminders usage log history undo', You: 'memory settings connections accounts', Skills: 'permissions ask auto off', 'Natural voice': 'speech sound', 'Toby starts a chat': 'talk first chatty', Colour: 'color theme look'};
+const everything = () => [...Object.keys(pages).map(p => [p, 'Page', p]), ...Object.keys(SETTINGS).map(n => [n, 'Setting', 'You']), ...['Gmail', 'Google Calendar', 'Slack'].map(n => [n, 'Connection', 'You']),
+  ...SKILLS.flatMap(([, l]) => l.map(([n]) => [n, 'Skill', 'Skills'])), ...S.tasks.map(t => [t.title, 'Task', 'Overview'])];
+function search() {
+  const words = $('q').value.toLowerCase().split(/\s+/).filter(Boolean);
+  hits = everything().filter(([n, kind]) => words.every(w => `${n} ${kind} ${ALSO[n] || ''}`.toLowerCase().includes(w)));
+  sel = Math.max(0, Math.min(sel, hits.length - 1));
+  $('hits').innerHTML = hits.map(([n, k], i) => `<div role="option" id="hit${i}" data-do="open" data-a="${i}" aria-selected="${i === sel}"><span>${esc(n)}</span><span class="dim">${k}</span></div>`).join('') || '<p style="padding:14px 20px">Nothing found. Try a simpler word, like "voice" or "mail".</p>';
+  $('q').setAttribute('aria-activedescendant', hits.length ? 'hit' + sel : '');
+  $('hit' + sel)?.scrollIntoView({block: 'nearest'});
+}
+Object.assign(acts, {
+  find() { if ($('finder').open) return; $('q').value = ''; sel = 0; $('finder').showModal(); search(); },
+  open(i) { const [n, kind, page] = hits[i]; $('finder').close(); acts.go(page); S.hit = kind === 'Page' ? '' : n; render(); $('hit')?.scrollIntoView({block: 'center'}); },
+});
+$('q').addEventListener('input', () => { sel = 0; search(); });
+$('q').addEventListener('keydown', e => {
+  if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); sel = (sel + (e.key === 'ArrowDown' ? 1 : -1) + hits.length) % (hits.length || 1); search(); }
+  else if (e.key === 'Enter') { e.preventDefault(); if (hits.length) acts.open(sel); }
+});
+$('finder').addEventListener('click', e => { if (e.target === $('finder')) $('finder').close(); });
+document.addEventListener('keydown', e => { if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); acts.find(); } });
 
 // ---- start; #busy or #need/mini in the address opens that moment and view ----
 const [m0, s0] = location.hash.slice(1).split('/');
