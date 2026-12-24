@@ -13,7 +13,8 @@
 Colors are personal: four palettes or any color you pick (saved in settings).
 The screen runs nothing itself: it reads the bar's state every frame and hands what
 you type to the bar, so brain, tools, voice and Allow/Deny are shared.
-Open: hotkey tap, /hud, or `toby hud`. Esc hides it. Ctrl+M shrinks it to a corner.
+Open: hotkey tap, /hud, or `toby hud`. Esc hides it. Ctrl+M shrinks it to a corner. Ctrl+K searches
+every page, setting and skill (finder.py).
 """
 
 from __future__ import annotations
@@ -303,6 +304,9 @@ class Hud:
         self.win.bind("<Return>", lambda e: self.approve())
         for n in range(1, len(PAGE_KEYS) + 1):
             self.win.bind(f"<Control-Key-{n}>", lambda e, n=n: self.set_page(PAGE_KEYS[n - 1]))
+        for key in ("<Control-k>", "<Control-K>"):  # the second one: with Caps Lock on
+            self.win.bind(key, self.find)
+        self.finder = None  # the Ctrl+K search, while it's open
         self.win.protocol("WM_DELETE_WINDOW", self.close)
         load_fonts()
         families = set(tkfont.families(self.win))
@@ -357,6 +361,8 @@ class Hud:
             self.entry = tk.Entry(self.c, bg=SURFACE, fg=TEXT, insertbackground=theme.ACCENT, relief="flat",
                                   font=(self.body, 12), highlightthickness=0, bd=0)
             self.entry.bind("<Return>", self._on_enter)
+            for key in ("<Control-k>", "<Control-K>"):  # by itself, a text box would delete the rest of the line
+                self.entry.bind(key, self.find)
             # the corner box is borderless, and Windows won't give it the keyboard on a click by itself
             self.entry.bind("<Button-1>", lambda e: self.mini and self.win.focus_force(), add="+")
         watch_internet()
@@ -480,6 +486,8 @@ class Hud:
     def toggle_mini(self, focus: bool = True) -> None:
         """Full screen ⇄ a small always-on-top box in the corner, to watch work happen.
         focus=False when Toby shrinks itself, so the app it just opened keeps the keyboard."""
+        if self.finder:
+            self.finder.close()
         self.mini = not self.mini
         if self.ov:
             self.ov.hud_mini = self.mini  # the hotkey brings it back the same way
@@ -610,6 +618,15 @@ class Hud:
             self.toggle_mini()
         self.set_page("approvals")
 
+    def find(self, _ev=None) -> str:
+        """Ctrl+K: search every page, setting and skill."""
+        from .finder import Finder
+
+        if self.mini:
+            self.toggle_mini()
+        self.finder = self.finder or Finder(self)
+        return "break"
+
     def _on_escape(self, _ev=None) -> str:
         if self.ov and (self.ov.pending_confirm or self.ov.recorder.recording):
             self.ov._on_escape()  # say no / stop listening
@@ -677,6 +694,8 @@ class Hud:
                 del self.cards[key]
         self.c.delete("live")
         self._live_mini(w, h, t, dt_s) if self.mini else self._live(w, h, t, dt_s)
+        if self.finder:
+            self.finder.draw(w, h)
         if not self.mini and not shield.on(self.cfg):
             self._effects(now)
         self.win.after(FPS_MS, self._frame)
@@ -847,7 +866,7 @@ class Hud:
             self.c.create_line(x, fy - 10, x, fy + 6, fill=LINE, tags=S)
         self._text(fx1 + 30, fy, spaced(dict(PAGE_TITLES)[self.page]), 7, DIM, "w", font=self.mono, tag=S)
         self._text(fx2 - 30, fy, spaced("SHRINK  CTRL+M"), 7, theme.ACCENT, "e", font=self.mono, tag=(S, "shrink"))
-        self._text(self.c.bbox("shrink")[0] - 22, fy, spaced(f"CTRL+1…{len(PAGE_KEYS)} PAGES     ESC HIDES     TOBY {__version__}"),
+        self._text(self.c.bbox("shrink")[0] - 22, fy, spaced(f"CTRL+K SEARCH     CTRL+1…{len(PAGE_KEYS)} PAGES     ESC HIDES     TOBY {__version__}"),
                    7, DIM, "e", font=self.mono, tag=S)
         self._clickable("shrink", self.toggle_mini)
         if self.page != "overview":
