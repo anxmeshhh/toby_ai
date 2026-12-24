@@ -295,6 +295,12 @@ def click_through(hwnd: int) -> None:
     user32.SetWindowLongW(hwnd, -20, user32.GetWindowLongW(hwnd, -20) | look_only)  # -20 = GWL_EXSTYLE
 
 
+def place(hwnd: int) -> tuple[int, int, int, int] | None:
+    """Where a window is on the screen: left, top, right, bottom. None: Windows doesn't say."""
+    r = wintypes.RECT()
+    return (r.left, r.top, r.right, r.bottom) if user32.GetWindowRect(hwnd, ctypes.byref(r)) else None
+
+
 def mouse_down() -> tuple[int, int] | None:
     """Where the mouse is while its main button is held, else None."""
     main = 0x02 if user32.GetSystemMetrics(23) else 0x01  # 23 = SM_SWAPBUTTON, for left-handed mice

@@ -23,6 +23,8 @@ PALETTES = {"cyan": ("#3fd8f0", "#a8f2ff"), "blue": ("#4f8dff", "#b5ceff"), "amb
 ACCENT, TITLE = PALETTES["cyan"]
 STATUS_COLOR = {"running": ACCENT, "queued": DIM, "waiting": AMBER, "paused": AMBER, "done": MINT, "failed": RED, "cancelled": DIM}
 
+TASKS = (VIOLET, MINT, "#ff8fc7", "#7fb0ff", "#d9e26a")  # tasks side by side, after the first, which has your accent
+
 MINI_W = 400  # the HUD's corner view
 BAR_W, PAD = 640, 18  # the bar and its margin, at 100% scaling
 
@@ -53,6 +55,11 @@ def use_palette(name: str, custom: str = "") -> None:
     else:
         ACCENT, TITLE = PALETTES.get(name, PALETTES["cyan"])
     STATUS_COLOR["running"] = ACCENT
+
+
+def task_color(number: int) -> str:
+    """The color of task 1, 2, 3 …, the same wherever it shows."""
+    return (ACCENT, *TASKS)[(number - 1) % (len(TASKS) + 1)]
 
 
 def blend(a: str, b: str, k: float) -> str:
