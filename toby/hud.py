@@ -1268,6 +1268,9 @@ class Hud:
         side = ago(time.time() - (task.started if task.active else task.finished))
         if self.c.bbox(word)[2] + 8 + self.measure(side, 7, self.mono) < x2 - 12:
             self._text(x2 - 12, y, side, 7, blend(BG, DIM, k), "ne", font=self.mono)
+        from . import hud_pages
+
+        hud_pages.live_steps(self, task, x1 + 12, y + 20, x2 - 12, y2 - 12, k)
 
     def _while_away(self, place) -> None:
         """What happened while you were away, under the greeting, until you close it or an hour later."""

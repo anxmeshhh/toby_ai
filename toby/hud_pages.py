@@ -547,6 +547,42 @@ def step_list(h, task, x1, y, x2) -> None:
         y += 16
 
 
+def live_rows(task, most: int) -> list[tuple[str, str, str]]:
+    """(status, what, why it didn't work) for the steps on a task's live card: a plan's, or else what it did
+    so far. The one running now and those that didn't work go first, then the ones around it."""
+    if not task.plan:
+        words, bad = {True: "done", None: "running", False: "failed"}, steps.problems(task)
+        return [("skipped" if steps.why(s) == steps.SAID_NO else words[s[1]], s[0], steps.why(s) if s in bad else "")
+                for s in steps.shown(task, most)[0]]
+    plan = [(s.status, s.what) for s in task.plan.steps]
+    reasons = {s[0]: steps.why(s) for s in list(task.steps)}
+    at = next((i for i, s in enumerate(plan) if s[0] in ("running", "next")), len(plan))
+    keep = sorted(range(len(plan)), key=lambda i: (plan[i][0] != "running", plan[i][0] != "failed", abs(i - at)))[:most]
+    return [(*plan[i], reasons.get(plan[i][1], "") if plan[i][0] == "failed" else "") for i in sorted(keep)]
+
+
+def live_steps(h, task, x1, y, x2, bottom, k: float) -> None:
+    """Under the name and state on a task's live card. k: how far the card has faded in."""
+    colors = {"running": theme.ACCENT, "done": H.MINT, "failed": H.RED}
+    room = max(0, int((bottom - y) // 16))  # in lines
+    rows = live_rows(task, room)
+    if room > 1 + task.active and any(status == "failed" and why for status, _, why in rows):
+        rows = live_rows(task, room - 1)  # leave a line to say why
+    if not rows and task.status == "running":
+        rows = [("running", "Thinking…", "")]
+    spare = room - len(rows)
+    for status, what, why in rows:
+        if status == "running" and not task.active:
+            status = "skipped"  # it was stopped in the middle of this one
+        color = colors.get(status, H.DIM)
+        h._text(x1, y, MARKS[status], 8, H.blend(H.BG, color, k))
+        h._text(x1 + 16, y, h.fit(what, 8, x2 - x1 - 16), 8, H.blend(H.BG, H.DIM if status == "done" else color, k))
+        y += 16
+        if status == "failed" and why and spare > 0:
+            h._text(x1 + 16, y, h.fit(why, 8, x2 - x1 - 16), 8, H.blend(H.BG, H.RED, k))
+            y, spare = y + 16, spare - 1
+
+
 def wrapped(h, text: str, size: int, width: float) -> list[str]:
     """The text in lines that fit, with nothing left out, not even a word longer than a line."""
     out, line = [], None
