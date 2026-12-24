@@ -86,12 +86,21 @@ from .theme import (
 
 ROSTER_WORD = {"running": "WORKING", "queued": "QUEUED", "waiting": "NEEDS YOU", "paused": "PAUSED", "done": "DONE", "failed": "FAILED",
                "cancelled": "CANCELLED"}
+
+
+def task_word(task) -> str:
+    """Its state in a word. A pause or stop counts from the next step on, so until then it says so."""
+    if task.active and task.cancelled.is_set():
+        return "STOPPING"
+    return "PAUSING" if task.status == "running" and not task.resume.is_set() else ROSTER_WORD[task.status]
 TAG_COLOR = {"YOU": DIM, "FAILED": RED, "ALERT": AMBER, "MEMORY": VIOLET, "DONE": MINT}
 FPS_MS = 33
 EVENT_SECONDS = 45  # how long a result counts as fresh
 CARD_MIN, CARD_GAP = 100, 12  # a task card beside the core: narrower than this isn't readable
 TASK_SECONDS = 25  # a finished task's card (and its line in mini mode) stays this long
 PLATE = 116  # mini mode: least height of the part with the beetle
+MINI_ROWS = 4  # mini mode: tasks in the list
+LEAF = 7  # mini mode: how far a card behind the plate sticks out
 STAY = 0.4  # seconds the details stay after the mouse has left
 HAPPY_SECONDS = 6  # the mini buddy's beetle, after a job is done
 OPENERS = ("open_app", "open_web", "open_path", "vscode_open", "compose", "type_into", "rewrite_selection", "reply_here",
@@ -572,9 +581,9 @@ class Hud:
 
     def _counts(self) -> tuple[str, str]:
         """("2 running, 1 waiting for you", its color)"""
-        listed = self._mini_tasks()
-        parts = [f"{n} {word}" for status, word in (("running", "running"), ("waiting", "waiting for you"), ("queued", "queued"),
-                                                    ("paused", "paused"), ("failed", "with a problem"))
+        listed = self._recent_tasks()
+        parts = [f"{n} {word}" for status, word in (("running", "running"), ("waiting", "waiting for you"), ("failed", "with a problem"),
+                                                    ("queued", "queued"), ("paused", "paused"))
                  if (n := sum(task.status == status for task in listed))]
         urgent = any(task.status in ("waiting", "failed") for task in listed)
         return ", ".join(parts) or "No tasks running", AMBER if urgent else theme.ACCENT if parts else DIM
@@ -631,11 +640,16 @@ class Hud:
     def _mini_parts(self) -> dict[str, int]:
         """The corner view from top to bottom: {part: its height}. The beetle is last, so it stays where it is."""
         opened, covered = self.details_open, shield.on(self.cfg)
-        return {"tasks": 10 + 42 * max(1, len(self._mini_tasks())) if opened and not covered else 0,
-                "ask": 52 if opened and self.entry else 0,
-                "question": 64 if self.ov and self.ov.pending_confirm and not covered else 0,
-                "strip": 86 if covered else 64 if self.strip() else 0,
-                "plate": self._plate()}
+        recent = self._recent_tasks()
+        listed, going = len(recent), sum(t.active or t.status == "failed" for t in recent)
+        above = {
+            "tasks": 10 + 42 * max(1, min(MINI_ROWS, listed)) + 18 * (listed > MINI_ROWS) if opened and not covered else 0,
+            "ask": 52 if opened and self.entry else 0,
+            "question": 64 if self.ov and self.ov.pending_confirm and not covered else 0,
+            "strip": 86 if covered else 64 if self.strip() else 0}
+        # more than one task: edges of cards behind it, unless something else is on top
+        stack = 0 if any(above.values()) else LEAF * min(2, max(0, going - 1))
+        return {"stack": stack, **above, "plate": self._plate()}
 
     def _mini_top(self, part: str) -> int:
         parts = self._mini_parts()
@@ -652,11 +666,19 @@ class Hud:
         sw, sh = self.win.winfo_screenwidth(), self.win.winfo_screenheight()
         self.win.geometry(f"{MINI_W}x{height}+{sw - MINI_W - 24}+{sh - height - 64}")
 
-    def _mini_tasks(self) -> list:
+    def _recent_tasks(self) -> list:
+        """Everything still going, and what ended a moment ago."""
         if not self.ov:
             return []
         now = time.time()
-        return [t for t in self.ov.runner.tasks if t.active or now - t.finished < TASK_SECONDS][-4:]
+        return [t for t in self.ov.runner.tasks if t.active or now - t.finished < TASK_SECONDS]
+
+    def _mini_tasks(self) -> list:
+        """The ones there is room for: first what needs you, then what runs, then the newest."""
+        need = {"waiting": 0, "failed": 1, "running": 2, "paused": 3, "queued": 4}
+        recent = self._recent_tasks()
+        keep = sorted(range(len(recent)), key=lambda i: (need.get(recent[i].status, 5), -i))[:MINI_ROWS]
+        return [recent[i] for i in sorted(keep)]
 
     def upsert(self, card: Card) -> None:
         old = self.cards.get(card.key)
@@ -1084,11 +1106,15 @@ class Hud:
     def _static_mini(self, w: int, h: int) -> None:
         self.beetle = None  # the canvas was cleared
         S = "static"
-        self.c.create_rectangle(1, 1, w - 2, h - 2, fill=PANEL, outline=LINE, tags=S)
-        self.c.create_line(1, 15, 1, 1, 15, 1, fill=theme.ACCENT, tags=S)
+        stack = self._mini_parts()["stack"]
+        for y in range(1, stack, LEAF):  # the farthest one first; the plate covers their lower parts
+            inset = 8 * (stack - y + 1) // LEAF
+            self.c.create_rectangle(inset, y, w - 14 - inset, stack + 2, fill=SURFACE, outline=BADGE_LINE, tags=S)
+        self.c.create_rectangle(1, stack + 1, w - 2, h - 2, fill=PANEL, outline=LINE, tags=S)
+        self.c.create_line(1, stack + 15, 1, stack + 1, 15, stack + 1, fill=theme.ACCENT, tags=S)
         self.c.create_line(w - 16, h - 2, w - 2, h - 2, w - 2, h - 16, fill=theme.ACCENT, tags=S)
         top = self._mini_top("plate")
-        if top:
+        if top > stack:
             self.c.create_line(10, top, w - 10, top, fill=LINE, tags=S)
         self.c.create_rectangle(8, top + 8, 108, top + 108, fill=PANEL, width=0, tags=(S, "home"))  # a click between the ring's parts
         self._bind_once("home", self._open_home)
@@ -1180,7 +1206,9 @@ class Hud:
             self._strip_buttons(strip[1], w - 18, y + 39)
 
     def _mini_rows(self, w: int, t: float) -> None:
-        """The details: each task with the step it's at."""
+        """The details: each task with the step it's at, and what you can do with it."""
+        from . import hud_pages
+
         y, rows = 12, self._mini_tasks()
         if not rows:
             last = self.feed_rows()[-1:] if self.ov else []
@@ -1191,9 +1219,15 @@ class Hud:
             pulse = 0.5 + 0.5 * math.sin(t * 5) if task.status == "running" else 1
             self.c.create_rectangle(16, y + 6, 22, y + 12, fill=blend(BG, color, pulse), width=0, tags="live")
             self._text(32, y, self.fit(task.text, 10, w - 110), 10, TEXT, tag=("live", "home"))
-            self._text(w - 16, y + 1, spaced(ROSTER_WORD[task.status]), 6, color, "ne", font=self.font)
-            self._text(32, y + 18, self.fit(task_detail(task), 8, w - 48), 8, DIM, tag=("live", "home"))
+            self._text(w - 16, y + 1, spaced(task_word(task)), 6, color, "ne", font=self.font)
+            left = self._strip_buttons([(label, None) for label in hud_pages.task_buttons(task)], w - 14, y + 27, f"steer{task.id}",
+                                       lambda label, n=task.id: hud_pages.steer(self.ov.runner, n, label))
+            self._text(32, y + 18, self.fit(task_detail(task), 8, left - 36), 8, DIM, tag=("live", "home"))
             y += 42
+        more = len(self._recent_tasks()) - len(rows)
+        if more > 0:
+            self._text(32, y - 2, f"and {more} more", 8, theme.ACCENT, tag=("live", "more_tasks"))
+            self._bind_once("more_tasks", lambda: self.open_page("tasks"))
 
     def _hidden_note(self) -> str:
         return ("I need your OK. Press SHOW ANYWAY to read it first." if self.ov and self.ov.pending_confirm else
@@ -1244,14 +1278,15 @@ class Hud:
         if action:
             action()
 
-    def _strip_buttons(self, buttons: list, x2: float, y: float) -> float:
+    def _strip_buttons(self, buttons: list, x2: float, y: float, key: str = "strip", click=None) -> float:
         """Small chamfered buttons, right to left. Returns the left edge."""
+        click = click or self._strip_click
         for label, _ in reversed(buttons):
-            tag, x1 = f"strip_{label}", x2 - self.measure(spaced(label), 7, self.font) - 24
+            tag, x1 = f"{key}_{label}", x2 - self.measure(spaced(label), 7, self.font) - 24
             self.c.create_polygon(x1, y - 10, x2 - 6, y - 10, x2, y - 4, x2, y + 10, x1 + 6, y + 10, x1, y + 4,
                                   fill=PANEL, outline=theme.ACCENT, tags=("live", tag))
             self._text((x1 + x2) / 2, y, spaced(label), 7, TEXT, "center", font=self.font, tag=("live", tag))
-            self._bind_once(tag, lambda label=label: self._strip_click(label))
+            self._bind_once(tag, lambda label=label: click(label))
             x2 = x1 - 8
         return x2
 
@@ -1620,7 +1655,7 @@ class Hud:
                 self.c.create_rectangle(x1 + 6, y - 4, x2 - 6, y + 19, fill=SURFACE, width=0, tags="live")
             self._text(x1 + 14, y, f"#{task.id}", 9, DIM, font=self.mono)
             self._text(x1 + 50, y, self.fit(task.text, 10, (x2 - x1) * 0.45), 10, TEXT if task.active else DIM)
-            self._text(x2 - 64, y + 2, spaced(ROSTER_WORD[task.status]), 7, color, "ne", font=self.font)
+            self._text(x2 - 64, y + 2, spaced(task_word(task)), 7, color, "ne", font=self.font)
             self._text(x2 - 32, y + 1, ago(now - (task.created if task.active else task.finished)), 8, DIM, "ne",
                        font=self.mono)
             if task.active:

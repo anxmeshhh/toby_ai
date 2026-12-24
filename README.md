@@ -208,8 +208,9 @@ titles with a **›** on the overview open the matching page.
 **Your colors:** pick Cyan, Blue, Amber or Mono at the top, or **Custom** for any color.
 Your choice is saved.
 
-**Mini mode (Ctrl+M):** a small always-on-top box in the corner with the task list, so you
-can watch work happen while you use other apps. Double-click it to go back to full screen.
+**Mini mode (Ctrl+M):** a small always-on-top box in the corner, so you can watch work happen
+while you use other apps. Hover it for the task list, with PAUSE and STOP on each task. Click the
+beetle to go back to full screen.
 
 Prefer the small floating bar? `/settings` → Main screen.
 
@@ -579,7 +580,7 @@ Every platform in Phase 7 uses the safe login from 6c, so 6c comes first.
 - [x] Multitasking: send a new request while others are still running ("open notes and write xyz", then "check my calendar"); up to 3 run side by side
 - [x] Task roster in the HUD: working / queued / needs you / done / failed, each with its age and answer
 - [x] Cancel a task (× in the roster); Allow/Deny prompts from different tasks take turns, never mix
-- [x] Mini mode (Ctrl+M): a small always-on-top box with the task list; double-click to expand
+- [x] Mini mode (Ctrl+M): a small always-on-top box with the task list; click the beetle to expand
 - [x] Crash fix: Python's garbage collector now runs only on the main thread (it could free a window on a worker thread and kill the process)
 - [ ] Learning doc for multitasking and mini mode
 

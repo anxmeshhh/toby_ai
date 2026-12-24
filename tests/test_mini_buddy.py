@@ -129,6 +129,31 @@ def test_it_says_what_toby_does_and_how_much_there_is(mini, monkeypatch):
     mini.ov.pending_confirm = None
 
 
+@pytest.mark.parametrize("statuses, cards", [((), 0), (("running",), 0), (("running", "done"), 0), (("running", "queued"), 1),
+                                             (("running", "failed", "waiting", "paused"), 2)])
+def test_more_tasks_look_like_a_stack(mini, monkeypatch, statuses, cards):
+    put(mini.ov, *[(s, 1 if s in ("done", "failed") else None) for s in statuses])
+    mini.draw()
+    behind = [i for i in mini.c.find_withtag("static") if mini.c.type(i) == "rectangle" and mini.c.itemcget(i, "fill") == theme.SURFACE]
+    assert len(behind) == cards and mini._mini_top("plate") == cards * hud.LEAF
+    boxes = [mini.c.coords(i) for i in behind]
+    assert all(0 < x1 and x2 < hud.MINI_W for x1, _, x2, _ in boxes) and len({b[0] for b in boxes}) == cards
+    monkeypatch.setattr(hud.shield, "on", lambda cfg: True)
+    mini.draw()
+    assert mini._mini_parts()["stack"] == 0  # a note is on top now
+
+
+def test_no_task_is_left_out_of_the_count_or_hidden_when_it_needs_you(mini):
+    put(mini.ov, ("waiting", None), ("running", None), *[("queued", None)] * 5, ("done", 1))
+    mini._pointer(True)
+    texts = mini.draw()
+    assert "1 running, 1 waiting for you, 5 queued" in texts
+    assert {"job 0", "job 1", "job 5", "job 6", "and 4 more"} <= set(texts) and "job 7" not in texts
+    end = mini.c.bbox("more_tasks")[3]
+    assert end <= mini._mini_top("ask") + 3
+    assert mini.c.tag_bind("more_tasks", "<Button-1>")
+
+
 def test_long_words_stay_inside_two_lines(mini):
     put(mini.ov, ("failed", 1))
     mini.ov.runner.tasks[0].text = "a very long request " * 20
@@ -235,7 +260,7 @@ def test_hovering_opens_the_tasks_and_the_ask_box_above_the_beetle(mini):
     assert not {"job 0", "job 1"} & set(closed)
     assert not any(mini.c.type(i) == "window" for i in mini.c.find_all())
     low = mini._mini_height()
-    assert low == mini._plate()
+    assert low == mini._plate() + hud.LEAF  # two tasks: one card behind it
 
     def from_bottom():
         return mini._mini_height() - min(mini.c.bbox(i)[1] for i in mini.c.find_withtag("live") if mini.c.type(i) == "arc")
@@ -271,7 +296,7 @@ def test_every_part_has_its_own_place(mini):
     with driving.hands("typing into Notepad") as drive:
         drive.since = 1.0
         mini.draw()
-        assert all(mini._mini_parts().values())
+        assert all(height for part, height in mini._mini_parts().items() if part != "stack")
         edges = [mini._mini_top(part) for part in mini._mini_parts()][1:]
         for i in mini.c.find_all():
             if mini.c.type(i) == "text" and mini.c.itemcget(i, "text"):
@@ -280,6 +305,39 @@ def test_every_part_has_its_own_place(mini):
                 assert not any(y1 + 3 < edge < y2 - 3 for edge in edges), mini.c.itemcget(i, "text")
     o.confirm_waiting.clear()
     o.pending_confirm = None
+
+
+def test_pause_resume_and_stop_from_the_corner(mini, monkeypatch):
+    clicks = {}
+    monkeypatch.setattr(mini, "_bind_once", lambda tag, action: clicks.setdefault(tag, action))
+    put(mini.ov, ("running", None), ("waiting", None), ("done", 1))
+    first, asks, _ = mini.ov.runner.tasks
+    mini._pointer(True)
+    mini.draw()
+    assert {t for t in clicks if t.startswith("steer")} == {"steer0_PAUSE", "steer0_STOP", "steer1_STOP"}
+    clicks["steer0_PAUSE"]()
+    assert not first.resume.is_set() and hud.spaced("PAUSING") in mini.draw()  # its step isn't over yet
+    first.status = "paused"
+    assert hud.spaced("PAUSED") in mini.draw()
+    clicks["steer0_RESUME"]()
+    assert first.resume.is_set()
+    first.status = "running"
+    clicks["steer0_STOP"]()
+    clicks["steer1_STOP"]()
+    assert first.cancelled.is_set() and asks.cancelled.is_set()
+    assert mini.draw().count(hud.spaced("STOPPING")) == 2
+    assert not [i for i in mini.c.find_withtag("live") if any(t.startswith("steer") for t in mini.c.gettags(i))]
+
+
+def test_the_buttons_fit_beside_a_long_step(mini):
+    put(mini.ov, ("running", None))
+    mini.ov.runner.tasks[0].text, mini.ov.runner.tasks[0].steps = "a long request " * 9, [["searching every folder " * 9, None]]
+    mini._pointer(True)
+    mini.draw()
+    pause, stop = mini.c.bbox("steer0_PAUSE"), mini.c.bbox("steer0_STOP")
+    step = next(mini.c.bbox(i) for i in mini.c.find_withtag("live") if mini.c.type(i) == "text" and "Searching" in mini.c.itemcget(i, "text")
+                and mini.c.coords(i)[0] == 32)
+    assert step[2] < pause[0] and pause[2] <= stop[0] and stop[2] <= hud.MINI_W and stop[3] <= mini._mini_top("ask")
 
 
 # ---- click to open (M3.2) ----------------------------------------------------------------

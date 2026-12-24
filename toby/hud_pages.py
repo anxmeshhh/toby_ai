@@ -909,22 +909,34 @@ def _notes(task) -> list[dict]:
 
 
 def _steer_height(task) -> int:
-    return 16 * len(_notes(task)) + (22 if task.active and task.status != "waiting" else 0)
+    return 16 * len(_notes(task)) + 22 * task.active
+
+
+def task_buttons(task) -> list[str]:
+    """What you can do with a task: [] once it's over or told to stop."""
+    if not task.active or task.cancelled.is_set():
+        return []
+    if task.status == "waiting":  # it already stands still until you answer
+        return ["STOP"]
+    return ["PAUSE" if task.resume.is_set() else "RESUME", "STOP"]
+
+
+def steer(runner, task_id: int, label: str) -> None:
+    {"PAUSE": runner.pause, "RESUME": runner.resume, "STOP": runner.cancel}[label](task_id)
 
 
 def _steer_rows(h, runner, task, x, y, x2) -> None:
-    """The card's foot: what you changed (bright until the AI has read it), then pause, resume or do it first."""
+    """The card's foot: what you changed (bright until the AI has read it), then pause, resume, stop or do it first."""
     for c in _notes(task):
         h._text(x, y, NOTE_MARK[c["kind"]], 9, theme.ACCENT, font=h.mono)
         h._text(x + 14, y, h.fit(c["note"], 9, x2 - x - 14), 9, H.DIM if c["seen"] else H.TEXT)
         y += 16
-    if not task.active or task.status == "waiting":
-        return
-    paused = not task.resume.is_set()
-    x = _link(h, x, y + 4, "RESUME" if paused else "PAUSE", f"steer_{paused}:{task.id}",
-              lambda: (runner.resume if paused else runner.pause)(task.id)) + 16
-    if not task.started and runner.line()[0] is not task:
+    for label in task_buttons(task):
+        x = _link(h, x, y + 4, label, f"steer_{label}:{task.id}", lambda label=label: steer(runner, task.id, label)) + 16
+    if task.active and not task.started and runner.line()[0] is not task:
         _link(h, x, y + 4, "DO FIRST", f"steer_first:{task.id}", lambda: runner.first(task.id))
+    if H.task_word(task) in ("PAUSING", "STOPPING"):
+        h._text(x2, y + 4, H.spaced(H.task_word(task)), 7, H.AMBER, "ne", font=h.font)
 
 
 def _link(h, x, y, label, tag, action) -> float:
