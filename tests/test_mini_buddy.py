@@ -129,6 +129,20 @@ def test_it_says_what_toby_does_and_how_much_there_is(mini, monkeypatch):
     mini.ov.pending_confirm = None
 
 
+@pytest.mark.parametrize("statuses, cards", [((), 0), (("running",), 0), (("running", "done"), 0), (("running", "queued"), 1),
+                                             (("running", "failed", "waiting", "paused"), 2)])
+def test_more_tasks_look_like_a_stack(mini, monkeypatch, statuses, cards):
+    put(mini.ov, *[(s, 1 if s in ("done", "failed") else None) for s in statuses])
+    mini.draw()
+    behind = [i for i in mini.c.find_withtag("static") if mini.c.type(i) == "rectangle" and mini.c.itemcget(i, "fill") == theme.SURFACE]
+    assert len(behind) == cards and mini._mini_top("plate") == cards * hud.LEAF
+    boxes = [mini.c.coords(i) for i in behind]
+    assert all(0 < x1 and x2 < hud.MINI_W for x1, _, x2, _ in boxes) and len({b[0] for b in boxes}) == cards
+    monkeypatch.setattr(hud.shield, "on", lambda cfg: True)
+    mini.draw()
+    assert mini._mini_parts()["stack"] == 0  # a note is on top now
+
+
 def test_no_task_is_left_out_of_the_count_or_hidden_when_it_needs_you(mini):
     put(mini.ov, ("waiting", None), ("running", None), *[("queued", None)] * 5, ("done", 1))
     mini._pointer(True)
@@ -246,7 +260,7 @@ def test_hovering_opens_the_tasks_and_the_ask_box_above_the_beetle(mini):
     assert not {"job 0", "job 1"} & set(closed)
     assert not any(mini.c.type(i) == "window" for i in mini.c.find_all())
     low = mini._mini_height()
-    assert low == mini._plate()
+    assert low == mini._plate() + hud.LEAF  # two tasks: one card behind it
 
     def from_bottom():
         return mini._mini_height() - min(mini.c.bbox(i)[1] for i in mini.c.find_withtag("live") if mini.c.type(i) == "arc")
@@ -282,7 +296,7 @@ def test_every_part_has_its_own_place(mini):
     with driving.hands("typing into Notepad") as drive:
         drive.since = 1.0
         mini.draw()
-        assert all(mini._mini_parts().values())
+        assert all(height for part, height in mini._mini_parts().items() if part != "stack")
         edges = [mini._mini_top(part) for part in mini._mini_parts()][1:]
         for i in mini.c.find_all():
             if mini.c.type(i) == "text" and mini.c.itemcget(i, "text"):

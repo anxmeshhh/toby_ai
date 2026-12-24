@@ -92,6 +92,7 @@ EVENT_SECONDS = 45  # how long a result counts as fresh
 TASK_SECONDS = 25  # mini mode: a finished task stays listed this long
 PLATE = 116  # mini mode: least height of the part with the beetle
 MINI_ROWS = 4  # mini mode: tasks in the list
+LEAF = 7  # mini mode: how far a card behind the plate sticks out
 STAY = 0.4  # seconds the details stay after the mouse has left
 HAPPY_SECONDS = 6  # the mini buddy's beetle, after a job is done
 OPENERS = ("open_app", "open_web", "open_path", "vscode_open", "compose", "type_into", "rewrite_selection", "reply_here",
@@ -640,12 +641,16 @@ class Hud:
     def _mini_parts(self) -> dict[str, int]:
         """The corner view from top to bottom: {part: its height}. The beetle is last, so it stays where it is."""
         opened, covered = self.details_open, shield.on(self.cfg)
-        listed = len(self._recent_tasks())
-        return {"tasks": 10 + 42 * max(1, min(MINI_ROWS, listed)) + 18 * (listed > MINI_ROWS) if opened and not covered else 0,
-                "ask": 52 if opened and self.entry else 0,
-                "question": 64 if self.ov and self.ov.pending_confirm and not covered else 0,
-                "strip": 86 if covered else 64 if self.strip() else 0,
-                "plate": self._plate()}
+        recent = self._recent_tasks()
+        listed, going = len(recent), sum(t.active or t.status == "failed" for t in recent)
+        above = {
+            "tasks": 10 + 42 * max(1, min(MINI_ROWS, listed)) + 18 * (listed > MINI_ROWS) if opened and not covered else 0,
+            "ask": 52 if opened and self.entry else 0,
+            "question": 64 if self.ov and self.ov.pending_confirm and not covered else 0,
+            "strip": 86 if covered else 64 if self.strip() else 0}
+        # more than one task: edges of cards behind it, unless something else is on top
+        stack = 0 if any(above.values()) else LEAF * min(2, max(0, going - 1))
+        return {"stack": stack, **above, "plate": self._plate()}
 
     def _mini_top(self, part: str) -> int:
         parts = self._mini_parts()
@@ -1085,11 +1090,15 @@ class Hud:
     def _static_mini(self, w: int, h: int) -> None:
         self.beetle = None  # the canvas was cleared
         S = "static"
-        self.c.create_rectangle(1, 1, w - 2, h - 2, fill=PANEL, outline=LINE, tags=S)
-        self.c.create_line(1, 15, 1, 1, 15, 1, fill=theme.ACCENT, tags=S)
+        stack = self._mini_parts()["stack"]
+        for y in range(1, stack, LEAF):  # the farthest one first; the plate covers their lower parts
+            inset = 8 * (stack - y + 1) // LEAF
+            self.c.create_rectangle(inset, y, w - 14 - inset, stack + 2, fill=SURFACE, outline=BADGE_LINE, tags=S)
+        self.c.create_rectangle(1, stack + 1, w - 2, h - 2, fill=PANEL, outline=LINE, tags=S)
+        self.c.create_line(1, stack + 15, 1, stack + 1, 15, stack + 1, fill=theme.ACCENT, tags=S)
         self.c.create_line(w - 16, h - 2, w - 2, h - 2, w - 2, h - 16, fill=theme.ACCENT, tags=S)
         top = self._mini_top("plate")
-        if top:
+        if top > stack:
             self.c.create_line(10, top, w - 10, top, fill=LINE, tags=S)
         self.c.create_rectangle(8, top + 8, 108, top + 108, fill=PANEL, width=0, tags=(S, "home"))  # a click between the ring's parts
         self._bind_once("home", self._open_home)
