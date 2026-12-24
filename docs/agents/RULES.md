@@ -38,24 +38,19 @@ The orchestrator (the main Claude session) coordinates and the owner (anxmeshhh)
 - New logic gets a test. Tests never touch the network or real accounts.
 
 ## Safety nets
-- **The commit guard** runs by itself on every `git commit` that includes a `.py` or `.toml`
-  file. It takes a private copy of exactly what you staged and runs ruff and all the tests on
-  it (2-3 minutes, so give the command a long timeout). If anything fails, there is no commit:
-  fix the cause and commit again.
-- Commits without a `.py` or `.toml` file, such as docs, skip it.
-- Never use `--no-verify`: that switches the guard off.
-- The guard is a git hook (`.git/hooks/pre-commit` in the main folder, shared by all
-  worktrees). It isn't part of the repo, so a fresh clone doesn't have it.
-- **GitHub's `tests` workflow is paused** while the Actions minutes are used up, so the guard
-  is the only automatic check. Don't wait for a green tick on a PR. When there are minutes
+- **There is no commit guard any more** (it made every commit slow). Do not add it back.
+- **Each task:** `ruff check .` + the tests for the files you changed (e.g. `python -m pytest tests/test_tasks.py`).
+- **Before a PR is ready, and after merging main:** the full suite once, `python -m pytest`.
+- The orchestrator runs the full suite again before every merge. Never push red code.
+- **GitHub's `tests` workflow is paused** while the Actions minutes are used up, so your own
+  runs are the only check. Don't wait for a green tick on a PR. When there are minutes
   again: `gh workflow enable tests -R anxmeshhh/toby_ai`, then delete this point.
 
-## Checkpoints (commit + push after each issue)
-1. `ruff check .` then `python -m pytest -q -p no:cacheprovider` (always `python -m`,
-   so your worktree's code is tested, not the main folder's). The last line must say
-   "passed" and must not say "failed".
-2. One commit per issue, message: short title, a plain-English body, `Refs #N` (or
-   `Closes #N` when the issue is fully done), then a blank line and
+## Checkpoints (commit + push after each task)
+1. Run the tests as above, always with `python -m`, so your worktree's code is tested, not the
+   main folder's. The last line must say "passed" and must not say "failed".
+2. One commit per task, message: short title that starts with the task's code ("V4.2: ..."), a
+   plain-English body, `Refs #N` (or `Closes #N` in the feature's last task), then a blank line and
    `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`.
 3. `git push -u origin <your branch>`.
 4. After your FIRST checkpoint, open ONE draft PR for your phase into `main`

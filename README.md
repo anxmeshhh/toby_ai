@@ -29,8 +29,9 @@ toby logs        what Toby has been doing (-f to follow, -n 100 for more)
 
 ## Status right now
 
-- **Version 0.4.0**, 1692 automated tests, run before every code commit. GitHub is set up to run
-  them again when a pull request is ready.
+- **Version 0.4.0**, 1692 automated tests. The pre-commit guard was removed because it made every commit
+  slow: each task runs the tests for what it changed, and the full set runs before each pull request
+  is ready and again before each merge.
 - **Built:** Phases 1 to 5c (the on-screen assistant, voice input, memory, several
   tasks at once, mini mode, search by meaning, the control-room screen), plus
   **6a** (steer tasks while they run: cancel, pause, redirect, "what are you working on?"),
@@ -44,7 +45,10 @@ toby logs        what Toby has been doing (-f to follow, -n 100 for more)
   AI only the skills a request needs, which saves tokens.
   Then came **V** (a natural voice), **H** (handy helpers) and **C** (Toby starts the chat).
   Newest: **6d** (see what Toby does, and change it halfway) and **6e** (work in any app).
-- **Next:** Phase 7 more platforms → the "Later" items.
+- **Next:** six new phases: **U** the new look, **M** mini buddy, **P** parallel work you can see,
+  **W** watch Toby work, **T** Toby talks first, **R** a real voice. Then Phase 7 more platforms → the "Later" items.
+- **Two quick fixes for you:** run `pip install -e .` once to get the natural voice (the robotic one was the old
+  Windows voice, used as a backup), and set **Chat** to "sometimes" in `/settings` if you want Toby to start a chat.
 - **Waiting on you:** accepting Groq's terms for its Orpheus voice, so its samples can be made
   (V1, #75), and trying the new skills by hand. Everything new has only been tested with
   stand-ins, never with a real microphone, real windows, mail or Claude Code sessions. Also `toby index` and `toby eval`.
@@ -310,7 +314,7 @@ next phase. Boxes are ticked as work lands.
 
 ### At a glance
 
-9 phases, a Buddy track and phases V, C and H: 1 to 6, the Buddy track, C and H are done, V waits only for the Groq samples, 7 to 9 are to do. The codes (V4, E2) are in the issue titles. This tree is updated with every pull request.
+9 phases, a Buddy track and phases V, C and H: 1 to 6, the Buddy track, C and H are done, V waits only for the Groq samples, phases U, M, P, W, T and R come next, then 7 to 9. The codes (V4, E2) are in the issue titles. This tree is updated with every pull request.
 ✅ done (merged) · 👀 built, waiting for review · 🔨 being built · ⬜ to do
 
 ```
@@ -432,6 +436,40 @@ TOBY
     │   ├── ✅ H6 Jobs on whole files: PDF, convert, photos (6 tasks)       #99
     │   └── ✅ H7 See my screen: one window you pick (3 tasks)              #100
     │
+    ├── Phase U  THE NEW LOOK                        ⬜ next (alpha, beta)
+    │   ├── ⬜ U0 A clickable mockup, for your OK first          #135 alpha
+    │   ├── ⬜ U1 One theme file for every window                #136 alpha
+    │   ├── ⬜ U2 A calm header: one clean row                   #137 beta
+    │   ├── ⬜ U3 Dynamic layout: cards that fit the moment      #138 beta
+    │   └── ⬜ U4 4 pages instead of 9, plus Ctrl+K search       #139 alpha
+    │
+    ├── Phase M  MINI BUDDY                          ⬜ next (gamma)
+    │   ├── ⬜ M1 Small new moves: blink, doze, happy, worried   #140 gamma
+    │   ├── ⬜ M2 A tiny info strip under the buddy              #141 gamma
+    │   └── ⬜ M3 Hover for details, click to open               #142 gamma
+    │
+    ├── Phase P  PARALLEL WORK YOU CAN SEE           ⬜ next (alpha)
+    │   ├── ⬜ P1 Every running task as a live card              #143 alpha
+    │   ├── ⬜ P2 A task stack in the mini buddy                 #144 alpha
+    │   └── ⬜ P3 Pause or stop any task from either window      #145 alpha
+    │
+    ├── Phase W  WATCH TOBY WORK                     ⬜ next (gamma)
+    │   ├── ⬜ W1 Natural letter-by-letter typing                #146 gamma
+    │   ├── ⬜ W2 The bar shows app, contact and exact words     #147 gamma
+    │   └── ⬜ W3 Read it back before sending                    #148 gamma
+    │
+    ├── Phase T  TOBY TALKS FIRST                    ⬜ next (theta)
+    │   ├── ⬜ T1 Tune the chats Toby already starts             #149 theta
+    │   ├── ⬜ T2 A check-in after a long task                   #150 theta
+    │   ├── ⬜ T3 Follow up on what you told Toby                #151 theta
+    │   └── ⬜ T4 Small talk at natural breaks, else quiet       #152 theta
+    │
+    ├── Phase R  A REAL VOICE                        ⬜ next (beta)
+    │   ├── ⬜ R1 Notice when the natural voice is missing       #153 beta
+    │   ├── ⬜ R2 Better pauses and emphasis                     #154 beta
+    │   ├── ⬜ R3 Mix two voices into your own sound             #155 beta
+    │   └── ⬜ R4 A custom-trained voice (you choose how)        #156 beta
+    │
     ├── Phase 7  MORE PLATFORMS                                       #19-#25
     │   ├── Work       ⬜ GitHub  ⬜ Slack  ⬜ Notion  ⬜ Zoom
     │   ├── Microsoft  ⬜ Outlook, Teams, OneDrive
@@ -474,8 +512,13 @@ B1 Foundation ──► B2 Works where you are ──► B3 Has your back ──
 
 The order from here:
 
-V Toby's voice ✅ ──► C Toby starts the chat ✅ ──► 6e Hands on any app ✅ ──► 6d Watch & steer ✅ ──► 7 ──► Later
+V Toby's voice ✅ ──► C Toby starts the chat ✅ ──► 6e Hands on any app ✅ ──► 6d Watch & steer ✅ ──► next round ──► 7 ──► Later
 H Handy helpers ✅
+
+The next round:
+
+U0 Mockup, your OK ──► U1 Theme ──► U2-U4, M, P, W2-W3 side by side
+T, R1-R3 and W1 don't wait for the new look · R4 waits for your choice
 ```
 Every platform in Phase 7 uses the safe login from 6c, so 6c comes first.
 
@@ -723,6 +766,51 @@ better than mid-task ones, and [guilt at goodbye](https://arxiv.org/abs/2508.192
 - [x] Learning doc: [docs/learn/11-handy-helpers.md](docs/learn/11-handy-helpers.md)
 
 **Later:** browser actions, meeting notes, plug-in tools.
+
+### Next: phases U, M, P, W, T and R
+This is the next work, before Phase 7. The mockup (U0) comes first, and no screen code starts until you
+approve it. Then the theme (U1), which everyone builds on, then the rest side by side. T, R1 to R3 and W1
+don't need the new look, so they don't wait for it.
+
+**Phase U: The new look** ⬜ (alpha, beta)  
+One calm look for every window. No code before you OK the mockup (U0).
+- [ ] U0: A clickable mockup, for your OK first (#135, alpha)
+- [ ] U1: One theme file for every window (#136, alpha)
+- [ ] U2: A calm header: one clean row (#137, beta)
+- [ ] U3: Dynamic layout: cards that fit the moment (#138, beta)
+- [ ] U4: 4 pages instead of 9, plus Ctrl+K search (#139, alpha)
+
+**Phase M: Mini buddy** ⬜ (gamma)  
+The beetle gets livelier and tells you more.
+- [ ] M1: Small new moves: blink, doze, happy, worried (#140, gamma)
+- [ ] M2: A tiny info strip under the buddy (#141, gamma)
+- [ ] M3: Hover for details, click to open (#142, gamma)
+
+**Phase P: Parallel work you can see** ⬜ (alpha)  
+Several tasks at once, each one in view.
+- [ ] P1: Every running task as a live card (#143, alpha)
+- [ ] P2: A task stack in the mini buddy (#144, alpha)
+- [ ] P3: Pause or stop any task from either window (#145, alpha)
+
+**Phase W: Watch Toby work** ⬜ (gamma)  
+You see what Toby types, before it is sent.
+- [ ] W1: Natural letter-by-letter typing (#146, gamma)
+- [ ] W2: The bar shows app, contact and exact words (#147, gamma)
+- [ ] W3: Read it back before sending (#148, gamma)
+
+**Phase T: Toby talks first** ⬜ (theta)  
+Builds on Phase C, with the same easy outs.
+- [ ] T1: Tune the chats Toby already starts (#149, theta)
+- [ ] T2: A check-in after a long task (#150, theta)
+- [ ] T3: Follow up on what you told Toby (#151, theta)
+- [ ] T4: Small talk at natural breaks, else quiet (#152, theta)
+
+**Phase R: A real voice** ⬜ (beta)  
+Builds on Phase V. R4 waits for your choice of how to make the voice.
+- [ ] R1: Notice when the natural voice is missing (#153, beta)
+- [ ] R2: Better pauses and emphasis (#154, beta)
+- [ ] R3: Mix two voices into your own sound (#155, beta)
+- [ ] R4: A custom-trained voice (you choose how) (#156, beta)
 
 ### Phase 7: More platforms (one issue each)
 - [ ] GitHub: issues, PRs, reviews, notifications
