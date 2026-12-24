@@ -792,6 +792,26 @@ def test_the_header_is_one_row(hud_ov):
     h.ov = hud_ov
 
 
+@pytest.mark.parametrize("size", [(1280, 720), (1366, 768), (1536, 864), (1920, 1080), (2560, 1440), (3440, 1440)])
+def test_the_fullest_header_still_fits_on_one_row(hud_ov, monkeypatch, size):
+    h = hud_ov.hud
+    monkeypatch.setattr(hud_ov.runner, "tasks", [
+        *(task(n, "t") for n in range(3)), task(4, "t", "queued"), task(5, "t", "queued"), task(6, "t", "paused")])
+    hud_ov.wake = type("Wake", (), {"phrase": "Hey Jarvis", "close": lambda self: None})()
+    hud_ov.confirm_waiting = [{"question": "Run X?", "asked": time.time()}]
+    drawn(h, *size)
+    L = h._layout(*size)
+    (x1, y1, x2, _), head = L["frame"], L["head"]
+    row = sorted((box, h.c.itemcget(i, "text").replace("\u200a", "")) for i in h.c.find_all()
+                 if h.c.type(i) == "text" and (box := h.c.bbox(i)) and y1 < (box[1] + box[3]) / 2 < head)
+    words = [t for _, t in row]
+    assert words[:2] == ["TOBY", "3 running · 2 queued · 1 paused"] and words[2:11] == [t for _, t in hud.PAGE_TITLES]
+    assert words[11] == "1 NEEDS YOU" and words[12].startswith("● LISTENING") and len(words) == 14
+    assert all(a[2] < b[0] for (a, _), (b, _) in zip(row, row[1:])), row
+    assert x1 < row[0][0][0] and row[-1][0][2] < x2
+    hud_ov.wake, hud_ov.confirm_waiting = None, []
+
+
 def test_the_chips_in_the_header(hud_ov, monkeypatch):
     h, clicks = hud_ov.hud, {}
     monkeypatch.setattr(h, "_clickable", lambda tag, action: clicks.__setitem__(tag, action))
