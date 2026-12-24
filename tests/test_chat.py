@@ -584,6 +584,24 @@ def test_the_same_reason_twice_is_worth_less(cfg, desk, shown):
     assert len(shown) == 2 and "Tuesday" in shown[1].text
 
 
+def test_the_ways_to_start_do_not_run_out(cfg, desk, shown):
+    for day in range(30):
+        desk.now = NOON + dt.timedelta(days=2 * day)
+        job(cfg, desk, took=5)
+        chat.close()
+    said = [m.text for m in shown]
+    assert len(said) == 30 and set(said) <= set(chat.CURIOUS)
+    assert all(len(set(said[i:i + 8])) == 8 for i in range(23))  # but not the same one again soon
+
+
+def test_other_suggestions_are_still_made_only_once_ever(cfg, desk, shown):
+    for day in range(12):
+        desk.now = NOON + dt.timedelta(days=day)
+        buddy.notify("Try the search.", "idea")
+        buddy.notify(f"Idea {day}", "other")
+    assert [m.text for m in shown].count("Try the search.") == 1
+
+
 def test_no_opener_mentions_leaving_or_missing_you():
     texts = [t for moment in ("back", "job") for _, _, ways in chat.reasons(moment, 1e6) for t in ways]
     assert not re.search(r"miss|lonely|don't go|stay|where were you|long time", " ".join(texts), re.I)

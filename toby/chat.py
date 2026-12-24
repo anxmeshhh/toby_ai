@@ -43,7 +43,7 @@ CHAT_FILE = config.HOME / "chat.json"  # when Toby last opened a chat, how many 
 LEVELS = {"off": (0, 0), "sometimes": (1, 0), "chatty": (3, 2 * 3600)}  # chats a day, seconds between two
 AWAY = 300  # seconds without a key or the mouse: you were away
 BAR = {"sometimes": 50, "chatty": 30}  # a reason must score at least this
-SAME_AGAIN = 25  # less for the same kind of reason as last time
+SAME_AGAIN, WEARS_OFF = 25, 2 * 86400  # less for the same kind of reason as last time, for so many seconds
 LONG_WORK, LONG_JOB = 90 * 60, 60  # seconds
 JUST_ENDED = dt.timedelta(minutes=20)
 SETTLE = 6  # seconds after the moment, so you can read the answer first
@@ -284,8 +284,12 @@ def reasons(moment: str, seconds: float) -> list[tuple[int, str, list[str]]]:
 
 def best_reason(moment: str, seconds: float, cfg: dict) -> tuple[str, str] | None:
     """(kind, text) of the best reason to start a chat, or None: then Toby stays silent."""
-    last, best = _state().get("kind"), None
+    state, best = _state(), None
+    last = state.get("kind") if time.time() - state.get("last", 0) < WEARS_OFF else None
     for score, kind, texts in reasons(moment, seconds):
+        texts = [t for t in texts if not buddy.said_before(t, "chat")]
+        if not texts:
+            continue
         score -= SAME_AGAIN if kind == last else 0
         if score >= BAR[cfg["chattiness"]] and (not best or score > best[0]):
             best = score, kind, texts

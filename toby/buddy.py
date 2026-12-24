@@ -157,13 +157,18 @@ def nudges_today() -> int:
     return _state()["nudges"]
 
 
+def said_before(text: str, kind: str) -> bool:
+    """The same suggestion is never made twice. Chats may use the same words again after a few others."""
+    return text in _state().get("said", [])[-7 if kind == "chat" else 0:]
+
+
 def _welcome(message: Message) -> bool:
-    """Whether this suggestion may still be made today. The same words are never said twice."""
+    """Whether this suggestion may still be made today."""
     cfg, state = _settings(), _state()
     if message.talk:
         return message.kind not in cfg.get("nudge_never", [])
     return (state["nudges"] < cfg.get("nudge_budget", 3) and message.kind not in cfg.get("nudge_never", [])
-            and message.kind not in state["quiet"] and message.text not in state.get("said", []))
+            and message.kind not in state["quiet"] and not said_before(message.text, message.kind))
 
 
 def current() -> Message | None:
