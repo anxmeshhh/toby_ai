@@ -608,9 +608,7 @@ def _type_and_send(win: winapi.Window, text: str, where: str, keys: tuple[str, .
             return held
         drive.step = TYPED
         driving.note(TYPED)
-        if driving.watch_typing:
-            with timing.part("outlining"):
-                time.sleep(driving.POINT)  # time to see it, and to say stop
+        driving.last_moment()
         _press_send(win, text, keys, same_box, held)
     return None
 
@@ -716,7 +714,8 @@ def type_text(win: winapi.Window, text: str, send: tuple[str, ...] = (), message
         if send:
             if seen is False:
                 raise ToolError(NOT_SEEN)
-            time.sleep(0.15)  # let the app take in the text first
+            if text:  # a shortcut alone, like Ctrl+K, sends nothing
+                driving.last_moment()
             _still_in_front(win, "typed it but didn't send it")
             winapi.press(*send)
             seen = _sent(before.name, text) if before else None
@@ -873,7 +872,11 @@ def _offer_unpress(win: winapi.Window, did: str, before: tuple | None, control: 
 def press_button(win: winapi.Window, control: uia.Control, undo: bool = False) -> str:
     """Press what find_button() found. Only inside driving.hands(), right after driving.check().
     undo: offer to undo it, if it's a tick box, a tab or a menu."""
-    if driving.point(control.rect, f"pressing “{control.name[:40]}”"):
+    waited = driving.point(control.rect, f"pressing “{control.name[:40]}”")
+    if not waited and _button_risk({"path": [control.name]}) == "sensitive":  # "Send", "Delete"
+        driving.last_moment()
+        waited = True
+    if waited:
         driving.check(f"didn't press “{control.name}”")
         if winapi.front() not in winapi.family(win.hwnd):
             raise ToolError(f"'{win.title}' isn't the window in front any more, so I didn't press “{control.name}”")

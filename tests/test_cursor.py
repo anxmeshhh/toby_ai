@@ -33,6 +33,7 @@ def screen(ov, monkeypatch):  # noqa: F811
     screen.mouse = None  # where your mouse is; None: Windows didn't say
     monkeypatch.setattr(winapi, "mouse_at", lambda: screen.mouse)
     screen.show = lambda: show(ov.cursors)
+    monkeypatch.setattr(driving, "show_first", True)  # off until you want it
 
     def later(seconds):
         screen.now += seconds
@@ -73,6 +74,20 @@ def test_it_glides_there_and_fades_when_the_job_is_over(screen):
     screen.later(1)
     assert not screen.cursors.all and not c.win.winfo_exists()
     assert len(screen.shown) == len(screen.through) == 1 and all(screen.through)  # clicks go through it
+
+
+def test_no_cursor_until_you_turn_it_on(screen, side_by_side, monkeypatch):
+    side_by_side[0].at = (100, 100)
+    monkeypatch.setattr(driving, "show_first", False)
+    screen.show()
+    assert not screen.cursors.all and not screen.shown
+    monkeypatch.setattr(driving, "show_first", True)
+    screen.show()
+    assert len(screen.cursors.all) == 2
+    monkeypatch.setattr(driving, "show_first", False)  # turned off in the middle of a job: it fades
+    screen.show()
+    screen.later(cursor.LINGER + 1)
+    assert not screen.cursors.all
 
 
 def test_it_comes_from_your_mouse_and_asks_for_quick_frames_on_the_way(screen):

@@ -32,13 +32,13 @@ log = logging.getLogger("toby.driving")
 LOOK = 0.02  # seconds between looks at Esc
 QUIET, PATIENCE = 1.5, 60  # seconds without you touching anything before Toby goes on; and how long it waits for that
 OWN = 0.15  # seconds; input this soon after Toby's own key press is that key press
-POINT = 0.7  # seconds a button or box is outlined before Toby uses it: time to say stop
+POINT = 0.7  # seconds to say stop: while a button or box is outlined, and always before something is sent
 SHOW_AFTER = 0.3  # seconds; quicker jobs would only make the sign on screen flicker
 
 GO_ON = re.compile(r"(?:(?:ok|okay|yes|now)[, ]+)?(?:(?:you can )?(?:go on|carry on|go ahead|continue|resume)(?: now)?|(?:i'?m |all )?done"
                    r"|(?:it'?s )?your turn)(?:,? (?:toby|please))*")
 
-show_first = False  # the bar turns this on when it's there to draw the outline, and you want it
+show_first = False  # the bar turns this on when it's there to draw the cursor and the outline, and you want them
 watch_typing = False  # the bar turns this on: messages are typed letter by letter, so you can follow
 
 lock = threading.RLock()  # the keyboard and the clipboard: one user at a time
@@ -79,7 +79,9 @@ def shown() -> Drive | None:
 
 def pointers() -> list[tuple[Drive, tuple[int, int], int]]:
     """The jobs to show a cursor for: (the job, its spot, its place in the line). 0: it had its turn at the keyboard
-    already. 1, 2 …: it still waits for that, at the spot of the job that has the keyboard."""
+    already. 1, 2 …: it still waits for that, at the spot of the job that has the keyboard. None if you turned it off."""
+    if not show_first:
+        return []
     drives, at_work = list(_drives), now()
     found = [(d, d.at, 0) for d in drives if d.since and d.at]
     if at_work and at_work.at:
@@ -218,11 +220,18 @@ def point(rect: tuple[int, int, int, int] | None, step: str) -> bool:
         return False
     drive.aim = rect
     try:
-        with timing.part("outlining"):
+        with timing.part("time to say stop"):
             drive.stopped.wait(POINT)
     finally:
         drive.aim = None
     return True
+
+
+def last_moment() -> None:
+    """Before something is sent or can't be taken back, also when nothing is outlined: time to see it and say stop.
+    check() and look at the window again after this."""
+    with timing.part("time to say stop"):
+        time.sleep(POINT)
 
 
 def note(how: str) -> None:
