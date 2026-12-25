@@ -48,7 +48,7 @@ def _jpeg(width: int, height: int, pixels: bytes) -> bytes:
             {"question": tools._str("What they want to know"),
              "window": tools._str("App or title; empty: the window they're in")}, ["question"],
             confirm=True, risk="sensitive", prepare=_prepare,
-            describe=lambda a: "taking a picture of " + (f"“{a['win'].title}”" if a.get("win") else "one window")
+            describe=lambda a: "taking a picture of " + (f"“{tools.shown_as(a['win'])}”" if a.get("win") else "one window")
             + " only, and sending it to Groq, the AI service, to answer your question")
 def look_at_window(question: str, window: str = "", win: winapi.Window | None = None) -> str:
     win = win or _prepare({"window": window})["win"]
