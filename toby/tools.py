@@ -502,7 +502,12 @@ def _letters(title: str) -> str:
 def bring_to_front(win: winapi.Window) -> None:
     """Make `win` the window that gets the typing, or stop."""
     driving.check("typed nothing")
-    if not is_terminal(win) and _letters(winapi.title(win.hwnd)) != _letters(win.title):
+    if win.exe.lower() in SHOWS_THE_SONG:  # the next song has another title: look whether it's still that app
+        now = winapi.window(win.hwnd)
+        same = bool(now) and now.exe.lower() == win.exe.lower()
+    else:
+        same = is_terminal(win) or _letters(winapi.title(win.hwnd)) == _letters(win.title)
+    if not same:
         raise ToolError(f"'{shown_as(win)}' isn't open there any more, so I typed nothing")  # e.g. another tab
     winapi.check_can_type(win.hwnd)
     winapi.focus(win.hwnd)
@@ -740,31 +745,53 @@ def _check_typed(seen: bool | None) -> None:
         verify.later(lambda: seen)
 
 
+# shortcut: English names only; in another language Enter still asks
+SEARCH_BOX = re.compile(r"\b(search|find)\b", re.I)
+STARTS_THINGS = {"searchhost.exe", "searchapp.exe", "startmenuexperiencehost.exe", "explorer.exe"}  # Enter there opens a program
+
+
+def _search_box(win: winapi.Window) -> str:
+    """The name of the search box the cursor is in, once `win` is in front; "" if it's any other box, or I can't tell."""
+    box = uia.cursor()
+    if not box or box.password or box.locked or win.exe.lower() in STARTS_THINGS or uia.MESSAGE_BOX.match(box.name):
+        return ""
+    return box.name if SEARCH_BOX.search(box.name) else ""
+
+
 def _prepare_typing(a: dict) -> dict:
-    a = {**a, "text": _typable(a["text"]), "win": find_window(a["window"])}
+    a = {**a, "text": _typable(a["text"]), "win": find_window(a["window"]), "search": ""}
     if not a["text"]:
         raise ToolError("there is nothing to type")
+    if a.get("press_enter") and "\n" not in a["text"] and not is_terminal(a["win"]):
+        with driving.hands(f"looking at {_app_name(a['win'])}"):  # only the window in front says where its cursor is
+            before = winapi.front()
+            bring_to_front(a["win"])
+            a["search"] = _search_box(a["win"])
+            if not a["search"] and before != a["win"].hwnd:
+                winapi.focus(before)  # you'll be asked first, so stay where you were
     if _typing_is_risky(a) and len(a["text"]) > SHOWN_IN_FULL:
         raise ToolError(f"that's too long to show in full for approval; keep it under {SHOWN_IN_FULL} characters")
     return a
 
 
 def _typing_is_risky(a: dict) -> bool:
-    return bool(not a.get("win") or a.get("press_enter") or "\n" in a.get("text", "") or is_terminal(a["win"]))
+    enter = a.get("press_enter") and not a.get("search")
+    return bool(not a.get("win") or enter or "\n" in a.get("text", "") or is_terminal(a["win"]))
 
 
 def _typing_line(a: dict) -> str:
     text, win = a.get("text", ""), a.get("win")
     shown = text if len(text) <= SHOWN_IN_FULL else f"{text[:SHOWN_IN_FULL]}… ({len(text)} characters)"
     return (f"typing “{shown}” into “{shown_as(win) if win else a.get('window', '')}”"
-            + (" and pressing Enter" if a.get("press_enter") else ""))
+            + (" to search" if a.get("search") else " and pressing Enter" if a.get("press_enter") else ""))
 
 
 @tool("Type text into an open app's window, where its cursor is. press_enter also sends/submits it.",
       {"window": _str("App or part of the window title"), "text": _str("Exact text to type"),
        "press_enter": {"type": "boolean"}}, ["window", "text"],
       confirm=_typing_is_risky, describe=_typing_line, risk="write", prepare=_prepare_typing)
-def type_into(window: str, text: str, press_enter: bool = False, win: winapi.Window | None = None) -> str:
+def type_into(window: str, text: str, press_enter: bool = False, win: winapi.Window | None = None, search: str = "") -> str:
+    """search: the search box it was in when this was allowed. Enter anywhere else could send something."""
     win = win or find_window(window)
     app, held = _messenger(win), None
 
@@ -777,7 +804,9 @@ def type_into(window: str, text: str, press_enter: bool = False, win: winapi.Win
 
     with driving.hands(f"typing into {_app_name(win)}"):
         your_window_first(win, "typed nothing")
-        if app and press_enter:
+        if search and _search_box(win) != search:
+            raise ToolError("the cursor isn't in the search box any more, so I typed nothing")
+        if app and press_enter and not search:
             boxes = uia.message_boxes(win.hwnd)
             name = boxes[0].name if len(boxes) == 1 else None
             held = _type_and_send(win, text, app, ("enter",), same_box)
@@ -785,7 +814,7 @@ def type_into(window: str, text: str, press_enter: bool = False, win: winapi.Win
             _check_typed(type_text(win, text, ("enter",) if press_enter else (), message=bool(app)))
     if held is not None:
         _send_anyway(win, text, app, ("enter",), same_box, held)
-    return f"{'Sent in' if press_enter else 'Typed into'} {_app_name(win)}."
+    return f"{'Searched in' if search else 'Sent in' if press_enter else 'Typed into'} {_app_name(win)}."
 
 
 # ==== buttons and menus =============================================================
