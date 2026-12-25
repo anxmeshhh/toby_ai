@@ -30,6 +30,8 @@ def screen(ov, monkeypatch):  # noqa: F811
     monkeypatch.setattr(widgets.tk, "Toplevel", Hidden)
     monkeypatch.setattr(winapi, "click_through", screen.through.append)
     monkeypatch.setattr(cursor, "time", SimpleNamespace(time=lambda: screen.now))
+    screen.mouse = None  # where your mouse is; None: Windows didn't say
+    monkeypatch.setattr(winapi, "mouse_at", lambda: screen.mouse)
     screen.show = lambda: show(ov.cursors)
 
     def later(seconds):
@@ -71,6 +73,29 @@ def test_it_glides_there_and_fades_when_the_job_is_over(screen):
     screen.later(1)
     assert not screen.cursors.all and not c.win.winfo_exists()
     assert len(screen.shown) == len(screen.through) == 1 and all(screen.through)  # clicks go through it
+
+
+def test_it_comes_from_your_mouse_and_asks_for_quick_frames_on_the_way(screen):
+    screen.mouse = (0, 0)
+    with driving.hands("clicking") as drive:
+        drive.at = (400, 300)
+        assert show(screen.cursors) is True  # on its way: the bar draws the next frame sooner
+        c = screen.one()
+        assert c.win.asked == "+-1+-1"  # starts at your mouse, not at the button
+        screen.later(cursor.GLIDE / 2)
+        x, y = c.where(screen.now)
+        assert 200 < x < 400 and 150 < y < 300
+        screen.now += cursor.GLIDE
+        assert show(screen.cursors) is False and c.win.asked == "+399+299"
+
+
+def test_the_bar_draws_faster_only_while_a_cursor_glides(ov, monkeypatch):  # noqa: F811
+    waits = []
+    monkeypatch.setattr(ov.root, "after", lambda ms, fn: waits.append(ms))
+    for gliding in (True, False):
+        monkeypatch.setattr(cursor.Cursors, "show", lambda self, private, now=gliding: now)
+        ov._tick()
+    assert waits == [16, 40]
 
 
 def test_the_next_step_of_a_task_goes_on_with_the_same_cursor(screen):

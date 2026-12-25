@@ -524,7 +524,7 @@ class Overlay:
             self.scan.create_rectangle(x + i * part, 0, x + (i + 1) * part, h, fill=color, width=0)
 
     def _tick(self) -> None:
-        """~25 fps: beetle, scanner, spinners."""
+        """~25 fps (60 while Toby's cursor glides): beetle, scanner, spinners."""
         if self.visible:
             self._draw_bug()
             self._draw_scanner()
@@ -535,8 +535,8 @@ class Overlay:
         if self.recorder.recording and self.recorder.seconds >= ears.MAX_SECONDS:
             self._on_talk_stop()
         self._show_driving()
-        self.cursors.show(shield.on(self.cfg))
-        self.root.after(40, self._tick)
+        gliding = self.cursors.show(shield.on(self.cfg))
+        self.root.after(16 if gliding else 40, self._tick)
 
     def _show_driving(self) -> None:
         """Who has your keyboard, or that your clicks are noted, with a STOP button. The bar comes up for it,
