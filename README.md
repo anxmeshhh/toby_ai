@@ -49,7 +49,7 @@ toby autostart   on | off | status: wake Toby when you log in to Windows
 toby hud         open the control room (also works while Toby is asleep)
 toby index       make your documents and Toby's own code searchable by meaning
 toby doctor      check everything and say how to fix each problem
-toby eval        test the AI on 16 real requests and score it (uses tokens)
+toby eval        test the AI on 38 real requests and score it (uses tokens)
 toby logs        what Toby has been doing (-f to follow, -n 100 for more)
 ```
 
@@ -306,25 +306,29 @@ TOBY
     │   │   ├── ⬜ MN1.3 Reply guard: "I couldn't check that it worked"
     │   │   ├── ⬜ MN1.4 No skill for it? "I can't do that yet", and what works
     │   │   ├── ⬜ MN1.5 Says plainly when it stopped because you used the PC
-    │   │   └── ⬜ MN1.6 All tests green; you try the real requests
+    │   │   ├── ⬜ MN1.6 All tests green; you try the real requests
+    │   │   └── ⬜ MN1.7 Questions name the app, not the song that is playing
     │   ├── 🔨 MN2 Fast: measure every wait, cut the needless ones  #185 gamma
     │   │   ├── ⬜ MN2.1 Time every step of a task in toby.log
     │   │   ├── ⬜ MN2.2 Show the timings on the task's card
     │   │   ├── ⬜ MN2.3 Measure real jobs and list the slowest waits
     │   │   ├── ⬜ MN2.4 Cut waits that keep nobody safe
     │   │   ├── ⬜ MN2.5 Fewer AI round trips for common requests
-    │   │   └── ⬜ MN2.6 Before and after numbers; all tests green
+    │   │   ├── ⬜ MN2.6 Before and after numbers; all tests green
+    │   │   ├── ⬜ MN2.7 Read WhatsApp through its fast window
+    │   │   └── ⬜ MN2.8 Toby's cursor, outline and pause: off at first, one switch
     │   ├── 🔨 MN3 Accurate: the right thing, the first time        #186 theta
     │   │   ├── ⬜ MN3.1 Old chats don't steer new requests
     │   │   ├── ⬜ MN3.2 A bare "yes" or "no" only answers Toby's last question
     │   │   ├── ⬜ MN3.3 "play X by Y" opens Spotify's search for X
-    │   │   ├── ⬜ MN3.4 Clean out 3 stale answers, with your OK
+    │   │   ├── ⬜ MN3.4 Old answers are harmless now, nothing deleted
     │   │   └── ⬜ MN3.5 All tests green; you try the real requests
     │   └── 🔨 MN4 Proof: real-request checks and the docs          #187 alpha
-    │       ├── ⬜ MN4.1 Today's real requests in toby eval
-    │       ├── ⬜ MN4.2 This phase in the README tree
+    │       ├── ✅ MN4.1 Today's real requests in toby eval
+    │       ├── ✅ MN4.2 This phase in the README tree
     │       ├── ⬜ MN4.3 A lesson: what it means, how to read the timings
-    │       └── ⬜ MN4.4 README ticks kept in step
+    │       ├── ⬜ MN4.4 README ticks kept in step
+    │       └── ⬜ MN4.5 A read-only check of the real apps on this PC
     │
     ├── Phase 7  MORE PLATFORMS                                       #19-#25
     │   ├── Work       ⬜ GitHub  ⬜ Slack  ⬜ Notion  ⬜ Zoom

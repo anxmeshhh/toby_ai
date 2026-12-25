@@ -70,6 +70,32 @@ def test_other_apps(cfg, text, wanted):
     assert steps(text.rstrip("!"), cfg) == [wanted]
 
 
+@pytest.mark.parametrize("text, what", [
+    ("play straight up by karan aujla", "straight up by karan aujla"), ("Play straight up.", "straight up"),
+    ("hey toby, can you play Shake It Off by Taylor Swift?", "Shake It Off by Taylor Swift"),
+    ("change the song to “straight up by karan aujla”", "straight up by karan aujla"),
+    ("play let it be on spotify", "let it be"), ("play my way by frank sinatra", "my way by frank sinatra")])
+def test_a_song_by_name_is_searched_in_spotify(cfg, pc, text, what):
+    found = ready.find(text, cfg)
+    assert found["steps"] == [["compose", {"target": "spotify", "subject": what}]]
+    assert found["done"] == f"Here's {what} in Spotify. Press play on the one you want."
+
+
+@pytest.mark.parametrize("text", [
+    "play", "play some music", "play the next song", "play that song I like", "play something by adele", "play it again",
+    "play my playlist", "play lofi on youtube", "play chess with me", "play the trailer of dune", "play whatsapp",
+    "play halo by beyonce and lock my pc", "play lofi at 6 pm", "play lofi, then open chrome", "play intro.mp4",
+    "play that song on spotify", "play lofi and then open chrome on spotify"])
+def test_not_a_song_by_name_goes_to_the_ai(cfg, text):
+    assert ready.find(text, cfg) is None
+
+
+def test_without_spotify_the_ai_decides(cfg, monkeypatch):
+    monkeypatch.setattr(tools, "app_index", lambda refresh=False: [("Word", "word")])
+    assert ready.find("play halo by beyonce", cfg) is None
+    assert ready.find("play halo by beyonce on spotify", cfg)  # Spotify's web page then
+
+
 def test_every_example_works(cfg, monkeypatch):
     monkeypatch.setattr(tools, "find_files", lambda name: f"C:\\{name}.xlsx")
     for r in ready.READY:
@@ -110,6 +136,11 @@ def test_the_ai_hears_why_it_did_not_work(toby):
     toby.answer = "error: several chats match “Mom”: Mom Work, Mom Home. Ask the user which one"
     assert toby.handle(ASK) == ("from the AI", True)
     assert "Mom Work, Mom Home" in toby.asked[0] and toby.asked[0].startswith(ASK)
+
+
+def test_a_song_by_name_never_just_presses_play(toby):
+    assert toby.handle("play straight up by karan aujla")[0].endswith("Press play on the one you want.")
+    assert toby.did == ["compose"] and not toby.asked
 
 
 def test_your_no_ends_it(toby):

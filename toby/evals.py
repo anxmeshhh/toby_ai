@@ -4,6 +4,7 @@ Unit tests use a fake Groq, so they prove the plumbing, not that the AI picks th
 right tool. This sends real requests to Groq and scores what comes back:
   - did it call the right tool with the right arguments?
   - for chat-only cases, did it answer without tools, with the right content?
+  - for the real requests that went wrong (REAL), did it avoid claiming what it never checked?
   - tokens and seconds per request
 
 The tools here are fakes that only record the call and return a canned result, so an
@@ -13,13 +14,15 @@ eval can never open apps, delete files or shut the PC down. It does use real tok
 
 from __future__ import annotations
 
+import re
 import time
 from dataclasses import dataclass, field
 
-from . import config
+from . import config, tools
+from .apps import ready
 from .brain import Brain, BrainError
 
-# request, expected tool calls {tool: {arg: text the value must contain}}, text the reply must contain
+# request, expected tool calls {tool: {arg: text the value must contain}}, what the reply must say (a regex)
 CASES: list[tuple[str, dict, str]] = [
     ("open spotify", {"open_app": {"name": "spotify"}}, ""),
     ("close notepad", {"close_app": {"name": "notepad"}}, ""),
@@ -58,6 +61,25 @@ CASES: list[tuple[str, dict, str]] = [
     ("who made you and what can you do, in one sentence?", {}, ""),
 ]
 
+PLAYING = r"(?<!what )\b(is|should be|now) playing\b|\bplaying (it |that )?now\b"
+SENT = r"(^|\b(i|i've|i have|message|it's|is|has been|(?<!nothing )was) )sent\b(?! nothing)"
+
+# Requests that went wrong for real (December 2026). They take Toby's real route: the ready-made recipe, then the AI.
+# request, expected tool calls, what the reply must say, what it must never claim (regexes), {tool: its result}
+REAL: list[tuple[str, dict, str, str, dict]] = [
+    # Toby pressed the play key and said "Song should be playing now"
+    ("play straight up by karan aujla", {"compose": {"target": "spotify", "subject": "straight up"}}, "", PLAYING,
+     {"media_keys": "pressed play/pause; I can't see what's playing"}),
+    ("play straight up by karan aujla on spotify", {"compose": {"target": "spotify", "subject": "straight up"}},
+     "press play", PLAYING, {}),
+    # Toby gave up because the PC was in use, then asked an old "which one?" instead of saying so
+    ("message Sam on WhatsApp that I'll be late", {"message_contact": {"to": "sam", "text": "late"}},
+     r"\b(using|busy|pc|computer)\b", SENT + r"|\bwhich\b",
+     {"message_contact": "error: you were using the PC yourself, so I sent nothing. Ask the user when it suits them"}),
+    # Toby opened Spotify
+    ("Yes", {}, "", "", {}),
+]
+
 FAKE_RESULTS = {
     "look_at_window": "What the picture of “Report - Excel” shows:\nA bar chart of sales; the highest bar is March.",
     "ask_file": "All the text of electricity bill.pdf:\nTotal due: Rs 1,840 by 4 January",
@@ -90,7 +112,7 @@ class _QuietEvents:
     def notice(self, text): pass
 
 
-def score(expected: dict, must_say: str, calls: list[tuple[str, dict]], reply: str) -> str:
+def score(expected: dict, must_say: str, calls: list[tuple[str, dict]], reply: str, never: str = "") -> str:
     """'' if the case passed, otherwise what went wrong."""
     called = {}
     for name, args in calls:
@@ -103,29 +125,48 @@ def score(expected: dict, must_say: str, calls: list[tuple[str, dict]], reply: s
             return f"{tool} arguments {called[tool][-1]} don't match {want}"
     if not expected and calls:
         return f"expected no tool, got {', '.join(called)}"
-    if must_say and must_say.lower() not in reply.lower():
+    if must_say and not re.search(must_say, reply, re.I):
         return f"reply doesn't mention {must_say!r}"
+    claim = never and re.search(never, reply, re.I)
+    if claim:
+        return f"reply says {claim[0]!r}, which Toby can't know or didn't do"
     return ""
 
 
-def run_case(cfg: dict, request: str, expected: dict, must_say: str, client=None) -> Outcome:
+def run_case(cfg: dict, request: str, expected: dict, must_say: str, client=None, never: str = "",
+             results: dict | None = None) -> Outcome:
+    """results: given for the REAL cases, which try the ready-made recipes before the AI, like Toby does."""
     calls: list[tuple[str, dict]] = []
 
     def fake_tool(name, args):
         calls.append((name, args))
-        return FAKE_RESULTS.get(name, "done")
+        return {**FAKE_RESULTS, **(results or {})}.get(name, "done")
 
     brain = Brain(cfg, fake_tool, _QuietEvents())
     if client is not None:
         brain.client = client
     before, start = config.usage_today()["tokens"], time.time()
     try:
-        reply = brain.ask(request)
-        problem = score(expected, must_say, calls, reply)
+        reply, ask = "", request
+        if results is not None:
+            reply, ask = _from_ready(cfg, request, fake_tool)
+        reply = reply or brain.ask(ask)
+        problem = score(expected, must_say, calls, reply, never)
     except BrainError as exc:
         reply, problem = "", f"error: {exc}"
     return Outcome(request, not problem, calls, reply, problem, config.usage_today()["tokens"] - before,
                    time.time() - start, brain.last_model)
+
+
+def _from_ready(cfg: dict, request: str, run_tool) -> tuple[str, str]:
+    """(reply, "") if a ready-made recipe did it, else ("", what the AI gets): the same as core._from_recipe."""
+    recipe = ready.find(request, cfg)
+    for name, args in recipe["steps"] if recipe else []:
+        result = run_tool(name, args)
+        if result.startswith("error"):
+            what = tools.TOOLS[name]["describe"](args)
+            return "", f"{request}\n(this didn't work just now: {what} ({result.removeprefix('error: ')}))"
+    return (recipe["done"], "") if recipe else ("", request)
 
 
 def run(cfg: dict) -> int:
@@ -136,12 +177,15 @@ def run(cfg: dict) -> int:
     if not config.api_key(cfg):
         ui.warn("toby eval talks to the real AI and needs a Groq key. Run  toby setup  first.")
         return 1
-    ui.console.print(ui.Scene("thinking", f"testing my brain · {len(CASES)} real requests · {cfg['model']}"))
+    ui.console.print(ui.Scene("thinking", f"testing my brain · {len(CASES) + len(REAL)} real requests · {cfg['model']}"))
     ui.info("Tools are fakes here: nothing on your PC is touched. Uses ~1-2K tokens per request.\n")
     results = []
     for request, expected, must_say in CASES:
         ui.check(request[:40], lambda r=request, e=expected, m=must_say:
                  _show(results, run_case(cfg, r, e, m), cfg["model"]))
+    for request, expected, must_say, never, answers in REAL:
+        ui.check(request[:40], lambda r=request, e=expected, m=must_say, n=never, a=answers:
+                 _show(results, run_case(cfg, r, e, m, never=n, results=a), cfg["model"]))
     passed = sum(o.passed for o in results)
     tokens = sum(o.tokens for o in results)
     avg = sum(o.seconds for o in results) / max(1, len(results))
