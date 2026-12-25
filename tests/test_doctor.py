@@ -9,7 +9,7 @@ import pytest
 from test_apps import framed, phone  # noqa: F401  (fixtures)
 from test_hands import CHAT, desk  # noqa: F401  (desk: a fixture)
 
-from toby import config, doctor, uia, winapi
+from toby import apps, config, doctor, uia, winapi
 
 
 def test_python_and_packages(cfg):
@@ -162,16 +162,17 @@ def test_a_messenger_that_reads_slowly_is_not_healthy(cfg, open_apps):
     assert r.status == "warn" and "2 chats 7.70s" in r.detail and "reads WhatsApp slowly" in r.fix
 
 
-def test_a_messenger_toby_cannot_read(cfg, open_apps, phone, monkeypatch):  # noqa: F811
-    phone.box = False
+def test_a_messenger_toby_cannot_read(cfg, open_apps, monkeypatch):
+    monkeypatch.setattr(apps, "search_box", lambda hwnd, called: None)
     monkeypatch.setattr(uia, "message_boxes", lambda hwnd: [])
     r = doctor.check_messengers(cfg)
-    assert r.status == "warn" and r.detail == "WhatsApp: no search box 0.03s, no message boxes 0.00s"
+    assert r.status == "warn" and r.detail == "WhatsApp: no search box 0.00s, no message boxes 0.00s"
     assert "log in" in r.fix
 
 
-def test_a_search_box_that_needs_a_key_is_no_problem(cfg, open_apps, phone, desk):  # noqa: F811
-    phone.box, desk.titles, desk.exes[CHAT] = False, {CHAT: "Friends - Discord"}, "Discord.exe"
+def test_a_search_box_that_needs_a_key_is_no_problem(cfg, open_apps, desk, monkeypatch):  # noqa: F811
+    monkeypatch.setattr(apps, "search_box", lambda hwnd, called: None)
+    desk.titles, desk.exes[CHAT] = {CHAT: "Friends - Discord"}, "Discord.exe"
     r = doctor.check_messengers(cfg)
     assert r.detail.startswith("Discord: no search box") and "log in" not in r.fix and not desk.got[CHAT]
 

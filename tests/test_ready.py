@@ -21,6 +21,36 @@ def test_messages_keep_your_exact_words(cfg, text, to, said):
     assert steps(text, cfg) == [["message_contact", {"to": to, "text": said, "app": "WhatsApp"}]]
 
 
+@pytest.mark.parametrize("text, to, said", [
+    ("message Gungun 1 hi", "Gungun 1", "hi"), ('Message Gungun 1 "Hi"', "Gungun 1", "Hi"),
+    ("open whatsapp message Gungun 1 hi", "Gungun 1", "hi"), ("open WhatsApp and message Pratik Hi", "Pratik", "Hi"),
+    ("text Mom: I'll be late", "Mom", "I'll be late"), ("message Mom I'll be there at 6?", "Mom", None),
+    ("message Mom that I'll be there at 6", "Mom", "I'll be there at 6"), ("message mom I’m late", "mom", "I’m late"),
+    ("message Mom on whatsapp hi", "Mom", "hi"), ("message Mom saying hi on whatsapp", "Mom", "hi"),
+    ("send a message to Mom saying see you at 5", "Mom", "see you at 5"), ("send hi to Mom", "Mom", "hi"),
+    ("say good night to Mom on whatsapp", "Mom", "good night"), ("whatsapp Mom that I'm late", "Mom", "I'm late")])
+def test_a_message_in_everyday_words(cfg, text, to, said):
+    wanted = said and [["message_contact", {"to": to, "text": said, "app": "WhatsApp"}]]
+    assert steps(text, cfg) == wanted
+
+
+def test_a_message_goes_through_the_app_you_name(cfg, monkeypatch):
+    assert steps("send hi to Sam on telegram", cfg)[0][1]["app"] == "Telegram"
+    monkeypatch.setattr(tools, "app_index", lambda refresh=False: [("Word", "word")])
+    assert steps("message Mom hi", cfg) is None  # no WhatsApp here: the AI asks where
+    assert steps("open whatsapp and message Mom hi", cfg)
+
+
+@pytest.mark.parametrize("text", [
+    "message Mom", "message Mom something nice", "message Mom a happy birthday wish", "message Mom wishing happy birthday",
+    "message Mom hi at 6 pm", "message Mom good morning in Hindi", "message Mom hi on instagram", "message her hi",
+    "text me that I'm late", "message from Bob: hi", "message Mom and Dad hi", "message Mom hi and then open spotify",
+    "send the file to Mom", "say hi to everyone", "send thanks to Mom to Dad", "message Mom about lunch: what time",
+    "message Mom on slack that I'm late", "message Mom that I'm late on slack", "message Mom hi tomorrow"])
+def test_a_message_that_needs_thought_goes_to_the_ai(cfg, text):
+    assert ready.find(text, cfg) is None
+
+
 @pytest.mark.parametrize("text", [
     "message her on whatsapp that I'll be late", "message Mom on whatsapp something nice",
     "open whatsapp, go to Mom and write a birthday wish", "open whatsapp", "play it on spotify", "open that in vs code",
@@ -38,6 +68,32 @@ def test_anything_less_clear_goes_to_the_ai(cfg, text):
     ("open my toby ai project in VS Code", ["vscode_open", {"target": "toby ai"}])])
 def test_other_apps(cfg, text, wanted):
     assert steps(text.rstrip("!"), cfg) == [wanted]
+
+
+@pytest.mark.parametrize("text, what", [
+    ("play straight up by karan aujla", "straight up by karan aujla"), ("Play straight up.", "straight up"),
+    ("hey toby, can you play Shake It Off by Taylor Swift?", "Shake It Off by Taylor Swift"),
+    ("change the song to “straight up by karan aujla”", "straight up by karan aujla"),
+    ("play let it be on spotify", "let it be"), ("play my way by frank sinatra", "my way by frank sinatra")])
+def test_a_song_by_name_is_searched_in_spotify(cfg, pc, text, what):
+    found = ready.find(text, cfg)
+    assert found["steps"] == [["compose", {"target": "spotify", "subject": what}]]
+    assert found["done"] == f"Here's {what} in Spotify. Press play on the one you want."
+
+
+@pytest.mark.parametrize("text", [
+    "play", "play some music", "play the next song", "play that song I like", "play something by adele", "play it again",
+    "play my playlist", "play lofi on youtube", "play chess with me", "play the trailer of dune", "play whatsapp",
+    "play halo by beyonce and lock my pc", "play lofi at 6 pm", "play lofi, then open chrome", "play intro.mp4",
+    "play that song on spotify", "play lofi and then open chrome on spotify"])
+def test_not_a_song_by_name_goes_to_the_ai(cfg, text):
+    assert ready.find(text, cfg) is None
+
+
+def test_without_spotify_the_ai_decides(cfg, monkeypatch):
+    monkeypatch.setattr(tools, "app_index", lambda refresh=False: [("Word", "word")])
+    assert ready.find("play halo by beyonce", cfg) is None
+    assert ready.find("play halo by beyonce on spotify", cfg)  # Spotify's web page then
 
 
 def test_every_example_works(cfg, monkeypatch):
@@ -80,6 +136,11 @@ def test_the_ai_hears_why_it_did_not_work(toby):
     toby.answer = "error: several chats match “Mom”: Mom Work, Mom Home. Ask the user which one"
     assert toby.handle(ASK) == ("from the AI", True)
     assert "Mom Work, Mom Home" in toby.asked[0] and toby.asked[0].startswith(ASK)
+
+
+def test_a_song_by_name_never_just_presses_play(toby):
+    assert toby.handle("play straight up by karan aujla")[0].endswith("Press play on the one you want.")
+    assert toby.did == ["compose"] and not toby.asked
 
 
 def test_your_no_ends_it(toby):

@@ -261,7 +261,7 @@ class Buttons:
 
 def test_clicks_a_button_by_name_in_the_app_you_are_in(toby, desk, monkeypatch, events):  # noqa: F811
     b = Buttons(monkeypatch, "Export...", "Close")
-    assert toby.run_tool("click_button", {"button": "export"}) == "Clicked “Export...” in Notepad."
+    assert toby.run_tool("click_button", {"button": "export"}) == "Clicked “Export...” in Notepad. I can't see what that did."
     assert b.pressed == ["Export..."] and desk.front == NOTES
     assert [e[1] for e in events.log if e[0] == "confirm"] == [
         "Toby wants to: clicking “Export...” in “ideas.txt - Notepad”. Allow?"]
@@ -270,7 +270,7 @@ def test_clicks_a_button_by_name_in_the_app_you_are_in(toby, desk, monkeypatch, 
 def test_follows_a_menu_that_opens(toby, desk, monkeypatch):  # noqa: F811
     b = Buttons(monkeypatch, "File", "Edit", File=["Save", "Save As…"])
     assert toby.run_tool("click_button", {"button": "file > save as", "window": "notepad"}) == \
-        "Clicked “File › Save As…” in Notepad."
+        "Clicked “File › Save As…” in Notepad. I can't see what that did."
     assert b.pressed == ["File", "Save As…"]
 
 
@@ -384,7 +384,7 @@ def test_does_not_wait_for_ever(you, monkeypatch):
     monkeypatch.setattr(driving, "PATIENCE", 0)
     with driving.hands("typing") as drive:
         you.did(10_000)
-        with pytest.raises(tools.ToolError, match="using the PC yourself, so I typed nothing"):
+        with pytest.raises(tools.ToolError, match="using the PC, so I gave up typing: I typed nothing"):
             driving.check("typed nothing")
         assert not drive.yours
         driving.stop()

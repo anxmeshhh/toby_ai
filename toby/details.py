@@ -26,7 +26,7 @@ def rows(name: str, args: dict) -> list[tuple[str, str]]:
     given = {k: v for k, v in args.items() if k not in SPOKEN_FOR}
     win = given.pop("win", None)
     if win:
-        given["window"] = win.title
+        given["window"] = tools.shown_as(win)
     if name in REPLIES:
         unsure = f"{given.pop('chat', '')} (you said so; I can't see which chat is open)"
         given = {"to": given.pop("to", "") or unsure, **given}  # who comes first

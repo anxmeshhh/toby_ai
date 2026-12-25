@@ -2,10 +2,10 @@
 
 import pytest
 from test_driving import quiet_bar  # noqa: F401
-from test_hands import CHAT, NOTES, desk  # noqa: F401  (the pretend desktop)
+from test_hands import CHAT, NOTES, desk, toby  # noqa: F401  (the pretend desktop)
 from test_overlay import ov, texts  # noqa: F401
 
-from toby import driving, tools, uia, widgets, winapi
+from toby import config, driving, tools, uia, widgets, winapi
 
 BOX, EXPORT = (10, 20, 110, 40), uia.Control("Export", "Button", (5, 5, 50, 20), None)
 
@@ -98,7 +98,6 @@ def test_no_wait_when_there_is_nothing_to_show(pointed, monkeypatch):
 def test_the_bar_draws_it_only_while_it_matters(ov, quiet_bar, monkeypatch):  # noqa: F811
     drawn = []
     monkeypatch.setattr(ov.outline, "show", drawn.append)
-    assert driving.show_first
     with driving.hands("typing") as drive:
         drive.aim = BOX
         ov._show_driving()
@@ -141,12 +140,50 @@ def test_the_bar_says_what_is_next(ov, quiet_bar, monkeypatch):  # noqa: F811
         assert ov.drive_step.cget("text") == "pressing “Export”"
 
 
-def test_it_can_be_turned_off(ov, monkeypatch):  # noqa: F811
+def test_it_is_off_until_you_turn_it_on(ov, monkeypatch):  # noqa: F811
     saved = []
     monkeypatch.setattr(ov, "_save_settings", lambda: saved.append(ov.cfg["show_first"]))
-    ov._toggle_show_first()
-    assert saved == [False] and not driving.show_first
+    assert not driving.show_first and not config.DEFAULTS["show_first"]
     ov._show_settings()
-    assert "Show me first" in texts(ov) and "right away" in texts(ov)
+    assert "Show me first" in texts(ov) and "no cursor, no outline" in texts(ov)
     ov._toggle_show_first()
-    assert saved == [False, True] and driving.show_first
+    assert saved == [True] and driving.show_first
+    ov._show_settings()
+    assert "Toby's cursor and an outline" in texts(ov)
+    ov._toggle_show_first()
+    assert saved == [True, False] and not driving.show_first
+
+
+# ---- turned off, there's still a moment before something is sent (MN2.8) ------------------
+
+@pytest.fixture
+def paused(monkeypatch):
+    """How often Toby gave you a last moment. paused.then() runs during it."""
+    class Paused(list):
+        then = staticmethod(lambda: None)
+
+    seen = Paused()
+    monkeypatch.setattr(driving, "last_moment", lambda: seen.append("a moment") or seen.then())
+    return seen
+
+
+@pytest.mark.parametrize("name, moments", [("Export", 0), ("Send", 1), ("Delete", 1), ("भेजें", 1)])
+def test_a_moment_before_a_button_that_is_final(desk, paused, monkeypatch, name, moments):  # noqa: F811
+    pressed = []
+    monkeypatch.setattr(uia, "press", lambda control: pressed.append(control.name) or "pressed")
+    desk.front = NOTES
+    with driving.hands("clicking"):
+        tools.press_button(tools.find_window("notepad"), EXPORT._replace(name=name))
+    assert len(paused) == moments and pressed == [name]
+
+
+@pytest.mark.parametrize("window", ["whatsapp", "notepad"])
+def test_stop_in_the_last_moment_sends_nothing(desk, toby, paused, window):  # noqa: F811
+    paused.then = driving.stop
+    assert "stopped" in toby.run_tool("type_into", {"window": window, "text": "hi", "press_enter": True})
+    assert len(paused) == 1 and "<enter>" not in "".join(desk.got.values()) and "hi" in desk.got.values()
+
+
+def test_no_moment_before_typing_that_sends_nothing(desk, toby, paused):  # noqa: F811
+    toby.run_tool("type_into", {"window": "notepad", "text": "hi"})
+    assert not paused and desk.got[NOTES] == "hi"

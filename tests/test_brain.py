@@ -74,6 +74,13 @@ def test_tool_round_trip(make):
     assert [m["role"] for m in second] == ["system", "user", "assistant", "tool", "tool"]
 
 
+def test_the_ai_is_told_to_admit_what_it_cannot_do(make):
+    b = make(answer("I can't do that yet."))
+    b.ask("play straight up by karan aujla")
+    system = b.client.requests[0]["messages"][0]["content"]
+    assert "I can't do that yet" in system and "closest thing that works" in system
+
+
 def test_broken_json_arguments_are_sent_back_not_run(make):
     b = make(answer(calls=[tool_call("system_status", "{not json")]), answer("ok"))
     b.ask("x")
