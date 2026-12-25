@@ -39,6 +39,16 @@ def part(name: str, skill: str = ""):
                 log.info("task %s: %s%s %.2fs", task.id, name, f" ({skill})" if skill else "", own)
 
 
+def looks(seconds: float, step: float):
+    """for _ in looks(5, 0.25): look again and again for 5 seconds by the clock, however long one look takes.
+    At least twice: some looks only count when the one before saw the same."""
+    end, n = time.monotonic() + seconds, 0
+    while n < 2 or time.monotonic() < end:
+        yield
+        time.sleep(step)
+        n += 1
+
+
 def words(task) -> str:
     """"looking 4.2s · AI thinking 3.1s", the longest first."""
     parts = sorted(dict(task.times).items(), key=lambda p: -p[1])  # a copy: the task may be adding one

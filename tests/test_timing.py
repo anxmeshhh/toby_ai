@@ -95,3 +95,14 @@ def test_a_finished_task_says_where_its_time_went(caplog):
         time.sleep(0.01)
     said = [m for m in caplog.messages if " took " in m]
     assert len(said) == 1 and "looking 0.1s" in said[0] and "ill" not in caplog.text
+
+
+def test_looking_goes_by_the_clock_but_at_least_twice(clock):
+    def count(cost):
+        n = 0
+        for _ in timing.looks(5, 0.25):
+            clock.sleep(cost)
+            n += 1
+        return n
+
+    assert count(0) == 20 and count(1) == 4 and count(8) == 2

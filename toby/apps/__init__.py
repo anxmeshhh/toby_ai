@@ -153,22 +153,21 @@ STEP = 0.25  # seconds between looks
 
 
 def _until(look, seconds: float):
-    """Keep looking until there is something, at most this long."""
+    """Keep looking until there is something, for this long."""
     with timing.part("looking"):
-        for _ in range(int(seconds / STEP)):
+        for _ in timing.looks(seconds, STEP):
             driving.check("sent nothing")
             found = look()
             if found:
                 return found
-            time.sleep(STEP)
     return None
 
 
 def _window(app: Messenger) -> winapi.Window:
-    """The app's window: one that's open (its own rather than a browser tab), else start it."""
+    """The app's window: one that's open (its own rather than the page inside it or a browser tab), else start it."""
     def look() -> winapi.Window | None:
         mine = [w for w in winapi.windows() if tools._messenger(w) == app.name]
-        return min(mine, key=lambda w: w.exe.lower() in setups.BROWSERS, default=None)
+        return min(mine, key=lambda w: w.exe.lower() in {tools.PAGE, *setups.BROWSERS}, default=None)
 
     win = look()
     if win:
@@ -213,13 +212,13 @@ def pick(app: Messenger, person: str, found: list[Row]) -> Row:
 
 def _chat_open(app: Messenger, win: winapi.Window) -> str:
     """Who the open chat is with. "" when that isn't clear."""
-    boxes = uia.message_boxes(win.hwnd)
+    boxes = uia.message_boxes(tools.read_through(win))
     return tools._open_chat(app.name, win._replace(title=winapi.title(win.hwnd)), boxes[0]) if len(boxes) == 1 else ""
 
 
 def _search(app: Messenger, win: winapi.Window) -> uia.Box:
     def look() -> uia.Box | None:
-        return search_box(win.hwnd, app.search)
+        return search_box(tools.read_through(win), app.search)
 
     box = _until(look, 1 if app.keys else 15)
     for _ in range(5 if app.keys else 0):  # an app that's still starting misses the first press
@@ -261,7 +260,7 @@ def open_chat(app: Messenger, person: str) -> tuple[winapi.Window, str]:
 
         def settled() -> list[Row]:
             nonlocal last
-            now = rows(win.hwnd, box)
+            now = rows(tools.read_through(win), box)
             before, last = last, [r.name for r in now]
             return now if last == before else []
 
