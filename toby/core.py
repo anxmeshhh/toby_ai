@@ -83,6 +83,7 @@ REPEAT = re.compile(r"(do )?(that|it) again|again|repeat( that| it)?|one more ti
 
 # "open whatsapp and message sam hi": two jobs; a shortcut would do only the first
 TWO_JOBS = re.compile(r"\b(and|then|also|after that)\b|,")
+SURE = 85  # how close a name must be to an app's before Toby opens it without the AI
 MEMORY_IN_CHAT = re.compile(r"^remember that\b|^fix memory \d|\b(?:know|remember) about me$")
 
 
@@ -288,14 +289,19 @@ class Assistant:
         if not m:
             return self.meaning_intent(t)
         target = m.group(1).strip()
-        if target in tools.SITES or re.fullmatch(r"[\w-]+(\.[\w-]+)+(/\S*)?", target):
+        if re.fullmatch(r"[\w-]+(\.[\w-]+)+(/\S*)?", target):
             return self._said(self.run_tool("open_web", {"url": target}), f"Opening {target}.")
         if tools.known_folder(target):
             return self._said(self.run_tool("open_path", {"path": target}), f"Opening {target}.")
-        found = tools.find_app(target, min_score=85)  # strict: only confident matches
-        if found:
-            return self._said(self.run_tool("open_app", {"name": target}), f"Opening {found[0]}.")
-        return self.meaning_intent(t)
+        return self._open(target) if tools.way_to(target, SURE) else self.meaning_intent(t)
+
+    def _open(self, name: str) -> str | None:
+        """The app, or its website if it isn't on this PC (tools.way_to)."""
+        way = tools.way_to(name, SURE)
+        if not way:
+            return None
+        step = ("open_web", {"url": name}) if way[1] == "web" else ("open_app", {"name": name})
+        return self._said(self.run_tool(*step), f"Opening {way[0]}.")
 
     def _wrap(self, what: str, at: str) -> str:
         if what == "ask":
@@ -317,6 +323,8 @@ class Assistant:
         if not hit:
             return None
         tool, args, reply, _ = hit
+        if tool == "open_app":
+            return self._open(args["name"])
         return self._said(self.run_tool(tool, args), reply)
 
     def memory_intent(self, text: str) -> str | None:
