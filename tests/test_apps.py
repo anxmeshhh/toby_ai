@@ -75,6 +75,16 @@ def test_headings_and_shared_groups_are_not_chats(show):  # noqa: F811
     assert names_on() == ["Gungun 1"]
 
 
+@pytest.mark.parametrize("inner, name", [
+    ("Gungun 1 Yesterday", "Gungun 1"), ("Pratik Roy 8:43 pm", "Pratik Roy"), ("Mom 17/12/2026", "Mom"),
+    ("2 unread messages Dance Monday", "Dance"), ("Sunday Club 10:32", "Sunday Club")])
+def test_the_name_without_its_time_when_the_row_has_no_text(show, inner, name):  # noqa: F811
+    """As WhatsApp's app shows a row: its name has it all, and one part inside has the name and the time (#180)."""
+    show(BOX, part("cell", f"{inner} see you", 60, 100, 400, 170), part("cell", f"{inner} see you", 60, 100, 400, 166),
+         part("cell", inner, 130, 110, 380, 130))
+    assert names_on() == [name]
+
+
 def test_rows_without_inner_text_use_their_own_name(show):  # noqa: F811
     show(BOX, part("item", "Mom", 60, 100, 400, 170))
     assert names_on() == ["Mom"]

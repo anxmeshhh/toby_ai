@@ -47,6 +47,17 @@ def search_box(hwnd: int, called: re.Pattern) -> uia.Box | None:
     return None
 
 
+# WhatsApp's app has no part with the name alone, only "Gungun 1 Yesterday" or "2 unread messages Dance 10:32 pm".
+# shortcut: English words and these date forms only; elsewhere the name keeps its time and Toby asks instead
+_WHEN = re.compile(r"\s+(yesterday|today|monday|tuesday|wednesday|thursday|friday|saturday|sunday"
+                   r"|\d{1,2}/\d{1,2}/\d{2,4}|\d{1,2}:\d{2}(\s?[ap]m)?)$", re.I)
+_UNREAD = re.compile(r"^\d+ unread messages?\s+", re.I)
+
+
+def _name_only(name: str) -> str:
+    return _UNREAD.sub("", _WHEN.sub("", name.strip())).strip() or name.strip()
+
+
 def _value(names, element) -> str:
     """What's typed in a box; "" if the app doesn't say."""
     try:
@@ -77,7 +88,8 @@ def rows(hwnd: int, search: uia.Box) -> list[Row]:
                     and _across(e, over.left, over.right)), default=float("inf"))
         found: list[Row] = []
         bottom = float("-inf")
-        for item in sorted(kind(names.UIA_ListItemControlTypeId) + kind(names.UIA_DataItemControlTypeId), key=top):
+        items = sorted(kind(names.UIA_ListItemControlTypeId) + kind(names.UIA_DataItemControlTypeId), key=top)
+        for item in items:
             box = item.CurrentBoundingRectangle
             if not _across(item, middle, middle) or box.top < over.bottom:
                 continue
@@ -88,6 +100,12 @@ def rows(hwnd: int, search: uia.Box) -> list[Row]:
                 continue  # a heading, like "Chats", that the app lists as a row (#180)
             title = min(inside, key=lambda e: (top(e), e.CurrentBoundingRectangle.left), default=item)
             name = (title.CurrentName or "").strip()
+            if title is item:  # no text inside: the name, with its time, is a part of the row's own name (#180)
+                whole = name
+                parts = [e for e in items if e is not item and _within(e.CurrentBoundingRectangle, box)
+                         and (e.CurrentName or "").strip() and whole.startswith(e.CurrentName.strip())
+                         and e.CurrentName.strip() != whole]
+                name = _name_only(min(parts, key=lambda e: len(e.CurrentName)).CurrentName) if parts else name
             if name:
                 found.append(Row(name, item, title, uia.rect_of(item)))
                 bottom = box.bottom
