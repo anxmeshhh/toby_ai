@@ -444,10 +444,11 @@ class Assistant:
             return f"error: You turned off {name.replace('_', ' ')} in Permissions."
         return None
 
-    def _blocked(self, name: str, args: dict, approved: bool = False, foreign: bool = False) -> str | None:
+    def _blocked(self, name: str, args: dict, approved: bool = False, foreign: bool = False, what: str = "") -> str | None:
         """Why this step may not run (turned off, steered away, or you said no), or None. Asks if it has to.
         approved: you already said yes to exactly this, in a plan.
-        foreign: it may come from text the AI read (trust.py), so no setting makes it run by itself."""
+        foreign: it may come from text the AI read (trust.py), so no setting makes it run by itself.
+        what: the question's words for it, if not the step's own."""
         if self._off(name):
             return self._off(name)
         task = tasks.current()
@@ -456,7 +457,7 @@ class Assistant:
                 task.asking = (name, args)
             warning = (trust.ASKING if foreign else "") + (" I can't undo this." if plans.final(name, args) else "")
             with limits.your_turn(task):
-                allowed = self.events.confirm(f"Toby wants to: {tools.TOOLS[name]['describe'](args)}.{warning} "
+                allowed = self.events.confirm(f"Toby wants to: {what or tools.TOOLS[name]['describe'](args)}.{warning} "
                                               f"{self._before_you_go(name, args) or 'Allow?'}")
             steered = self._steered(name, task)  # you may have cancelled or changed it while it asked
             if steered:
@@ -577,8 +578,16 @@ class Assistant:
             pass  # something is wrong with a call: each one explains itself when it runs
 
     def _perform(self, name: str, spec: dict, args: dict, task: tasks.Task | None, approved: bool) -> str:
-        foreign = getattr(self._did, "by_ai", False) and trust.not_your_idea(
-            name, args, getattr(self._did, "said", ""), self.brain.reads_from())
+        foreign = False
+        if getattr(self._did, "by_ai", False):
+            said, convo = getattr(self._did, "said", ""), self.brain.reads_from()
+            foreign, address = trust.not_your_idea(name, args, said, convo), trust.leak(name, args, said, convo)
+            if address:  # before prepare: that may already look at the address
+                blocked = self._blocked(name, args, foreign=True, what=f"contact {address}")
+                if blocked:
+                    if blocked.startswith("error: the user declined"):
+                        steps.never_ran(task, f"contacting {address}", steps.SAID_NO)
+                    return blocked
         if spec.get("prepare"):
             try:
                 args = spec["prepare"](args)

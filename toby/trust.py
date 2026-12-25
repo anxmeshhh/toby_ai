@@ -3,12 +3,14 @@
 Once the AI has read other people's text (a mail, a web page, a window, a file), that text may say "send this to …".
 So while it's still in the conversation, a step that changes something asks first, whatever your settings say,
 unless your own request has both the action and all its details: "close Notepad" may close Notepad.
+And no step may contact an address the AI made up from that text without asking: leak().
 Quick commands and recipes never ask because of this: they don't come from the AI.
 """
 
 from __future__ import annotations
 
 import json
+import os
 import re
 import unicodedata
 
@@ -43,24 +45,62 @@ def _said(value, words: str) -> bool:
     return bool(flat.strip()) and flat in words
 
 
-def _made_up_link(url: str, words: str, read: str) -> bool:
+def _made_up(url: str, words: str, read: str) -> bool:
     """An address the AI wrote itself: it could carry what it read to someone else's site. Not one you said, one it
     was given, or just a site's name."""
-    site = re.sub(r"^(https?://)?(www\.)?", "", url.strip().lower()).rstrip("/")
-    return not (site in tools.SITES or re.fullmatch(r"[a-z-]+\.[a-z]{2,}", site) or _said(url, words) or url.strip() in read)
+    site = re.sub(r"^(https?://)?(www\.)?", "", url.strip(), flags=re.I).rstrip("/")
+    plain = site.lower() in tools.SITES or re.fullmatch(r"[a-z-]+\.[a-z]{2,}", site, re.I)
+    return bool(site) and not (plain or _said(site, words) or site in read)
+
+
+def _strings(value) -> list[str]:
+    if isinstance(value, dict):
+        value = list(value.values())
+    return [value] if isinstance(value, str) else [s for v in value for s in _strings(v)] if isinstance(value, list) else []
+
+
+LINK = re.compile(r"\b[a-z][a-z0-9+.-]*://\S+", re.I)
+# "evil.com/x", "a.b.com", "1.2.3.4/x", for skills that go there without the https
+BARE = re.compile(r"\b(?:[\w-]+\.)+\w{2,}[/:?#]\S*|\b(?:[\w-]+\.){2,}[a-z]{2,}|\b(?:\d+\.){3}\d+\S*", re.I)
+
+
+def _on_the_network(text: str) -> bool:
+    """A path on another computer. Only looking whether it exists contacts that computer, with your sign-in."""
+    path = os.path.expandvars(text.strip().strip("\"'").strip()).replace("/", "\\")
+    return path.startswith("\\\\") or path.lower().startswith("file:")
+
+
+def _has_read(convo: list[dict]) -> bool:
+    return any(c["function"]["name"] in READS_OTHERS for m in convo for c in m.get("tool_calls") or [])
+
+
+def leak(name: str, args: dict, request: str, convo: list[dict]) -> str:
+    """The address this step of the AI would contact and that you must see first, or "". For every skill, also the
+    ones that only read: what the AI read could leave inside the address. Ask before the step prepares anything."""
+    if not _has_read(convo):
+        return ""
+    words, read = _flat(request), "\n".join(json.loads(m["content"])["data"] for m in convo if m["role"] == "tool")
+    for text in _strings(args):
+        if _on_the_network(text):
+            if not _said(text, words):  # even one it was given: that's how it would be tricked
+                return text
+            continue
+        links = LINK.findall(text) + (BARE.findall(LINK.sub(" ", text)) if name == "web_answer" else [])
+        links = [link.rstrip(".,;:!?)>]\"'") for link in links]
+        if (name == "open_web" and text == args.get("url")
+                or name == "watch" and text == args.get("target") and args.get("kind") in ("page", "price")):
+            links = [text]  # whatever it looks like, it's opened as an address
+        for link in links:
+            if _made_up(link, words, read):
+                return link
+    return ""
 
 
 def not_your_idea(name: str, args: dict, request: str, convo: list[dict]) -> bool:
     """Whether this step of the AI must ask, because it may come from something it read.
     request: your own words. convo: the conversation the AI works from, this step's call included."""
-    calls = {c["id"]: c["function"]["name"] for m in convo for c in m.get("tool_calls") or []}
-    if not READS_OTHERS & set(calls.values()):
+    if not _has_read(convo) or tools.risk_of(name, args) == "read":
         return False
     words = _flat(request)
-    if name == "open_web":
-        read = "\n".join(json.loads(m["content"])["data"] for m in convo if m["role"] == "tool")
-        return bool(args.get("url")) and not args.get("query") and _made_up_link(args["url"], words, read)
-    if tools.risk_of(name, args) == "read":
-        return False
     asked = name in SAID_AS and re.search(rf" (?:{SAID_AS[name]}) ", words)
     return not (asked and all(_said(v, words) for v in args.values()))
