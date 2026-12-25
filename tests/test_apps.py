@@ -46,6 +46,7 @@ def test_finds_the_search_box(show, name, found):  # noqa: F811
     show(part("edit", "Type a message", 500, 900, 900, 940), part("edit", name, 80, 50, 380, 80))
     box = apps.search_box(1, SEARCH)
     assert (box and box.name) == (name if found else None)
+    assert not box or box.text == ""  # an empty box that shows its own name holds nothing
 
 
 def test_each_chat_is_listed_once_by_its_name(show):  # noqa: F811
@@ -117,7 +118,13 @@ def open_chat(person):
 def test_opens_the_chat_without_pressing_enter(phone, desk):  # noqa: F811
     win, name = open_chat(" mom\n")
     assert (win.hwnd, name, phone.open) == (CHAT, "Mom", "Mom")
-    assert desk.got[CHAT] == "<ctrl+a>mom" and phone.pressed == ["Mom"]
+    assert desk.got[CHAT] == "mom" and phone.pressed == ["Mom"]  # no Ctrl+A: WhatsApp typed its "a" (#180)
+
+
+def test_what_was_searched_before_goes_with_backspace(phone, desk, monkeypatch):  # noqa: F811
+    monkeypatch.setattr(apps, "search_box", lambda hwnd, called: uia.Box("Search", "boss", None))
+    open_chat("mom")
+    assert desk.got[CHAT] == "<end>" + "<backspace>" * 4 + "mom" and "ctrl" not in desk.got[CHAT]
 
 
 @pytest.mark.parametrize("chats, person, says", [
@@ -234,8 +241,8 @@ def test_sends_only_after_you_ok_the_name_and_the_text(toby, phone, desk, events
     events.confirm = lambda question: seen.append((question, desk.got[CHAT])) or True
     assert toby.run_tool("message_contact", LATE) == "Sent to Mom ❤️ in WhatsApp."
     assert seen == [("Toby wants to: sending “I'll be late” to “Mom ❤️” in WhatsApp. I can't undo this. Allow?",
-                     "<ctrl+a>mom")]  # nothing of the message was typed before you said yes
-    assert desk.got[CHAT] == "<ctrl+a>momI'll be late<enter>"
+                     "mom")]  # nothing of the message was typed before you said yes
+    assert desk.got[CHAT] == "momI'll be late<enter>"
 
 
 def test_no_means_nothing_is_typed(toby, phone, desk, events):  # noqa: F811
@@ -298,7 +305,7 @@ def test_the_other_messengers_work_the_same_way(toby, phone, desk, events, monke
     monkeypatch.setattr(uia, "heading", lambda hwnd, box: phone.open)
     assert toby.run_tool("message_contact", {**LATE, "app": app}) == f"Sent to Mom in {app}."
     assert asked(events) == [f"Toby wants to: sending “I'll be late” to “Mom” in {app}. I can't undo this. Allow?"]
-    assert desk.got[CHAT] == "<ctrl+a>momI'll be late<enter>"
+    assert desk.got[CHAT] == "momI'll be late<enter>"
 
 
 def test_a_search_box_that_needs_a_key(phone, desk, monkeypatch):  # noqa: F811

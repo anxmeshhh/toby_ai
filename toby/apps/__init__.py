@@ -40,10 +40,20 @@ def search_box(hwnd: int, called: re.Pattern) -> uia.Box | None:
         for element in uia._find(names, auto, hwnd, names.UIA_ControlTypePropertyId, names.UIA_EditControlTypeId):
             name = (element.CurrentName or "").strip()
             if called.match(name) and not element.CurrentIsPassword:
-                return uia.Box(name, "", element)
+                text = _value(names, element)
+                return uia.Box(name, "" if text.strip() == name else text, element)  # an empty box may show its name
     except Exception:  # COMError isn't an OSError; the window may be gone or still loading
         log.warning("couldn't look for the search box in window %s", hwnd, exc_info=True)
     return None
+
+
+def _value(names, element) -> str:
+    """What's typed in a box; "" if the app doesn't say."""
+    try:
+        value = element.GetCurrentPattern(names.UIA_ValuePatternId)
+        return (value.QueryInterface(names.IUIAutomationValuePattern).CurrentValue if value else "") or ""
+    except Exception:  # COMError: then Toby types over nothing, and a leftover makes the search find no one
+        return ""
 
 
 def rows(hwnd: int, search: uia.Box) -> list[Row]:
@@ -217,7 +227,11 @@ def open_chat(app: Messenger, person: str) -> tuple[winapi.Window, str]:
         tools.bring_to_front(win)
         if not uia.focus(box):
             raise ToolError(f"I couldn't put the cursor in {app.name}'s search box, so I typed nothing")
-        tools.type_text(win, "", ("ctrl", "a"))  # over what was searched before
+        if box.text:  # what was searched before. Not Ctrl+A: WhatsApp took that for a plain "a" (#180)
+            tools.type_text(win, "", ("end",))
+            for _ in box.text:
+                driving.check("typed nothing")
+                winapi.press("backspace")
         tools.type_text(win, person)
         time.sleep(0.7)  # until then the list still shows every chat
         last: list[str] = []
