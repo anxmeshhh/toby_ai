@@ -299,6 +299,33 @@ TOBY
     │       ├── ⬜ R4.9 Try Phonon 31M on this PC
     │       └── ⬜ R4.10 A sample of every voice for the README
     │
+    ├── Phase MN  MALNUTRITION                       🔨 being built
+    │   ├── 🔨 MN1 Honest answers: "done" only when Toby checked    #184 beta
+    │   │   ├── ⬜ MN1.1 Tool results say exactly what happened, no more
+    │   │   ├── ⬜ MN1.2 The AI sees each step's check: worked, failed, unknown
+    │   │   ├── ⬜ MN1.3 Reply guard: "I couldn't check that it worked"
+    │   │   ├── ⬜ MN1.4 No skill for it? "I can't do that yet", and what works
+    │   │   ├── ⬜ MN1.5 Says plainly when it stopped because you used the PC
+    │   │   └── ⬜ MN1.6 All tests green; you try the real requests
+    │   ├── 🔨 MN2 Fast: measure every wait, cut the needless ones  #185 gamma
+    │   │   ├── ⬜ MN2.1 Time every step of a task in toby.log
+    │   │   ├── ⬜ MN2.2 Show the timings on the task's card
+    │   │   ├── ⬜ MN2.3 Measure real jobs and list the slowest waits
+    │   │   ├── ⬜ MN2.4 Cut waits that keep nobody safe
+    │   │   ├── ⬜ MN2.5 Fewer AI round trips for common requests
+    │   │   └── ⬜ MN2.6 Before and after numbers; all tests green
+    │   ├── 🔨 MN3 Accurate: the right thing, the first time        #186 theta
+    │   │   ├── ⬜ MN3.1 Old chats don't steer new requests
+    │   │   ├── ⬜ MN3.2 A bare "yes" or "no" only answers Toby's last question
+    │   │   ├── ⬜ MN3.3 "play X by Y" opens Spotify's search for X
+    │   │   ├── ⬜ MN3.4 Clean out 3 stale answers, with your OK
+    │   │   └── ⬜ MN3.5 All tests green; you try the real requests
+    │   └── 🔨 MN4 Proof: real-request checks and the docs          #187 alpha
+    │       ├── ⬜ MN4.1 Today's real requests in toby eval
+    │       ├── ⬜ MN4.2 This phase in the README tree
+    │       ├── ⬜ MN4.3 A lesson: what it means, how to read the timings
+    │       └── ⬜ MN4.4 README ticks kept in step
+    │
     ├── Phase 7  MORE PLATFORMS                                       #19-#25
     │   ├── Work       ⬜ GitHub  ⬜ Slack  ⬜ Notion  ⬜ Zoom
     │   ├── Microsoft  ⬜ Outlook, Teams, OneDrive
