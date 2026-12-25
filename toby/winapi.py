@@ -317,6 +317,12 @@ def mouse_down() -> tuple[int, int] | None:
     return at.x, at.y
 
 
+def mouse_at() -> tuple[int, int] | None:
+    """Where your mouse is (only read, never moved). None: Windows doesn't say."""
+    at = wintypes.POINT()
+    return (at.x, at.y) if user32.GetCursorPos(ctypes.byref(at)) else None
+
+
 def check_can_type(hwnd: int) -> None:
     """Raises PermissionError for a window running as admin. Windows drops keys sent to those
     without any error, but it does refuse a message, so try a harmless one of our own first."""

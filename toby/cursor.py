@@ -5,7 +5,7 @@ Each task that works on the screen has one, with its name and its own color (dri
 There is one keyboard, so only one types at a time: the others line up under its cursor, marked "waiting". When the job is over the cursor stays a
 moment, because the next step often follows soon, and then it fades.
 
-The bar calls show() about 25 times a second, on the window's thread.
+The bar calls show() on the window's thread: 60 times a second while one glides, else 25.
 """
 
 from __future__ import annotations
@@ -15,7 +15,7 @@ import time
 import tkinter as tk
 import tkinter.font as tkfont
 
-from . import driving, theme
+from . import driving, theme, winapi
 from .widgets import HOLE, look_only, round_rect
 
 GLIDE = 0.35  # seconds from one spot to the next; shorter than driving.POINT, so it's there before Toby presses
@@ -25,14 +25,14 @@ ARROW = [(0, 0), (0, 17), (4, 13), (7, 20), (10, 19), (7, 12), (13, 12)]
 
 
 class Cursor:
-    def __init__(self, root: tk.Tk, scale: float, font: str, spot: tuple[int, int]):
+    def __init__(self, root: tk.Tk, scale: float, font: str, spot: tuple[int, int], start=None):
         self.scale, self.font = scale * 1.2, tkfont.Font(root, (font, 9))
         self.win = look_only(root)
         self.canvas = tk.Canvas(self.win, bg=HOLE, highlightthickness=0)
         self.canvas.pack()
         self.born, self.gone = time.time(), 0.0  # gone: when its job was over
-        self.start = self.spot = spot  # it glides from start to spot
-        self.left = 0.0  # when it left start
+        self.start, self.spot = start or spot, spot  # it glides from start to spot
+        self.left = self.born  # when it left start
         self.look: tuple | None = None
         self.drawn: tuple | None = None
 
@@ -59,6 +59,9 @@ class Cursor:
         """The tip: quick at first, slowing down as it gets there."""
         k = 1 - (1 - min(1.0, max(0.0, (now - self.left) / GLIDE))) ** 3
         return tuple(round(a + (b - a) * k) for a, b in zip(self.start, self.spot))
+
+    def moving(self, now: float) -> bool:
+        return self.start != self.spot and now - self.left < GLIDE
 
     def solid(self, now: float) -> float:
         """1 = fully there, 0 = faded away."""
@@ -88,14 +91,16 @@ class Cursors:
         self.root, self.scale, self.font = root, scale, font
         self.all: dict = {}  # a task's id, or the job itself if there's no task: its cursor
 
-    def show(self, private: bool = False) -> None:
+    def show(self, private: bool = False) -> bool:
+        """True while a cursor is still on its way: then call again sooner, for a smooth glide."""
         now, here = time.time(), set()
         for drive, spot, line in driving.pointers():
             key = drive.task.id if drive.task else drive
             here.add(key)
             cursor = self.all.get(key)
             if not cursor:
-                cursor = self.all[key] = Cursor(self.root, self.scale, self.font, spot)
+                # from where your mouse is, as a hand would come: it doesn't pop up at the button
+                cursor = self.all[key] = Cursor(self.root, self.scale, self.font, spot, winapi.mouse_at())
             cursor.gone = 0.0
             state = " · waiting" if line else " · your turn" if drive.yours else ""
             cursor.draw(name(drive.task, private) + state, theme.task_color(drive.task.id if drive.task else 1), arrow=not line)
@@ -108,3 +113,4 @@ class Cursors:
                 del self.all[key]
             else:
                 cursor.place(now)
+        return any(c.moving(now) for c in self.all.values())
