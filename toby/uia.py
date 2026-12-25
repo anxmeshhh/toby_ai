@@ -83,6 +83,23 @@ def read(hwnd: int) -> str:
         return ""
 
 
+def shares_page(hwnd: int) -> bool:
+    """Whether the browser in this window shows others its page, and not only its own tabs and buttons.
+    Also True when that can't be told: then reading it says what there is."""
+    try:
+        names, auto = _automation()
+        for again in (True, False):
+            for page in _find(names, auto, hwnd, names.UIA_ControlTypePropertyId, names.UIA_DocumentControlTypeId):
+                if page.FindFirst(names.TreeScope_Descendants, auto.CreateTrueCondition()):  # else an empty shell
+                    return True
+            if again:
+                time.sleep(0.6)  # some only start sharing after the first question
+        return False
+    except Exception:
+        log.warning("couldn't look for the page in window %s", hwnd, exc_info=True)
+        return True
+
+
 # ---- pages that are for you, not for Toby ----------------------------------------------
 
 # shortcut: English pages only; a login in any language is found by its password box
