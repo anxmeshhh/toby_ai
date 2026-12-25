@@ -176,11 +176,22 @@ class Assistant:
 
     def _ai_step(self, name: str, args: dict) -> str:
         self._did.note = ""
-        result = self.run_tool(name, args)
+        result = self._unless_in_use(self.run_tool(name, args))
         getattr(self._did, "steps", []).append((name, args, result))
         if self._did.note == verify.UNSEEN:
             self._did.unseen = True
         return result + self._did.note
+
+    def _unless_in_use(self, result: str) -> str:
+        """Toby gave up because you were using the PC: say just that. The AI once asked an old question instead."""
+        why = result.removeprefix("error: ")
+        if why != result and why.startswith(driving.IN_USE):
+            task = tasks.current()
+            done = [s[0] for s in task.steps if s[1]] if task else []  # doing those again could send something twice
+            raise BrainError(f"{why[:1].upper()}{why[1:]}. " + (
+                f"Already done: {'; '.join(done)}. Ask me for the rest when you're ready." if done else
+                "Say \"do that again\" when you're ready."))
+        return result
 
     def _from_recipe(self, text: str, repeat: bool) -> tuple[str, str]:
         """(reply, "") if a recipe did the whole job, else ("", what to ask the AI instead, if some of it is done)."""
@@ -191,7 +202,7 @@ class Assistant:
         done = []
         for name, args in recipe["steps"]:
             what = tools.TOOLS[name]["describe"](args)
-            result = self.run_tool(name, dict(args))
+            result = self._unless_in_use(self.run_tool(name, dict(args)))
             if result.startswith(("error: You turned off", "error: the user declined")):
                 return self._said(result), ""
             if result.startswith("error: the user cancelled"):

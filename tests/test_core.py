@@ -2,7 +2,7 @@
 
 import pytest
 
-from toby import core, tools
+from toby import core, tasks, tools
 
 
 @pytest.mark.parametrize("text", ["what time is it", "Hey Toby, what's the time?", "time"])
@@ -253,3 +253,31 @@ def test_ask_covers_commands_that_skip_the_ai(assistant, events):
     events.allow = False
     assert assistant.handle("remember that I like tea")[0] == "Okay, I won't."
     assert "confirm" in events.kinds() and not memory.facts()
+
+
+IN_USE = "error: you were using the PC, so I gave up finding Mom in WhatsApp: I wrote nothing"
+
+
+@pytest.mark.parametrize("ready_made", [True, False])
+def test_it_says_itself_that_you_were_using_the_pc(cfg, events, monkeypatch, ready_made):
+    a = core.Assistant(cfg, events)
+    monkeypatch.setattr(a, "run_tool", lambda name, args: IN_USE)
+
+    def ask(text):
+        assert not ready_made, "the AI isn't needed for this"
+        a.brain.run_tool("message_contact", {"to": "Mom", "text": "hi"})
+        return "Which Gungun 1 do you mean?"  # what the owner got on 2026-12-26
+
+    a.brain.ask = ask
+    said, ok = a.handle("message Mom on WhatsApp that hi" if ready_made else "let my mother know I said hi")
+    assert said == "Y" + IN_USE.removeprefix("error: y") + ". Say \"do that again\" when you're ready." and not ok
+    assert a.last_request  # so "do that again" works
+
+
+def test_what_was_done_before_it_gave_up_is_not_done_again(assistant, monkeypatch):
+    task = tasks.Task(1, "x", steps=[["sending “hi” to “Mom”", True, ""], ["finding Dad", False, "in use"]])
+    monkeypatch.setattr(tasks._local, "task", task, raising=False)
+    with pytest.raises(core.BrainError) as told:
+        assistant._unless_in_use(IN_USE)
+    assert "Already done: sending “hi” to “Mom”. Ask me for the rest" in str(told.value)
+    assert "again" not in str(told.value)
