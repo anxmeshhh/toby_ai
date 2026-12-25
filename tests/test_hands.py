@@ -2,7 +2,7 @@
 
 import pytest
 
-from toby import buddy, core, tasks, tools, verify, winapi
+from toby import buddy, core, details, tasks, tools, verify, winapi
 
 CHAT, NOTES, TERM, CLAUDE = 1, 2, 3, 4
 
@@ -545,3 +545,12 @@ def test_new_session_starts_in_the_folder(toby, events, monkeypatch, tmp_path):
 def test_the_ai_hears_whether_the_typing_arrived(toby, desk, monkeypatch, seen, heard):
     monkeypatch.setattr(tools, "type_text", lambda *a, **k: seen)
     assert toby._ai_step("type_into", {"window": "notepad", "text": "hi"}) == "Typed into Notepad." + heard
+
+
+def test_the_question_names_spotify_and_not_the_song(toby, desk, events):
+    desk.titles[NOTES], desk.exes[NOTES] = "AP Dhillon - TERE TE", "Spotify.exe"  # what the owner got on 2026-12-26
+    toby.run_tool("type_into", {"window": "spotify", "text": "straight up", "press_enter": True})
+    assert asked(events) == ["Toby wants to: typing “straight up” into “Spotify” and pressing Enter. I can't undo this. Allow?"]
+    win = winapi.Window(NOTES, "AP Dhillon - TERE TE", "Spotify.exe")
+    assert "TERE" not in str(details.rows("type_into", {"text": "x", "win": win, "press_enter": True}))
+    assert tools._app_name(win) == "Spotify" and tools.shown_as(win._replace(exe="notepad.exe")) == win.title

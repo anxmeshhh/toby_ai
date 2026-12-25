@@ -36,7 +36,7 @@ def test_a_step_that_can_be_undone_shows_only_what_the_question_leaves_out(mail)
 
 
 def test_typing_and_replying_name_the_real_window_and_the_button():
-    win = winapi.Window(*[{"title": "Family - WhatsApp"}.get(f, 0) for f in winapi.Window._fields])
+    win = winapi.Window(0, "Family - WhatsApp", "WhatsApp.exe")
     assert details.rows("type_into", {"window": "whats", "text": "on my way", "press_enter": True, "win": win}) == [
         ("Window", "Family - WhatsApp"), ("Text", "on my way"), ("Button", "Enter, which sends it in most apps")]
     reply = {"text": "ok", "chat": "Sam", "win": win, "app": "WhatsApp", "to": "", "draft": "half a"}
@@ -48,7 +48,7 @@ def test_typing_and_replying_name_the_real_window_and_the_button():
 
 
 def test_a_button_in_a_menu_is_named_once():
-    args = {"button": "file > delete", "path": ["File", "delete"], "win": NS(title="Notes")}
+    args = {"button": "file > delete", "path": ["File", "delete"], "win": NS(title="Notes", exe="x.exe")}
     assert details.rows("click_button", args) == [("Button", "File › delete"), ("Window", "Notes")]
 
 

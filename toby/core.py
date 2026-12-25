@@ -78,6 +78,7 @@ def greeting(cfg: dict) -> str:
     return f"Good {part}{', ' + name if name else ''}. Toby is online."
 
 
+ANSWER_WITHIN = 600  # seconds a "yes" can still be about Toby's last question
 REPEAT = re.compile(r"(do )?(that|it) again|again|repeat( that| it)?|one more time|same again")
 
 
@@ -101,6 +102,7 @@ class Assistant:
         self.brain = Brain(cfg, self._ai_step, events)
         self.brain.preview = self.preview
         self.last_request = ""
+        self._asked = ("", 0.0)  # Toby's last question or offer, if that was the last thing it said, and when
         self._did = threading.local()  # .steps: what the AI did for this thread's request, to learn from; .note: about the last one
         tools.rewrite_text = self.brain.rewrite
         tools.look_up = self.brain.look_up
@@ -116,6 +118,10 @@ class Assistant:
                 return chat.why(normalize(text)) or chat.reply(text, self.brain) or "", True
             except BrainError as exc:
                 return str(exc), False
+        t = normalize(text).replace("’", "'")
+        if (chat.YES.fullmatch(t) or chat.NO.fullmatch(t)) and not chat.talking():
+            return self._answer(text)
+        self._asked = ("", 0.0)  # you went on with something else
         repeat = bool(REPEAT.fullmatch(normalize(text)))
         if repeat:
             if not self.last_request:
@@ -152,6 +158,24 @@ class Assistant:
         chat.answered(text, reply)
         with timing.part("remembering"):
             memory.remember_chat(text, reply)
+        self._note_question(reply)
+        return reply, True
+
+    def _note_question(self, reply: str) -> None:
+        self._asked = (reply, time.time()) if memory.ASKS.search(reply.replace("’", "'")) else ("", 0.0)
+
+    def _answer(self, text: str) -> tuple[str, bool]:
+        """A bare yes or no: only ever the answer to Toby's last question. Never a command, a recipe or a memory."""
+        question, when = self._asked
+        if not question or time.time() - when > ANSWER_WITHIN:
+            return ("Okay. I wasn't waiting for an answer, so I did nothing. "
+                    "If there's a question on the screen, use its buttons."), True
+        try:
+            reply = self._ask_ai(f"{text}\n(That's my answer to your last question: \"{question[-300:]}\")")
+        except (BrainError, limits.GaveUp) as exc:
+            return str(exc), False  # the question stays open, so you can say it again
+        chat.answered(text, reply)
+        self._note_question(reply)
         return reply, True
 
     def _limit_the_other(self, mine: tasks.Task) -> str:
@@ -167,7 +191,9 @@ class Assistant:
         """More of a request that was just answered. Straight to the AI: these aren't your words, so they are
         never a command, a recipe or a memory."""
         try:
-            return self._ask_ai(text), True
+            reply = self._ask_ai(text)
+            self._note_question(reply)
+            return reply, True
         except (BrainError, limits.GaveUp) as exc:
             return str(exc), False
 
@@ -180,11 +206,22 @@ class Assistant:
 
     def _ai_step(self, name: str, args: dict) -> str:
         self._did.note = ""
-        result = self.run_tool(name, args)
+        result = self._unless_in_use(self.run_tool(name, args))
         getattr(self._did, "steps", []).append((name, args, result))
         if self._did.note == verify.UNSEEN:
             self._did.unseen = True
         return result + self._did.note
+
+    def _unless_in_use(self, result: str) -> str:
+        """Toby gave up because you were using the PC: say just that. The AI once asked an old question instead."""
+        why = result.removeprefix("error: ")
+        if why != result and why.startswith(driving.IN_USE):
+            task = tasks.current()
+            done = [s[0] for s in task.steps if s[1]] if task else []  # doing those again could send something twice
+            raise BrainError(f"{why[:1].upper()}{why[1:]}. " + (
+                f"Already done: {'; '.join(done)}. Ask me for the rest when you're ready." if done else
+                "Say \"do that again\" when you're ready."))
+        return result
 
     def _from_recipe(self, text: str, repeat: bool) -> tuple[str, str]:
         """(reply, "") if a recipe did the whole job, else ("", what to ask the AI instead, if some of it is done)."""
@@ -195,7 +232,7 @@ class Assistant:
         done = []
         for name, args in recipe["steps"]:
             what = tools.TOOLS[name]["describe"](args)
-            result = self.run_tool(name, dict(args))
+            result = self._unless_in_use(self.run_tool(name, dict(args)))
             if result.startswith(("error: You turned off", "error: the user declined")):
                 return self._said(result), ""
             if result.startswith("error: the user cancelled"):
@@ -285,7 +322,8 @@ class Assistant:
                               "I'll keep quiet until your break.")
         if TWO_JOBS.search(t):
             return None
-        m = re.fullmatch(r"(?:open|launch|start)\s+(.+)", t)
+        m = re.fullmatch(r"(?:(?:please|can you|could you|now|okay|ok|so|we|i want to|i wanna|let['’]?s) )*"
+                         r"(?:open(?: up)?|launch|start|go to)\s+(.+?)(?: (?:for me|please|now))*", t)
         if not m:
             return self.meaning_intent(t)
         target = m.group(1).strip()

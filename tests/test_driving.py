@@ -384,7 +384,7 @@ def test_does_not_wait_for_ever(you, monkeypatch):
     monkeypatch.setattr(driving, "PATIENCE", 0)
     with driving.hands("typing") as drive:
         you.did(10_000)
-        with pytest.raises(tools.ToolError, match="using the PC yourself, so I typed nothing"):
+        with pytest.raises(tools.ToolError, match="using the PC, so I gave up typing: I typed nothing"):
             driving.check("typed nothing")
         assert not drive.yours
         driving.stop()

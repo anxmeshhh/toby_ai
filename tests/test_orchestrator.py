@@ -16,7 +16,7 @@ from toby.orchestrator import route
 def runner():
     """1 mail and 2 notes running, 3 weather queued. Their work waits until the test ends."""
     gate = threading.Event()
-    r = tasks.Runner(lambda text: (gate.wait(5), ("ok", True))[1], lambda t: None)
+    r = tasks.Runner(lambda text: (gate.wait(60), ("ok", True))[1], lambda t: None)
     tasks_max, tasks.MAX_PARALLEL = tasks.MAX_PARALLEL, 2
     for text in ("Read my mail and reply to them", "Write a document about foxes", "check the weather"):
         r.submit(text)
@@ -272,7 +272,7 @@ def busy(ov, monkeypatch):  # noqa: F811
 
     def ask(text):
         calls.append(text)
-        gate.wait(5)
+        gate.wait(60)
         return "All done."
 
     monkeypatch.setattr(ov.assistant.brain, "ask", ask)

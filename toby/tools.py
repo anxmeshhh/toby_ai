@@ -17,6 +17,7 @@ import datetime as dt
 import difflib
 import inspect
 import json
+import logging
 import os
 import random
 import re
@@ -33,6 +34,7 @@ import psutil
 
 from . import buddy, config, driving, tasks, timing, uia, verify, winapi
 
+log = logging.getLogger("toby.tools")
 NO_WINDOW = subprocess.CREATE_NO_WINDOW
 
 
@@ -487,21 +489,21 @@ def window_control(action: str, name: str) -> str:
     win = find_window(name)
     if action == "focus":
         if not winapi.focus(win.hwnd):
-            raise ToolError(f"Windows wouldn't let me bring '{win.title}' to the front")
-        return f"switched to '{win.title}'"
+            raise ToolError(f"Windows wouldn't let me bring '{shown_as(win)}' to the front")
+        return f"switched to '{shown_as(win)}'"
     if action == "close":
         if win.exe.lower() in NEVER_CLOSE:
             raise ToolError(f"I don't close {win.exe} windows")
         winapi.close(win.hwnd)
-        return f"asked '{win.title}' to close; {MAY_STAY}"
+        return f"asked '{shown_as(win)}' to close; {MAY_STAY}"
     before = winapi.placement(win.hwnd)
     buddy.can_undo(lambda: winapi.put_back(win.hwnd, before))
     if action.startswith("snap_"):
         side = action.removeprefix("snap_")
         winapi.snap(win.hwnd, side)
-        return f"snapped '{win.title}' to the {side}"
+        return f"snapped '{shown_as(win)}' to the {side}"
     winapi.show(win.hwnd, action)
-    return f"{action.removesuffix('e')}ed '{win.title}'"
+    return f"{action.removesuffix('e')}ed '{shown_as(win)}'"
 
 
 # ==== typing into apps ==============================================================
@@ -519,8 +521,16 @@ def is_terminal(win: winapi.Window) -> bool:
             or bool(re.search(r"claude|powershell|command prompt|\bcmd\b|\bterminal\b", win.title, re.I)))
 
 
+SHOWS_THE_SONG = {"spotify.exe": "Spotify"}  # its title is only what's playing: "AP Dhillon - TERE TE"
+
+
+def shown_as(win: winapi.Window) -> str:
+    """The window as the user knows it: its title, which names the document or chat, or else the app."""
+    return SHOWS_THE_SONG.get(win.exe.lower(), win.title)
+
+
 def _app_name(win: winapi.Window) -> str:
-    return re.split(r" [-–—|] ", win.title)[-1][:40]
+    return re.split(r" [-–—|] ", shown_as(win))[-1][:40]
 
 
 def _typable(text: str) -> str:
@@ -538,7 +548,7 @@ def bring_to_front(win: winapi.Window) -> None:
     """Make `win` the window that gets the typing, or stop."""
     driving.check("typed nothing")
     if not is_terminal(win) and _letters(winapi.title(win.hwnd)) != _letters(win.title):
-        raise ToolError(f"'{win.title}' isn't open there any more, so I typed nothing")  # e.g. another tab
+        raise ToolError(f"'{shown_as(win)}' isn't open there any more, so I typed nothing")  # e.g. another tab
     winapi.check_can_type(win.hwnd)
     winapi.focus(win.hwnd)
     for _ in range(20):  # switching takes a moment, and so does letting go of the hotkey
@@ -563,7 +573,7 @@ def your_window_first(win: winapi.Window, done: str) -> None:
 def _still_in_front(win: winapi.Window, done: str) -> None:
     driving.check(done)
     if winapi.front() != win.hwnd:
-        raise ToolError(f"'{win.title}' isn't the window in front, so I {done}")
+        raise ToolError(f"'{shown_as(win)}' isn't the window in front, so I {done}")
 
 
 def _check_box(win: winapi.Window) -> uia.Field | None:
@@ -653,9 +663,7 @@ def _type_and_send(win: winapi.Window, text: str, where: str, keys: tuple[str, .
             return held
         drive.step = TYPED
         driving.note(TYPED)
-        if driving.watch_typing:
-            with timing.part("outlining"):
-                time.sleep(driving.POINT)  # time to see it, and to say stop
+        driving.last_moment()
         _press_send(win, text, keys, same_box, held)
     return None
 
@@ -685,7 +693,7 @@ def _send_anyway(win: winapi.Window, text: str, where: str, keys: tuple[str, ...
     with driving.hands(f"sending in {where}"):
         bring_to_front(win)
         box = same_box(NOT_SENT)
-        if box and not uia.focus(box):  # the question took the cursor
+        if box and not _cursor_in_message_box(win, box):  # the question took the cursor
             raise ToolError(f"I couldn't put the cursor back in the message box, so I {NOT_SENT}")
         _press_send(win, text, keys, same_box, held)
 
@@ -762,7 +770,8 @@ def type_text(win: winapi.Window, text: str, send: tuple[str, ...] = (), message
         if send:
             if seen is False:
                 raise ToolError(NOT_SEEN)
-            time.sleep(0.15)  # let the app take in the text first
+            if text:  # a shortcut alone, like Ctrl+K, sends nothing
+                driving.last_moment()
             _still_in_front(win, "typed it but didn't send it")
             winapi.press(*send)
             seen = _sent(before.name, text) if before else None
@@ -793,7 +802,7 @@ def _typing_is_risky(a: dict) -> bool:
 def _typing_line(a: dict) -> str:
     text, win = a.get("text", ""), a.get("win")
     shown = text if len(text) <= SHOWN_IN_FULL else f"{text[:SHOWN_IN_FULL]}… ({len(text)} characters)"
-    return (f"typing “{shown}” into “{win.title if win else a.get('window', '')}”"
+    return (f"typing “{shown}” into “{shown_as(win) if win else a.get('window', '')}”"
             + (" and pressing Enter" if a.get("press_enter") else ""))
 
 
@@ -881,7 +890,7 @@ def _prepare_click(a: dict) -> dict:
        "window": _str("App or title; empty: the window they're in")}, ["button"],
       confirm=_button_risk, risk="write", prepare=_prepare_click,
       describe=lambda a: f"clicking “{' › '.join(a.get('path') or _button_path(a.get('button', '')))}” in "
-      f"“{a['win'].title if a.get('win') else a.get('window') or 'this app'}”")
+      f"“{shown_as(a['win']) if a.get('win') else a.get('window') or 'this app'}”")
 def click_button(button: str, window: str = "", win: winapi.Window | None = None, path: list | None = None,
                  shown: bool = False) -> str:  # shown: a step of showme.py, so exactly that button; it may take a moment
     if not win:
@@ -897,7 +906,7 @@ def click_button(button: str, window: str = "", win: winapi.Window | None = None
                 raise ToolError(f"there is “{control.name}”, not “{name}”, so I {so_far}")
             driving.check(so_far)
             if winapi.front() not in winapi.family(win.hwnd):
-                raise ToolError(f"'{win.title}' isn't the window in front, so I {so_far}")
+                raise ToolError(f"'{shown_as(win)}' isn't the window in front, so I {so_far}")
             press_button(win, control, undo=len(path) == 1)  # an item in a menu is gone when the menu closes
             done.append(control.name)
     return f"Clicked “{' › '.join(done)}” in {_app_name(win)}. I can't see what that did."
@@ -925,10 +934,14 @@ def _offer_unpress(win: winapi.Window, did: str, before: tuple | None, control: 
 def press_button(win: winapi.Window, control: uia.Control, undo: bool = False) -> str:
     """Press what find_button() found. Only inside driving.hands(), right after driving.check().
     undo: offer to undo it, if it's a tick box, a tab or a menu."""
-    if driving.point(control.rect, f"pressing “{control.name[:40]}”"):
+    waited = driving.point(control.rect, f"pressing “{control.name[:40]}”")
+    if not waited and _button_risk({"path": [control.name]}) == "sensitive":  # "Send", "Delete"
+        driving.last_moment()
+        waited = True
+    if waited:
         driving.check(f"didn't press “{control.name}”")
         if winapi.front() not in winapi.family(win.hwnd):
-            raise ToolError(f"'{win.title}' isn't the window in front any more, so I didn't press “{control.name}”")
+            raise ToolError(f"'{shown_as(win)}' isn't the window in front any more, so I didn't press “{control.name}”")
     try:
         before = uia.state(control, uia.kind_of_press(control), winapi.family(win.hwnd)) if undo else None
         did = uia.press(control)
@@ -1021,7 +1034,7 @@ def _prepare_rewrite(a: dict) -> dict:
 
 @tool("Rewrite the text the user has selected in the app they're in, in place: 'make this polite', 'translate it "
       "to Hindi', 'shorter', 'fix the grammar'.", {"how": _str("The change they asked for")}, ["how"],
-      describe=lambda a: f"rewriting the text you selected in “{a['win'].title if a.get('win') else 'this app'}” "
+      describe=lambda a: f"rewriting the text you selected in “{shown_as(a['win']) if a.get('win') else 'this app'}” "
       f"({a.get('how', '')})", risk="write", prepare=_prepare_rewrite)
 def rewrite_selection(how: str, win: winapi.Window | None = None) -> str:
     win = win or current_window()
@@ -1049,7 +1062,7 @@ WINDOW_CHARS = 4000
 
 @tool("Read the text in the window the user is in, for 'what's this error?', 'fix this', 'what does this say?'. "
       "Explain it simply; suggest a fix and wait for their yes before changing anything.",
-      describe=lambda a: f"reading the text in “{a['win'].title if a.get('win') else 'the window you are in'}”",
+      describe=lambda a: f"reading the text in “{shown_as(a['win']) if a.get('win') else 'the window you are in'}”",
       risk="read", prepare=lambda a: {**a, "win": current_window()})
 def read_window(win: winapi.Window | None = None) -> str:
     win = win or current_window()
@@ -1101,6 +1114,27 @@ def read_through(win: winapi.Window) -> int:
     return pages[0] if len(pages) == 1 else win.hwnd
 
 
+def put_cursor(win: winapi.Window, box: uia.Box, in_frame) -> bool:
+    """Put the cursor in `box`, with `win` in front. A box from the page's window may bring that one to the front
+    instead, or not get the cursor: then once more, slowly, with the same box as the app's own window shows it.
+    in_frame(hwnd): that box, or None. Only inside driving.hands()."""
+    there = uia.focus(box)
+    if read_through(win) == win.hwnd or there and winapi.front() == win.hwnd:
+        return there
+    log.info("the cursor didn't go through the page's window; trying the app's own")
+    bring_to_front(win)
+    box = in_frame(win.hwnd)
+    return bool(box) and uia.focus(box)
+
+
+def _cursor_in_message_box(win: winapi.Window, box: uia.Box) -> bool:
+    def in_frame(hwnd: int) -> uia.Box | None:
+        same = [b for b in uia.message_boxes(hwnd) if b.name == box.name]  # the name says whose chat it is
+        return same[0] if len(same) == 1 else None
+
+    return put_cursor(win, box, in_frame)
+
+
 def _message_box(win: winapi.Window) -> uia.Box:
     boxes = uia.message_boxes(read_through(win))
     if len(boxes) != 1:
@@ -1140,7 +1174,7 @@ def prepare_reply(a: dict, win: winapi.Window | None = None) -> dict:
     win = win or current_window()
     app = _messenger(win)
     if not app:
-        raise ToolError(f"'{win.title}' isn't WhatsApp, Gmail, Outlook, Teams, Telegram, Discord or Signal")
+        raise ToolError(f"'{shown_as(win)}' isn't WhatsApp, Gmail, Outlook, Teams, Telegram, Discord or Signal")
     text, said = sendable(a["text"]), a.get("chat", "").strip()
     box = _message_box(win)
     to = _open_chat(app, win, box)
@@ -1183,7 +1217,7 @@ def reply_here(text: str, chat: str = "", send: bool = True, win: winapi.Window 
         box = same_chat("typed nothing")
         if box.text != draft:
             raise ToolError("the text in the message box changed, so I typed nothing")
-        if not uia.focus(box):  # outside the box, letters are shortcuts: in Gmail they archive and delete
+        if not _cursor_in_message_box(win, box):  # outside the box, letters are shortcuts: in Gmail they archive and delete
             raise ToolError("I couldn't put the cursor in the message box, so I typed nothing")
         if send:
             held = _type_and_send(win, text, where, MESSENGERS[app][1], same_chat, draft)
