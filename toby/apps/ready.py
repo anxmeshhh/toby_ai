@@ -108,7 +108,8 @@ def find(text: str, cfg: dict) -> dict | None:
         words = {k: v.strip(" ,") if k == "text" else v.strip(" ,\"“”") for k, v in m.groupdict().items() if v}
         about = [words.get("to", ""), words.get("what", "").rstrip(".!?")]
         # "play it", "my project": only the AI can find out which
-        if ready.steps not in (_song, _any_song) and recipes.UNSTABLE.search(" ".join(about).lower()) or about[1].lower() in ("project", "folder", "file", "sheet"):
+        vague = ready.steps not in (_song, _any_song) and recipes.UNSTABLE.search(" ".join(about).lower())
+        if vague or about[1].lower() in ("project", "folder", "file", "sheet"):
             return None
         if "what" in words:
             words["what"] = about[1].strip(" \"“”")
