@@ -1,5 +1,7 @@
 """The vector store, and memory/chats found by meaning (with the fake embedder)."""
 
+import pytest
+
 from toby import brain, memory, semantic
 from toby.semantic import embed as real_embed  # taken before the fake embedder replaces it
 
@@ -29,6 +31,19 @@ def test_facts_and_chats_are_searchable_by_meaning():
     assert any("physics exam" in t for t in found) and any("exam week" in t for t in found)
     memory.forget("physics exam")
     assert not any(it["text"] == "my physics exam is on friday" for it in semantic.index("memory").items)
+
+
+@pytest.mark.parametrize("said, reply, kept", [
+    ("message Gungun 1 hi", "Which Gungun 1 chat—individual, “Dance” group, or “Photo” group?", False),
+    ("message Gungun hi", "Which one? User cancelled the request.", False),
+    ("message Gungun hi", "I couldn’t find that chat.", False),
+    ("play a Gungun song", "Let me know if you’d like me to open Spotify.", False),
+    ("Yes", "Song queued. Enjoy.", False),
+    ("when is Gungun's exam", "It's on Friday.", True)])
+def test_old_questions_and_failures_do_not_steer_a_new_request(said, reply, kept):
+    memory.remember_chat(said, reply)
+    assert bool(memory.related(said, min_score=0.0)) is kept
+    assert len(memory.chats()) == 1  # still on the MEMORY page, for you to delete
 
 
 def test_related_memories_reach_the_prompt(cfg, events, monkeypatch):

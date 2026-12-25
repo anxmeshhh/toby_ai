@@ -212,16 +212,30 @@ def forget_chats(text: str = "") -> int:
     return semantic.index("memory").remove(lambda it: it.get("kind") != "chat" or bool(text) and it["text"] != text)
 
 
+# shortcut: common English wordings; have the AI label its own answer if stale ones still get through
+ASKS = re.compile(r"\?(?=[\s\"”')]|$)|\blet me know (?:if|which|whether|when|what)\b|\b(?:shall|should) I\b|\bif you(?:'d| would) like\b", re.I)
+FAILED = re.compile(r"\b(?:(?:could|can|did|do|was|were|is|are)(?:n't| not)|cannot|unable|fail(?:ed|s)?|cancel+ed|declined|sorry|gave up)\b", re.I)
+
+
+def stale(chat: str) -> bool:
+    """An old exchange that only confuses a new request: Toby asked something, or it failed or was cancelled."""
+    said, _, reply = chat.replace("’", "'").partition("\nToby answered: ")
+    return bool(ASKS.search(reply) or FAILED.search(reply)
+                or re.fullmatch(r"You said: (?:yes|yeah|yep|no|nope|ok|okay|sure)\W*", said, re.I))
+
+
 RELATED_MIN = 0.64  # bge-small: related items score 0.66+, unrelated ones reach ~0.62
 
 
 def related(query: str, k: int = 3, min_score: float | None = None, only: set[str] | None = None) -> list[dict]:
-    """Facts and past chats that mean something close to `query`. only: the boxes that may be used."""
+    """Facts and past chats that mean something close to `query`, without the stale ones. only: the boxes that may be used."""
     if not semantic.available():
         return []
     now = {f["fact"]: box(f) for f in facts()}  # a conversation has no choice of yours, so its words decide
 
     def may(it: dict) -> bool:
+        if it.get("kind") == "chat" and stale(it["text"]):
+            return False
         return only is None or (now.get(it["text"]) if it.get("kind") == "fact" else box({"fact": it["text"]})) in only
 
     try:
