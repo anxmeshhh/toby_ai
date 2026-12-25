@@ -5,7 +5,7 @@ import time
 
 import pytest
 
-from toby import driving, limits, tasks, timing, winapi
+from toby import core, driving, limits, tasks, timing, winapi
 
 
 class Clock:
@@ -106,3 +106,12 @@ def test_looking_goes_by_the_clock_but_at_least_twice(clock):
         return n
 
     assert count(0) == 20 and count(1) == 4 and count(8) == 2
+
+
+def test_a_request_counts_understanding_and_remembering(assistant, task, monkeypatch):
+    kept = []
+    monkeypatch.setattr(assistant, "quick_intent", lambda text: time.sleep(0.02))
+    monkeypatch.setattr(core.memory, "remember_chat", lambda text, reply: time.sleep(0.02) or kept.append(reply))
+    monkeypatch.setattr(assistant.brain, "ask", lambda *a, **k: "It rains.")
+    assert assistant.handle("will it rain in Pune") == ("It rains.", True)
+    assert kept == ["It rains."] and {"understanding", "remembering"} <= task.times.keys()
