@@ -32,6 +32,9 @@ Every page, more examples, and how Toby's buddy side behaves. The short version 
 Type in the box at the bottom of the screen, or **hold Ctrl+Space and say it**, then let go:
 
 - `open chrome` · `open spotify` · `open downloads` · `open github.com`
+- `open slack`: the app if you have it, else its website in your browser. Toby says which one it took.
+  The same for Notion, Zoom, Outlook, Teams, Discord, Spotify, WhatsApp and Telegram. For the website
+  even though you have the app, say `open slack.com`
 - `play lofi beats on youtube` · `search wikipedia for black holes`
 - `how's my battery?` · `what's using my memory?`
 - `make it quieter` · `skip this song` · `open the thing I write code in` (understood by

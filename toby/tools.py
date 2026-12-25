@@ -380,6 +380,45 @@ def find_app(name: str, min_score: int = 70) -> tuple[str, str, str] | None:
     return None
 
 
+# What Windows' list adds to a name: "Microsoft Teams (work or school)", "Outlook (new)", "Telegram Desktop"
+_ADDED = re.compile(r"\b(microsoft|new|classic|workplace|work or school|beta|canary|ptb|\d{4})\b|(?<=telegram )desktop|\W+")
+
+
+def way_to(name: str, min_score: int = 70) -> tuple[str, str, str] | None:
+    """How to open `name`: (label, kind, target). The app if it's installed, else its website (kind "web").
+    A name with a website needs the very same app name: "google" isn't Google Chrome, and "x" isn't Xbox."""
+    def plain(label: str) -> str:
+        return " ".join(_ADDED.sub(" ", label.lower()).split())
+
+    link, q = _site(name), plain(_normal(name))
+    if not link:
+        return find_app(name, min_score)
+    same = [app for app in app_index() if plain(app[0]) == q]
+    if same:
+        label, appid = min(same, key=lambda app: len(app[0]))
+        return label, "appsfolder", appid
+    return next((n for n in APP_SITES if n.lower() == q), _normal(name)), "web", link
+
+
+def opening(way: tuple[str, str, str]) -> str:
+    """What Toby says about it: which way it took."""
+    label, kind, _ = way
+    if kind != "web":
+        return f"Opening {label}."
+    if label in APP_SITES and app_index():  # an empty list means it couldn't be read, not that there are no apps
+        return f"{label} isn't on this PC, so I opened its website."
+    return f"Opening {label} in the browser."
+
+
+def start(way: tuple[str, str, str]) -> None:
+    """Open what way_to() found."""
+    _, kind, target = way
+    if kind == "web":
+        _browse(target)
+    else:
+        launch(kind, target)
+
+
 def launch(kind: str, target: str) -> None:
     if kind == "uri":
         os.startfile(target)
@@ -389,17 +428,21 @@ def launch(kind: str, target: str) -> None:
         subprocess.Popen(["explorer.exe", f"shell:AppsFolder\\{target}"])
 
 
-@tool("Open an installed app or Windows settings page by name.",
+@tool("Open an app or Windows settings page by name. If the app isn't installed, its website opens.",
       {"name": _str("App name, e.g. 'chrome', 'spotify', 'vs code', 'bluetooth settings'")}, ["name"],
       describe=lambda a: f"opening {a.get('name', 'app')}", risk="read")
 def open_app(name: str) -> str:
-    found = find_app(name)
-    if not found:
+    way = way_to(name)
+    if not way:
         q = _normal(name)
         close = [n for n, _ in sorted(app_index(), key=lambda app: _score(q, app[0]), reverse=True)[:3]]
         raise ToolError(f"no app called '{name}' found. Closest: {', '.join(close) or 'none'}")
-    label, kind, target = found
-    launch(kind, target)
+    label, kind, target = way
+    if kind == "web" and permission("open_web", config.load()) != "auto":
+        raise ToolError(f"{label} isn't an app on this PC. Use open_web for its website")
+    start(way)
+    if kind == "web":
+        return f"{opening(way)} {OPENED.format(target)}"
     return f"asked Windows to open {label}; I haven't looked whether it's there yet"
 
 
@@ -1201,12 +1244,35 @@ SITES = {
     "x": "https://x.com", "netflix": "https://www.netflix.com", "leetcode": "https://leetcode.com",
     "reddit": "https://www.reddit.com", "amazon": "https://www.amazon.in", "maps": "https://maps.google.com",
     "drive": "https://drive.google.com", "whatsapp web": "https://web.whatsapp.com", "wikipedia": "https://wikipedia.org",
+    "docs": "https://docs.google.com/document/", "sheets": "https://docs.google.com/spreadsheets/",
+    "calendar": "https://calendar.google.com",
 }
+APP_SITES = {  # what many people have as an app
+    "Slack": "https://app.slack.com", "Notion": "https://www.notion.so", "Zoom": "https://app.zoom.us/wc",
+    "Outlook": "https://outlook.live.com/mail/", "Teams": "https://teams.microsoft.com",
+    "Discord": "https://discord.com/channels/@me", "Spotify": "https://open.spotify.com",
+    "WhatsApp": "https://web.whatsapp.com", "Telegram": "https://web.telegram.org",
+}
+SITES.update({name.lower(): link for name, link in APP_SITES.items()})
 SEARCH = {
     "google": "https://www.google.com/search?q={}", "youtube": "https://www.youtube.com/results?search_query={}",
     "github": "https://github.com/search?q={}", "wikipedia": "https://en.wikipedia.org/w/index.php?search={}",
     "amazon": "https://www.amazon.in/s?k={}", "maps": "https://www.google.com/maps/search/{}",
 }
+
+
+def _site(name: str) -> str | None:
+    """The website by that name: "docs" and "google docs" are the same one."""
+    q = _normal(name)
+    return SITES.get(q) or SITES.get(re.sub(r"^(google|microsoft|ms) ", "", q))
+
+
+OPENED = "opened {} in the browser. I can't see the page, and nothing on it was clicked or played"
+
+
+def _browse(link: str) -> None:
+    if webbrowser.open(link) is False:
+        raise ToolError("the browser didn't open the page")
 
 
 def _web_desc(a: dict) -> str:
@@ -1224,13 +1290,11 @@ def open_web(url: str = "", query: str = "", site: str = "google") -> str:
     if query:
         link = SEARCH.get(site, SEARCH["google"]).format(urllib.parse.quote_plus(query))
     elif url:
-        key = url.lower().strip()
-        link = SITES.get(key) or (url if re.match(r"https?://", url) else "https://" + url.strip())
+        link = _site(url) or (url if re.match(r"https?://", url) else "https://" + url.strip())
     else:
         raise ToolError("need a url or a query")
-    if webbrowser.open(link) is False:
-        raise ToolError("the browser didn't open the page")
-    return f"opened {link} in the browser. I can't see the page, and nothing on it was clicked or played"
+    _browse(link)
+    return OPENED.format(link)
 
 
 # ==== files =========================================================================

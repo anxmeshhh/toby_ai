@@ -48,6 +48,22 @@ def test_other_uses_of_those_words_go_to_the_ai(cfg, events, pc, text):
     assert a.handle(text) == ("from the AI", True) and not pc.launched
 
 
+def test_a_website_is_opened_with_that_skill(assistant, pc):
+    """So turning websites off in Permissions also counts when an app isn't installed."""
+    assert assistant.handle("open slack") == ("Slack isn't on this PC, so I opened its website.", True)
+    assert pc.browser == ["https://app.slack.com"]
+    tools.set_permission("open_web", "off", assistant.cfg)
+    assert "turned off open web" in assistant.handle("open notion")[0] and len(pc.browser) == 1
+
+
+def test_an_app_meant_by_its_description_follows_the_same_rule(cfg, events, pc, monkeypatch):
+    from toby import intents
+
+    monkeypatch.setattr(intents, "match", lambda t: ("open_app", {"name": "discord"}, "Opening Discord.", 0.9))
+    assert core.Assistant(cfg, events).handle("open the chat with my friends")[1]
+    assert pc.browser == ["https://discord.com/channels/@me"] and not pc.launched
+
+
 def test_open_folder_is_local(assistant, pc):
     assistant.handle("open downloads")
     assert pc.opened and pc.opened[0].lower().endswith("downloads")

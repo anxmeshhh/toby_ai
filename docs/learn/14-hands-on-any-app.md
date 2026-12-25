@@ -101,7 +101,8 @@ The question comes late on purpose. You say yes to the chat Toby *found*, not to
 pressed on the way, and your message isn't typed until you agree.
 
 It works for WhatsApp, Telegram, Teams, Discord and Signal. The way there is the same for all, so
-each file in `apps/` only says what that app's search box is called, its website and its shortcut.
+each file in `apps/` only says what that app's search box is called and its shortcut. If the app isn't
+installed, Toby opens its website: `way_to()` in `tools.py` decides that here and for "open slack".
 
 `apps/ready.py` holds a few clear requests that need no AI at all, like "play lofi on Spotify" or
 "open budget in Excel". Anything less clear goes to the AI.

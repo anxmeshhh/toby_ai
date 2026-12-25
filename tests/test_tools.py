@@ -82,6 +82,45 @@ def test_open_app_launches_and_reports(pc):
     assert pc.launched == [("appsfolder", "SpotifyAB.SpotifyMusic!Spotify")]
 
 
+@pytest.mark.parametrize("installed, name, label, kind", [
+    (["Slack"], "slack", "Slack", "appsfolder"), ([], "slack", "Slack", "web"),
+    (["Microsoft Teams (work or school)"], "teams", "Microsoft Teams (work or school)", "appsfolder"),
+    (["Outlook (new)"], "microsoft outlook", "Outlook (new)", "appsfolder"),
+    (["Telegram Desktop"], "telegram", "Telegram Desktop", "appsfolder"),
+    (["Zoom Workplace"], "the zoom app", "Zoom Workplace", "appsfolder"),
+    # another program whose name only starts the same
+    (["Google Chrome"], "google", "google", "web"), (["Xbox"], "x", "x", "web"), (["GitHub Desktop"], "github", "github", "web"),
+    (["Notion Calendar"], "notion", "Notion", "web"), (["Calendar"], "google calendar", "google calendar", "web"),
+    (["Calendar"], "calendar", "Calendar", "appsfolder"), (["Google Chrome"], "google docs", "google docs", "web"),
+])
+def test_the_app_if_you_have_it_else_its_website(monkeypatch, installed, name, label, kind):
+    monkeypatch.setattr(tools, "app_index", lambda refresh=False: [(n, f"{n}!App") for n in ["Word", *installed]])
+    assert tools.way_to(name)[:2] == (label, kind)
+
+
+def test_open_app_takes_the_website_when_there_is_no_app(pc):
+    said = tools.open_app("slack")
+    assert said.startswith("Slack isn't on this PC, so I opened its website. opened https://app.slack.com")
+    assert pc.browser == ["https://app.slack.com"] and not pc.launched
+
+
+@pytest.mark.parametrize("apps, name, said", [
+    (["Slack"], "slack", "Opening Slack."), (["Word"], "slack", "Slack isn't on this PC, so I opened its website."),
+    (["Word"], "youtube", "Opening youtube in the browser."),  # nobody expects an app for that
+    ([], "slack", "Opening Slack in the browser."),  # the list couldn't be read: don't claim it isn't there
+])
+def test_says_which_way_it_took(monkeypatch, apps, name, said):
+    monkeypatch.setattr(tools, "app_index", lambda refresh=False: [(n, n) for n in apps])
+    assert tools.opening(tools.way_to(name)) == said
+
+
+def test_open_app_opens_no_website_if_you_turned_that_off(pc):
+    config.save({**config.load(), "permissions": {"open_web": "off"}})
+    with pytest.raises(tools.ToolError, match="isn't an app on this PC"):
+        tools.open_app("slack")
+    assert not pc.browser and "asked Windows to open Spotify" in tools.open_app("spotify")
+
+
 def test_open_app_unknown_suggests_closest():
     with pytest.raises(tools.ToolError, match="Closest"):
         tools.open_app("xyzzy")
@@ -91,6 +130,8 @@ def test_open_app_unknown_suggests_closest():
     ({"url": "youtube"}, "https://www.youtube.com"),
     ({"url": "github.com/anxmeshhh"}, "https://github.com/anxmeshhh"),
     ({"url": "https://example.com"}, "https://example.com"),
+    ({"url": "Slack"}, "https://app.slack.com"), ({"url": "google docs"}, "https://docs.google.com/document/"),
+    ({"url": "docs"}, "https://docs.google.com/document/"), ({"url": "Microsoft Teams"}, "https://teams.microsoft.com"),
     ({"query": "lofi beats", "site": "youtube"}, "https://www.youtube.com/results?search_query=lofi+beats"),
     ({"query": "black holes"}, "https://www.google.com/search?q=black+holes"),
 ])

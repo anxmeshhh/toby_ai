@@ -18,6 +18,7 @@ Which file does what, and where your data is.
 | `toby/automations.py`, `toby/focus.py`, `toby/coding.py` | "whenever X, do Y", focus sessions, Claude Code |
 | `toby/meetings.py`, `toby/promises.py`, `toby/handoff.py`, `toby/reminders.py` | meeting prep, promise catcher, phone handoff, saved reminders |
 | `toby/steps.py`, `toby/verify.py`, `toby/details.py`, `toby/limits.py` | how each step ended, the second look, the exact details in a question, limits per task |
+| `toby/timing.py` | where a task's time goes |
 | `toby/living.py`, `toby/history.py`, `toby/away.py` | living summaries, "do that again", while you were away |
 | `toby/driving.py`, `toby/uia.py` | whose turn it is on the keyboard, STOP; reading and pressing an app's buttons |
 | `toby/apps/`, `toby/showme.py` | messengers by name and ready-made recipes; show me once |
