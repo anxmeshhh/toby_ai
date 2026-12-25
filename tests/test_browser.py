@@ -49,7 +49,13 @@ def test_a_page_is_shared_when_there_is_something_in_it(looks):
     tab = Element(name="Lentil soup")
     assert looks(tab, Page(Element(name="Soak them")))
     assert not looks(tab) and not looks(tab, Page())  # only the browser's own parts, or an empty shell
-    assert looks(tab, then=[Page(Element(name="Soak them"))])  # some start sharing after the first question
+
+
+def test_nothing_at_first_and_the_page_on_the_second_look(looks):
+    tab = Element(name="Lentil soup")
+    assert looks(tab, then=[tab, Page(Element(name="Soak them"))])
+    assert looks(tab, Page(), then=[tab, Page(Element(name="Soak them"))])
+    assert not looks(tab, then=[tab])  # still asleep
 
 
 def test_when_it_cannot_look_it_does_not_blame_the_browser(monkeypatch):
@@ -63,6 +69,6 @@ def test_a_shared_page_is_read(toby, web):  # noqa: F811
 
 def test_a_page_it_cannot_see_is_not_made_up_from_the_buttons(toby, web, desk):  # noqa: F811
     said = toby.run_tool("read_window", {})
-    assert said.startswith("error: I can't see the page in Brave") and "Select the part" in said and "Bookmarks" not in said
+    assert said.startswith("error: I can't see the page in Brave") and "bring it to the front, or select the part" in said and "Bookmarks" not in said
     desk.selected[WEB] = "Soak them"
     assert toby.run_tool("read_window", {}).endswith("(only what they selected: the browser doesn't share the page itself)\nSoak them")

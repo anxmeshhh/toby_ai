@@ -84,7 +84,8 @@ def read(hwnd: int) -> str:
 
 
 def shares_page(hwnd: int) -> bool:
-    """Whether the browser in this window shows others its page, and not only its own tabs and buttons.
+    """Whether this browser window shows its page now, and not only its own tabs and buttons. A covered or minimized
+    page is asleep and doesn't (measured with Brave 159: awake, it's there on the second look).
     Also True when that can't be told: then reading it says what there is."""
     try:
         names, auto = _automation()
@@ -93,7 +94,7 @@ def shares_page(hwnd: int) -> bool:
                 if page.FindFirst(names.TreeScope_Descendants, auto.CreateTrueCondition()):  # else an empty shell
                     return True
             if again:
-                time.sleep(0.6)  # some only start sharing after the first question
+                time.sleep(0.6)  # the first question wakes it up
         return False
     except Exception:
         log.warning("couldn't look for the page in window %s", hwnd, exc_info=True)

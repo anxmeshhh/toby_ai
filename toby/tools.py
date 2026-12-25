@@ -1074,7 +1074,8 @@ def read_window(win: winapi.Window | None = None) -> str:
         text = copy_selection(win)
     if hidden:
         if not text.strip():
-            raise ToolError(f"I can't see the page in {_app_name(win)}. Select the part you mean and ask me again")
+            raise ToolError(f"I can't see the page in {_app_name(win)}. A page that's covered or minimized is asleep: "
+                            "bring it to the front, or select the part you mean, and ask me again")
         text = f"(only what they selected: the browser doesn't share the page itself)\n{text}"
     if not text.strip():
         raise ToolError(f"I can't read the text in {_app_name(win)}. Select the part you mean and ask me again"
