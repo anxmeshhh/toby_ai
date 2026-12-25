@@ -1494,7 +1494,7 @@ def _press(vk: int, times: int = 1) -> None:
         time.sleep(0.008)
 
 
-@tool("Control volume, and pause or skip what is already playing. It can't pick a song: for a song by name use compose.",
+@tool("Control volume and media playback.",
       {"action": _str("What to do", enum=["set_volume", *_VK]),
        "level": {"type": "integer", "description": "0-100, for set_volume"}}, ["action"],
       describe=lambda a: (f"setting volume to {a.get('level')}%" if a.get("action") == "set_volume"
