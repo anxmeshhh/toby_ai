@@ -78,7 +78,7 @@ def test_risky_tool_declined(cfg, pc):
 
 def test_risky_tool_allowed(cfg, pc, events):
     a = core.Assistant(cfg, events)
-    assert "started" in a.run_tool("power", {"action": "shutdown"})
+    assert "asked Windows to shutdown" in a.run_tool("power", {"action": "shutdown"})
     assert events.kinds() == ["confirm", "start", "end"]
 
 
@@ -219,7 +219,7 @@ def test_changes_are_never_retried_even_on_auto(cfg, events, monkeypatch):
 
 def test_off_skill_is_refused_right_away(cfg, events, pc):
     a = core.Assistant(cfg, events)
-    assert "opened" in a.run_tool("open_app", {"name": "spotify"})
+    assert "asked Windows to open" in a.run_tool("open_app", {"name": "spotify"})
     tools.set_permission("open_app", "off", cfg)  # the same assistant, mid-session
     assert a.run_tool("open_app", {"name": "spotify"}) == "error: You turned off open app in Permissions."
     assert len(pc.launched) == 1

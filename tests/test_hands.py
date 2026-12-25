@@ -471,7 +471,7 @@ def claude(desk, monkeypatch):
 
 
 def test_tells_claude_after_asking(toby, desk, events, claude):
-    assert toby.run_tool("tell_claude", {"message": "make 4 agents:\none lead"}) == "Sent to Claude Code."
+    assert toby.run_tool("tell_claude", {"message": "make 4 agents:\none lead"}) == "Sent to Claude Code. I haven't seen its answer."
     assert asked(events) == ["Toby wants to: telling Claude Code in “✳ fixing tests - claude”: "
                              "“make 4 agents: one lead”. I can't undo this. Allow?"]
     assert desk.got[CLAUDE] == "make 4 agents: one lead<enter>"
