@@ -9,7 +9,7 @@ from toby import core, tools, uia, winapi
 from toby.apps import spotify
 from toby.apps.spotify import Song, fits
 
-HWND = 7
+HWND, REAL_WINDOW = 7, spotify.window  # conftest hides the real one from every test
 IDLE = "Spotify Premium"
 
 
@@ -43,12 +43,13 @@ class Player:
 def player(monkeypatch):
     p = Player()
     monkeypatch.setattr(winapi, "windows", lambda: [winapi.Window(HWND, p.title, "Spotify.exe")] if p.open else [])
+    monkeypatch.setattr(spotify, "window", REAL_WINDOW)
     monkeypatch.setattr(winapi, "title", lambda hwnd: p.title)
     monkeypatch.setattr(uia, "controls", p.controls)
     monkeypatch.setattr(uia, "press", p.press)
     monkeypatch.setattr(spotify, "_around", lambda button: p.rows.get(button.name, ""))
     monkeypatch.setattr(tools, "launch", p.launch)
-    for name in ("OPENS", "FINDS", "STARTS"):
+    for name in ("OPENS", "FINDS", "STARTS", "KEY"):
         monkeypatch.setattr(spotify, name, 0.25)  # one look
     return p
 
@@ -144,3 +145,50 @@ def test_the_row_ends_where_the_next_song_starts(monkeypatch):
     auto = NS(CreateTrueCondition=lambda: True, ControlViewWalker=NS(GetParentElement=lambda part: part.parent))
     monkeypatch.setattr(uia, "_automation", lambda: (names, auto))
     assert " ".join(spotify._around(uia.Control("Play Halo", "Button", (), play)).split()) == "Halo LOTTE"
+
+
+# ---- the media keys, and "what's playing?" ----------------------------------------------------------
+
+@pytest.fixture
+def keys(player, monkeypatch):
+    """keys("title after the press"): what the pretend Spotify shows then."""
+    def after(title):
+        monkeypatch.setattr(tools, "_press", lambda vk, times=1: setattr(player, "title", title))
+    return after
+
+
+@pytest.mark.parametrize("said, before, then, reply", [
+    ("next song", "Adele - Hello", "Beyoncé - Halo", "Playing Halo by Beyoncé in Spotify."),
+    ("next song", "Adele - Hello", "Adele - Hello", "I pressed next, but Spotify still shows Hello by Adele."),
+    ("pause the music", "Adele - Hello", IDLE, "Paused Hello by Adele in Spotify."),
+    ("play", IDLE, "Adele - Hello", "Playing Hello by Adele in Spotify."),
+    ("resume", IDLE, IDLE, "I pressed play/pause. Spotify isn't playing anything, and I can't see what other players play.")])
+def test_media_keys_say_what_spotify_shows(assistant, player, keys, monkeypatch, said, before, then, reply):
+    from toby import intents
+
+    found = {"next song": "next", "pause the music": "play_pause"}
+    monkeypatch.setattr(intents, "match", lambda t: ("media_keys", {"action": found[t]}, "Skipping.", 0.9))
+    player.title = before
+    keys(then)
+    assert assistant.handle(said) == (reply, True)
+    player.open = False  # then only what was pressed
+    assert "Spotify" not in assistant.handle(said)[0]
+
+
+@pytest.mark.parametrize("said", ["what's playing?", "What song is this?", "what’s this song called", "which song is playing right now",
+                                  "what is playing on spotify"])
+def test_whats_playing_only_looks(assistant, player, pc, said):
+    player.title = "Beyoncé - Halo"
+    assert assistant.handle(said) == ("That's Halo by Beyoncé, in Spotify.", True)
+    player.title = IDLE
+    assert "isn't playing anything" in assistant.handle(said)[0]
+    player.open = False
+    assert "isn't open" in assistant.handle(said)[0] and not pc.keys
+
+
+def test_no_doubt_is_added_when_the_title_was_read():
+    from toby import verify
+
+    for result, doubt in (("Playing Halo by Beyoncé in Spotify.", False), ("pressed next; I can't see what's playing", True)):
+        said = verify.guard("Halo is playing.", [("media_keys", {"action": "next"}, result)], False)
+        assert ("can't tell if it's playing" in said) is doubt

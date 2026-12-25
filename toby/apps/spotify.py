@@ -19,7 +19,7 @@ from . import _until
 
 log = logging.getLogger("toby.apps")
 
-OPENS, FINDS, STARTS = 20, 8, 5  # seconds for: the app's window, the song in the results, the music
+OPENS, FINDS, STARTS, KEY = 20, 8, 5, 2  # seconds for: the app's window, the song in the results, the music, a media key
 # shortcut: Spotify in English; in another language nothing is found, and Toby leaves the search open
 _PLAY = re.compile(r"Play (.+)", re.I)
 _BY = re.compile(r"\s+by\s+", re.I)
@@ -69,6 +69,38 @@ def playing(win: winapi.Window) -> Song | None:
     """From the title: "Artist - Song" while it plays, "Spotify Premium" when it doesn't."""
     artist, dash, name = winapi.title(win.hwnd).partition(" - ")
     return Song(name.strip(), artist.strip()) if dash else None
+
+
+def whats_playing() -> str:
+    win = window()
+    if not win:
+        return "Spotify isn't open, and I can't see what other players play."
+    now = playing(win)
+    return f"That's {now.name} by {now.artist}, in Spotify." if now else \
+        "Spotify isn't playing anything, and I can't see what other players play."
+
+
+def after_key(action: str, press) -> str:
+    """Press next, previous or play/pause, and say what Spotify's title shows then. "" when Spotify isn't open."""
+    win = window()
+    before = win and playing(win)
+    press()
+    if not win:
+        return ""
+
+    def moved() -> bool:  # between two songs the title is empty for a moment
+        now = playing(win)
+        return now != before and (now is not None or action == "play_pause")
+
+    _until(moved, KEY)
+    now, key = playing(win), "play/pause" if action == "play_pause" else action
+    if now and now != before:
+        return f"Playing {now.name} by {now.artist} in Spotify."
+    if now:
+        return f"I pressed {key}, but Spotify still shows {now.name} by {now.artist}."
+    if before and action == "play_pause":
+        return f"Paused {before.name} by {before.artist} in Spotify."
+    return f"I pressed {key}. Spotify isn't playing anything, and I can't see what other players play."
 
 
 def _around(button: uia.Control) -> str:
