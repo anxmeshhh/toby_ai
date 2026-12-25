@@ -6,8 +6,10 @@ from types import SimpleNamespace as NS
 import groq
 import httpx
 import pytest
+from test_apps import framed, phone  # noqa: F401  (fixtures)
+from test_hands import CHAT, desk  # noqa: F401  (desk: a fixture)
 
-from toby import config, doctor
+from toby import apps, config, doctor, uia, winapi
 
 
 def test_python_and_packages(cfg):
@@ -135,3 +137,50 @@ def test_doctor_exit_code(cfg, monkeypatch):
     assert doctor.run(cfg) == 0
     monkeypatch.setattr(doctor, "CHECKS", [("A", lambda c: doctor.Result("fail", "bad", "fix it"))])
     assert doctor.run(cfg) == 1
+
+
+@pytest.fixture
+def open_apps(framed, desk, monkeypatch):  # noqa: F811
+    """The pretend WhatsApp with its two windows (test_apps), and nothing minimized."""
+    monkeypatch.setattr(uia, "_automation", lambda: None)
+    monkeypatch.setattr(winapi, "minimized", lambda hwnd: False)
+    return framed
+
+
+def test_messengers_are_read_and_left_alone(cfg, open_apps, desk, pc):  # noqa: F811
+    front, got = desk.front, dict(desk.got)
+    r = doctor.check_messengers(cfg)
+    assert (r.status, r.fix) == ("ok", "")
+    assert r.detail == "WhatsApp: search box 0.03s, 2 chats 0.10s, message box 0.03s"
+    assert "Mom" not in r.detail and "Boss" not in r.detail
+    assert desk.front == front and desk.got == got and not pc.launched and not pc.browser  # it only looked
+
+
+def test_a_messenger_that_reads_slowly_is_not_healthy(cfg, open_apps):
+    open_apps.pages.clear()  # only the frame is left to read from
+    r = doctor.check_messengers(cfg)
+    assert r.status == "warn" and "2 chats 7.70s" in r.detail and "reads WhatsApp slowly" in r.fix
+
+
+def test_a_messenger_toby_cannot_read(cfg, open_apps, monkeypatch):
+    monkeypatch.setattr(apps, "search_box", lambda hwnd, called: None)
+    monkeypatch.setattr(uia, "message_boxes", lambda hwnd: [])
+    r = doctor.check_messengers(cfg)
+    assert r.status == "warn" and r.detail == "WhatsApp: no search box 0.00s, no message boxes 0.00s"
+    assert "log in" in r.fix
+
+
+def test_a_search_box_that_needs_a_key_is_no_problem(cfg, open_apps, desk, monkeypatch):  # noqa: F811
+    monkeypatch.setattr(apps, "search_box", lambda hwnd, called: None)
+    desk.titles, desk.exes[CHAT] = {CHAT: "Friends - Discord"}, "Discord.exe"
+    r = doctor.check_messengers(cfg)
+    assert r.detail.startswith("Discord: no search box") and "log in" not in r.fix and not desk.got[CHAT]
+
+
+def test_messengers_that_are_closed_or_minimized(cfg, open_apps, desk, pc, monkeypatch):  # noqa: F811
+    monkeypatch.setattr(winapi, "minimized", lambda hwnd: hwnd == CHAT)
+    r = doctor.check_messengers(cfg)
+    assert (r.status, r.detail) == ("off", "WhatsApp: minimized, not checked") and not open_apps.read
+    desk.titles = {}
+    assert doctor.check_messengers(cfg).detail == "no messenger is open"
+    assert not pc.launched and not pc.browser  # Toby starts an app to message someone; the check must not

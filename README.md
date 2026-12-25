@@ -14,7 +14,7 @@ and with a natural voice.
 
 ## Status
 
-- **Version 0.4.0**, 1873 automated tests.
+- **Version 0.4.0**, 2091 automated tests.
 - What is done and what comes next: [the tree](#roadmap).
 - The newest features have only been tested with stand-ins, not yet with a real microphone, real apps or
   real mail.
@@ -57,7 +57,7 @@ toby logs        what Toby has been doing (-f to follow, -n 100 for more)
 
 | | Try |
 | --- | --- |
-| Apps, sites, sound | `open chrome` · `play lofi beats on youtube` · `make it quieter` · `lock my pc` |
+| Apps, sites, sound | `open chrome` · `open slack` (the app, else its website) · `play lofi beats on youtube` · `make it quieter` · `lock my pc` |
 | Files | `find my resume` · `what's the total in invoice.pdf?` · `tidy my downloads` · `convert photo.png to jpg` |
 | Your PC | `how's my battery?` · `what's using my memory?` · `turn on dark mode` |
 | Web | `what's the latest version of Python?` (answers with links) |
@@ -80,8 +80,8 @@ Type `/settings`. Other commands: `/help`, `/hud`, `/mute`, `/unmute`, `/clear`,
 
 | | Settings |
 | --- | --- |
-| On at first | voice, hold to talk, screen shield, "Show me first", "Watch me type", 3 suggestions a day, one chat a day |
-| Off at first | "Hey Jarvis", dictation, offline speech-to-text, clipboard history, Rewind, day wrap, end-of-day chat, meeting prep, promise catcher, phone handoff, "Show me once", pro mode (coding agents) |
+| On at first | voice, hold to talk, screen shield, "Watch me type", 3 suggestions a day, one chat a day |
+| Off at first | "Hey Jarvis", dictation, offline speech-to-text, clipboard history, Rewind, day wrap, end-of-day chat, meeting prep, promise catcher, phone handoff, "Show me first" (Toby's cursor and outline), "Show me once", pro mode (coding agents) |
 | You choose | name, voice and speed, colors, hotkey, full screen or small bar, ask or auto for changes, AI model, daily tokens, quiet hours |
 
 Ask, Auto or Off for each skill is on the Approvals page.
@@ -299,42 +299,66 @@ TOBY
     │       ├── ⬜ R4.9 Try Phonon 31M on this PC
     │       └── ⬜ R4.10 A sample of every voice for the README
     │
-    ├── Phase MN  MALNUTRITION                       🔨 being built
-    │   ├── 🔨 MN1 Honest answers: "done" only when Toby checked    #184 beta
-    │   │   ├── ⬜ MN1.1 Tool results say exactly what happened, no more
-    │   │   ├── ⬜ MN1.2 The AI sees each step's check: worked, failed, unknown
-    │   │   ├── ⬜ MN1.3 Reply guard: "I couldn't check that it worked"
-    │   │   ├── ⬜ MN1.4 No skill for it? "I can't do that yet", and what works
-    │   │   ├── ⬜ MN1.5 Says plainly when it stopped because you used the PC
+    ├── Phase MN  MALNUTRITION                       ✅ merged, PR #188, #189, #193-#196, #197; MN1.6 and MN3.5 wait for you
+    │   ├── ✅ MN1 Honest answers: "done" only when Toby checked    #184 beta
+    │   │   ├── ✅ MN1.1 Tool results say exactly what happened, no more
+    │   │   ├── ✅ MN1.2 The AI sees each step's check: worked, failed, unknown
+    │   │   ├── ✅ MN1.3 Reply guard: "I couldn't check that it worked"
+    │   │   ├── ✅ MN1.4 No skill for it? "I can't do that yet", and what works
+    │   │   ├── ✅ MN1.5 Says plainly when it stopped because you used the PC
     │   │   ├── ⬜ MN1.6 All tests green; you try the real requests
-    │   │   └── ⬜ MN1.7 Questions name the app, not the song that is playing
-    │   ├── 🔨 MN2 Fast: measure every wait, cut the needless ones  #185 gamma
-    │   │   ├── ⬜ MN2.1 Time every step of a task in toby.log
-    │   │   ├── ⬜ MN2.2 Show the timings on the task's card
-    │   │   ├── ⬜ MN2.3 Measure real jobs and list the slowest waits
-    │   │   ├── ⬜ MN2.4 Cut waits that keep nobody safe
-    │   │   ├── ⬜ MN2.5 Fewer AI round trips for common requests
-    │   │   ├── ⬜ MN2.6 Before and after numbers; all tests green
-    │   │   ├── ⬜ MN2.7 Read WhatsApp through its fast window
-    │   │   └── ⬜ MN2.8 Toby's cursor, outline and pause: off at first, one switch
-    │   ├── 🔨 MN3 Accurate: the right thing, the first time        #186 theta
-    │   │   ├── ⬜ MN3.1 Old chats don't steer new requests
-    │   │   ├── ⬜ MN3.2 A bare "yes" or "no" only answers Toby's last question
-    │   │   ├── ⬜ MN3.3 "play X by Y" opens Spotify's search for X
-    │   │   ├── ⬜ MN3.4 Old answers are harmless now, nothing deleted
+    │   │   └── ✅ MN1.7 Questions name the app, not the song that is playing
+    │   ├── ✅ MN2 Fast: measure every wait, cut the needless ones  #185 gamma
+    │   │   ├── ✅ MN2.1 Time every step of a task in toby.log
+    │   │   ├── ✅ MN2.2 Show the timings on the task's card
+    │   │   ├── ✅ MN2.3 Measure real jobs and list the slowest waits
+    │   │   ├── ✅ MN2.4 Cut waits that keep nobody safe
+    │   │   ├── ✅ MN2.5 Fewer AI round trips for common requests
+    │   │   ├── ✅ MN2.6 Before and after numbers; all tests green
+    │   │   ├── ✅ MN2.7 Read WhatsApp through its fast window
+    │   │   └── ✅ MN2.8 Toby's cursor, outline and pause: off at first, one switch
+    │   ├── ✅ MN3 Accurate: the right thing, the first time        #186 theta
+    │   │   ├── ✅ MN3.1 Old chats don't steer new requests
+    │   │   ├── ✅ MN3.2 A bare "yes" or "no" only answers Toby's last question
+    │   │   ├── ✅ MN3.3 "play X by Y" opens Spotify's search for X
+    │   │   ├── ✅ MN3.4 Old answers are harmless now, nothing deleted
     │   │   └── ⬜ MN3.5 All tests green; you try the real requests
-    │   └── 🔨 MN4 Proof: real-request checks and the docs          #187 alpha
+    │   └── ✅ MN4 Proof: real-request checks and the docs          #187 alpha
     │       ├── ✅ MN4.1 Today's real requests in toby eval
     │       ├── ✅ MN4.2 This phase in the README tree
-    │       ├── ⬜ MN4.3 A lesson: what it means, how to read the timings
-    │       ├── ⬜ MN4.4 README ticks kept in step
-    │       └── ⬜ MN4.5 A read-only check of the real apps on this PC
+    │       ├── ✅ MN4.3 A lesson: what it means, how to read the timings
+    │       ├── ✅ MN4.4 README ticks kept in step
+    │       └── ✅ MN4.5 A read-only check of the real apps on this PC
     │
-    ├── Phase 7  MORE PLATFORMS                                       #19-#25
+    ├── Phase 7  MORE PLATFORMS                      🔨 being built           #19-#25
+    │   ├── ✅ PL1 App or website, whichever you have               #190 alpha
+    │   │   ├── ✅ PL1.1 The missing websites: Slack, Notion, Zoom, Google Docs and more
+    │   │   ├── ✅ PL1.2 One rule for "open X": the app, else its website
+    │   │   ├── ✅ PL1.3 Toby says which way it took
+    │   │   └── ✅ PL1.4 This phase in the README and the docs; all tests green
+    │   ├── 🔨 PL2 Fewer questions                                  #191 beta
+    │   │   ├── ⬜ PL2.1 Safety net first: after reading others' text, Toby asks
+    │   │   ├── ⬜ PL2.2 Changes run on their own, with Undo where there is one
+    │   │   ├── ⬜ PL2.3 Enter in a search box is a search, not a send
+    │   │   ├── ⬜ PL2.4 Your exact words are the OK: 3 seconds to stop it
+    │   │   ├── ⬜ PL2.5 Always asks: delete, pay, post, shut down, run commands
+    │   │   ├── ⬜ PL2.6 The AI asks back less
+    │   │   └── ⬜ PL2.7 All tests green; you try it by hand
+    │   ├── 🔨 PL3 Spotify: the exact song                          #25 theta
+    │   │   ├── ⬜ PL3.1 "play X by Y" presses that song's own Play button
+    │   │   ├── ⬜ PL3.2 "Playing X" only if Spotify's title says so
+    │   │   ├── ⬜ PL3.3 "next", "pause", "what's playing?" answer from the title
+    │   │   └── ⬜ PL3.4 All tests green; you try it by hand
+    │   ├── 🔨 PL4 Web pages in your browser                        #192 gamma
+    │   │   ├── ⬜ PL4.1 Says so when the browser doesn't share its page
+    │   │   ├── ⬜ PL4.2 "Read web pages" in Settings, off at first
+    │   │   ├── ⬜ PL4.3 A browser that Toby starts gets it too
+    │   │   ├── ⬜ PL4.4 Goes to the tab that's already open
+    │   │   ├── ⬜ PL4.5 A sign-in page is your turn
+    │   │   └── ⬜ PL4.6 All tests green; you try it by hand
     │   ├── Work       ⬜ GitHub  ⬜ Slack  ⬜ Notion  ⬜ Zoom
     │   ├── Microsoft  ⬜ Outlook, Teams, OneDrive
     │   ├── Google     ⬜ Drive, Docs, Sheets
-    │   ├── Fun        ⬜ Spotify
     │   └── Later      ⬜ Instagram/Facebook, Shopify, Stripe, smart lights, health, finance
     │
     ├── Phase 8  PROACTIVE TOBY
@@ -371,7 +395,7 @@ What each item means: [Roadmap in detail](docs/learn/roadmap-details.md).
 | [Safety, privacy and limits](docs/learn/safety-and-privacy.md) | what is saved, what is sent, what Toby can't do |
 | [Code map](docs/learn/code-map.md) | which file does what, and where your data is |
 | [Roadmap in detail](docs/learn/roadmap-details.md) | every phase, step by step |
-| Lessons | [1 Foundation](docs/learn/01-foundation.md) · [2 On screen](docs/learn/02-on-screen.md) · [3 Solid base](docs/learn/03-solid-base.md) · [4 Ears](docs/learn/04-ears.md) · [5 Stronger brain](docs/learn/05-stronger-brain.md) · [6 Memory](docs/learn/06-memory.md) · [7 Search by meaning](docs/learn/07-semantic.md) · [8 The agent](docs/learn/08-toby-the-agent.md) · [9 Buddy](docs/learn/09-buddy-foundation.md) · [10 Voice](docs/learn/10-toby-s-voice.md) · [11 Helpers](docs/learn/11-handy-helpers.md) · [12 Chat](docs/learn/12-toby-starts-the-chat.md) · [13 Watch and steer](docs/learn/13-watch-and-steer.md) · [14 Any app](docs/learn/14-hands-on-any-app.md) |
+| Lessons | [1 Foundation](docs/learn/01-foundation.md) · [2 On screen](docs/learn/02-on-screen.md) · [3 Solid base](docs/learn/03-solid-base.md) · [4 Ears](docs/learn/04-ears.md) · [5 Stronger brain](docs/learn/05-stronger-brain.md) · [6 Memory](docs/learn/06-memory.md) · [7 Search by meaning](docs/learn/07-semantic.md) · [8 The agent](docs/learn/08-toby-the-agent.md) · [9 Buddy](docs/learn/09-buddy-foundation.md) · [10 Voice](docs/learn/10-toby-s-voice.md) · [11 Helpers](docs/learn/11-handy-helpers.md) · [12 Chat](docs/learn/12-toby-starts-the-chat.md) · [13 Watch and steer](docs/learn/13-watch-and-steer.md) · [14 Any app](docs/learn/14-hands-on-any-app.md) · [15 Malnutrition](docs/learn/15-malnutrition.md) |
 
 ## Working on Toby
 

@@ -4,5 +4,5 @@ import re
 
 from . import Messenger
 
-APP = Messenger("Discord", web="https://discord.com/channels/@me", keys=("ctrl", "k"),
+APP = Messenger("Discord", keys=("ctrl", "k"),
                 search=re.compile(r"quick switcher|where would you like to go", re.I))

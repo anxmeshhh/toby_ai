@@ -140,6 +140,14 @@ def test_you_hear_what_really_plays_without_the_ai(cfg, events, player):
     assert "pressed nothing" in a.handle("play hello by adele on spotify")[0]
 
 
+def test_without_the_app_it_is_the_website_and_only_a_search(assistant, pc, monkeypatch):
+    monkeypatch.setattr(tools, "app_index", lambda refresh=False: [("Word", "word")])
+    assert "opened its website" in assistant.handle("open spotify")[0]
+    monkeypatch.setattr(tools, "launch", lambda kind, target: (_ for _ in ()).throw(OSError("no app for spotify:")))
+    assert assistant.handle("play halo on spotify")[0] == "Here's halo in Spotify. Press play on the one you want."
+    assert pc.browser == ["https://open.spotify.com", "https://open.spotify.com/search/halo"]
+
+
 # ---- the words around a button -----------------------------------------------------------------------
 
 class Part:

@@ -196,6 +196,87 @@ def test_prefers_the_app_over_a_browser_tab(phone, desk):  # noqa: F811
     assert open_chat("Mom")[0].hwnd == CHAT
 
 
+# WhatsApp's app shows two windows, and reading through its frame is slow: seconds per look on a real PC (MN2.7)
+PAGE, SLOW, FAST = 8, {"search": 2.4, "rows": 7.7, "box": 2.4}, {"search": 0.03, "rows": 0.1, "box": 0.03}
+
+
+@pytest.fixture
+def framed(phone, desk, monkeypatch):  # noqa: F811
+    """The pretend WhatsApp as a frame with its page in front of it. framed.read: which window each look went through."""
+    desk.titles = {PAGE: "WhatsApp", **desk.titles}
+    desk.exes.update({CHAT: "WhatsApp.Root.exe", PAGE: tools.PAGE})
+    desk.got[PAGE] = ""
+    f = NS(read=[], pages={PAGE})
+
+    def costs(what, look):
+        def slow_look(hwnd, *args):
+            f.read.append(hwnd)
+            desk.slept += (FAST if hwnd == PAGE else SLOW)[what]
+            return look(hwnd, *args)
+        return slow_look
+
+    def of_window(look):  # each box knows the window it was found through
+        return lambda hwnd, called, real=look: real(hwnd, called)._replace(element=hwnd)
+
+    monkeypatch.setattr(apps, "search_box", costs("search", of_window(apps.search_box)))
+    monkeypatch.setattr(apps, "rows", costs("rows", apps.rows))
+    boxes = uia.message_boxes
+    monkeypatch.setattr(uia, "message_boxes", costs("box", lambda hwnd: [b._replace(element=hwnd) for b in boxes(hwnd)]))
+    monkeypatch.setattr(uia, "needs_you", costs("box", lambda hwnd: ""))
+    monkeypatch.setattr(winapi, "started_by", lambda hwnd, other: hwnd in f.pages and other == CHAT)
+    return f
+
+
+def test_reads_the_page_and_types_in_the_apps_own_window(framed, desk):  # noqa: F811
+    win, name = open_chat("Mom")
+    assert (win.hwnd, name) == (CHAT, "Mom") and desk.front == CHAT and desk.got[CHAT] == "Mom" and not desk.got[PAGE]
+    assert set(framed.read) == {PAGE} and desk.slept < 6  # 29 seconds through the frame
+
+
+def test_a_page_that_may_not_be_its_own_is_left_alone(framed, desk):  # noqa: F811
+    framed.pages.clear()
+    assert open_chat("Mom")[1] == "Mom" and set(framed.read) == {CHAT}
+    framed.pages = {PAGE, 9}
+    desk.titles[9], desk.exes[9] = "WhatsApp", tools.PAGE
+    assert tools.read_through(winapi.window(CHAT)) == CHAT  # two of them: which one?
+
+
+def test_five_seconds_are_five_seconds_however_slow_a_look_is(framed, phone, desk):  # noqa: F811
+    framed.pages.clear()
+    phone.chats, begin = [], desk.slept
+    with pytest.raises(tools.ToolError, match="can't find a chat"):
+        open_chat("Mom")
+    assert framed.read.count(CHAT) == 4 and desk.slept - begin < 25  # it was over 2 minutes
+
+
+@pytest.mark.parametrize("page_takes_over", [True, False])
+def test_the_frame_is_the_way_out_when_the_page_gives_no_cursor(framed, toby, desk, monkeypatch, page_takes_over):  # noqa: F811
+    """page_takes_over: the page's own window comes to the front. Else its box just doesn't get the cursor."""
+    tried = []
+
+    def focus(box):
+        tried.append(box.element)
+        if box.element == PAGE and page_takes_over:
+            desk.front = PAGE
+        return box.element == CHAT or page_takes_over
+
+    monkeypatch.setattr(uia, "focus", focus)
+    assert toby.run_tool("message_contact", {"to": "Mom", "text": "hi"}) == "Sent to Mom in WhatsApp."
+    assert tried == [PAGE, CHAT] * 2 and framed.read.count(CHAT) == 2  # the search box and the message box, once each
+    assert desk.got[CHAT] == "Momhi<enter>" and not desk.got[PAGE]
+
+
+def test_no_cursor_either_way_types_nothing(framed, toby, desk, monkeypatch):  # noqa: F811
+    monkeypatch.setattr(uia, "focus", lambda box: False)
+    assert "couldn't put the cursor" in toby.run_tool("message_contact", {"to": "Mom", "text": "hi"})
+    assert not desk.got[CHAT] and not desk.got[PAGE] and framed.read.count(CHAT) == 1
+
+
+def test_type_into_takes_the_apps_own_window_too(framed, toby, desk):  # noqa: F811
+    assert toby.run_tool("type_into", {"window": "whatsapp", "text": "hi"}).startswith("Typed into")
+    assert desk.got[CHAT] == "hi" and not desk.got[PAGE]
+
+
 def test_cancelling_stops_the_search(phone, desk):  # noqa: F811
     task = tasks.Task(1, "x")
     tasks._local.task = task
@@ -325,6 +406,14 @@ def test_the_other_messengers_work_the_same_way(toby, phone, desk, events, monke
     assert toby.run_tool("message_contact", {**LATE, "app": app}) == f"Sent to Mom in {app}."
     assert asked(events) == [f"Toby wants to: sending “I'll be late” to “Mom” in {app}. I can't undo this. Allow?"]
     assert desk.got[CHAT] == "momI'll be late<enter>"
+
+
+def test_a_chat_that_opens_slowly_is_still_found(phone, desk, monkeypatch):  # noqa: F811
+    """The last press gets longer: this chat needs 3.5 seconds, and only one press does anything."""
+    monkeypatch.setattr(apps, "presses", lambda row: phone.pressed.append(desk.slept) or iter(["Invoke"]))
+    monkeypatch.setattr(uia, "message_boxes", lambda hwnd: [uia.Box(
+        "Type a message to " + ("Mom" if phone.pressed and desk.slept - phone.pressed[0] > 3.5 else "Boss"), "", None)])
+    assert open_chat("Mom")[1] == "Mom"
 
 
 def test_a_search_box_that_needs_a_key(phone, desk, monkeypatch):  # noqa: F811

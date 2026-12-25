@@ -5,9 +5,9 @@
 import threading
 
 import pytest
-from test_overlay import hud_ov, ov  # noqa: F401  (fixtures)
+from test_overlay import drawn, hud_ov, ov  # noqa: F401  (fixtures)
 
-from toby import hud, steps, tasks, tools
+from toby import hud, hud_pages, steps, tasks, tools
 
 
 @pytest.fixture
@@ -91,3 +91,32 @@ def test_the_small_views_say_it_too():
     assert hud.task_detail(going) == "Opening it…"
     going.steps[0][1:] = [True, ""]
     assert hud.task_detail(going) == "Thinking…"  # not still "Opening it…" once that's over
+
+
+@pytest.mark.parametrize("size", [(1280, 720), (1920, 1080), (2560, 1440)])
+@pytest.mark.parametrize("status", ["running", "waiting", "done"])
+def test_the_card_says_where_the_time_went(hud_ov, monkeypatch, size, status):
+    h = hud_ov.hud
+    slow = tasks.Task(1, "message Mom", status=status, started=1.0, finished=20.0 * (status == "done"))
+    slow.steps = [["opening the chat", False, "no internet"]]
+    slow.times = {"looking": 7.7, "AI thinking": 3.1, "understanding": 0.02, "waiting for the keyboard": 2.2, "typing": 1.0}
+    quick = tasks.Task(2, "what time is it", status=status, started=1.0, finished=1.1 * (status == "done"))
+    monkeypatch.setattr(hud_ov.runner, "tasks", [quick, slow] if status == "done" else [slow, quick])  # the newest is on top
+    h.set_page("tasks")
+    words = drawn(h, *size)
+    lines = [t for t in words if "looking 7.7s" in t or "AI thinking 3.1s" in t]
+    assert lines and lines[0].startswith("looking 7.7s") and not any("understanding" in t for t in words)
+    boxes = [b for t, b in words.items() if t in lines]
+    others = [b for t, b in words.items() if t not in lines]
+    assert not any(a[0] < b[2] and b[0] < a[2] and a[1] + 6 < b[3] and b[1] + 6 < a[3] for a in boxes for b in others)
+    left = min(b[0] for b in boxes)
+    column = (size[0] * 0.98 - 28) / 5
+    assert all(b[2] <= left + column for b in boxes)  # inside its card
+
+
+def test_two_lines_of_time_at_most():
+    h = type("H", (), {"measure": lambda self, t, size: 6 * len(t), "fit": lambda self, t, size, w: t[:w // 6]})()
+    t = tasks.Task(1, "x")
+    assert hud_pages.time_lines(h, t, 120) == []
+    t.times = {"looking": 4.2, "typing": 3.0, "AI thinking": 2.0, "waiting for you": 1.0, "checking": 0.5}
+    assert hud_pages.time_lines(h, t, 160) == ["looking 4.2s · typing 3.0s", "AI thinking 2.0s"]
