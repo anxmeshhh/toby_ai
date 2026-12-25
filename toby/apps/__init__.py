@@ -163,13 +163,15 @@ def _until(look, seconds: float):
     return None
 
 
-def _window(app: Messenger) -> winapi.Window:
-    """The app's window: one that's open (its own rather than the page inside it or a browser tab), else start it."""
-    def look() -> winapi.Window | None:
-        mine = [w for w in winapi.windows() if tools._messenger(w) == app.name]
-        return min(mine, key=lambda w: w.exe.lower() in {tools.PAGE, *setups.BROWSERS}, default=None)
+def open_window(app: Messenger) -> winapi.Window | None:
+    """The app's window if one is open: its own rather than the page inside it or a browser tab."""
+    mine = [w for w in winapi.windows() if tools._messenger(w) == app.name]
+    return min(mine, key=lambda w: w.exe.lower() in {tools.PAGE, *setups.BROWSERS}, default=None)
 
-    win = look()
+
+def _window(app: Messenger) -> winapi.Window:
+    """The app's open window, else start it."""
+    win = open_window(app)
     if win:
         return win
     installed = tools.find_app(app.name, min_score=85)
@@ -179,7 +181,7 @@ def _window(app: Messenger) -> winapi.Window:
         if not app.web:
             raise ToolError(f"{app.name} isn't installed")
         webbrowser.open(app.web)
-    win = _until(look, 20)
+    win = _until(lambda: open_window(app), 20)
     if not win:
         raise ToolError(f"{app.name} didn't open")
     return win
