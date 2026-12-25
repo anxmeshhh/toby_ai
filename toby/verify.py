@@ -48,7 +48,21 @@ def file_has(path: Path, text: str) -> bool:
     return path.is_file() and " ".join(text.split()) in " ".join(path.read_text("utf-8").split())
 
 
+# What the AI reads after a step's result.
+SEEN = "\nnote: I looked again and it's really there."
+NOT_THERE = "\nnote: I looked again and it isn't there, so it didn't work. Say that."
 NOT_SURE = "\nnote: I looked again and couldn't confirm that this really happened, so don't say it did."
+UNSEEN = "\nnote: nobody checked whether this worked. Say what you did, not that it worked."
+# These ask another program to do something, and often leave no check: only the user sees what came of it.
+ASKS_AN_APP = {"close_app", "window_control", "type_into", "click_button", "rewrite_selection", "reply_here", "media_keys",
+               "tell_claude"}
+
+
+def note(name: str, changes: bool, checked: list) -> str:
+    """For the AI: what the look after this step showed. "" when there was nothing to check."""
+    if checked:
+        return {True: SEEN, False: NOT_THERE, None: NOT_SURE}[checked[0]]
+    return UNSEEN if name in ASKS_AN_APP and (changes or name == "media_keys") else ""
 
 
 def unsure(task) -> list[str]:

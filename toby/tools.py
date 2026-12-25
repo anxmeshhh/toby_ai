@@ -625,7 +625,8 @@ def _press_send(win: winapi.Window, text: str, keys: tuple[str, ...], same_box, 
     winapi.press(*keys)
     buddy.take_undo()  # sent: taking it out of the box is no undo any more
     now = uia.cursor()
-    _sent(box.name if box else now.name if now else "", text)
+    gone = _sent(box.name if box else now.name if now else "", text)
+    verify.later(lambda: gone)
 
 
 def _send_anyway(win: winapi.Window, text: str, where: str, keys: tuple[str, ...], same_box, held: list[str]) -> None:
@@ -725,6 +726,12 @@ def type_text(win: winapi.Window, text: str, send: tuple[str, ...] = (), message
         return seen
 
 
+def _check_typed(seen: bool | None) -> None:
+    """type_text() looked already. None: the app doesn't share its text, so there was nothing to look at."""
+    if seen is not None:
+        verify.later(lambda: seen)
+
+
 def _prepare_typing(a: dict) -> dict:
     a = {**a, "text": _typable(a["text"]), "win": find_window(a["window"])}
     if not a["text"]:
@@ -767,7 +774,7 @@ def type_into(window: str, text: str, press_enter: bool = False, win: winapi.Win
             name = boxes[0].name if len(boxes) == 1 else None
             held = _type_and_send(win, text, app, ("enter",), same_box)
         else:
-            type_text(win, text, ("enter",) if press_enter else (), message=bool(app))
+            _check_typed(type_text(win, text, ("enter",) if press_enter else (), message=bool(app)))
     if held is not None:
         _send_anyway(win, text, app, ("enter",), same_box, held)
     return f"{'Sent in' if press_enter else 'Typed into'} {_app_name(win)}."
@@ -988,6 +995,7 @@ def rewrite_selection(how: str, win: winapi.Window | None = None) -> str:
         winapi.press("ctrl", "v")
         buddy.can_undo(lambda: _undo_rewrite(win, text, new))
         time.sleep(0.5)  # apps read the clipboard a moment after the key press
+    verify.later(lambda: " ".join(new.split()) in " ".join(uia.read(win.hwnd).split()) or None)  # it may be out of view
     return f"Rewrote it in {_app_name(win)}. Say \"undo that\" to get the old text back."
 
 
@@ -1122,7 +1130,7 @@ def reply_here(text: str, chat: str = "", send: bool = True, win: winapi.Window 
         if send:
             held = _type_and_send(win, text, where, MESSENGERS[app][1], same_chat, draft)
         else:
-            type_text(win, text, message=True, where=where)
+            _check_typed(type_text(win, text, message=True, where=where))
     if held is not None:
         _send_anyway(win, text, where, MESSENGERS[app][1], same_chat, held)
     return f"{'Sent to' if send else 'Drafted for'} {to or chat} in {app}{'' if send else ', not sent'}."

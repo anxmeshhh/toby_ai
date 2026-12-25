@@ -100,9 +100,17 @@ def test_toby_says_it_with_the_answer(did, desktop, monkeypatch):
 
 def test_the_ai_hears_when_it_is_not_sure(did, ov, desktop, monkeypatch):
     note = {"action": "add", "text": "milk"}
-    assert ov.assistant.run_tool("notes", note) == "saved"
-    monkeypatch.setattr(verify, "file_has", lambda path, text: None)
-    assert ov.assistant.run_tool("notes", note) == "saved" + verify.NOT_SURE
+    for found, heard in ((True, verify.SEEN), (False, verify.NOT_THERE), (None, verify.NOT_SURE)):
+        monkeypatch.setattr(verify, "file_has", lambda path, text, found=found: found)
+        assert ov.assistant._ai_step("notes", note) == "saved" + heard
+    assert ov.assistant.run_tool("notes", note) == "saved"  # these words are only for the AI
+
+
+def test_the_ai_hears_when_nobody_looked(ov, desktop, pc):
+    step = ov.assistant._ai_step
+    assert step("media_keys", {"action": "play_pause"}).endswith(verify.UNSEEN)
+    assert "note:" not in step("notes", {"action": "read"})
+    assert "note:" not in step("open_path", {"path": "nowhere"})  # an error says enough
 
 
 def test_the_badge_on_finished_tasks(hud_ov):

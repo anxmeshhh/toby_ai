@@ -99,7 +99,7 @@ class Assistant:
         self.brain = Brain(cfg, self._ai_step, events)
         self.brain.preview = self.preview
         self.last_request = ""
-        self._did = threading.local()  # .steps: what the AI did for this thread's request, to learn from
+        self._did = threading.local()  # .steps: what the AI did for this thread's request, to learn from; .note: about the last one
         tools.rewrite_text = self.brain.rewrite
         tools.look_up = self.brain.look_up
         tools.see = self.brain.see
@@ -172,9 +172,10 @@ class Assistant:
     # ---- recipes: jobs that worked before ------------------------------------------
 
     def _ai_step(self, name: str, args: dict) -> str:
+        self._did.note = ""
         result = self.run_tool(name, args)
         getattr(self._did, "steps", []).append((name, args, result))
-        return result
+        return result + self._did.note
 
     def _from_recipe(self, text: str, repeat: bool) -> tuple[str, str]:
         """(reply, "") if a recipe did the whole job, else ("", what to ask the AI instead, if some of it is done)."""
@@ -586,4 +587,5 @@ class Assistant:
         report = getattr(self.events, "result", None)  # the HUD turns results into cards
         if report:
             report(name, args, result)
-        return result + (verify.NOT_SURE if checked and checked[0] is not True else "")
+        self._did.note = verify.note(name, changes, checked)
+        return result

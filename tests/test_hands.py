@@ -2,7 +2,7 @@
 
 import pytest
 
-from toby import buddy, core, tasks, tools, winapi
+from toby import buddy, core, tasks, tools, verify, winapi
 
 CHAT, NOTES, TERM, CLAUDE = 1, 2, 3, 4
 
@@ -537,3 +537,9 @@ def test_new_session_starts_in_the_folder(toby, events, monkeypatch, tmp_path):
     events.allow = False
     toby.run_tool("tell_claude", args)
     assert len(started) == 1
+
+
+@pytest.mark.parametrize("seen, heard", [(True, verify.SEEN), (False, verify.NOT_THERE), (None, verify.UNSEEN)])
+def test_the_ai_hears_whether_the_typing_arrived(toby, desk, monkeypatch, seen, heard):
+    monkeypatch.setattr(tools, "type_text", lambda *a, **k: seen)
+    assert toby._ai_step("type_into", {"window": "notepad", "text": "hi"}) == "Typed into Notepad." + heard
