@@ -89,6 +89,7 @@ class Brain:
         self.client = groq.Groq(api_key=key, timeout=40, max_retries=1) if key else None
         self.history: list[dict] = []
         self.lock = threading.Lock()
+        self._mine = threading.local()  # .convo: what the request on this thread works from
         self.backup_model = ""
         self.backup_until = 0.0
         self.last_model = ""  # the model that answered the last call (for toby eval)
@@ -104,7 +105,7 @@ class Brain:
         if not self.client:
             raise BrainError("I don't have a brain connected yet. Run toby setup and add a Groq API key.")
         with self.lock:
-            convo = list(self.history)
+            convo = self._mine.convo = list(self.history)
         mark = len(convo)
         convo.append({"role": "user", "content": text})
         for _ in range(MAX_STEPS):
@@ -139,6 +140,12 @@ class Brain:
                 convo.append({"role": "tool", "tool_call_id": call.id,
                               "content": tool_message(result, LONG_OUTPUT.get(call.function.name, MAX_TOOL_OUTPUT))})
         raise BrainError("That took more steps than I expected, so I stopped there.")
+
+    def reads_from(self) -> list[dict]:
+        """The conversation this thread's request works from, as far back as Groq still sees any of it."""
+        convo = getattr(self._mine, "convo", [])
+        users = [i for i, m in enumerate(convo) if m["role"] == "user"]
+        return convo[users[-KEEP_TURNS]:] if len(users) > KEEP_TURNS else convo
 
     # -- one request to Groq ---------------------------------------------------------
 
