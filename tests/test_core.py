@@ -36,7 +36,8 @@ def test_open_app_is_local(assistant, pc, events):
 
 def test_a_website_is_opened_with_that_skill(assistant, pc):
     """So turning websites off in Permissions also counts when an app isn't installed."""
-    assert assistant.handle("open slack")[1] and pc.browser == ["https://app.slack.com"]
+    assert assistant.handle("open slack") == ("Slack isn't on this PC, so I opened its website.", True)
+    assert pc.browser == ["https://app.slack.com"]
     tools.set_permission("open_web", "off", assistant.cfg)
     assert "turned off open web" in assistant.handle("open notion")[0] and len(pc.browser) == 1
 

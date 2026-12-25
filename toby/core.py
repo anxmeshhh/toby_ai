@@ -301,7 +301,7 @@ class Assistant:
         if not way:
             return None
         step = ("open_web", {"url": name}) if way[1] == "web" else ("open_app", {"name": name})
-        return self._said(self.run_tool(*step), f"Opening {way[0]}.")
+        return self._said(self.run_tool(*step), tools.opening(way))
 
     def _wrap(self, what: str, at: str) -> str:
         if what == "ask":

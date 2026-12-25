@@ -398,6 +398,16 @@ def way_to(name: str, min_score: int = 70) -> tuple[str, str, str] | None:
     return next((n for n in APP_SITES if n.lower() == q), _normal(name)), "web", link
 
 
+def opening(way: tuple[str, str, str]) -> str:
+    """What Toby says about it: which way it took."""
+    label, kind, _ = way
+    if kind != "web":
+        return f"Opening {label}."
+    if label in APP_SITES and app_index():  # an empty list means it couldn't be read, not that there are no apps
+        return f"{label} isn't on this PC, so I opened its website."
+    return f"Opening {label} in the browser."
+
+
 def start(way: tuple[str, str, str]) -> None:
     """Open what way_to() found."""
     _, kind, target = way
@@ -430,7 +440,7 @@ def open_app(name: str) -> str:
         raise ToolError(f"{label} isn't an app on this PC. Use open_web for its website")
     start(way)
     if kind == "web":
-        return OPENED.format(target)
+        return f"{opening(way)} {OPENED.format(target)}"
     return f"asked Windows to open {label}; I haven't looked whether it's there yet"
 
 

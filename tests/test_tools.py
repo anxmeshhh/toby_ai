@@ -99,8 +99,19 @@ def test_the_app_if_you_have_it_else_its_website(monkeypatch, installed, name, l
 
 
 def test_open_app_takes_the_website_when_there_is_no_app(pc):
-    assert "app.slack.com" in tools.open_app("slack")
+    said = tools.open_app("slack")
+    assert said.startswith("Slack isn't on this PC, so I opened its website. opened https://app.slack.com")
     assert pc.browser == ["https://app.slack.com"] and not pc.launched
+
+
+@pytest.mark.parametrize("apps, name, said", [
+    (["Slack"], "slack", "Opening Slack."), (["Word"], "slack", "Slack isn't on this PC, so I opened its website."),
+    (["Word"], "youtube", "Opening youtube in the browser."),  # nobody expects an app for that
+    ([], "slack", "Opening Slack in the browser."),  # the list couldn't be read: don't claim it isn't there
+])
+def test_says_which_way_it_took(monkeypatch, apps, name, said):
+    monkeypatch.setattr(tools, "app_index", lambda refresh=False: [(n, n) for n in apps])
+    assert tools.opening(tools.way_to(name)) == said
 
 
 def test_open_app_opens_no_website_if_you_turned_that_off(pc):
