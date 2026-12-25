@@ -17,6 +17,7 @@ import datetime as dt
 import difflib
 import inspect
 import json
+import logging
 import os
 import random
 import re
@@ -33,6 +34,7 @@ import psutil
 
 from . import buddy, config, driving, tasks, timing, uia, verify, winapi
 
+log = logging.getLogger("toby.tools")
 NO_WINDOW = subprocess.CREATE_NO_WINDOW
 
 
@@ -637,7 +639,7 @@ def _send_anyway(win: winapi.Window, text: str, where: str, keys: tuple[str, ...
     with driving.hands(f"sending in {where}"):
         bring_to_front(win)
         box = same_box(NOT_SENT)
-        if box and not uia.focus(box):  # the question took the cursor
+        if box and not _cursor_in_message_box(win, box):  # the question took the cursor
             raise ToolError(f"I couldn't put the cursor back in the message box, so I {NOT_SENT}")
         _press_send(win, text, keys, same_box, held)
 
@@ -1051,6 +1053,27 @@ def read_through(win: winapi.Window) -> int:
     return pages[0] if len(pages) == 1 else win.hwnd
 
 
+def put_cursor(win: winapi.Window, box: uia.Box, in_frame) -> bool:
+    """Put the cursor in `box`, with `win` in front. A box from the page's window may bring that one to the front
+    instead, or not get the cursor: then once more, slowly, with the same box as the app's own window shows it.
+    in_frame(hwnd): that box, or None. Only inside driving.hands()."""
+    there = uia.focus(box)
+    if read_through(win) == win.hwnd or there and winapi.front() == win.hwnd:
+        return there
+    log.info("the cursor didn't go through the page's window; trying the app's own")
+    bring_to_front(win)
+    box = in_frame(win.hwnd)
+    return bool(box) and uia.focus(box)
+
+
+def _cursor_in_message_box(win: winapi.Window, box: uia.Box) -> bool:
+    def in_frame(hwnd: int) -> uia.Box | None:
+        same = [b for b in uia.message_boxes(hwnd) if b.name == box.name]  # the name says whose chat it is
+        return same[0] if len(same) == 1 else None
+
+    return put_cursor(win, box, in_frame)
+
+
 def _message_box(win: winapi.Window) -> uia.Box:
     boxes = uia.message_boxes(read_through(win))
     if len(boxes) != 1:
@@ -1133,7 +1156,7 @@ def reply_here(text: str, chat: str = "", send: bool = True, win: winapi.Window 
         box = same_chat("typed nothing")
         if box.text != draft:
             raise ToolError("the text in the message box changed, so I typed nothing")
-        if not uia.focus(box):  # outside the box, letters are shortcuts: in Gmail they archive and delete
+        if not _cursor_in_message_box(win, box):  # outside the box, letters are shortcuts: in Gmail they archive and delete
             raise ToolError("I couldn't put the cursor in the message box, so I typed nothing")
         if send:
             held = _type_and_send(win, text, where, MESSENGERS[app][1], same_chat, draft)

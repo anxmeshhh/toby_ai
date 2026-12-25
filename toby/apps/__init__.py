@@ -246,7 +246,7 @@ def open_chat(app: Messenger, person: str) -> tuple[winapi.Window, str]:
         tools.your_window_first(win, "wrote nothing")
         box = _search(app, win)
         tools.bring_to_front(win)
-        if not uia.focus(box):
+        if not tools.put_cursor(win, box, lambda hwnd: search_box(hwnd, app.search)):
             raise ToolError(f"I couldn't put the cursor in {app.name}'s search box, so I typed nothing")
         if box.text:  # what was searched before. Not Ctrl+A: WhatsApp took that for a plain "a" (#180)
             tools.type_text(win, "", ("end",))
