@@ -48,7 +48,6 @@ keyring.set_keyring(FakeKeyring())
 from toby import (  # noqa: E402  (must come after TOBY_HOME and the keyring are set)
     automations,
     away,
-    browser,
     buddy,
     chat,
     config,
@@ -140,8 +139,6 @@ def pc(monkeypatch):
     monkeypatch.setattr(winapi, "place", lambda hwnd: None)
     monkeypatch.setattr(cursor.Cursors, "show", lambda self, private: None)  # the bar's clock never puts one on the screen
     monkeypatch.setattr(winapi, "mic_in_use", lambda: False)
-    monkeypatch.setattr(browser, "default", lambda: None)  # not what this PC opens links with
-    monkeypatch.setattr(browser, "_shortcuts", lambda: [])  # and no test can reach your shortcuts
     monkeypatch.setattr(driving, "show_first", False)  # the bar turns it on; no test waits for an outline
     monkeypatch.setattr(driving, "watch_typing", False)  # same
     buddy.start(None)

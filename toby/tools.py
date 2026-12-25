@@ -1065,7 +1065,7 @@ WINDOW_CHARS = 4000
       describe=lambda a: f"reading the text in “{shown_as(a['win']) if a.get('win') else 'the window you are in'}”",
       risk="read", prepare=lambda a: {**a, "win": current_window()})
 def read_window(win: winapi.Window | None = None) -> str:
-    from . import browser, setups
+    from . import setups
 
     win = win or current_window()
     hidden = win.exe.lower() in setups.BROWSERS and not uia.shares_page(win.hwnd)
@@ -1074,7 +1074,7 @@ def read_window(win: winapi.Window | None = None) -> str:
         text = copy_selection(win)
     if hidden:
         if not text.strip():
-            raise ToolError(browser.hidden_page(win))
+            raise ToolError(f"I can't see the page in {_app_name(win)}. Select the part you mean and ask me again")
         text = f"(only what they selected: the browser doesn't share the page itself)\n{text}"
     if not text.strip():
         raise ToolError(f"I can't read the text in {_app_name(win)}. Select the part you mean and ask me again"

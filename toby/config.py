@@ -85,7 +85,6 @@ DEFAULTS = {
     "clipboard_history": False,  # remember copied text for a week, encrypted (clips.py)
     "show_first": False,  # Toby's own cursor, and an outline around what it's about to use, with a moment to say stop
     "watch_typing": True,  # type messages letter by letter, so you can follow and stop it
-    "read_pages": False,  # your browser's own shortcuts start it with its pages readable for Toby (browser.py)
     "show_me": False,  # a "Show me" button: note the buttons you click, to repeat a job later (showme.py)
     "dictation": False,  # hold Ctrl+Alt+D in any app, talk, and the words are typed there
     "voice_input": True,  # hold the hotkey to talk (Groq Whisper)
