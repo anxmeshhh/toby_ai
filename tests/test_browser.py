@@ -4,9 +4,9 @@ from types import SimpleNamespace as NS
 
 import pytest
 from test_hands import desk, toby  # noqa: F401  (fixtures)
-from test_uia import NAMES, Element, show  # noqa: F401  (show: a fixture)
+from test_uia import NAMES, REAL_NEEDS_YOU, Element, show  # noqa: F401  (show: a fixture)
 
-from toby import uia, winapi
+from toby import driving, uia, winapi
 
 WEB = 5
 
@@ -132,3 +132,42 @@ def test_tabs_drawn_by_a_page_are_not_the_browsers(show, monkeypatch):  # noqa: 
     assert [t.name for t in uia.tabs(1)] == ["GitHub"]
     monkeypatch.setattr(uia, "_automation", None)
     assert uia.tabs(1) == []
+
+
+# ---- a sign-in page is yours (PL4.5) -----------------------------------------------------
+
+def field(name):
+    e = Element(name=name)
+    e.props["type"] = "edit"
+    return e
+
+
+@pytest.mark.parametrize("page, boxes, why", [
+    ("Sign in\nUse your Google Account\nForgot email?", ["Email or phone"], "it asks you to sign in"),
+    ("Log in to GitHub", ["Username or email address"], "it asks you to sign in"),
+    ("Sign in\nto continue to Outlook", ["Email, phone, or Skype"], "it asks you to sign in"),
+    ("Lentil soup. Log in. Get a recipe every week", ["Email"], ""),  # a newsletter, with a link to log in
+    ("Sign in to save this recipe. Soak the lentils first.", ["Search recipes"], ""),
+    ("Sign in to GitHub " + "and read the mail about it " * 80, ["Email"], "")])  # a long page only talks about it
+def test_a_sign_in_that_asks_who_you_are_first(show, page, boxes, why):  # noqa: F811
+    show(Element(page), *map(field, boxes))
+    assert REAL_NEEDS_YOU(1) == why
+
+
+def test_a_sign_in_page_is_handed_over_before_anything_is_pressed(toby, web, show, desk, monkeypatch):  # noqa: F811
+    """On a page the browser shares: it says "your turn", and goes on with the page that comes after it."""
+    form = [Element("Sign in\nUse your Google Account"), field("Email or phone")]
+    show(*form)
+    turns, pressed = [], []
+
+    def you_signed_in(why, done):
+        turns.append((why, done, list(pressed)))
+        show(Element("Welcome back. Your orders are below."))
+
+    monkeypatch.setattr(uia, "needs_you", REAL_NEEDS_YOU)
+    monkeypatch.setattr(driving, "your_turn", you_signed_in)
+    monkeypatch.setattr(uia, "controls", lambda hwnds, name="": [uia.Control("Orders", "Hyperlink", (0, 0, 9, 9), None)])
+    monkeypatch.setattr(uia, "kind_of_press", lambda control: "pressed")
+    monkeypatch.setattr(uia, "press", lambda control: pressed.append(control.name) or "pressed")
+    assert toby.run_tool("click_button", {"button": "Orders", "window": "brave"}).startswith("Clicked")
+    assert turns == [("Brave: it asks you to sign in", "pressed nothing", [])] and pressed == ["Orders"]

@@ -108,6 +108,9 @@ CAPTCHA = re.compile(r"i(?:'|’)?m not a robot|\bcaptcha\b|(?:verify|confirm|ch
                      r" (?:a |not a )?(?:human|robot|bot)", re.I)
 CODE = re.compile(r"\benter\b.{0,40}\bcode\b|\bcode\b.{0,30}\b(?:we sent|sent to)\b|\b(?:two|2)[- ](?:factor|step) (?:auth|verif)|"
                   r"open your authenticator|approve (?:the )?sign[- ]?in", re.I)
+# a sign-in that asks who you are first, and for the password on the next page. Not just a "Log in" link somewhere
+SIGN_IN = re.compile(r"\b(?:sign|log) ?in\s+(?:to|with|using)\b|\buse your \w+ account\b|\bforgot (?:your )?(?:email|username)\b", re.I)
+WHO = re.compile(r"(?:e-?mail|phone|mobile|user ?name)\b", re.I)
 SHORT_PAGE = 1500  # characters; a longer page is a mail or a chat that only talks about codes
 
 
@@ -118,13 +121,15 @@ def needs_you(hwnd: int) -> str:
         if _find(names, auto, hwnd, names.UIA_IsPasswordPropertyId, True):
             return "it asks for your password"
         text = _read(names, auto, hwnd)
+        asks_who = bool(SIGN_IN.search(text)) and any(WHO.match((e.CurrentName or "").strip()) for e in _find(
+            names, auto, hwnd, names.UIA_ControlTypePropertyId, names.UIA_EditControlTypeId))
     except Exception:
         log.info("couldn't look for a login in window %s", hwnd, exc_info=True)
         return ""
     if len(text) > SHORT_PAGE:
         return ""
     return "it wants to know that you're human" if CAPTCHA.search(text) else \
-        "it asks for a code that only you have" if CODE.search(text) else ""
+        "it asks for a code that only you have" if CODE.search(text) else "it asks you to sign in" if asks_who else ""
 
 
 # ---- message boxes ------------------------------------------------------------------
