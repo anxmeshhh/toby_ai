@@ -71,8 +71,9 @@ def rows(hwnd: int, search: uia.Box) -> list[Row]:
             return element.CurrentBoundingRectangle.top
 
         labels = [e for e in kind(names.UIA_TextControlTypeId) if (e.CurrentName or "").strip()]
-        # shortcut: only the English heading; elsewhere a found message can look like a second chat, and Toby asks
-        end = min((top(e) for e in labels if e.CurrentName.strip().lower() == "messages"
+        # shortcut: only the English headings; elsewhere a found message can look like a second chat, and Toby asks.
+        # "Groups in common": groups you share with the person you searched, each "<name> is also in this group" (#180)
+        end = min((top(e) for e in labels if e.CurrentName.strip().lower() in ("messages", "groups in common")
                     and _across(e, over.left, over.right)), default=float("inf"))
         found: list[Row] = []
         bottom = float("-inf")
@@ -83,6 +84,8 @@ def rows(hwnd: int, search: uia.Box) -> list[Row]:
             if box.top < bottom or box.top >= end:  # a cell inside the row before it, or a message
                 continue
             inside = [e for e in labels if _within(e.CurrentBoundingRectangle, box)]
+            if (item.CurrentName or "").strip() in {e.CurrentName.strip() for e in inside}:
+                continue  # a heading, like "Chats", that the app lists as a row (#180)
             title = min(inside, key=lambda e: (top(e), e.CurrentBoundingRectangle.left), default=item)
             name = (title.CurrentName or "").strip()
             if name:

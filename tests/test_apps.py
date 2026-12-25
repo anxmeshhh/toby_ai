@@ -66,6 +66,15 @@ def test_found_messages_are_not_chats(show):  # noqa: F811
     assert names_on() == ["Mom"]
 
 
+def test_headings_and_shared_groups_are_not_chats(show):  # noqa: F811
+    """WhatsApp's app lists its headings as rows too, and the groups you share with someone under them (#180)."""
+    heading = [part("item", "Chats", 60, 85, 400, 100), part("label", "Chats", 80, 85, 200, 98)]
+    shared = [part("item", "Groups in common", 60, 180, 400, 195), part("label", "Groups in common", 80, 180, 300, 195),
+              part("item", "Dance Gungun 1 is also in this group", 60, 200, 400, 270)]
+    show(BOX, *heading, part("item", "Gungun 1", 60, 99, 400, 170), *shared)
+    assert names_on() == ["Gungun 1"]
+
+
 def test_rows_without_inner_text_use_their_own_name(show):  # noqa: F811
     show(BOX, part("item", "Mom", 60, 100, 400, 170))
     assert names_on() == ["Mom"]
