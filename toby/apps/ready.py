@@ -34,6 +34,31 @@ def _message(w: dict, cfg: dict) -> list | None:
         ["message_contact", {"to": w["to"], "text": w["text"], "app": app}]]
 
 
+_NOT_A_NAME = re.compile(r"^(?:me|myself|us|everyone|everybody|all|from|file|my|the)\b|\b(?:on|in|via|to|and|or|about|with)\b"
+                         r"|\b(?:an?|the|my|some|say|saying|wishing|asking|telling)$", re.I)
+_ELSEWHERE = re.compile(r"\b(?:on|in|via|by|over) (?:instagram|insta|messenger|facebook|slack|sms|e-?mail|gmail|outlook|snapchat|x)\W*$", re.I)
+# "hi at 6 pm", "good morning in Hindi": more than the words to send
+_MORE_THAN_TEXT = re.compile(r"\b(?:(?:at|in|after) \d|in \w+\W*$|tomorrow|tonight|every|when|emoji|photo|picture|file|link)", re.I)
+
+
+def _message_someone(w: dict, cfg: dict) -> list | None:
+    """The app may be named anywhere, or not at all: then WhatsApp, if you have it."""
+    named = w.get("app1") or w.get("app2") or w.get("app3")
+    if _NOT_A_NAME.search(w["to"]) or _ELSEWHERE.search(w["text"]) or not (named or tools.find_app("WhatsApp", 85)):
+        return None
+    w["app"] = next(name for name in APPS if name.lower() == (named or "WhatsApp").lower())
+    return _message(w, cfg)
+
+
+def _message_guessed(w: dict, cfg: dict) -> list | None:
+    """No "that" or ":" between the name and the text: only with quotes, or words a message starts with."""
+    quoted = re.fullmatch(r"[\"“](.+)[\"”]", w["text"])
+    if not quoted and _MORE_THAN_TEXT.search(w["text"]):
+        return None
+    w["text"] = quoted[1] if quoted else w["text"]
+    return _message_someone(w, cfg)
+
+
 def _workbook(w: dict, cfg: dict) -> list | None:
     if tools.permission("find_files", cfg) != "auto":
         return None
@@ -46,12 +71,20 @@ def _asks(pattern: str) -> re.Pattern:
 
 
 _SENT = "Sent to {to} in {app}."
+_TO = rf"(?P<to>[^:\n\"“]{{1,60}}?)(?: (?:on|in|via) (?P<app2>{_MESSENGER}))?"
+_WRITE = rf"(?:open (?P<app1>{_MESSENGER})(?:,| and| then)* )?(?:message|text|whatsapp|send (?:a )?(?:message|text) to) {_TO}"
+_LAST = rf"(?: (?:on|in|via) (?P<app3>{_MESSENGER}))?"
+_WORDS = (r"(?P<text>[\"“][^\"”]+[\"”]|(?:hi+|hello|hey|good (?:morning|afternoon|evening|night)|thanks|thank you|sorry|bye"
+          r"|happy birthday|congrats|congratulations|i|i['’](?:m|ll|ve|d))\b.*?)")
 READY = [
     *(Ready(name, f"message Mom on {name} that I'll be late",
             _asks(rf"(?:message|text|tell) (?P<to>[^:\n]{{1,60}}?) (?:on|in) (?P<app>{re.escape(name)})(?: that| saying|:) "
                   r"(?P<text>.+)"), _message, _SENT) for name in APPS),
     Ready("", "", _asks(rf"open (?P<app>{_MESSENGER})(?:,| and| then)+ (?:go to|find|search for) (?P<to>[^:\n]{{1,60}}?),?"
                         r"(?: and| then)+ (?:type|say) (?P<text>.+)"), _message, _SENT),
+    Ready("", "", _asks(rf"{_WRITE}(?: that| saying|:) (?P<text>.+?){_LAST}"), _message_someone, _SENT),
+    Ready("", "", _asks(rf"{_WRITE} {_WORDS}{_LAST}"), _message_guessed, _SENT),
+    Ready("", "", _asks(rf"(?:send|say) {_WORDS} to {_TO}"), _message_guessed, _SENT),
     Ready("Outlook", "email sam@example.com in Outlook about lunch",
           _asks(r"(?:e-?mail|write to) (?P<to>\S+@\S+) (?:in|on|with|from) outlook about (?P<subject>.+?)"
                 r"(?:,? saying (?P<body>.+))?"),

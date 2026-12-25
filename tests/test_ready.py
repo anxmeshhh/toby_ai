@@ -21,6 +21,36 @@ def test_messages_keep_your_exact_words(cfg, text, to, said):
     assert steps(text, cfg) == [["message_contact", {"to": to, "text": said, "app": "WhatsApp"}]]
 
 
+@pytest.mark.parametrize("text, to, said", [
+    ("message Gungun 1 hi", "Gungun 1", "hi"), ('Message Gungun 1 "Hi"', "Gungun 1", "Hi"),
+    ("open whatsapp message Gungun 1 hi", "Gungun 1", "hi"), ("open WhatsApp and message Pratik Hi", "Pratik", "Hi"),
+    ("text Mom: I'll be late", "Mom", "I'll be late"), ("message Mom I'll be there at 6?", "Mom", None),
+    ("message Mom that I'll be there at 6", "Mom", "I'll be there at 6"), ("message mom I’m late", "mom", "I’m late"),
+    ("message Mom on whatsapp hi", "Mom", "hi"), ("message Mom saying hi on whatsapp", "Mom", "hi"),
+    ("send a message to Mom saying see you at 5", "Mom", "see you at 5"), ("send hi to Mom", "Mom", "hi"),
+    ("say good night to Mom on whatsapp", "Mom", "good night"), ("whatsapp Mom that I'm late", "Mom", "I'm late")])
+def test_a_message_in_everyday_words(cfg, text, to, said):
+    wanted = said and [["message_contact", {"to": to, "text": said, "app": "WhatsApp"}]]
+    assert steps(text, cfg) == wanted
+
+
+def test_a_message_goes_through_the_app_you_name(cfg, monkeypatch):
+    assert steps("send hi to Sam on telegram", cfg)[0][1]["app"] == "Telegram"
+    monkeypatch.setattr(tools, "app_index", lambda refresh=False: [("Word", "word")])
+    assert steps("message Mom hi", cfg) is None  # no WhatsApp here: the AI asks where
+    assert steps("open whatsapp and message Mom hi", cfg)
+
+
+@pytest.mark.parametrize("text", [
+    "message Mom", "message Mom something nice", "message Mom a happy birthday wish", "message Mom wishing happy birthday",
+    "message Mom hi at 6 pm", "message Mom good morning in Hindi", "message Mom hi on instagram", "message her hi",
+    "text me that I'm late", "message from Bob: hi", "message Mom and Dad hi", "message Mom hi and then open spotify",
+    "send the file to Mom", "say hi to everyone", "send thanks to Mom to Dad", "message Mom about lunch: what time",
+    "message Mom on slack that I'm late", "message Mom that I'm late on slack", "message Mom hi tomorrow"])
+def test_a_message_that_needs_thought_goes_to_the_ai(cfg, text):
+    assert ready.find(text, cfg) is None
+
+
 @pytest.mark.parametrize("text", [
     "message her on whatsapp that I'll be late", "message Mom on whatsapp something nice",
     "open whatsapp, go to Mom and write a birthday wish", "open whatsapp", "play it on spotify", "open that in vs code",
