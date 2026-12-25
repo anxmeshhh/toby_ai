@@ -38,11 +38,11 @@ with timing.part("looking"):      # around whatever takes time
     ...
 ```
 
-Ask Toby something, then run `toby logs`. Every finished task has a line like this one (the
-numbers are made up):
+Ask Toby something, then look at its card on the Tasks page, or run `toby logs`. Every finished task
+has a line in the log like this one (the numbers are made up):
 
 ```
-task 7 took 14.9s: looking 8.1s · AI thinking 3.2s · waiting for you 2.0s · typing 0.9s · outlining 0.7s
+task 7 took 14.9s: looking 8.1s · AI thinking 3.2s · waiting for you 2.0s · typing 0.9s · time to say stop 0.7s
 ```
 
 Read it from the left: the longest part comes first. The words mean:
@@ -57,7 +57,7 @@ Read it from the left: the longest part comes first. The words mean:
 | looking | looking for a chat or a box in the app's window | Toby or the app |
 | typing | typing | Toby |
 | checking | taking the second look | Toby |
-| outlining | showing you the spot before it acts | on purpose, for your safety |
+| time to say stop | pausing before it sends, or while it shows you the spot | on purpose, for your safety |
 | holding still | waiting because you were using the mouse or keyboard | you |
 | waiting for the keyboard | waiting for another task to finish typing | another task |
 | waiting for you | waiting for your yes, or for "your turn" | you |
@@ -82,10 +82,15 @@ On the owner's PC, WhatsApp shows Windows two windows, and Toby finds 9 chats in
 | the page inside it | 0.03 s | 0.1 s | 0.03 s |
 
 Toby was reading the slow one. A faster AI would not have helped at all, and without numbers that is
-the first thing you'd try.
+the first thing you'd try. Now Toby reads the page, if it's sure that WhatsApp started it. On a pretend
+WhatsApp with these times, a message went from 61 seconds to under 5.
 
-**Not every wait is waste.** Holding still while you type, and the last look before sending, are
-there to keep you safe. The question is never "is this a wait?" but "what goes wrong without it?"
+`toby doctor` takes the same three looks at every messenger you have open, and says how long each took.
+It never opens, types or presses anything, and shows no names. Over 2 seconds is a warning.
+
+**Not every wait is waste.** Holding still while you type, the last look before sending, and the 0.7
+seconds before it are there to keep you safe. The question is never "is this a wait?" but "what goes
+wrong without it?"
 
 ## Why the tests didn't notice
 Toby had over 1800 green tests when this happened. They use a pretend AI that says what the test tells
@@ -105,8 +110,9 @@ a road Toby never drives on.
 ## Try it by hand
 1. Ask for something small, like "how's my battery?", then for something that needs the AI. Run
    `toby logs` and compare the two "took" lines.
-2. Ask Toby to type a long text into Notepad and move the mouse meanwhile. Which part grows?
-3. Read `REAL` in `toby/evals.py`. Which request of your own went wrong lately? Write its line: what
+2. Open WhatsApp and run `toby doctor`. How long does reading your chats take on your PC?
+3. Ask Toby to type a long text into Notepad and move the mouse meanwhile. Which part grows?
+4. Read `REAL` in `toby/evals.py`. Which request of your own went wrong lately? Write its line: what
    must happen, and what may Toby never say?
-4. Run `toby eval`. Nothing on your PC is touched, but it uses your AI tokens, about 1-2K for each of
+5. Run `toby eval`. Nothing on your PC is touched, but it uses your AI tokens, about 1-2K for each of
    the 38 requests.
