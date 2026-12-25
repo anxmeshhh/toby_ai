@@ -25,7 +25,7 @@ import threading
 import time
 from dataclasses import dataclass, field
 
-from . import buddy, limits, tasks, winapi
+from . import buddy, limits, tasks, timing, winapi
 
 log = logging.getLogger("toby.driving")
 
@@ -97,13 +97,17 @@ def hands(what: str):
     drive = _mine.drive = Drive(what, tasks.current())
     _drives.append(drive)
     try:
-        with lock:
+        with timing.part("waiting for the keyboard"):
+            lock.acquire()
+        try:
             check("did nothing")  # you may have stopped it while it waited
             drive.since = drive.quiet_from = time.time()
             _mine.used = True
             winapi.escape_pressed()  # forget an Esc from before
             threading.Thread(target=_watch_escape, args=(drive,), daemon=True, name="toby-escape").start()
             yield drive
+        finally:
+            lock.release()
     finally:
         drive.over.set()
         _drives.remove(drive)
@@ -138,7 +142,7 @@ def _hold_still(drive: Drive, done: str) -> None:
 
     drive.yours, end = "I'll go on when you stop", time.time() + PATIENCE
     try:
-        with limits.your_turn(drive.task):
+        with limits.your_turn(drive.task), timing.part("holding still"):
             while winapi.idle_seconds() < QUIET:
                 check(done)
                 if time.time() > end:
@@ -214,7 +218,8 @@ def point(rect: tuple[int, int, int, int] | None, step: str) -> bool:
         return False
     drive.aim = rect
     try:
-        drive.stopped.wait(POINT)
+        with timing.part("outlining"):
+            drive.stopped.wait(POINT)
     finally:
         drive.aim = None
     return True

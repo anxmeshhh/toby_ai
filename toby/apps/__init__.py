@@ -13,7 +13,7 @@ import unicodedata
 import webbrowser
 from typing import Any, NamedTuple
 
-from .. import driving, setups, tools, uia, winapi
+from .. import driving, setups, timing, tools, uia, winapi
 from ..tools import ToolError
 
 log = logging.getLogger("toby.apps")
@@ -154,12 +154,13 @@ STEP = 0.25  # seconds between looks
 
 def _until(look, seconds: float):
     """Keep looking until there is something, at most this long."""
-    for _ in range(int(seconds / STEP)):
-        driving.check("sent nothing")
-        found = look()
-        if found:
-            return found
-        time.sleep(STEP)
+    with timing.part("looking"):
+        for _ in range(int(seconds / STEP)):
+            driving.check("sent nothing")
+            found = look()
+            if found:
+                return found
+            time.sleep(STEP)
     return None
 
 
@@ -254,7 +255,8 @@ def open_chat(app: Messenger, person: str) -> tuple[winapi.Window, str]:
                 driving.check("typed nothing")
                 winapi.press("backspace")
         tools.type_text(win, person)
-        time.sleep(0.7)  # until then the list still shows every chat
+        with timing.part("looking"):
+            time.sleep(0.7)  # until then the list still shows every chat
         last: list[str] = []
 
         def settled() -> list[Row]:

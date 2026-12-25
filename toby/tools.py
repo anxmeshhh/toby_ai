@@ -31,7 +31,7 @@ from pathlib import Path
 
 import psutil
 
-from . import buddy, config, driving, tasks, uia, verify, winapi
+from . import buddy, config, driving, tasks, timing, uia, verify, winapi
 
 NO_WINDOW = subprocess.CREATE_NO_WINDOW
 
@@ -539,6 +539,7 @@ class LooksDifferent(ToolError):
     """The text is in the box, but not as it was typed."""
 
 
+@timing.part("checking")
 def _arrived(before: uia.Field | None, text: str) -> bool | None:
     """Whether `text` is in the box now. None: can't tell, because the app doesn't share what's in it."""
     wanted, now = _words_only(text), before
@@ -556,6 +557,7 @@ def _arrived(before: uia.Field | None, text: str) -> bool | None:
     return False
 
 
+@timing.part("checking")
 def _sent(box: str, text: str) -> bool | None:
     """Whether the message left the box named `box`. None: can't tell. Anywhere else, Enter isn't "send"."""
     wanted = _words_only(text)
@@ -609,7 +611,8 @@ def _type_and_send(win: winapi.Window, text: str, where: str, keys: tuple[str, .
         drive.step = TYPED
         driving.note(TYPED)
         if driving.watch_typing:
-            time.sleep(driving.POINT)  # time to see it, and to say stop
+            with timing.part("outlining"):
+                time.sleep(driving.POINT)  # time to see it, and to say stop
         _press_send(win, text, keys, same_box, held)
     return None
 
@@ -672,6 +675,7 @@ def _typing_now(where: str, typed: str) -> str:
     return f"{where}: “{typed if len(typed) <= room else '…' + typed[-room:]}”"
 
 
+@timing.part("typing")
 def type_text(win: winapi.Window, text: str, send: tuple[str, ...] = (), message: bool = False,
               where: str = "") -> bool | None:
     """Type into `win` and nowhere else, then press the `send` keys. Checks the window again
