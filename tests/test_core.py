@@ -2,7 +2,7 @@
 
 import pytest
 
-from toby import core, tasks, tools
+from toby import config, core, tasks, tools
 
 
 @pytest.mark.parametrize("text", ["what time is it", "Hey Toby, what's the time?", "time"])
@@ -215,6 +215,16 @@ def test_risk_level_decides_asking(cfg, events, monkeypatch, risk, setting, asks
     cfg["write_actions"] = setting
     assert not core.Assistant(cfg, events).run_tool("system_status", {}).startswith("error")
     assert ("confirm" in events.kinds()) == asks
+
+
+def test_a_change_just_runs_unless_you_choose_ask(cfg, events, monkeypatch):
+    cfg["write_actions"] = config.DEFAULTS["write_actions"]
+    a = core.Assistant(cfg, events)
+    for name in ("close_app", "run_command"):
+        monkeypatch.setitem(tools.TOOLS[name], "fn", lambda name="", command="": "ok")
+    assert a.run_tool("close_app", {"name": "notepad"}) == "ok" and "confirm" not in events.kinds()
+    a.run_tool("run_command", {"command": "dir"})  # the serious ones still ask
+    assert events.kinds().count("confirm") == 1
 
 
 def test_changes_are_never_retried_even_on_auto(cfg, events, monkeypatch):

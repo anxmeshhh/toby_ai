@@ -903,8 +903,8 @@ class Overlay:
         r = row("Changes")
         auto = self.cfg.get("write_actions") == "auto"
         button(r, "Auto" if auto else "Ask", self._toggle_write_actions)
-        value(r, "Toby closes apps and edits files on its own" if auto else
-              "Toby asks before closing apps or editing files", FAINT)
+        value(r, "Toby just does it; sending, deleting and paying still ask" if auto else
+              "Toby asks before every change, like closing an app", FAINT)
 
         r = row("Pro mode")
         pro = cfg.get("pro_mode")

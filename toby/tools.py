@@ -58,7 +58,7 @@ ask_you = None
 def tool(description: str, params: dict | None = None, required: list[str] | None = None,
          confirm=False, describe=None, *, risk: str, prepare=None, pro: bool = False):
     """Register a function as a tool.
-    risk: "read" (harmless, runs on its own), "write" (follows the write_actions setting)
+    risk: "read" (harmless, runs on its own), "write" (follows the write_actions setting: by default it just runs)
       or "sensitive" (always asks). The least this tool can ever be.
     confirm: raises the risk for some calls: True (always ask), or a function(args)
       returning True/False or a risk level.

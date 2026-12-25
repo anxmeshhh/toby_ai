@@ -64,7 +64,7 @@ DEFAULTS = {
     "hotkey": "ctrl+space",  # shows/hides the bar; see overlay.HOTKEYS for the choices
     "main_screen": "hud",
     "hud_after_open": "corner",  # after Toby opens an app/site/file: "corner" (shrink), "full" (stay), "hide"  # what the hotkey opens: "hud" (full screen) or "bar" (small floating bar)
-    "write_actions": "ask",  # steps that change something (close an app, edit a file): "ask" first or "auto"
+    "write_actions": "auto",  # steps that change something (close an app, edit a file): "auto", or "ask" first
     "permissions": {},  # per skill, over the defaults: {"close_app": "auto"}; "ask", "auto" or "off"
     "pro_mode": False,  # skills for developers, like starting a team of coding agents
     "nudge_budget": 3,  # suggestions you didn't ask for, per day; 0 = none

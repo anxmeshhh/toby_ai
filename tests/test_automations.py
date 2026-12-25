@@ -5,7 +5,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from toby import automations, buddy, core, tasks, tools, winapi
+from toby import automations, buddy, config, core, tasks, tools, winapi
 
 LOFI = {"tool": "open_web", "args": {"query": "lofi", "site": "youtube"}}
 CLOSE = {"tool": "close_app", "args": {"name": "discord"}}
@@ -32,6 +32,7 @@ def world(monkeypatch):
 
 @pytest.fixture
 def toby(cfg, events):
+    config.save(cfg)  # a rule reads the saved settings: "ask" here
     return core.Assistant(cfg, events)
 
 

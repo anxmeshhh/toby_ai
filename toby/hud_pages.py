@@ -447,7 +447,7 @@ def _permissions(h, box) -> None:
         config.save(cfg)
 
     def reset():
-        cfg.update(permissions={}, write_actions="ask")
+        cfg.update(permissions={}, write_actions=config.DEFAULTS["write_actions"])
         config.save(cfg)
 
     recent = [d for d in (h.ov.decisions if h.ov else config.decisions()) if "answered" in d][-3:][::-1]
