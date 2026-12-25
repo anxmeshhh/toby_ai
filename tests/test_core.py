@@ -34,20 +34,6 @@ def test_open_app_is_local(assistant, pc, events):
     assert pc.launched and ("end", True, "") in events.log
 
 
-@pytest.mark.parametrize("text", [
-    "can you please open spotify", "open up spotify", "open spotify for me please", "okay open spotify now", "so we open Spotify",
-    "I want to open spotify", "go to spotify"])
-def test_open_app_in_everyday_words_is_local(assistant, pc, text):
-    assert assistant.handle(text) == ("Opening Spotify.", True) and len(pc.launched) == 1
-
-
-@pytest.mark.parametrize("text", ["go to sleep", "open up about my day", "we start tomorrow"])
-def test_other_uses_of_those_words_go_to_the_ai(cfg, events, pc, text):
-    a = core.Assistant(cfg, events)
-    a.brain.ask = lambda text: "from the AI"
-    assert a.handle(text) == ("from the AI", True) and not pc.launched
-
-
 def test_a_website_is_opened_with_that_skill(assistant, pc):
     """So turning websites off in Permissions also counts when an app isn't installed."""
     assert assistant.handle("open slack") == ("Slack isn't on this PC, so I opened its website.", True)
@@ -62,6 +48,20 @@ def test_an_app_meant_by_its_description_follows_the_same_rule(cfg, events, pc, 
     monkeypatch.setattr(intents, "match", lambda t: ("open_app", {"name": "discord"}, "Opening Discord.", 0.9))
     assert core.Assistant(cfg, events).handle("open the chat with my friends")[1]
     assert pc.browser == ["https://discord.com/channels/@me"] and not pc.launched
+
+
+@pytest.mark.parametrize("text", [
+    "can you please open spotify", "open up spotify", "open spotify for me please", "okay open spotify now", "so we open Spotify",
+    "I want to open spotify", "go to spotify"])
+def test_open_app_in_everyday_words_is_local(assistant, pc, text):
+    assert assistant.handle(text) == ("Opening Spotify.", True) and len(pc.launched) == 1
+
+
+@pytest.mark.parametrize("text", ["go to sleep", "open up about my day", "we start tomorrow"])
+def test_other_uses_of_those_words_go_to_the_ai(cfg, events, pc, text):
+    a = core.Assistant(cfg, events)
+    a.brain.ask = lambda text: "from the AI"
+    assert a.handle(text) == ("from the AI", True) and not pc.launched
 
 
 def test_open_folder_is_local(assistant, pc):
