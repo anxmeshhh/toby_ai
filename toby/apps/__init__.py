@@ -40,10 +40,31 @@ def search_box(hwnd: int, called: re.Pattern) -> uia.Box | None:
         for element in uia._find(names, auto, hwnd, names.UIA_ControlTypePropertyId, names.UIA_EditControlTypeId):
             name = (element.CurrentName or "").strip()
             if called.match(name) and not element.CurrentIsPassword:
-                return uia.Box(name, "", element)
+                text = _value(names, element)
+                return uia.Box(name, "" if text.strip() == name else text, element)  # an empty box may show its name
     except Exception:  # COMError isn't an OSError; the window may be gone or still loading
         log.warning("couldn't look for the search box in window %s", hwnd, exc_info=True)
     return None
+
+
+# WhatsApp's app has no part with the name alone, only "Gungun 1 Yesterday" or "2 unread messages Dance 10:32 pm".
+# shortcut: English words and these date forms only; elsewhere the name keeps its time and Toby asks instead
+_WHEN = re.compile(r"\s+(yesterday|today|monday|tuesday|wednesday|thursday|friday|saturday|sunday"
+                   r"|\d{1,2}/\d{1,2}/\d{2,4}|\d{1,2}:\d{2}(\s?[ap]m)?)$", re.I)
+_UNREAD = re.compile(r"^\d+ unread messages?\s+", re.I)
+
+
+def _name_only(name: str) -> str:
+    return _UNREAD.sub("", _WHEN.sub("", name.strip())).strip() or name.strip()
+
+
+def _value(names, element) -> str:
+    """What's typed in a box; "" if the app doesn't say."""
+    try:
+        value = element.GetCurrentPattern(names.UIA_ValuePatternId)
+        return (value.QueryInterface(names.IUIAutomationValuePattern).CurrentValue if value else "") or ""
+    except Exception:  # COMError: then Toby types over nothing, and a leftover makes the search find no one
+        return ""
 
 
 def rows(hwnd: int, search: uia.Box) -> list[Row]:
@@ -61,20 +82,30 @@ def rows(hwnd: int, search: uia.Box) -> list[Row]:
             return element.CurrentBoundingRectangle.top
 
         labels = [e for e in kind(names.UIA_TextControlTypeId) if (e.CurrentName or "").strip()]
-        # shortcut: only the English heading; elsewhere a found message can look like a second chat, and Toby asks
-        end = min((top(e) for e in labels if e.CurrentName.strip().lower() == "messages"
+        # shortcut: only the English headings; elsewhere a found message can look like a second chat, and Toby asks.
+        # "Groups in common": groups you share with the person you searched, each "<name> is also in this group" (#180)
+        end = min((top(e) for e in labels if e.CurrentName.strip().lower() in ("messages", "groups in common")
                     and _across(e, over.left, over.right)), default=float("inf"))
         found: list[Row] = []
         bottom = float("-inf")
-        for item in sorted(kind(names.UIA_ListItemControlTypeId) + kind(names.UIA_DataItemControlTypeId), key=top):
+        items = sorted(kind(names.UIA_ListItemControlTypeId) + kind(names.UIA_DataItemControlTypeId), key=top)
+        for item in items:
             box = item.CurrentBoundingRectangle
             if not _across(item, middle, middle) or box.top < over.bottom:
                 continue
             if box.top < bottom or box.top >= end:  # a cell inside the row before it, or a message
                 continue
             inside = [e for e in labels if _within(e.CurrentBoundingRectangle, box)]
+            if (item.CurrentName or "").strip() in {e.CurrentName.strip() for e in inside}:
+                continue  # a heading, like "Chats", that the app lists as a row (#180)
             title = min(inside, key=lambda e: (top(e), e.CurrentBoundingRectangle.left), default=item)
             name = (title.CurrentName or "").strip()
+            if title is item:  # no text inside: the name, with its time, is a part of the row's own name (#180)
+                whole = name
+                parts = [e for e in items if e is not item and _within(e.CurrentBoundingRectangle, box)
+                         and (e.CurrentName or "").strip() and whole.startswith(e.CurrentName.strip())
+                         and e.CurrentName.strip() != whole]
+                name = _name_only(min(parts, key=lambda e: len(e.CurrentName)).CurrentName) if parts else name
             if name:
                 found.append(Row(name, item, title, uia.rect_of(item)))
                 bottom = box.bottom
@@ -217,7 +248,11 @@ def open_chat(app: Messenger, person: str) -> tuple[winapi.Window, str]:
         tools.bring_to_front(win)
         if not uia.focus(box):
             raise ToolError(f"I couldn't put the cursor in {app.name}'s search box, so I typed nothing")
-        tools.type_text(win, "", ("ctrl", "a"))  # over what was searched before
+        if box.text:  # what was searched before. Not Ctrl+A: WhatsApp took that for a plain "a" (#180)
+            tools.type_text(win, "", ("end",))
+            for _ in box.text:
+                driving.check("typed nothing")
+                winapi.press("backspace")
         tools.type_text(win, person)
         time.sleep(0.7)  # until then the list still shows every chat
         last: list[str] = []

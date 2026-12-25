@@ -46,6 +46,7 @@ def test_finds_the_search_box(show, name, found):  # noqa: F811
     show(part("edit", "Type a message", 500, 900, 900, 940), part("edit", name, 80, 50, 380, 80))
     box = apps.search_box(1, SEARCH)
     assert (box and box.name) == (name if found else None)
+    assert not box or box.text == ""  # an empty box that shows its own name holds nothing
 
 
 def test_each_chat_is_listed_once_by_its_name(show):  # noqa: F811
@@ -63,6 +64,25 @@ def test_found_messages_are_not_chats(show):  # noqa: F811
     show(BOX, part("label", "Chats", 80, 85, 200, 98), *chat_row("Mom", 100),
          part("label", "Messages", 80, 180, 200, 195), *chat_row("Mom", 200, said="hi mom"))
     assert names_on() == ["Mom"]
+
+
+def test_headings_and_shared_groups_are_not_chats(show):  # noqa: F811
+    """WhatsApp's app lists its headings as rows too, and the groups you share with someone under them (#180)."""
+    heading = [part("item", "Chats", 60, 85, 400, 100), part("label", "Chats", 80, 85, 200, 98)]
+    shared = [part("item", "Groups in common", 60, 180, 400, 195), part("label", "Groups in common", 80, 180, 300, 195),
+              part("item", "Dance Gungun 1 is also in this group", 60, 200, 400, 270)]
+    show(BOX, *heading, part("item", "Gungun 1", 60, 99, 400, 170), *shared)
+    assert names_on() == ["Gungun 1"]
+
+
+@pytest.mark.parametrize("inner, name", [
+    ("Gungun 1 Yesterday", "Gungun 1"), ("Pratik Roy 8:43 pm", "Pratik Roy"), ("Mom 17/12/2026", "Mom"),
+    ("2 unread messages Dance Monday", "Dance"), ("Sunday Club 10:32", "Sunday Club")])
+def test_the_name_without_its_time_when_the_row_has_no_text(show, inner, name):  # noqa: F811
+    """As WhatsApp's app shows a row: its name has it all, and one part inside has the name and the time (#180)."""
+    show(BOX, part("cell", f"{inner} see you", 60, 100, 400, 170), part("cell", f"{inner} see you", 60, 100, 400, 166),
+         part("cell", inner, 130, 110, 380, 130))
+    assert names_on() == [name]
 
 
 def test_rows_without_inner_text_use_their_own_name(show):  # noqa: F811
@@ -117,7 +137,13 @@ def open_chat(person):
 def test_opens_the_chat_without_pressing_enter(phone, desk):  # noqa: F811
     win, name = open_chat(" mom\n")
     assert (win.hwnd, name, phone.open) == (CHAT, "Mom", "Mom")
-    assert desk.got[CHAT] == "<ctrl+a>mom" and phone.pressed == ["Mom"]
+    assert desk.got[CHAT] == "mom" and phone.pressed == ["Mom"]  # no Ctrl+A: WhatsApp typed its "a" (#180)
+
+
+def test_what_was_searched_before_goes_with_backspace(phone, desk, monkeypatch):  # noqa: F811
+    monkeypatch.setattr(apps, "search_box", lambda hwnd, called: uia.Box("Search", "boss", None))
+    open_chat("mom")
+    assert desk.got[CHAT] == "<end>" + "<backspace>" * 4 + "mom" and "ctrl" not in desk.got[CHAT]
 
 
 @pytest.mark.parametrize("chats, person, says", [
@@ -234,8 +260,8 @@ def test_sends_only_after_you_ok_the_name_and_the_text(toby, phone, desk, events
     events.confirm = lambda question: seen.append((question, desk.got[CHAT])) or True
     assert toby.run_tool("message_contact", LATE) == "Sent to Mom ❤️ in WhatsApp."
     assert seen == [("Toby wants to: sending “I'll be late” to “Mom ❤️” in WhatsApp. I can't undo this. Allow?",
-                     "<ctrl+a>mom")]  # nothing of the message was typed before you said yes
-    assert desk.got[CHAT] == "<ctrl+a>momI'll be late<enter>"
+                     "mom")]  # nothing of the message was typed before you said yes
+    assert desk.got[CHAT] == "momI'll be late<enter>"
 
 
 def test_no_means_nothing_is_typed(toby, phone, desk, events):  # noqa: F811
@@ -298,7 +324,7 @@ def test_the_other_messengers_work_the_same_way(toby, phone, desk, events, monke
     monkeypatch.setattr(uia, "heading", lambda hwnd, box: phone.open)
     assert toby.run_tool("message_contact", {**LATE, "app": app}) == f"Sent to Mom in {app}."
     assert asked(events) == [f"Toby wants to: sending “I'll be late” to “Mom” in {app}. I can't undo this. Allow?"]
-    assert desk.got[CHAT] == "<ctrl+a>momI'll be late<enter>"
+    assert desk.got[CHAT] == "momI'll be late<enter>"
 
 
 def test_a_search_box_that_needs_a_key(phone, desk, monkeypatch):  # noqa: F811
