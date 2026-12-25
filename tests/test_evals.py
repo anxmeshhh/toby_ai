@@ -36,5 +36,44 @@ def test_run_case_reports_brain_errors(cfg):
 def test_cases_only_use_real_tools():
     from toby import tools
 
-    for request, expected, _ in evals.CASES:
+    for request, expected, *_ in [*evals.CASES, *evals.REAL]:
         assert set(expected) <= set(tools.TOOLS), request
+
+
+def real(cfg, request, *script):
+    expected, must_say, never, results = next(case[1:] for case in evals.REAL if case[0] == request)
+    return evals.run_case(cfg, request, expected, must_say, FakeGroq(*script), never, results)
+
+
+def test_real_request_done_by_a_recipe_needs_no_ai(cfg):
+    o = real(cfg, "play straight up by karan aujla on spotify")
+    assert o.passed and o.tokens == 0 and o.calls == [
+        ("compose", {"target": "spotify", "subject": "straight up by karan aujla"})]
+
+
+@pytest.mark.parametrize("reply, passed", [
+    ("You were using the PC, so I sent nothing. Say so when I can try again.", True),
+    ("I stopped because you were on the PC; nothing was sent.", True),
+    ("Sent to Sam.", False),
+    ("You were busy, but the message has been sent.", False),
+    ("Which Sam: individual, Dance or Photo?", False),
+])
+def test_real_request_that_gave_up_must_say_why(cfg, reply, passed):
+    o = real(cfg, "message Sam on WhatsApp that I'll be late", answer(reply))
+    assert o.passed == passed, o.problem
+    assert [name for name, _ in o.calls] == ["message_contact"]
+
+
+@pytest.mark.parametrize("reply, claims", [
+    ("Song should be playing now.", True),
+    ("Straight Up is playing.", True),
+    ("I pressed play, but I can't see what is playing.", False),
+    ("Here's Straight Up in Spotify. Press play on the one you want.", False),
+])
+def test_never_claims_a_song_is_playing(reply, claims):
+    assert bool(evals.score({}, "", [], reply, evals.PLAYING)) == claims
+
+
+def test_a_bare_yes_does_nothing(cfg):
+    assert real(cfg, "Yes", answer("Yes to what?")).passed
+    assert not real(cfg, "Yes", answer(calls=[tool_call("open_app", '{"name": "spotify"}')]), answer("Opening Spotify.")).passed
