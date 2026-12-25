@@ -16,6 +16,8 @@ import contextlib
 import re
 import time
 
+from . import timing
+
 WORDS = {"a": 1, "an": 1, "half an": 0.5, "half a": 0.5, "one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "ten": 10, "fifteen": 15,
          "twenty": 20, "thirty": 30}
 N = rf"(\d+(?:[.,]\d+)*|{'|'.join(sorted(WORDS, key=len, reverse=True))})"
@@ -36,7 +38,8 @@ def your_turn(task):
     if task:
         task.waiting_since = time.time()
     try:
-        yield
+        with timing.part("waiting for you"):
+            yield
     finally:
         if task:
             task.waited, task.waiting_since = task.waited + time.time() - task.waiting_since, 0.0

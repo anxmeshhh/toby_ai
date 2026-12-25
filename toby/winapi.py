@@ -617,6 +617,18 @@ class AppWindow(NamedTuple):
 MENU_CLASSES = ("#32768", "Xaml_WindowedPopupClass", "Microsoft.UI.Content.PopupWindowSiteBridge")  # old and new menus
 
 
+def started_by(hwnd: int, other: int) -> bool:
+    """Whether the program that shows `hwnd` was started by the one that shows `other`."""
+    child, parent = wintypes.DWORD(), wintypes.DWORD()
+    user32.GetWindowThreadProcessId(hwnd, ctypes.byref(child))
+    user32.GetWindowThreadProcessId(other, ctypes.byref(parent))
+    try:
+        starter = psutil.Process(child.value).parent()
+    except psutil.Error:
+        return False
+    return bool(starter and parent.value and starter.pid == parent.value)
+
+
 def family(hwnd: int) -> list[int]:
     """A window with its open menus and dialogs, those first: Windows keeps them as windows of their own."""
     found, pid = [], wintypes.DWORD()
