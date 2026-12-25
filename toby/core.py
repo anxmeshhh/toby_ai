@@ -226,7 +226,7 @@ class Assistant:
                 return "", f"{text}\n({'. '.join(note)})"
             done.append(what)
         if not key:
-            return recipe["done"], ""
+            return recipe["done"] or result.split("\nnote:")[0], ""
         recipes.count(key, True)
         return f"Done, the same way as last time: {', then '.join(done)}.", ""
 
