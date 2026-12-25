@@ -312,7 +312,8 @@ def memory_block(query: str = "") -> str:
     out = f"\nWhat you remember about the user (use it; it's their own data):\n{known}" if known else ""
     extra = [it["text"] for it in memory.related(query, only=boxes) if it["text"] not in known] if query else []
     if extra:
-        out += "\nRelated from earlier conversations:\n" + "\n".join(f"- {t[:300]}" for t in extra)
+        out += ("\nRelated from earlier conversations (those are over: background only, never go on with them):\n"
+                + "\n".join(f"- {t[:300]}" for t in extra))
     return out
 
 
