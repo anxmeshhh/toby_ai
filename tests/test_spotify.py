@@ -14,7 +14,7 @@ IDLE = "Spotify Premium"
 
 
 class Player:
-    """A window with a title, and Play buttons that change it. rows: the words around a button."""
+    """A window with a title, and Play buttons that change it. rows: the words around a button, [] in the library."""
 
     def __init__(self):
         self.open, self.title, self.asked, self.pressed = True, IDLE, [], []
@@ -22,8 +22,8 @@ class Player:
 
     def shows(self, name, title, row=None, kind="Button"):
         self.buttons[name] = title, kind
-        if row:
-            self.rows[name] = row
+        song, _, artist = name.removeprefix("Play ").rpartition(" by ")
+        self.rows[name] = [song, artist, "4:21"] if row is None else row
 
     def controls(self, hwnds, name=""):
         return [uia.Control(n, kind, (0, 0, 1, 1), None) for n, (_, kind) in self.buttons.items()]
@@ -47,7 +47,7 @@ def player(monkeypatch):
     monkeypatch.setattr(winapi, "title", lambda hwnd: p.title)
     monkeypatch.setattr(uia, "controls", p.controls)
     monkeypatch.setattr(uia, "press", p.press)
-    monkeypatch.setattr(spotify, "_around", lambda button: p.rows.get(button.name, ""))
+    monkeypatch.setattr(spotify, "_row", lambda button: p.rows[button.name])
     monkeypatch.setattr(tools, "launch", p.launch)
     for name in ("OPENS", "FINDS", "STARTS", "KEY"):
         monkeypatch.setattr(spotify, name, 0.25)  # one look
@@ -75,15 +75,30 @@ def test_presses_the_song_you_asked_for(player):
 
 
 def test_the_artist_may_only_be_in_the_row(player):
-    player.shows("Play Halo", "Beyoncé - Halo", row="Halo Beyoncé 4:21")
+    player.shows("Play Halo", "Beyoncé - Halo", row=["Halo", "Beyoncé", "4:21"])
     assert spotify.play_song("halo by beyonce") == "Playing Halo by Beyoncé."
 
 
-@pytest.mark.parametrize("row", ["Halo LOTTE 3:02", None])
+@pytest.mark.parametrize("row", [["Halo", "LOTTE", "3:02"], ["Halo", "Song"], []])
 def test_someone_elses_song_or_no_artist_at_all_is_not_pressed(player, row):
     player.shows("Play Halo", "LOTTE - Halo", row=row)
     said = spotify.play_song("halo by beyonce")
     assert not player.pressed and "pressed nothing" in said and "search is open" in said
+
+
+@pytest.mark.parametrize("row", [[], ["Halo", "Playlist • 12 songs"], ["Halo", "Album • Beyoncé"], ["Halo"]])
+@pytest.mark.parametrize("button", ["Play Halo", "Play Halo by Beyoncé"])
+def test_a_playlist_with_the_songs_name_is_not_the_song(player, row, button):
+    player.shows(button, "Someone - Else", row=row)  # your library is listed before the results
+    assert "pressed nothing" in spotify.play_song("halo") and not player.pressed
+    player.shows("Play Halo ", "Beyoncé - Halo", row=["Halo", "Song • Beyoncé"])
+    assert spotify.play_song("halo") == "Playing Halo by Beyoncé." and player.pressed == ["Play Halo "]
+
+
+def test_stand_by_me_is_not_stand(player):
+    player.shows("Play Stand by Me", "Ben E. King - Stand by Me", row=["Stand by Me", "Ben E. King", "3:00"])
+    assert "pressed nothing" in spotify.play_song("stand") and not player.pressed
+    assert spotify.play_song("stand by me") == "Playing Stand by Me by Ben E. King."
 
 
 def test_only_buttons_count(player):
@@ -137,14 +152,16 @@ class Part:
         return Items(p for part in self.inside for p in (part, *part.FindAll(scope, wanted)))
 
 
-def test_the_row_ends_where_the_next_song_starts(monkeypatch):
+@pytest.mark.parametrize("above, words", [("Results", ["Halo", "LOTTE"]), ("Your Library", [])])
+def test_the_row_ends_where_the_next_song_starts(monkeypatch, above, words):
     play = Part("Play Halo", "button")
-    row = Part("", inside=(Part("", inside=(play,)), Part("Halo", "link"), Part("LOTTE", "link"), Part("Like", "button")))
-    Part("", inside=(row, Part("", inside=(Part("Play Halo", "button"), Part("Beyoncé", "link")))))
+    row = Part("", inside=(Part("", inside=(play,)), Part("Halo", "link"), Part("LOTTE", "link"),
+                           Part("Save to Your Library", "button")))
+    Part(above, inside=(Part("", inside=(row, Part("", inside=(Part("Play Halo", "button"), Part("Beyoncé", "link"))))),))
     names = NS(TreeScope_Subtree=7, UIA_ButtonControlTypeId="button")
     auto = NS(CreateTrueCondition=lambda: True, ControlViewWalker=NS(GetParentElement=lambda part: part.parent))
     monkeypatch.setattr(uia, "_automation", lambda: (names, auto))
-    assert " ".join(spotify._around(uia.Control("Play Halo", "Button", (), play)).split()) == "Halo LOTTE"
+    assert spotify._row(uia.Control("Play Halo", "Button", (), play)) == words
 
 
 # ---- the media keys, and "what's playing?" ----------------------------------------------------------

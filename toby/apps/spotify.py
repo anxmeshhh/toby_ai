@@ -22,6 +22,9 @@ log = logging.getLogger("toby.apps")
 OPENS, FINDS, STARTS, KEY = 20, 8, 5, 2  # seconds for: the app's window, the song in the results, the music, a media key
 # shortcut: Spotify in English; in another language nothing is found, and Toby leaves the search open
 _PLAY = re.compile(r"Play (.+)", re.I)
+_LIBRARY = re.compile(r"(?:your |main )*library", re.I)
+_A_SONG = re.compile(r"\b\d{1,2}:\d\d\b|^song\b", re.I)  # how long it is, or what the "Top result" calls it
+_NOT_A_SONG = re.compile(r"(?:playlist|album|podcast|episode|artist)\b", re.I)
 _BY = re.compile(r"\s+by\s+", re.I)
 # the same recording under a longer name. Not "- Live" or "(Remix)": those are other songs
 _EXTRA = re.compile(r"\s*[(\[](?:feat|ft|featuring|with|from)\b[^)\]]*[)\]]|\s+(?:feat|ft|featuring)\b\.?.*$"
@@ -103,40 +106,54 @@ def after_key(action: str, press) -> str:
     return f"I pressed {key}. Spotify isn't playing anything, and I can't see what other players play."
 
 
-def _around(button: uia.Control) -> str:
-    """The words in the button's own row: the biggest part of the page around it with no other Play button."""
+def _row(button: uia.Control) -> list[str]:
+    """The words around the button: the biggest part of the page with no other Play button. [] in your library, where
+    a playlist can have a song's name."""
     names, auto = uia._automation()
-    everything, walker, row = auto.CreateTrueCondition(), auto.ControlViewWalker, []
+    everything, walker, row, growing = auto.CreateTrueCondition(), auto.ControlViewWalker, [], True
     part = button.element
-    for _ in range(6):
+    for _ in range(60):  # a web page is deep, and the library is far up
         part = walker.GetParentElement(part)
         if not part:
             break
+        if _LIBRARY.fullmatch((part.CurrentName or "").strip()):
+            return []
+        if not growing:
+            continue
         found = part.FindAll(names.TreeScope_Subtree, everything)
         inside = [found.GetElement(i) for i in range(min(found.Length, 200))]
         if sum(e.CurrentControlType == names.UIA_ButtonControlTypeId and bool(_PLAY.match(e.CurrentName or ""))
                for e in inside) != 1:
-            break
-        row = [e.CurrentName or "" for e in inside if e.CurrentControlType != names.UIA_ButtonControlTypeId]
-    return " ".join(row)
+            growing = False
+        else:
+            row = [e.CurrentName.strip() for e in inside
+                   if e.CurrentControlType != names.UIA_ButtonControlTypeId and (e.CurrentName or "").strip()]
+    return row
 
 
 def _button(win: winapi.Window, asked: str) -> uia.Control | None:
-    """The Play button of the song you asked for: the first one that says by whom, else the first whose row does."""
-    buttons = [(c, _PLAY.match(c.name)[1]) for c in uia.controls([win.hwnd], "Play ") if c.kind == "Button" and _PLAY.match(c.name)]
-    unnamed = []
-    for button, label in buttons:
-        fit = [fits(asked, song) for song in _ways(label)]
-        if True in fit:
-            return button
-        if None in fit:
-            unnamed.append((button, label))
-    for button, label in unnamed[:10]:
+    """The Play button of the song you asked for: one that says by whom, else one whose row does."""
+    fitting = []
+    for button in uia.controls([win.hwnd], "Play "):
+        label = _PLAY.match(button.name)
+        if button.kind != "Button" or not label:
+            continue
+        song = _ways(label[1])[-1]  # "Stand by Me by Ben E. King" is by the last one
+        if song.artist and fits(asked, song):
+            fitting.append((0, button, song))
+        if fits(asked, Song(label[1], "")) is not False:
+            fitting.append((1, button, Song(label[1], "")))
+    for _, button, song in sorted(fitting, key=lambda f: f[0])[:10]:
         try:
-            if fits(asked, Song(label, _around(button))):
-                return button
+            row = _row(button)
         except Exception:  # COMError: the page just changed; the next look sees the new one
             log.info("couldn't read the row of %r", button.name, exc_info=True)
+            continue
+        # the row has the song's own name, so "Stand by Me" is not "Stand" by Me, and it is a song's row
+        if (any(_plain(words) == _plain(song.name) for words in row) and any(_A_SONG.search(words) for words in row)
+                and not any(_NOT_A_SONG.match(words) for words in row)
+                and fits(asked, Song(song.name, song.artist or " ".join(row)))):
+            return button
     return None
 
 
