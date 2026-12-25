@@ -56,12 +56,16 @@ def _site(name: str) -> str:
     return re.sub(r"^(https?://)?(www\.)?|\.(com|org|net|tv|in|co\.\w+|io)\b.*$", "", name.lower().strip())
 
 
+def title_parts(title: str) -> list[str]:
+    """"(2) Some video - YouTube - Google Chrome" → ["some video", "youtube", "google chrome"]."""
+    return [re.sub(r"^\(\d+\+?\) | and \d+ more pages?$", "", p) for p in re.split(r" [-–—|/•·] ", title.lower())]
+
+
 def _shows(title: str, site: str) -> bool:
     """Whether a browser's title is that site's: "(2) Some video - YouTube - Google Chrome".
     A page that only mentions the site, like a search for it, doesn't count.
     shortcut: a page whose title leaves out its site (a Reddit post) isn't seen; that needs the address bar."""
-    parts = [re.sub(r"^\(\d+\+?\) | and \d+ more pages?$", "", p) for p in re.split(r" [-–—|/•·] ", title.lower())]
-    return any(p == site or (n and p.startswith(site + " ")) for n, p in enumerate(parts))
+    return any(p == site or (n and p.startswith(site + " ")) for n, p in enumerate(title_parts(title)))
 
 
 def blocked(win: winapi.Window, names: list[str]) -> str | None:

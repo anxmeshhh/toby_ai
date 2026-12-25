@@ -72,3 +72,63 @@ def test_a_page_it_cannot_see_is_not_made_up_from_the_buttons(toby, web, desk): 
     assert said.startswith("error: I can't see the page in Brave") and "bring it to the front, or select the part" in said and "Bookmarks" not in said
     desk.selected[WEB] = "Soak them"
     assert toby.run_tool("read_window", {}).endswith("(only what they selected: the browser doesn't share the page itself)\nSoak them")
+
+
+# ---- a site that's open already (PL4.4) --------------------------------------------------
+
+@pytest.fixture
+def tabbed(web, desk, monkeypatch):  # noqa: F811
+    """Brave with a few tabs. tabbed.stuck: pressing one does nothing."""
+    names = ["Lentil soup", "(3) Rain sounds - YouTube", "Inbox (4) - me@x.com - Gmail", "YouTube Music", "lentils.com - Google Search"]
+    t = NS(names=names, pressed=[], stuck=False)
+
+    def press(tab):
+        t.pressed.append(tab.name)
+        if not t.stuck:
+            desk.titles[WEB] = f"{tab.name} - Brave"
+
+    monkeypatch.setattr(winapi, "app_windows", lambda: [w for w in desk.windows() if w.hwnd == WEB])
+    monkeypatch.setattr(uia, "tabs", lambda hwnd: [uia.Control(n, "TabItem", (0, 0, 9, 9), None) for n in t.names])
+    monkeypatch.setattr(uia, "press", press)
+    return t
+
+
+@pytest.mark.parametrize("ask, tab", [
+    ({"url": "youtube"}, "(3) Rain sounds - YouTube"), ({"url": "gmail"}, "Inbox (4) - me@x.com - Gmail"),
+    ({"url": "https://www.youtube.com/"}, "(3) Rain sounds - YouTube")])
+def test_goes_to_the_tab_instead_of_opening_it_again(toby, tabbed, desk, pc, ask, tab):  # noqa: F811
+    said = toby.run_tool("open_web", ask)
+    assert "It was open already" in said and tab in said and "can't see the page" in said
+    assert tabbed.pressed == [tab] and desk.front == WEB and not pc.browser
+
+
+@pytest.mark.parametrize("ask", [
+    {"url": "github"},  # not open
+    {"url": "google"}, {"url": "lentils.com"},  # an old search for it isn't the site
+    {"url": "https://www.youtube.com/watch?v=1"}, {"query": "lofi", "site": "youtube"},  # a page inside it: which tab has that?
+    {"url": "https://inbox.example.com"}])
+def test_otherwise_it_opens_a_new_one(toby, tabbed, pc, ask):  # noqa: F811
+    assert "in the browser" in toby.run_tool("open_web", ask) and len(pc.browser) == 1 and not tabbed.pressed
+
+
+@pytest.mark.parametrize("trouble", ["stuck", "gone", "refused"])
+def test_a_tab_it_cannot_get_to_is_opened_the_usual_way(toby, tabbed, desk, pc, monkeypatch, trouble):  # noqa: F811
+    tabbed.stuck, desk.refuse_focus = trouble == "stuck", trouble == "refused"
+    if trouble == "gone":
+        monkeypatch.setattr(uia, "press", lambda tab: [][0])
+    assert "opened https://www.youtube.com" in toby.run_tool("open_web", {"url": "youtube"}) and len(pc.browser) == 1
+
+
+def test_tabs_drawn_by_a_page_are_not_the_browsers(show, monkeypatch):  # noqa: F811
+    for name, value in {"UIA_DocumentControlTypeId": "document", "UIA_TabItemControlTypeId": "tab"}.items():
+        monkeypatch.setattr(NAMES, name, value, raising=False)
+
+    def at(kind, name, *rect):
+        e = Element(name=name)
+        e.props["type"], e.CurrentBoundingRectangle = kind, NS(**dict(zip(("left", "top", "right", "bottom"), rect)))
+        return e
+
+    show(at("tab", "GitHub", 0, 0, 200, 30), at("document", "Lentil soup", 0, 60, 900, 700), at("tab", "YouTube", 20, 80, 90, 100))
+    assert [t.name for t in uia.tabs(1)] == ["GitHub"]
+    monkeypatch.setattr(uia, "_automation", None)
+    assert uia.tabs(1) == []

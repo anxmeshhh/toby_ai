@@ -203,6 +203,22 @@ def controls(hwnds: list[int], name: str = "") -> list[Control]:
     return found
 
 
+def tabs(hwnd: int) -> list[Control]:
+    """The browser's own tabs, not the ones a web page draws."""
+    try:
+        names, auto = _automation()
+        pages = [rect_of(e) for e in _find(names, auto, hwnd, names.UIA_ControlTypePropertyId, names.UIA_DocumentControlTypeId)]
+        found = []
+        for e in _find(names, auto, hwnd, names.UIA_ControlTypePropertyId, names.UIA_TabItemControlTypeId):
+            r = rect_of(e)
+            if e.CurrentName and not any(p[0] <= r[0] and p[1] <= r[1] and r[2] <= p[2] and r[3] <= p[3] for p in pages):
+                found.append(Control(e.CurrentName, "TabItem", r, e))
+        return found
+    except Exception:
+        log.warning("couldn't list the tabs of window %s", hwnd, exc_info=True)
+        return []
+
+
 def matching(name: str, found: list[Control]) -> list[Control]:
     """The controls called `name`, else those with it in their name. A link inside a list row of the same name counts
     once: pressing either does the same."""
