@@ -70,7 +70,7 @@ def pretend(desk, monkeypatch):  # noqa: F811
 
 
 @pytest.mark.parametrize("ask, answer, most", [
-    ("message mom on WhatsApp that I'll be late", "Sent to mom in WhatsApp.", 6.5),
+    ("message mom on WhatsApp that I'll be late", "Sent to mom in WhatsApp.", 5.0),
     ("open spotify", "Opening Spotify.", 0.5),
     ("play lofi on Spotify", "Spotify", 0.5)])
 def test_everyday_requests_are_quick(pretend, toby, monkeypatch, ask, answer, most):  # noqa: F811

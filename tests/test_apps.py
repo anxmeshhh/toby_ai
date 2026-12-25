@@ -408,6 +408,14 @@ def test_the_other_messengers_work_the_same_way(toby, phone, desk, events, monke
     assert desk.got[CHAT] == "momI'll be late<enter>"
 
 
+def test_a_chat_that_opens_slowly_is_still_found(phone, desk, monkeypatch):  # noqa: F811
+    """The last press gets longer: this chat needs 3.5 seconds, and only one press does anything."""
+    monkeypatch.setattr(apps, "presses", lambda row: phone.pressed.append(desk.slept) or iter(["Invoke"]))
+    monkeypatch.setattr(uia, "message_boxes", lambda hwnd: [uia.Box(
+        "Type a message to " + ("Mom" if phone.pressed and desk.slept - phone.pressed[0] > 3.5 else "Boss"), "", None)])
+    assert open_chat("Mom")[1] == "Mom"
+
+
 def test_a_search_box_that_needs_a_key(phone, desk, monkeypatch):  # noqa: F811
     desk.titles[CHAT], desk.exes[CHAT] = "Friends - Discord", "Discord.exe"
     monkeypatch.setattr(apps, "search_box", lambda hwnd, called: uia.Box("Quick switcher", "", None)
