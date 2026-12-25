@@ -141,8 +141,7 @@ class Assistant:
             learned, left = self._from_recipe(text, repeat)
             if learned:
                 return learned, True
-            self._did.steps = []
-            reply = self.brain.ask(left or text)
+            reply = self._ask_ai(left or text)
         except (BrainError, limits.GaveUp) as exc:
             return str(exc), False
         if not left:
@@ -164,17 +163,23 @@ class Assistant:
         """More of a request that was just answered. Straight to the AI: these aren't your words, so they are
         never a command, a recipe or a memory."""
         try:
-            self._did.steps = []
-            return self.brain.ask(text), True
+            return self._ask_ai(text), True
         except (BrainError, limits.GaveUp) as exc:
             return str(exc), False
 
     # ---- recipes: jobs that worked before ------------------------------------------
 
+    def _ask_ai(self, text: str) -> str:
+        self._did.steps, self._did.unseen = [], False
+        reply = self.brain.ask(text)
+        return verify.guard(reply, self._did.steps, self._did.unseen)
+
     def _ai_step(self, name: str, args: dict) -> str:
         self._did.note = ""
         result = self.run_tool(name, args)
         getattr(self._did, "steps", []).append((name, args, result))
+        if self._did.note == verify.UNSEEN:
+            self._did.unseen = True
         return result + self._did.note
 
     def _from_recipe(self, text: str, repeat: bool) -> tuple[str, str]:

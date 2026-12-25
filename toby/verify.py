@@ -2,7 +2,7 @@
 
 A tool leaves a check behind once its change is made, the way it leaves an undo (buddy.can_undo):
 
-    verify.later(check)     check() -> True   it's really there
+    verify.later(check)     check() -> True   it worked: the file is there, the message left the box
                                        False  I looked, and it isn't
                                        None   can't tell; so is a check that breaks (offline, no permission)
 
@@ -13,6 +13,7 @@ A check only looks, it never changes anything, and it's quick: the task waits fo
 from __future__ import annotations
 
 import logging
+import re
 import threading
 from pathlib import Path
 
@@ -49,20 +50,41 @@ def file_has(path: Path, text: str) -> bool:
 
 
 # What the AI reads after a step's result.
-SEEN = "\nnote: I looked again and it's really there."
+SEEN = "\nnote: I looked again and it worked."
 NOT_THERE = "\nnote: I looked again and it isn't there, so it didn't work. Say that."
 NOT_SURE = "\nnote: I looked again and couldn't confirm that this really happened, so don't say it did."
 UNSEEN = "\nnote: nobody checked whether this worked. Say what you did, not that it worked."
 # These ask another program to do something, and often leave no check: only the user sees what came of it.
-ASKS_AN_APP = {"close_app", "window_control", "type_into", "click_button", "rewrite_selection", "reply_here", "media_keys",
-               "tell_claude"}
+ASKS_AN_APP = {"close_app", "window_control", "type_into", "click_button", "rewrite_selection", "reply_here",
+               "tell_claude"}  # not media_keys: you hear that yourself
 
 
 def note(name: str, changes: bool, checked: list) -> str:
     """For the AI: what the look after this step showed. "" when there was nothing to check."""
     if checked:
         return {True: SEEN, False: NOT_THERE, None: NOT_SURE}[checked[0]]
-    return UNSEEN if name in ASKS_AN_APP and (changes or name == "media_keys") else ""
+    return UNSEEN if changes and name in ASKS_AN_APP else ""
+
+
+# shortcut: English words only; in another language Toby may add a doubt the answer already had
+OPEN_ABOUT_IT = re.compile(r"n[o'’]t\b|\bcannot\b|\bunable\b|\bfailed\b|\bcancell?ed\b|\bstopped\b|\?\s*$", re.I)  # can't, didn't, not
+WHAT_IT_DID = re.compile(r"\b(asked|pressed|clicked|tried)\b", re.I)  # true, whatever came of it
+PLAYING = re.compile(r"\b(playing|plays|now play)\b", re.I)
+PLAYERS = {"media_keys", "open_web", "open_app", "compose"}  # what gets used for music, and none can see if it plays
+
+
+def guard(reply: str, steps: list[tuple[str, dict, str]], unseen: bool) -> str:
+    """The AI's answer, with a word from Toby itself if it claims more than its steps showed.
+    unseen: a step changed something and nobody looked whether it worked."""
+    if not steps or OPEN_ABOUT_IT.search(reply):
+        return reply
+    if steps[-1][2].startswith("error"):
+        return f"{reply} But the last step didn't work."
+    if PLAYING.search(reply) and any(name in PLAYERS for name, _, _ in steps):
+        return f"{reply} I can't tell if it's playing; if it isn't, press play on the one you want."
+    if unseen and not WHAT_IT_DID.search(reply):
+        return f"{reply} I couldn't check that it worked, so have a quick look."
+    return reply
 
 
 def unsure(task) -> list[str]:
@@ -79,4 +101,4 @@ def words(task) -> str:
     if unsure(task):
         return f"I couldn't confirm this: {'; '.join(unsure(task))}."
     n = confirmed(task)
-    return "" if not n else "Checked: it's really there." if n == 1 else f"Checked: all {n} are really there."
+    return "" if not n else "Checked: it worked." if n == 1 else f"Checked: all {n} worked."
