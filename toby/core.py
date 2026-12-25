@@ -100,7 +100,7 @@ class Assistant:
         self.brain = Brain(cfg, self._ai_step, events)
         self.brain.preview = self.preview
         self.last_request = ""
-        self._did = threading.local()  # .steps: what the AI did for this thread's request, to learn from
+        self._did = threading.local()  # .steps: what the AI did for this thread's request, to learn from; .note: about the last one
         tools.rewrite_text = self.brain.rewrite
         tools.look_up = self.brain.look_up
         tools.see = self.brain.see
@@ -143,8 +143,7 @@ class Assistant:
             learned, left = self._from_recipe(text, repeat)
             if learned:
                 return learned, True
-            self._did.steps = []
-            reply = self.brain.ask(left or text)
+            reply = self._ask_ai(left or text)
         except (BrainError, limits.GaveUp) as exc:
             return str(exc), False
         if not left:
@@ -167,17 +166,24 @@ class Assistant:
         """More of a request that was just answered. Straight to the AI: these aren't your words, so they are
         never a command, a recipe or a memory."""
         try:
-            self._did.steps = []
-            return self.brain.ask(text), True
+            return self._ask_ai(text), True
         except (BrainError, limits.GaveUp) as exc:
             return str(exc), False
 
     # ---- recipes: jobs that worked before ------------------------------------------
 
+    def _ask_ai(self, text: str) -> str:
+        self._did.steps, self._did.unseen = [], False
+        reply = self.brain.ask(text)
+        return verify.guard(reply, self._did.steps, self._did.unseen)
+
     def _ai_step(self, name: str, args: dict) -> str:
+        self._did.note = ""
         result = self.run_tool(name, args)
         getattr(self._did, "steps", []).append((name, args, result))
-        return result
+        if self._did.note == verify.UNSEEN:
+            self._did.unseen = True
+        return result + self._did.note
 
     def _from_recipe(self, text: str, repeat: bool) -> tuple[str, str]:
         """(reply, "") if a recipe did the whole job, else ("", what to ask the AI instead, if some of it is done)."""
@@ -591,4 +597,5 @@ class Assistant:
         report = getattr(self.events, "result", None)  # the HUD turns results into cards
         if report:
             report(name, args, result)
-        return result + (verify.NOT_SURE if checked and checked[0] is not True else "")
+        self._did.note = verify.note(name, changes, checked)
+        return result

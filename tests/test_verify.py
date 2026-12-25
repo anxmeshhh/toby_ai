@@ -90,9 +90,9 @@ def test_toby_says_it_with_the_answer(did, desktop, monkeypatch):
     t.reply, t.started = "I made it.", time.time()
     assert buddy.finished(t) == "I made it."
     did("desktop_doc", action="create", name="ideas", text="a lamp")
-    assert buddy.finished(t) == "I made it. Checked: it's really there."
+    assert buddy.finished(t) == "I made it. Checked: it worked."
     did("notes", action="add", text="milk")
-    assert buddy.finished(t) == "I made it. Checked: all 2 are really there."
+    assert buddy.finished(t) == "I made it. Checked: all 2 worked."
     monkeypatch.setattr(verify, "file_has", lambda path, text: False)
     did("desktop_doc", action="append", name="ideas", text="more")
     assert buddy.finished(t) == "I made it. I couldn't confirm this: adding to 'ideas' on your Desktop."
@@ -100,9 +100,20 @@ def test_toby_says_it_with_the_answer(did, desktop, monkeypatch):
 
 def test_the_ai_hears_when_it_is_not_sure(did, ov, desktop, monkeypatch):
     note = {"action": "add", "text": "milk"}
-    assert ov.assistant.run_tool("notes", note) == "saved"
-    monkeypatch.setattr(verify, "file_has", lambda path, text: None)
-    assert ov.assistant.run_tool("notes", note) == "saved" + verify.NOT_SURE
+    for found, heard in ((True, verify.SEEN), (False, verify.NOT_THERE), (None, verify.NOT_SURE)):
+        monkeypatch.setattr(verify, "file_has", lambda path, text, found=found: found)
+        assert ov.assistant._ai_step("notes", note) == "saved" + heard
+    assert ov.assistant.run_tool("notes", note) == "saved"  # these words are only for the AI
+
+
+def test_the_ai_hears_when_nobody_looked(ov, desktop, pc, monkeypatch):
+    step = ov.assistant._ai_step
+    monkeypatch.setattr(ov, "confirm", lambda question: True)
+    monkeypatch.setitem(tools.TOOLS["close_app"], "fn", lambda name: "asked it to close")
+    assert step("close_app", {"name": "notepad"}) == "asked it to close" + verify.UNSEEN
+    assert "note:" not in step("media_keys", {"action": "volume_up"})  # you hear that yourself
+    assert "note:" not in step("notes", {"action": "read"})
+    assert "note:" not in step("open_path", {"path": "nowhere"})  # an error says enough
 
 
 def test_the_badge_on_finished_tasks(hud_ov):
@@ -117,3 +128,40 @@ def test_the_badge_on_finished_tasks(hud_ov):
     assert seen(True, True) == ["CHECKED"]
     assert seen(True, False) == seen(None) == ["NOT CONFIRMED"]
     assert seen() == seen(True, status="running") == []
+
+
+PLAY = [("media_keys", {}, "pressed play/pause")]
+CLICK = [("click_button", {}, "Clicked “Export” in Excel.")]
+
+
+@pytest.mark.parametrize("reply, steps, unseen, added", [
+    ("Song should be playing now.", PLAY, False, "can't tell if it's playing"),  # what the owner heard on 2026-12-26
+    ("Playing Straight Up on YouTube.", [("open_web", {}, "opened it")], False, "can't tell if it's playing"),
+    ("Your report is exported.", CLICK, True, "couldn't check that it worked"),
+    ("All sent!", [("reply_here", {}, "error: another chat is open")], False, "last step didn't work"),
+    ("I pressed Export in Excel.", CLICK, True, ""),  # true, whatever came of it
+    ("I pressed play, but I can't see what's playing.", PLAY, False, ""),
+    ("I pressed play, but can’t see what’s playing.", PLAY, False, ""),  # AIs like curly apostrophes
+    ("Which chat do you mean?", [("message_contact", {}, "error: several chats")], False, ""),
+    ("Spotify is opening.", [("open_app", {}, "asked Windows")], False, ""),
+    ("Now playing in cinemas: Dune.", [("web_answer", {}, "Dune")], False, ""),
+    ("Nothing to it.", [], False, ""),
+])
+def test_toby_adds_a_word_when_the_ai_claims_too_much(reply, steps, unseen, added):
+    said = verify.guard(reply, steps, unseen)
+    assert said.startswith(reply) and (added in said if added else said == reply)
+
+
+def test_the_guard_listens_to_every_answer_of_the_ai(ov, pc, monkeypatch):
+    toby = ov.assistant
+
+    def ask(text):
+        toby.brain.run_tool("close_app", {"name": "notepad"})
+        return "Notepad is closed."
+
+    monkeypatch.setattr(ov, "confirm", lambda question: True)
+    monkeypatch.setitem(tools.TOOLS["close_app"], "fn", lambda name: "asked it to close")
+    monkeypatch.setattr(toby.brain, "ask", ask)
+    assert "couldn't check that it worked" in toby.go_on("and close notepad")[0]
+    monkeypatch.setattr(toby.brain, "ask", lambda text: "It's a fox.")  # no step this time
+    assert toby.go_on("what is it") == ("It's a fox.", True)

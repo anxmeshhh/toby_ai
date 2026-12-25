@@ -27,7 +27,7 @@ ACTIONS = [
      "media_keys", {"action": "volume_up"}, "Turning it up."),
     (["mute the sound", "silence the audio", "mute"], "media_keys", {"action": "mute"}, "Muted."),
     (["pause the music", "pause the song", "resume the music", "play the music again"],
-     "media_keys", {"action": "play_pause"}, "Done."),
+     "media_keys", {"action": "play_pause"}, "Pressed play/pause."),
     (["skip this song", "next track", "play the next song"], "media_keys", {"action": "next"}, "Skipping."),
     (["previous song", "go back a track", "play the last song again"],
      "media_keys", {"action": "previous"}, "Going back."),
