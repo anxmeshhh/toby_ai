@@ -253,3 +253,62 @@ def test_ask_covers_commands_that_skip_the_ai(assistant, events):
     events.allow = False
     assert assistant.handle("remember that I like tea")[0] == "Okay, I won't."
     assert "confirm" in events.kinds() and not memory.facts()
+
+
+# ---- a bare "yes" or "no" -------------------------------------------------------------------------
+
+@pytest.fixture
+def asking(cfg, events, monkeypatch):
+    from toby import intents
+
+    monkeypatch.setattr(intents, "match", lambda t: ("open_app", {"name": "spotify"}, "Opening Spotify.", 0.9)
+                        if t.startswith(("yes", "no")) else None)
+    a = core.Assistant(cfg, events)
+    a.sent, a.reply = [], "Done."
+    a.brain.ask = lambda text: a.sent.append(text) or a.reply
+    return a
+
+
+@pytest.mark.parametrize("said", ["Yes", "yes please!", "Yeah, do it", "ok", "No.", "nah", "Don’t"])
+def test_a_bare_yes_or_no_never_starts_something(asking, pc, said):
+    asking.handle("tidy my notes")  # the answer to this wasn't a question
+    reply, ok = asking.handle(said)
+    assert ok and "I did nothing" in reply and asking.sent == ["tidy my notes"] and not pc.launched
+
+
+@pytest.mark.parametrize("question", ["Shall I delete the old ones?", "Let me know if you’d like me to open Spotify."])
+def test_a_bare_yes_answers_the_last_question_once(asking, question):
+    from toby import memory
+
+    asking.reply = question
+    asking.handle("tidy my notes")
+    asking.reply = "Done."
+    assert asking.handle("Yes") == ("Done.", True)
+    assert asking.sent[-1].startswith("Yes\n") and question in asking.sent[-1]
+    assert not any("You said: Yes" in it["text"] for it in memory.chats())
+    assert asking.last_request == "tidy my notes"  # "do that again" is not "yes" again
+    assert "I did nothing" in asking.handle("yes")[0]
+
+
+def test_a_yes_after_something_else_or_much_later_is_not_an_answer(asking, monkeypatch):
+    asking.reply = "Shall I delete the old ones?"
+    asking.handle("tidy my notes")
+    asking.handle("what time is it")
+    assert "I did nothing" in asking.handle("yes")[0]
+    asking.handle("tidy my notes")
+    monkeypatch.setattr(core, "ANSWER_WITHIN", -1)
+    assert "I did nothing" in asking.handle("yes")[0]
+
+
+def test_the_question_stays_open_when_the_ai_was_out_of_reach(asking):
+    asking.reply = "Shall I delete the old ones?"
+    asking.handle("tidy my notes")
+    works = asking.brain.ask
+
+    def offline(text):
+        raise core.BrainError("I can't reach Groq.")
+
+    asking.brain.ask = offline
+    assert asking.handle("yes") == ("I can't reach Groq.", False)
+    asking.brain.ask, asking.reply = works, "Deleted."
+    assert asking.handle("yes") == ("Deleted.", True)
