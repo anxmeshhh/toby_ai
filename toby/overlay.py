@@ -40,6 +40,7 @@ from . import (
     ahead,
     automations,
     away,
+    browser,
     buddy,
     bug,
     chat,
@@ -983,6 +984,12 @@ class Overlay:
         value(r, "SHOW ME on the Skills page notes the buttons you click, never what you type" if teach else
               "do a job once, and Toby notes the buttons, to repeat it later", FAINT)
 
+        r = row("Read web pages")
+        reads = cfg.get("read_pages")
+        button(r, "On" if reads else "Off", self._toggle_read_pages, OK if reads else DIM)
+        value(r, "once you've restarted your browser; heavy pages can be slower" if reads else
+              "On changes your browser's shortcuts so I can read pages; heavy ones can be slower", FAINT)
+
         r = row("Show me first")
         shows = cfg.get("show_first")
         button(r, "On" if shows else "Off", self._toggle_show_first, OK if shows else DIM)
@@ -1263,6 +1270,13 @@ class Overlay:
         self.cfg["show_me"] = not self.cfg.get("show_me", False)
         showme.stop()
         self._save_settings()
+
+    def _toggle_read_pages(self) -> None:
+        on = not self.cfg.get("read_pages")
+        said = browser.turn_on() if on else browser.turn_off()
+        self.cfg["read_pages"] = on and bool(browser.default())
+        self._save_settings()
+        self.notice(said)
 
     def _toggle_show_first(self) -> None:
         self.cfg["show_first"] = driving.show_first = not self.cfg.get("show_first")
