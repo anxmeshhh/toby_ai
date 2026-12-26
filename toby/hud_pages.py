@@ -103,12 +103,12 @@ def chip(h, x, y, text, color=None, fill=None, tag="live") -> int:
     return right
 
 
-def button(h, x2, y, label, action, primary=True, width=104) -> None:
+def button(h, x2, y, label, action, primary=True, width=104, height=26, layer="live") -> None:
     tag = f"btn_{label}_{int(x2)}"
-    h.c.create_rectangle(x2 - width, y - 13, x2, y + 13, fill=theme.ACCENT if primary else H.SURFACE, outline=theme.ACCENT,
-                         tags=("live", tag))
+    h.c.create_rectangle(x2 - width, y - height / 2, x2, y + height / 2, fill=theme.ACCENT if primary else H.SURFACE,
+                         outline=theme.ACCENT, tags=(layer, tag))
     h._text(x2 - width / 2, y, H.spaced(label), 8, H.BG if primary else H.TEXT, "center", font=h.font,
-            tag=("live", tag))
+            tag=(layer, tag))
     h._bind_once(tag, action)
 
 
@@ -585,6 +585,16 @@ def progress(task) -> tuple[int, int]:
     return wanted.count("done"), len(wanted)
 
 
+def at_step(task) -> str:
+    """"2/5": the step it's at. Without a plan only "2 done": nobody knows how many there will be."""
+    done, total = progress(task)
+    if not total:
+        return f"{done} done" if done else ""
+    wanted = [s.status for s in task.plan.steps if s.status != "skipped"]
+    at = max((n for n, status in enumerate(wanted, 1) if status != "next"), default=0)
+    return f"{at}/{total}" if at else ""
+
+
 def live_steps(h, task, x1, y, x2, bottom, k: float) -> None:
     """Under the name and state on a task's live card. k: how far the card has faded in."""
     colors = {"running": theme.ACCENT, "done": H.MINT, "failed": H.RED}
@@ -1005,6 +1015,20 @@ def task_buttons(task) -> list[str]:
 
 def steer(runner, task_id: int, label: str) -> None:
     {"PAUSE": runner.pause, "RESUME": runner.resume, "STOP": runner.cancel}[label](task_id)
+
+
+def steer_buttons(h, task, x1, y1, x2, y2, key: str, k: float = 1.0) -> None:
+    """PAUSE and STOP side by side, as wide as there is room for. k: how far they have faded in."""
+    labels = task_buttons(task)
+    for n, label in enumerate(labels):
+        width, tag = (x2 - x1 + 8) / len(labels), f"{key}_{label}:{task.id}"
+        left, right = x1 + n * width, x1 + (n + 1) * width - 8
+        color, edge = (H.RED, H.blend(H.PANEL, H.RED, 0.45)) if label == "STOP" else (H.TEXT, H.BADGE_LINE)
+        under = left <= h.mouse[0] <= right and y1 <= h.mouse[1] <= y2
+        h.c.create_rectangle(left, y1, right, y2, fill=H.blend(H.BG, H.HOVER if under else H.PANEL, k),
+                             outline=H.blend(H.BG, color if under else edge, k), tags=("live", tag))
+        h._text((left + right) / 2, (y1 + y2) / 2, H.spaced(label), 8, H.blend(H.BG, color, k), "center", font=h.font, tag=("live", tag))
+        h._bind_once(tag, lambda label=label: steer(h.ov.runner, task.id, label))
 
 
 def _steer_rows(h, runner, task, x, y, x2) -> None:

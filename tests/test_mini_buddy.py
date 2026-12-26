@@ -86,7 +86,7 @@ def test_the_beetle_sits_inside_the_ring(mini, monkeypatch):
     arcs = [i for i in mini.c.find_withtag("live") if mini.c.type(i) == "arc"]
     x1, y1, x2, y2 = mini.c.bbox("beetle")
     rx1, ry1, rx2, ry2 = mini.c.bbox(*arcs)
-    assert len(arcs) == 12 and rx1 < x1 and ry1 < y1 and x2 < rx2 and y2 < ry2 and ry2 <= hud.PLATE <= mini._plate()
+    assert len(arcs) == 12 and rx1 < x1 and ry1 < y1 and x2 < rx2 and y2 < ry2 and ry2 <= mini._plate() >= hud.PLATE
     assert bug.PALETTE["C"] in colors(mini, "beetle") and theme.ACCENT in colors(mini, "live")
     items = mini.c.find_withtag("beetle")
     monkeypatch.setattr(bug, "frame", lambda *a, same=list(mini.beetle[1]): same)
@@ -158,7 +158,7 @@ def test_long_words_stay_inside_two_lines(mini):
     put(mini.ov, ("failed", 1))
     mini.ov.runner.tasks[0].text = "a very long request " * 20
     mini.draw()
-    lines = [i for i in mini.c.find_withtag("live") if mini.c.type(i) == "text" and mini.c.coords(i)[0] == 122]
+    lines = [i for i in mini.c.find_withtag("live") if mini.c.type(i) == "text" and 130 <= mini.c.coords(i)[0] < 150]
     texts = [mini.c.itemcget(i, "text") for i in lines]
     assert texts[0].startswith("Problem: a very") and texts[1].endswith("…") and "problem" in texts[2] and len(texts) == 5
     x1, y1, x2, y2 = mini.c.bbox(*lines)
@@ -192,18 +192,22 @@ def test_the_next_reminder_is_the_soonest(mini, monkeypatch):
 
 def test_the_mic_line_is_honest_and_a_click_switches_it(mini, monkeypatch):
     o, did = mini.ov, []
+
+    def dot():
+        return {mini.c.itemcget(i, "fill") for i in mini.c.find_withtag("mic") if mini.c.type(i) == "oval"}
+
     monkeypatch.setattr(o, "_mic_clicked", lambda: did.append("talk"))
     monkeypatch.setattr(o, "_toggle_wake", lambda: did.append("wake off"))
-    assert "●  Mic off" in mini.draw()
+    assert "Mic off" in mini.draw() and theme.MINT not in dot()
     mini._mic_click()
     monkeypatch.setattr(o, "wake", SimpleNamespace(phrase="Hey Jarvis", close=lambda: None))
-    assert "●  Mic on: waiting for “Hey Jarvis”" in mini.draw()
+    assert "Mic on: waiting for “Hey Jarvis”" in mini.draw() and theme.MINT in dot()
     mini._mic_click()
     monkeypatch.setattr(type(o.recorder), "recording", property(lambda self: True))
-    assert "●  Mic on: listening to you" in mini.draw()
+    assert "Mic on: listening to you" in mini.draw()
     mini._mic_click()
     mini.cfg["voice_input"] = False
-    assert "●  Mic off in the settings" in mini.draw()
+    assert "Mic off in the settings" in mini.draw()
     mini._mic_click()
     assert did == ["talk", "wake off", "talk"]
 
@@ -314,19 +318,19 @@ def test_pause_resume_and_stop_from_the_corner(mini, monkeypatch):
     first, asks, _ = mini.ov.runner.tasks
     mini._pointer(True)
     mini.draw()
-    assert {t for t in clicks if t.startswith("steer")} == {"steer0_PAUSE", "steer0_STOP", "steer1_STOP"}
-    clicks["steer0_PAUSE"]()
+    assert {t for t in clicks if t.startswith("mini_")} == {"mini_PAUSE:0", "mini_STOP:0", "mini_STOP:1"}
+    clicks["mini_PAUSE:0"]()
     assert not first.resume.is_set() and hud.spaced("PAUSING") in mini.draw()  # its step isn't over yet
     first.status = "paused"
     assert hud.spaced("PAUSED") in mini.draw()
-    clicks["steer0_RESUME"]()
+    clicks["mini_RESUME:0"]()
     assert first.resume.is_set()
     first.status = "running"
-    clicks["steer0_STOP"]()
-    clicks["steer1_STOP"]()
+    clicks["mini_STOP:0"]()
+    clicks["mini_STOP:1"]()
     assert first.cancelled.is_set() and asks.cancelled.is_set()
     assert mini.draw().count(hud.spaced("STOPPING")) == 2
-    assert not [i for i in mini.c.find_withtag("live") if any(t.startswith("steer") for t in mini.c.gettags(i))]
+    assert not [i for i in mini.c.find_withtag("live") if any(t.startswith("mini_") for t in mini.c.gettags(i))]
 
 
 def test_the_buttons_fit_beside_a_long_step(mini):
@@ -334,10 +338,28 @@ def test_the_buttons_fit_beside_a_long_step(mini):
     mini.ov.runner.tasks[0].text, mini.ov.runner.tasks[0].steps = "a long request " * 9, [["searching every folder " * 9, None]]
     mini._pointer(True)
     mini.draw()
-    pause, stop = mini.c.bbox("steer0_PAUSE"), mini.c.bbox("steer0_STOP")
+    pause, stop = mini.c.bbox("mini_PAUSE:0"), mini.c.bbox("mini_STOP:0")
     step = next(mini.c.bbox(i) for i in mini.c.find_withtag("live") if mini.c.type(i) == "text" and "Searching" in mini.c.itemcget(i, "text")
-                and mini.c.coords(i)[0] == 32)
+                and mini.c.coords(i)[0] != 130)
     assert step[2] < pause[0] and pause[2] <= stop[0] and stop[2] <= hud.MINI_W and stop[3] <= mini._mini_top("ask")
+
+
+def test_ask_with_nothing_typed_allows_nothing(mini, monkeypatch):
+    allowed, sent = [], []
+    monkeypatch.setattr(mini, "approve", lambda: allowed.append(True))
+    monkeypatch.setattr(mini.ov, "_on_enter", lambda *a: sent.append(mini.ov.entry.get()))
+    clicks = {}
+    monkeypatch.setattr(mini, "_bind_once", clicks.__setitem__)
+    mini.ov.pending_confirm = (None, {}, None)
+    mini._pointer(True)
+    mini.draw()
+    ask = next(action for tag, action in clicks.items() if tag.startswith("btn_ASK"))
+    ask()
+    assert not allowed and not sent
+    mini.entry.insert(0, "what's next?")
+    ask()
+    assert sent == ["what's next?"] and not allowed
+    mini.ov.pending_confirm = None
 
 
 # ---- click to open (M3.2) ----------------------------------------------------------------
@@ -369,8 +391,8 @@ def test_a_click_opens_the_page_it_is_about(mini, click):
 
 def test_the_whole_ring_can_be_clicked(mini):
     mini.draw()
-    top = mini._mini_top("plate")
-    for x, y in ((58, top + 58), (40, top + 20), (15, top + 15)):
+    top = mini._mini_top("plate") + mini._ring()
+    for x, y in ((64, top + 52), (46, top + 14), (15, top + 5)):
         item = mini.c.find_overlapping(x, y, x, y)[-1]
         assert "home" in mini.c.gettags(item)
 
