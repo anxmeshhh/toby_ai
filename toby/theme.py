@@ -25,7 +25,7 @@ STATUS_COLOR = {"running": ACCENT, "queued": DIM, "waiting": AMBER, "paused": AM
 
 TASKS = (VIOLET, MINT, "#ff8fc7", "#7fb0ff", "#d9e26a")  # tasks side by side, after the first, which has your accent
 
-MINI_W = 400  # the HUD's corner view
+MINI_W = 454  # the HUD's corner view
 BAR_W, PAD = 640, 18  # the bar and its margin, at 100% scaling
 
 # The first family the PC has is used. Chakra Petch, Saira and JetBrains Mono ship with Toby (OFL).

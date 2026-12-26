@@ -98,7 +98,7 @@ FPS_MS = 33
 EVENT_SECONDS = 45  # how long a result counts as fresh
 CARD_MIN, CARD_GAP = 100, 12  # a task card beside the core: narrower than this isn't readable
 TASK_SECONDS = 25  # a finished task's card (and its line in mini mode) stays this long
-PLATE = 116  # mini mode: least height of the part with the beetle
+PLATE = 132  # mini mode: least height of the part with the beetle
 MINI_ROWS = 4  # mini mode: tasks in the list
 LEAF = 7  # mini mode: how far a card behind the plate sticks out
 STAY = 0.4  # seconds the details stay after the mouse has left
@@ -564,7 +564,15 @@ class Hud:
 
     def _plate(self) -> int:
         """Height of the part with the beetle: Windows' text size decides how much the lines beside it need."""
-        return max(PLATE, 24 + 2 * self._line_height(11) + 3 * self._line_height(8) + 4)
+        return max(PLATE, 20 + 2 * self._line_height(13) + 3 * self._line_height(11))
+
+    def _ring(self) -> int:
+        """From the top of that part to the ring: it's in the middle."""
+        return (self._plate() - 104) // 2
+
+    def _mini_row(self) -> int:
+        """Height of one task in the details: its name, and its state under it."""
+        return 10 + self._line_height(11) + self._line_height(9)
 
     def _doing(self) -> str:
         """What Toby is doing now, in a few words."""
@@ -649,7 +657,8 @@ class Hud:
         recent = self._recent_tasks()
         listed, going = len(recent), sum(t.active or t.status == "failed" for t in recent)
         above = {
-            "tasks": 10 + 42 * max(1, min(MINI_ROWS, listed)) + 18 * (listed > MINI_ROWS) if opened and not covered else 0,
+            "tasks": 14 + self._mini_row() * max(1, min(MINI_ROWS, listed)) + self._line_height(9) * (listed > MINI_ROWS)
+            if opened and not covered else 0,
             "ask": 52 if opened and self.entry else 0,
             "question": 64 if self.ov and self.ov.pending_confirm and not covered else 0,
             "strip": 86 if covered else 64 if self.strip() else 0}
@@ -1111,33 +1120,41 @@ class Hud:
 
     def _static_mini(self, w: int, h: int) -> None:
         self.beetle = None  # the canvas was cleared
-        S = "static"
-        stack = self._mini_parts()["stack"]
+        S, parts, top = "static", self._mini_parts(), self._mini_top("plate")
+        stack = parts["stack"]
         for y in range(1, stack, LEAF):  # the farthest one first; the plate covers their lower parts
             inset = 8 * (stack - y + 1) // LEAF
             self.c.create_rectangle(inset, y, w - 14 - inset, stack + 2, fill=SURFACE, outline=BADGE_LINE, tags=S)
-        self.c.create_rectangle(1, stack + 1, w - 2, h - 2, fill=PANEL, outline=LINE, tags=S)
-        self.c.create_line(1, stack + 15, 1, stack + 1, 15, stack + 1, fill=theme.ACCENT, tags=S)
-        self.c.create_line(w - 16, h - 2, w - 2, h - 2, w - 2, h - 16, fill=theme.ACCENT, tags=S)
-        top = self._mini_top("plate")
-        if top > stack:
-            self.c.create_line(10, top, w - 10, top, fill=LINE, tags=S)
-        self.c.create_rectangle(8, top + 8, 108, top + 108, fill=PANEL, width=0, tags=(S, "home"))  # a click between the ring's parts
+        self._mini_panel(w, top + 1, h - 2)
+        ring = top + self._ring()
+        self.c.create_rectangle(12, ring, 116, ring + 104, fill=PANEL, width=0, tags=(S, "home"))  # a click between the ring's parts
         self._bind_once("home", self._open_home)
-        self._text(w - 12, top + 8, "⤢", 11, DIM, "ne", tag=(S, "expand"))
+        self._text(w - 20, top + 4, "⤢", 11, DIM, "ne", tag=(S, "expand"))
         self._clickable("expand", self.toggle_mini)
-        if self._mini_parts()["ask"]:
-            y = self._mini_top("ask") + 8
-            self.c.create_rectangle(10, y, w - 10, y + 34, fill=BG, outline=LINE, tags=S)
-            self._text(22, y + 17, "›", 13, theme.ACCENT, "w", tag=S)
-            self.c.create_window(38, y + 17, window=self.entry, anchor="w", width=w - 58, tags=S)
+        if parts["tasks"] or parts["ask"]:
+            self._mini_panel(w, 1, self._mini_top("question") - 6)
+        if parts["ask"]:
+            from . import hud_pages
+
+            y, right = self._mini_top("ask"), w - 78
+            self.c.create_rectangle(14, y, right, y + 36, fill=SURFACE, outline=LINE, tags=S)
+            self.c.create_window(26, y + 18, window=self.entry, anchor="w", width=right - 36, tags=S)
+            # with nothing typed it does nothing: Enter in an empty box would allow what Toby asks
+            hud_pages.button(self, w - 14, y + 18, "ASK", lambda: self.entry.get().strip() and self._on_enter(), width=56, height=36, layer=S)
+
+    def _mini_panel(self, w: int, y1: int, y2: int) -> None:
+        """The page's glass panel, without a title."""
+        k, x2 = 16, w - 2
+        self.c.create_polygon(1, y1, x2 - k, y1, x2, y1 + k, x2, y2, 1 + k, y2, 1, y2 - k, fill=PANEL, outline=LINE, tags="static")
+        self.c.create_line(1, y1 + 15, 1, y1, 16, y1, fill=theme.ACCENT, tags="static")
+        self.c.create_line(x2 - 15, y2, x2, y2, x2, y2 - 15, fill=theme.ACCENT, tags="static")
 
     def _draw_buddy(self, t: float, top: int) -> None:
         """The beetle inside a small core ring. Amber: it needs you, or something went wrong."""
         move = self.buddy_move
         color, lead = AMBER if move in ("asking", "worried") else theme.ACCENT, int(self.phase * 2) % 12
         for i in range(12):
-            self.c.create_arc(11, top + 11, 105, top + 105, start=87 - i * 30, extent=-24, style="arc", width=5,
+            self.c.create_arc(17, top + 5, 111, top + 99, start=87 - i * 30, extent=-24, style="arc", width=5,
                               outline=color if i in (lead, (lead + 6) % 12) else blend(BG, color, 0.3), tags=("live", "home"))
         rows = bug.frame(move, t, self.level)
         if (top, rows) == self.beetle:
@@ -1146,27 +1163,29 @@ class Hud:
         self.c.delete("beetle")
         for y, row in enumerate(rows):
             for same in re.finditer(r"([^.])\1*", row):  # neighbours of one color are one rectangle
-                self.c.create_rectangle(31 + same.start() * 3, top + 32 + y * 3, 31 + same.end() * 3, top + 35 + y * 3,
+                self.c.create_rectangle(37 + same.start() * 3, top + 26 + y * 3, 37 + same.end() * 3, top + 29 + y * 3,
                                         fill=bug.PALETTE[same[1]], width=0, tags=("beetle", "home"))
 
     def _buddy_lines(self, w: int, top: int, covered: bool) -> None:
         """Beside the beetle: what it's doing, how much there is to do, what's next, and the mic."""
         from . import hud_pages
 
-        x, y, width = 122, top + 24, w - 122 - 14
-        doing = hud_pages.wrapped(self, "Private things are hidden." if covered else " ".join(self._doing().split()), 11, width)
+        x, width = 130, w - 130 - 18
+        doing = hud_pages.wrapped(self, "Private things are hidden." if covered else " ".join(self._doing().split()), 13, width - 14)
+        big, small = self._line_height(13), self._line_height(11)
+        y = top + (self._plate() - big * min(2, len(doing)) - 3 * small) // 2  # all of it in the middle, beside the ring
         for n, line in enumerate(doing[:2]):
             more = n == 1 and len(doing) > 2
-            self._text(x, y + n * self._line_height(11), self.fit(line + "…", 11, width) if more else line, 11, theme.TITLE,
-                       tag=("live", "home"))
-        y += 2 * self._line_height(11)
+            self._text(x, y, self.fit(line + "…", 13, width - 14) if more else line, 13, theme.TITLE, tag=("live", "home"))
+            y += big
         text, color = self._counts()
-        self._text(x, y, self.fit(text, 8, width), 8, color, tag=("live", "home"))
-        y += self._line_height(8)
-        self._text(x, y, "" if covered else self.fit(self._next_up(), 8, width), 8, DIM, tag=("live", "next"))
+        self._text(x, y, self.fit(text, 11, width), 11, color, tag=("live", "home"))
+        self._text(x, y + small, "" if covered else self.fit(self._next_up(), 11, width), 11, DIM, tag=("live", "next"))
         self._bind_once("next", lambda: self.open_page("schedule"))
         text, color, _ = self._mic()
-        self._text(x, y + self._line_height(8), self.fit(f"●  {text}", 8, width), 8, color, tag=("live", "mic"))
+        y += 2 * small
+        self.c.create_oval(x + 1, y + small // 2 - 4, x + 9, y + small // 2 + 4, fill=DIM if color == DIM else MINT, width=0, tags=("live", "mic"))
+        self._text(x + 18, y, self.fit(text, 11, width - 18), 11, DIM, tag=("live", "mic"))
         self._bind_once("mic", self._mic_click)
 
     def _live_mini(self, w: int, h: int, t: float, dt_s: float) -> None:
@@ -1177,7 +1196,7 @@ class Hud:
             self.calm = window
         self.phase += dt_s * MOODS.get(self.mood, MOODS["idle"])
         ov, parts, covered, top = self.ov, self._mini_parts(), shield.on(self.cfg), self._mini_top("plate")
-        self._draw_buddy(t, top)
+        self._draw_buddy(t, top + self._ring())
         self._buddy_lines(w, top, covered)
         if self.cfg.get("rewind"):
             self._text(w - 36, top + 11, spaced("●  REWIND ON"), 6, AMBER, "ne", font=self.mono)
@@ -1196,43 +1215,46 @@ class Hud:
             y = self._mini_top("question") + 4
             shown = next((e for e in ov.confirm_waiting if e.get("shown")), None)
             question = hud_pages.question_text(shown) if shown else "Allow this?"
-            self.c.create_rectangle(8, y - 2, w - 8, y + 58, fill=blend(PANEL, AMBER, 0.08), outline=AMBER,
-                                    tags="live")
-            self._text(18, y + 6, self.fit(question, 10, w - 36), 10, AMBER, tag=("live", "home"))
-            hud_pages.button(self, w - 18, y + 40, "REVIEW" if shown and self.unread(shown) else "APPROVE", self.approve,
+            self.c.create_rectangle(1, y - 3, w - 2, y + 54, fill=blend(PANEL, AMBER, 0.08), outline=AMBER, tags="live")
+            self._text(16, y + 1, self.fit(question, 11, w - 32), 11, AMBER, tag=("live", "home"))
+            hud_pages.button(self, w - 14, y + 38, "REVIEW" if shown and self.unread(shown) else "APPROVE", self.approve,
                              width=90)
-            hud_pages.button(self, w - 116, y + 40, "DENY", lambda: ov._answer_confirm(False), primary=False,
+            hud_pages.button(self, w - 112, y + 38, "DENY", lambda: ov._answer_confirm(False), primary=False,
                              width=70)
             if self.win.tk.call("focus"):  # only when the keys go to Toby
-                self._text(18, y + 40, "Enter / Esc", 8, DIM, "w")
+                self._text(16, y + 38, "Enter / Esc", 9, DIM, "w")
         if strip and parts["strip"]:
             y = self._mini_top("strip") + 4
-            self.c.create_rectangle(8, y - 2, w - 8, y + 54, fill=SURFACE, outline=LINE, tags="live")
-            self._text(18, y + 6, self.fit(strip[0], 10, w - 36), 10, TEXT)
-            self._strip_buttons(strip[1], w - 18, y + 39)
+            self.c.create_rectangle(1, y - 3, w - 2, y + 54, fill=SURFACE, outline=LINE, tags="live")
+            self._text(16, y + 1, self.fit(strip[0], 11, w - 32), 11, TEXT)
+            self._strip_buttons(strip[1], w - 14, y + 39)
 
     def _mini_rows(self, w: int, t: float) -> None:
         """The details: each task with the step it's at, and what you can do with it."""
         from . import hud_pages
 
-        y, rows = 12, self._mini_tasks()
+        y, rows, high = 8, self._mini_tasks(), self._mini_row()
         if not rows:
             last = self.feed_rows()[-1:] if self.ov else []
             text = last[0][2].replace("\n", " ") if last else "Nothing running. Type below or hold the hotkey."
-            self._text(16, y + 4, self.fit(text, 9, w - 32), 9, DIM)
-        for task in rows:
-            color = STATUS_COLOR.get(task.status, theme.ACCENT)
-            pulse = 0.5 + 0.5 * math.sin(t * 5) if task.status == "running" else 1
-            self.c.create_rectangle(16, y + 6, 22, y + 12, fill=blend(BG, color, pulse), width=0, tags="live")
-            self._text(32, y, self.fit(task.text, 10, w - 110), 10, TEXT, tag=("live", "home"))
-            self._text(w - 16, y + 1, spaced(task_word(task)), 6, color, "ne", font=self.font)
-            left = self._strip_buttons([(label, None) for label in hud_pages.task_buttons(task)], w - 14, y + 27, f"steer{task.id}",
-                                       lambda label, n=task.id: hud_pages.steer(self.ov.runner, n, label))
-            self._text(32, y + 18, self.fit(task_detail(task), 8, left - 36), 8, DIM, tag=("live", "home"))
-            y += 42
+            self._text(16, y + high // 2, self.fit(text, 10, w - 40), 10, DIM, "w")
+        wide = self.measure(spaced("RESUME"), 8, self.font) + 18
+        for n, task in enumerate(rows):
+            if n:
+                self.c.create_line(14, y, w - 16, y, fill=LINE, tags="live")
+            labels = len(hud_pages.task_buttons(task))
+            left = w - 14 - labels * (wide + 8)
+            hud_pages.steer_buttons(self, task, left + 8, y + high // 2 - 14, w - 14, y + high // 2 + 14, "mini")
+            self._text(16, y + 4, self.fit(task.text, 11, left - 20), 11, TEXT, tag=("live", "home"))
+            said, low = spaced(f"{task_word(task)} {hud_pages.at_step(task)}".strip()), y + 4 + self._line_height(11)
+            state = self._text(16, low + 2, said, 8, STATUS_COLOR.get(task.status, theme.ACCENT), font=self.font)
+            x = self.c.bbox(state)[2] + 10
+            if x + 40 < left:
+                self._text(x, low, self.fit(task_detail(task), 9, left - x - 4), 9, DIM, tag=("live", "home"))
+            y += high
         more = len(self._recent_tasks()) - len(rows)
         if more > 0:
-            self._text(32, y - 2, f"and {more} more", 8, theme.ACCENT, tag=("live", "more_tasks"))
+            self._text(16, y - 2, f"and {more} more", 9, theme.ACCENT, tag=("live", "more_tasks"))
             self._bind_once("more_tasks", lambda: self.open_page("tasks"))
 
     def _hidden_note(self) -> str:
