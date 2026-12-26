@@ -11,7 +11,7 @@ from the outside and isn't. This phase treats four causes, one part each.
 | MN3 Accurate | a bare "Yes" opened Spotify; an old question came back | old chats don't steer new requests |
 | MN4 Proof | the tests were green all along | keep the real requests as checks |
 
-What is finished and what isn't: [the tree in the README](../../README.md#roadmap).
+What is finished and what isn't: [Roadmap in detail](roadmap-details.md).
 
 ## Why "done" is a dangerous word
 The AI never sees your screen. All it knows is the sentence a tool sends back. If that sentence is

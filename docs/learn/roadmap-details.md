@@ -1,7 +1,6 @@
 # Roadmap in detail
 
-What each phase contains. **What is done and what comes next is in the tree in the [README](../../README.md#roadmap)**;
-the boxes here can be behind it.
+What each phase contains, with every finished task. **What comes next is in the tree in the [README](../../README.md#roadmap).**
 
 Each phase goes like this: agree on the scope → build → test (automated tests, plus
 you trying it) → write `docs/learn/NN-*.md` → commit and push → you check it →
@@ -25,13 +24,7 @@ B1 Foundation ──► B2 Works where you are ──► B3 Has your back ──
 
 The order from here:
 
-V Toby's voice ✅ ──► C Toby starts the chat ✅ ──► 6e Hands on any app ✅ ──► 6d Watch & steer ✅ ──► next round ✅ ──► 7 ──► Later
-H Handy helpers ✅
-
-The next round (done, except R4):
-
-U0 Mockup, your OK ──► U1 Theme ──► U2-U4, M, P, W2-W3 side by side
-T, R1-R3 and W1 don't wait for the new look · R4 is paused
+You try what's built ──► SB Second brain ──► IM Improvements ──► 7 More platforms ──► 8 ──► 9
 ```
 Every platform in Phase 7 uses the safe login from 6c, so 6c comes first.
 
@@ -129,7 +122,7 @@ Each action has a risk level:
 | Write | create a draft, add an event, make a doc | follows your setting (at first it just runs, since PL2) |
 | Sensitive | send mail, post, pay, delete, share | always asks on the Approvals page; since PL2, a message in your own words gives you 3 seconds to stop it instead |
 
-**Phase 6a: task engine v2 + orchestrator**
+**Phase 6a: task engine v2 + orchestrator** (#2, #3, #4, #5, PR #31)
 - [x] Task states: queued, running, waiting for you, paused, done, failed, cancelled
 - [x] Each task has a priority, a parent, retries (2, with backoff, never for sensitive writes) and a step log
 - [x] A task inbox: cancel, pause, resume or redirect a task while it runs
@@ -137,7 +130,7 @@ Each action has a risk level:
 - [x] "What are you working on?" answered from the task table, no AI call
 - [x] Tested on the mail example with fake tools: redirect A, start B and C in parallel
 
-**Phase 6b: desktop agent + tool registry v2**
+**Phase 6b: desktop agent + tool registry v2** (#6, #7, #8, #9, #10, #33, PR #30)
 - [x] One tool schema for desktop and cloud tools: risk level, scopes, can it be undone
 - [x] Desktop documents: create and update docs on the Desktop
 - [x] VS Code: open a project or jump to a file, line or symbol ("open VS Code at xyz")
@@ -145,7 +138,7 @@ Each action has a risk level:
 - [x] Permissions panel (Approvals page): Ask / Auto / Off for every skill; sensitive skills are never Auto
 - [x] Clipboard: summarize, translate, fix what you copied
 
-**Phase 6c: connectors + Gmail and Google Calendar**
+**Phase 6c: connectors + Gmail and Google Calendar** (#11, #12, #13, #14, #15, #29, PR #32)
 - [x] Desktop OAuth login with PKCE: the browser opens the platform's consent page, Toby receives the login on a local address
 - [x] Tokens kept in Windows Credential Manager (keyring), never in files; the AI never sees them
 - [x] Connections page in the HUD (connect / disconnect / what Toby may do) and `toby connect <service>`
@@ -268,7 +261,7 @@ better than mid-task ones, and [guilt at goodbye](https://arxiv.org/abs/2508.192
 - [x] C10: End-of-day chat (opt-in) (2 tasks, #93)
 - [x] Learning doc: [docs/learn/12-toby-starts-the-chat.md](12-toby-starts-the-chat.md)
 
-## Phase H: Handy helpers ✅ (merged, PR #103)
+## Phase H: Handy helpers ✅ (merged, PR #103, #206)
 - [x] H1: Answers from the web, with links (6 tasks, #94)
 - [x] H2: Dictate anywhere (opt-in) (6 tasks, #95)
 - [x] H3: Tidy my folders, safely (6 tasks, #96)
@@ -281,16 +274,19 @@ better than mid-task ones, and [guilt at goodbye](https://arxiv.org/abs/2508.192
 
 **Later:** browser actions, plug-in tools.
 
-## Phases U, M, P, W, T and R ✅ (merged, except R4)
+## Phases U, M, P, W, T, R and MN ✅ (merged)
 The mockup (U0) came first, then the theme (U1), which everyone built on, then the rest side by side.
 
-**Phase U: The new look** ✅ (merged, PR #158, #162, #163, #169)  
+**Phase U: The new look** ✅ (merged, PR #158, #162, #163, #169, #214, #216, #218)  
 One calm look for every window.
 - [x] U0: A clickable mockup, for your OK first (#135, alpha)
 - [x] U1: One theme file for every window (#136, alpha)
 - [x] U2: A calm header: one clean row (#137, beta)
 - [x] U3: Dynamic layout: cards that fit the moment (#138, beta)
 - [x] U4: All 9 tabs restyled, plus Ctrl+K search (#139, alpha)
+- [x] U5: The main screen like the approved page (#208, beta, PR #216); U5.7, you try it, is open
+- [x] U6: Parallel tasks, side by side (#209, alpha, PR #214); U6.6, you try it, and U6.7, a lighter screen, are open
+- [x] U7: A Config tab with every voice (#217, PR #218); U7.5, you try it, is open
 
 **Phase M: Mini buddy** ✅ (merged, PR #167)  
 The beetle gets livelier and tells you more.
@@ -309,6 +305,8 @@ You see what Toby types, before it is sent.
 - [x] W1: Natural letter-by-letter typing (#146, gamma)
 - [x] W2: The bar shows app, contact and exact words (#147, gamma)
 - [x] W3: Read it back before sending (#148, gamma)
+- [x] W4: Toby's own little cursor on your screen (#164, gamma)
+- [x] W5: One cursor per task when tasks run together (#165, gamma)
 
 **Phase T: Toby talks first** ✅ (merged, PR #160)  
 Builds on Phase C, with the same easy outs.
@@ -333,16 +331,74 @@ Builds on Phase V.
   - [x] R4.8: One-time setup and a voice picker
   - [x] R4.9: Try Phonon 31M on this PC
   - [x] R4.10: A sample of every voice for the README (Orpheus is switched off)
+  - [x] R4.11: Says so when the groq package is too old
+  - [x] R4.12: Phonon as an extra voice to pick
+  - [x] R4.13: Hear the voices in the README (PR #212)
+
+**Phase MN: Malnutrition** ✅ (merged, PR #188, #189, #193-#197, #203)  
+The owner's name for a Toby that was slow, picked the wrong thing and said "done" without checking.
+The lesson: [15 Malnutrition](15-malnutrition.md).
+- [x] MN1: Honest answers: "done" only when Toby checked (#184 beta)
+  - [x] MN1.1: Tool results say exactly what happened, no more
+  - [x] MN1.2: The AI sees each step's check: worked, failed, unknown
+  - [x] MN1.3: Reply guard: "I couldn't check that it worked"
+  - [x] MN1.4: No skill for it? "I can't do that yet", and what works
+  - [x] MN1.5: Says plainly when it stopped because you used the PC
+  - [ ] MN1.6: All tests green; you try the real requests
+  - [x] MN1.7: Questions name the app, not the song that is playing
+- [x] MN2: Fast: measure every wait, cut the needless ones (#185 gamma)
+  - [x] MN2.1: Time every step of a task in toby.log
+  - [x] MN2.2: Show the timings on the task's card
+  - [x] MN2.3: Measure real jobs and list the slowest waits
+  - [x] MN2.4: Cut waits that keep nobody safe
+  - [x] MN2.5: Fewer AI round trips for common requests
+  - [x] MN2.6: Before and after numbers; all tests green
+  - [x] MN2.7: Read WhatsApp through its fast window
+  - [x] MN2.8: Toby's cursor, outline and pause: off at first, one switch
+  - [x] MN2.9: A request never waits while Toby reads its own files again
+- [x] MN3: Accurate: the right thing, the first time (#186 theta)
+  - [x] MN3.1: Old chats don't steer new requests
+  - [x] MN3.2: A bare "yes" or "no" only answers Toby's last question
+  - [x] MN3.3: "play X by Y" opens Spotify's search for X
+  - [x] MN3.4: Old answers are harmless now, nothing deleted
+  - [ ] MN3.5: All tests green; you try the real requests
+- [x] MN4: Proof: real-request checks and the docs (#187 alpha)
+  - [x] MN4.1: Today's real requests in toby eval
+  - [x] MN4.2: This phase in the README tree
+  - [x] MN4.3: A lesson: what it means, how to read the timings
+  - [x] MN4.4: README ticks kept in step
+  - [x] MN4.5: A read-only check of the real apps on this PC
 
 ## Phase 7: More platforms
-First what helps with every app, then the platforms one by one. The tasks are in the
-[README](../../README.md#roadmap).
-- [x] PL1: App or website, whichever you have (#190, PR #198)
-- [x] PL2: Fewer questions: your exact words are the OK, with a safety net for other people's text (#191, PR #201)
-- [x] PL3: Spotify: play your song right away, without a sign-in (#25, PR #199, #205)
-- [x] PL4: Web pages in your browser: goes to the open tab, and says so when it can't see a page (#192, PR #200)
-
-Still open in PL2, PL3 and PL4: you try them by hand.
+First what helps with every app, then the platforms one by one.
+- [x] PL1: App or website, whichever you have (#190 alpha, PR #198)
+  - [x] PL1.1: The missing websites: Slack, Notion, Zoom, Google Docs and more
+  - [x] PL1.2: One rule for "open X": the app, else its website
+  - [x] PL1.3: Toby says which way it took
+  - [x] PL1.4: This phase in the README and the docs; all tests green
+- [x] PL2: Fewer questions (#191 beta, PR #201)
+  - [x] PL2.1: Safety net first: after reading others' text, Toby asks
+  - [x] PL2.2: Changes run on their own, with Undo where there is one
+  - [x] PL2.3: Enter in a search box is a search, not a send
+  - [x] PL2.4: Your exact words are the OK: 3 seconds to stop it
+  - [x] PL2.5: Always asks: delete, pay, post, shut down, run commands
+  - [x] PL2.6: The AI asks back less
+  - [ ] PL2.7: All tests green; you try it by hand
+- [x] PL3: Spotify: the exact song (#25 theta, PR #199, #205)
+  - [x] PL3.1: "play X by Y" presses that song's own Play button
+  - [x] PL3.2: "Playing X" only if Spotify's title says so
+  - [x] PL3.3: "next", "pause", "what's playing?" answer from the title
+  - [ ] PL3.4: All tests green; you try it by hand
+  - [x] PL3.5: Finds the Play buttons on Spotify's real page too
+  - [x] PL3.6: "open Spotify and play X" works like "play X"
+  - [x] PL3.7: "play Starboy" starts a song right away, without asking back
+- [x] PL4: Web pages in your browser (#192 gamma, PR #200)
+  - [x] PL4.1: Says so when the browser doesn't share its page
+  - [x] PL4.2: Dropped, not needed: a visible window shares its page anyway
+  - [x] PL4.3: Dropped together with PL4.2
+  - [x] PL4.4: Goes to the tab that's already open
+  - [x] PL4.5: A sign-in page is your turn
+  - [ ] PL4.6: All tests green; you try it by hand
 
 Then, one issue each:
 - [ ] GitHub: issues, PRs, reviews, notifications
@@ -357,8 +413,8 @@ Then, one issue each:
 - [x] Alerts in the HUD: battery low, an app hogging memory, disk almost full, offline
 - [ ] Offer to act on them ("Chrome uses 4 GB, close it?")
 
-The morning briefing, routines, reminders and talking to Toby from your phone are now under
-[Future enhancements](#future-enhancements).
+The morning briefing, timers and talking to Toby from your phone are now under
+[Future enhancements](#future-enhancements); work mode is IM3.
 
 ## Phase 9: Polish and ship
 - [x] The reference fonts bundled (Chakra Petch, Saira, JetBrains Mono)
@@ -366,25 +422,73 @@ The morning briefing, routines, reminders and talking to Toby from your phone ar
 - [ ] Performance (HUD under 3% CPU) and accessibility (font size, high contrast)
 - [ ] Final docs: user guide + the full learning path in `docs/learn`
 
+## Phase IM: Improvements
+Not started. The aim: understand more, get more right, and be more of a partner, without a fixed phrase for every job.
+
+- [ ] IM1: Think before acting
+  - [ ] IM1.1: Easy requests stay instant; hard ones get more thinking and a short plan
+  - [ ] IM1.2: Every step is checked; if one fails, Toby tries another way before giving up
+  - [ ] IM1.3: Simple moves that combine (open, look, click, type, run, read), not one fixed phrase per job
+  - [ ] IM1.4: Fewer AI requests: more in one request, none for simple things, small jobs to the smaller models
+  - [ ] IM1.5: The Usage page shows how many requests are left today (free: 100 a day per model)
+- [ ] IM2: Toby and Claude Code work together
+  - [ ] IM2.1: "Open a terminal and run claude" just works, in the project you used last
+  - [ ] IM2.2: From your rough idea to a clear prompt: the goal, the rules, how to check it; two questions at most
+  - [ ] IM2.3: You see the prompt first; it goes out only after your OK
+  - [ ] IM2.4: Toby reads Claude's answer: "it's finished, in short …" or "it's asking you something"
+- [ ] IM3: Work mode: "let's work on Toby"
+  - [ ] IM3.1: One sentence opens the project and Claude, starts your music, and puts distracting apps away
+  - [ ] IM3.2: Asks for today's goal, discusses it with you, and notes what you decide
+  - [ ] IM3.3: Quiet while you type; speaks at breaks, when Claude finishes, or when you ask
+  - [ ] IM3.4: At the end: what was done, what was decided, what's next; the next session starts there
+- [ ] IM4: A real conversation
+  - [ ] IM4.1: After Toby asks something, the mic opens by itself for a few seconds
+  - [ ] IM4.2: Corrections stick: "no, I meant the other one" is right the next time
+- [ ] IM5: More accurate, and measured
+  - [ ] IM5.1: Every real request that failed becomes a test with the real AI
+  - [ ] IM5.2: A score before and after each part; a change that makes it worse doesn't go in
+  - [ ] IM5.3: At the start Toby checks its voice, mic and AI, with a "Fix it" button
+  - [ ] IM5.4: Songs start faster
+
+## Phase SB: Second brain
+Not started. When Groq's daily limit is reached or the internet is gone, Toby goes on with a model on your own PC,
+through [Ollama](https://ollama.com). Such a model is smaller than Groq's, so it is less smart, but it has no daily limit.
+
+- [ ] SB1: A brain setting on the Config page
+  - [ ] SB1.1: **Smart:** Groq; the smartest, with a daily limit
+  - [ ] SB1.2: **Unlimited:** Ollama on this PC; no daily limit, works offline, less smart
+  - [ ] SB1.3: **Auto:** Smart first, Unlimited when the limit is reached or the internet is gone, and back by itself
+  - [ ] SB1.4: Shows which brain is thinking now
+- [ ] SB2: Pick the Ollama model inside Toby
+  - [ ] SB2.1: A list with name, size, and "fits your PC" or "too big"
+  - [ ] SB2.2: Get (with progress), use, remove
+- [ ] SB3: Nothing stops
+  - [ ] SB3.1: The switch works in the middle of a job; Toby says it once
+- [ ] SB4: Light on your PC
+  - [ ] SB4.1: The model loads only when it's needed, and leaves the memory after a few quiet minutes
+  - [ ] SB4.2: Says so when memory is low, instead of slowing the PC down
+- [ ] SB5: Proof before trust
+  - [ ] SB5.1: The real-request test runs on two or three models; the best one becomes the default
+  - [ ] SB5.2: The same safety rules; until its score is good, it asks before it sends or deletes anything
+
+Web answers and looking at a window still need Groq.
+
 ## Future enhancements
 
 Ideas for after the phases above. They have no issues yet; each one gets a scope talk before it is built.
 
 - [ ] 1: **Morning briefing:** your meetings, important mail and the weather, when you say "good morning".
-- [ ] 2: **Reminders that survive restarts:** today a timer ends when Toby stops.
+- [ ] 2: **Timers that survive a restart:** today a timer ends when Toby stops. Reminders for a later day are saved already.
 - [ ] 3: **Talk to Toby from your phone:** send it a request on WhatsApp or Telegram, and the PC does it.
-- [ ] 4: **Routines:** "work mode" opens your apps, starts focus and plays music. You make your own in `/settings`.
-- [ ] 5: **Spots repeated work:** notices what you do again and again, and offers to do it.
-- [ ] 6: **Meeting helper:** live notes during a meeting, and a to-do list after it.
-- [ ] 7: **"What's this?" hotkey:** explains what is on your screen.
-- [ ] 8: **Safety shield:** ignores tricks hidden in web pages or emails. Builds on the prompt-injection
+- [ ] 4: **Spots repeated work:** notices what you do again and again, and offers to do it.
+- [ ] 5: **Meeting helper:** live notes during a meeting, and a to-do list after it.
+- [ ] 6: **"What's this?" hotkey:** explains what is on your screen.
+- [ ] 7: **Safety shield:** ignores tricks hidden in web pages or emails. Builds on the prompt-injection
   safety from Phase 3.
-- [ ] 9: **Installer and auto-update:** no Python setup, onboarding without a terminal, and Toby updates itself.
+- [ ] 8: **Installer and auto-update:** no Python setup, onboarding without a terminal, and Toby updates itself.
 
 Other ideas:
 
-- **Offline brain:** a local model (for example through Ollama) as the last backup, so
-  Toby still thinks when the internet is down or the daily token budget is spent.
 - **Safer secrets:** keep the AI key in Windows Credential Manager instead of `config.json`.
 - **Plug-in skills:** drop a Python file into `%USERPROFILE%\.toby\skills` and Toby picks
   it up, with the same schema checks and Allow/Deny as built-in tools.
