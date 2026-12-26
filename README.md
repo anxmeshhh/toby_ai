@@ -103,6 +103,16 @@ All free. Pick one in `/settings`.
 | **Phonon 31M** (on this PC) | an extra choice; 2 voices | 74 MB, once, when you press "Get it" |
 | **Windows** | speaks when no other voice can | already there |
 
+**Hear them:** press play, and turn the sound on if it's muted. Every voice says the same sentence.
+
+Kokoro, 7 voices, 45 seconds:
+
+https://github.com/user-attachments/assets/c675695e-c10b-4d2a-ba62-d0d9b374e0c9
+
+Phonon, 2 voices, 12 seconds:
+
+https://github.com/user-attachments/assets/0b8dd4a4-042f-4c24-b995-6099aa3226f6
+
 ## Safety
 
 - **Just runs:** everyday changes, like typing, normal buttons, closing an app or a PC setting. Many can be undone.
