@@ -432,6 +432,38 @@ def test_a_question_does_not_take_the_keyboard(mini, grabs):
     mini.ov._answer_confirm(False)
 
 
+@pytest.mark.parametrize("comes", ["question", "timer", "listening"])
+@pytest.mark.parametrize("elsewhere", [True, False])
+def test_the_big_screen_never_covers_the_app_you_work_in(mini, grabs, monkeypatch, comes, elsewhere):
+    word = winapi.Window(5, "letter - Word", "WINWORD.EXE")
+    monkeypatch.setattr(winapi, "front", lambda: 5 if elsewhere else 1)
+    monkeypatch.setattr(winapi, "window", lambda hwnd: word if hwnd == 5 else None)  # None: it's Toby's own
+    monkeypatch.setattr(mini.ov.recorder, "start", lambda *a: None)
+    mini.toggle_mini()  # to the full screen
+    grabs.clear()
+    if comes == "question":
+        mini.ov._on_confirm("Toby wants to: shut down. Allow?", threading.Event(), {})
+    elif comes == "timer":
+        mini.ov._on_notify("Time's up: tea")
+    else:
+        mini.ov._on_talk_start("hold")
+    assert mini.mini == elsewhere and bool(grabs) != elsewhere
+    mini.ov._answer_confirm(False)
+
+
+@pytest.mark.parametrize("elsewhere", [True, False])
+def test_the_bar_asks_without_taking_the_keyboard_from_your_app(mini, grabs, monkeypatch, elsewhere):
+    monkeypatch.setattr(winapi, "window", lambda hwnd: elsewhere and winapi.Window(5, "letter - Word", "WINWORD.EXE"))
+    mini.alive = False  # only the bar
+    mini.ov._on_confirm("Toby wants to: shut down. Allow?", threading.Event(), {})
+    assert mini.ov.visible and bool(grabs) != elsewhere
+    chips = mini.ov.pending_confirm[2].winfo_children()
+    allow = next(c.itemcget(i, "text") for c in chips for i in c.find_all() if c.type(i) == "text")
+    assert allow == ("Allow" if elsewhere else "Allow  ⏎")  # no word about Enter while it goes to your app
+    mini.ov._answer_confirm(False)
+    mini.alive = True
+
+
 def test_appearing_and_listening_leave_the_keyboard_alone(mini, grabs, monkeypatch):
     mini.ov.show()
     mini.ov.open_hud()

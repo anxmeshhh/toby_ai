@@ -14,7 +14,7 @@ import unicodedata
 from typing import Iterator, NamedTuple
 from urllib.parse import quote
 
-from .. import tools, uia, verify, winapi
+from .. import driving, tools, uia, verify, winapi
 from . import _until
 
 log = logging.getLogger("toby.apps")
@@ -190,6 +190,7 @@ def play_song(song: str) -> str:
     if now and fits(song, now):
         return f"{now.name} by {now.artist} is playing already."
     last = _page(win) if win else None
+    driving.from_here()
     try:
         tools.launch("uri", "spotify:search:" + quote(song, safe=""))
     except OSError:
@@ -207,6 +208,7 @@ def play_song(song: str) -> str:
     before = playing(win)
     if not uia.press(button or top):
         return "Spotify didn't let me press play. The search is open: press play on the one you want."
+    driving.go_back(win)
     return _what_plays(win, before)
 
 

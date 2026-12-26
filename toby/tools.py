@@ -1015,8 +1015,10 @@ def click_button(button: str, window: str = "", win: winapi.Window | None = None
             driving.check(so_far)
             if winapi.front() not in winapi.family(win.hwnd):
                 raise ToolError(f"'{shown_as(win)}' isn't the window in front, so I {so_far}")
-            press_button(win, control, undo=len(path) == 1)  # an item in a menu is gone when the menu closes
+            did = press_button(win, control, undo=len(path) == 1)  # an item in a menu is gone when the menu closes
             done.append(control.name)
+        if did != "opened":  # an open menu would close
+            driving.go_back(win)
     return f"Clicked “{' › '.join(done)}” in {_app_name(win)}. I can't see what that did."
 
 
@@ -1161,6 +1163,7 @@ def rewrite_selection(how: str, win: winapi.Window | None = None) -> str:
         winapi.press("ctrl", "v")
         buddy.can_undo(lambda: _undo_rewrite(win, text, new))
         time.sleep(0.5)  # apps read the clipboard a moment after the key press
+    driving.go_back(win)
     verify.later(lambda: " ".join(new.split()) in " ".join(uia.read(win.hwnd).split()) or None)  # it may be out of view
     return f"Rewrote it in {_app_name(win)}. Say \"undo that\" to get the old text back."
 

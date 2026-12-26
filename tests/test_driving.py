@@ -643,6 +643,18 @@ def test_you_get_your_window_back(toby, desk, events):  # noqa: F811
     assert desk.front == 99
 
 
+def test_you_get_it_back_after_a_button_too(toby, desk, monkeypatch):  # noqa: F811
+    b = Buttons(monkeypatch, "Export", "File")
+    seen = []
+    b.on_press = lambda: seen.append(desk.front)
+    desk.front = CHAT
+    toby.run_tool("click_button", {"button": "export", "window": "notepad"})
+    assert seen == [NOTES] and desk.front == CHAT
+    monkeypatch.setattr(uia, "press", lambda control: "opened")
+    toby.run_tool("click_button", {"button": "file", "window": "notepad"})
+    assert desk.front == NOTES  # the menu it opened would close
+
+
 def test_a_dialog_of_your_window_stays_open(desk, monkeypatch):  # noqa: F811
     desk.titles[7], desk.exes[7], desk.front = "Save as", "notepad.exe", NOTES
     monkeypatch.setattr(winapi, "family", lambda hwnd: [7, hwnd])

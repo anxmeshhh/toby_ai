@@ -6,7 +6,7 @@ from urllib.parse import unquote
 import pytest
 from test_uia import Items
 
-from toby import core, tools, uia, winapi
+from toby import core, driving, tools, uia, winapi
 from toby.apps import spotify
 from toby.apps.spotify import Song, fits
 
@@ -229,6 +229,21 @@ def test_says_what_really_plays(player):
     assert spotify.play_song("halo") == "I pressed play, but Spotify still shows Hello by Adele."
     player.title = IDLE
     assert "doesn't show that anything is playing" in spotify.play_song("halo")
+
+
+@pytest.mark.parametrize("you", ["elsewhere", "spotify", "toby"])
+def test_you_get_your_window_back_once_it_plays(player, monkeypatch, you):
+    player.shows("Halo", "Song • Beyoncé")
+    word, front = winapi.Window(5, "letter - Word", "WINWORD.EXE"), [{"elsewhere": 5, "spotify": HWND, "toby": 1}[you]]
+    monkeypatch.setattr(winapi, "front", lambda: front[-1])
+    monkeypatch.setattr(winapi, "focus", front.append)
+    monkeypatch.setattr(winapi, "family", lambda hwnd: [hwnd])
+    monkeypatch.setattr(winapi, "window", lambda hwnd: {5: word, HWND: winapi.Window(HWND, player.title, "Spotify.exe")}.get(hwnd))
+    monkeypatch.setattr(tools, "launch", lambda kind, target: (player.launch(kind, target), front.append(HWND)))
+    driving.new_step()
+    assert spotify.play_song("halo") == "Playing Halo by Beyoncé."
+    assert front[-1] == (5 if you == "elsewhere" else HWND)
+    driving.new_step()
 
 
 def test_a_song_that_plays_already_is_left_alone(player):
