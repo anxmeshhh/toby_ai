@@ -6,6 +6,7 @@ Not in it: the AI, and what Windows and the apps need to react. To see where the
     python -m pytest tests/test_speed.py -s
 """
 
+import threading
 import time
 
 import pytest
@@ -24,9 +25,12 @@ PAGE_LOOK = {"search": 0.03, "rows": 0.1, "box": 0.03}  # the same, through the 
 def pretend(desk, monkeypatch):  # noqa: F811
     """WhatsApp is open on another chat, Spotify is open and silent, and Toby's settings are the ones it comes with."""
     clock = {"slept": 0.0}
-    real = time.perf_counter
+    real, real_sleep = time.perf_counter, time.sleep
+    older = set(threading.enumerate()) - {threading.current_thread()}  # loops that other tests left running
 
     def sleep(seconds):
+        if threading.current_thread() in older:
+            return real_sleep(seconds)
         clock["slept"] += seconds
 
     class Stopped:  # an Event whose wait() only moves the clock on
@@ -88,3 +92,24 @@ def test_everyday_requests_are_quick(pretend, toby, monkeypatch, ask, answer, mo
     print(f"\n{ask}: {pretend['slept']:.1f}s  ({timing.words(task)})")
     assert ok and answer in reply
     assert pretend["slept"] < most
+
+
+@pytest.fixture
+def leftover():
+    """A loop from another test, that goes to sleep during the measurement."""
+    go = threading.Event()
+    thread = threading.Thread(target=lambda: (go.wait(5), time.sleep(0.05)), daemon=True)
+    thread.start()
+    return go, thread
+
+
+def test_only_this_tests_own_waits_count(leftover, pretend):
+    go, old = leftover
+    go.set()
+    old.join(5)
+    assert not old.is_alive() and pretend["slept"] == 0
+    new = threading.Thread(target=lambda: time.sleep(20), daemon=True)
+    new.start()
+    new.join(5)
+    time.sleep(1)
+    assert pretend["slept"] == 21
