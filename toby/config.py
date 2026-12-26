@@ -55,6 +55,7 @@ DEFAULTS = {
     "voice_engine": "natural",  # "natural" (Kokoro, see kokoro.py), "groq" (orpheus.py) or "windows"
     "natural_voice": "af_heart",  # which natural voice, or a mix: "af_heart+bf_emma@30" is 30% Emma
     "groq_voice": "hannah",  # which of Groq's expressive voices
+    "orpheus_ready": False,  # you accepted its terms on Groq's page, and a test sentence worked
     "voice_name": "",  # part of an installed voice's name, e.g. "Zira"; empty = Windows default
     "voice_rate": 1,  # -10 (slow) .. 10 (fast)
     "quiet_hours": "22:00",  # from then until 7:00 Toby speaks quieter and slower; "" = off
@@ -227,6 +228,23 @@ def add_usage(tokens: int, model: str = "", prompt: int = 0, completion: int = 0
         m["out"] += int(completion or 0)
         m["calls"] += 1
     return _save_usage(u)
+
+
+def add_speech(requests: int) -> dict:
+    """Count what the online voice was asked for today."""
+    u = usage_today()
+    u["speech_requests"] = u.get("speech_requests", 0) + requests
+    return _save_usage(u)
+
+
+def once_today(what: str) -> bool:
+    """True the first time today, also after a restart."""
+    u = usage_today()
+    if what in u.get("told", []):
+        return False
+    u["told"] = [*u.get("told", []), what]
+    _save_usage(u)
+    return True
 
 
 def decisions() -> list[dict]:

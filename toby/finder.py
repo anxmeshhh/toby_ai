@@ -18,6 +18,7 @@ PAGES = {
     "memory": "facts remember forget learned conversations"}
 SETTINGS = {
     "Your name": "call me", "Voice": "speak sound mute male female", "Mix in": "voice blend second",
+    "Set it up": "orpheus groq terms accept voice",
     "Natural voice": "install kokoro offline", "Speed": "voice faster slower", "Quiet hours": "night silent",
     "Talk to Toby": "microphone hold key push", "Hands-free": "hey jarvis wake word listen", "Mic button": "microphone send",
     "Dictate": "type speech write", "Main screen": "hud bar dashboard", "Colors": "theme accent palette look",

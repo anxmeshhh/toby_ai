@@ -559,6 +559,8 @@ class Assistant:
         spec = tools.TOOLS.get(name)
         if not spec:
             return f"error: there is no tool called {name}"
+        if task:
+            task.skills.add(name)
         if self._off(name):
             return self._off(name)
         args, problems = tools.check_args(name, tools.clean_args(name, args))

@@ -6,7 +6,7 @@ import time
 import pytest
 from test_overlay import FakeRecorder, hud_ov, ov  # noqa: F401  (fixtures)
 
-from toby import overlay, voice
+from toby import chat, orpheus, overlay, tasks, tools, voice
 
 
 class Speech:
@@ -84,6 +84,58 @@ def test_stop_drops_the_sentences_that_were_waiting(toby_voice, speech):
     assert speech.said == speech.cut == ["First one."]
 
 
+def test_only_a_moment_goes_to_the_online_voice(toby_voice, speech):
+    whole = []
+    speech.finish.set()
+    toby_voice._engine.reply = lambda pieces, volume, going: len(pieces) > 1 and not whole.append(pieces)
+    toby_voice.say("One. Two.", moment=True)
+    toby_voice.say("Three.", moment=True)  # it says no
+    toby_voice.say("Four. Five.")
+    toby_voice.wait()
+    assert whole == [["One.", "Two."]] and speech.said == ["Three.", "Four.", "Five."]
+
+
+class Broken:
+    """A voice that fails on every sentence from the second on."""
+
+    label, voices = "Kokoro", []
+
+    def __init__(self, name):
+        self.tried = []
+
+    def say(self, text, rate, volume, going):
+        self.tried.append(text)
+        if text != "One.":
+            raise ValueError("no sound")
+
+    def playing(self):
+        return False
+
+    def cut(self):
+        pass
+
+
+def test_a_broken_voice_is_never_a_silence(speech, ov, monkeypatch):  # noqa: F811
+    told = []
+    monkeypatch.setattr(overlay.buddy, "notify", lambda text, *a, **k: told.append(text))
+    monkeypatch.setattr(overlay.kokoro, "available", lambda: True)
+    speech.finish.set()
+    ov.voice = v = voice.Voice(engine=Broken)
+    try:
+        v.say("One. Two. Three.")
+        v.wait()
+        assert v._engine.tried == ["One.", "Two."] and speech.said == ["Two.", "Three."]  # the same sentence again
+        ov._voice_news()
+        assert v.now == "Fake" and "for now" in ov.voice_status["text"].cget("text")
+        v.say("Four.")
+        v.wait()
+        ov._voice_news()
+        assert speech.said[-1] == "Four." and len(told) == 1 and "Kokoro voice stopped working" in told[0]
+    finally:
+        v.close()
+        ov.voice = None
+
+
 # ---- stop at once ------------------------------------------------------------------
 
 
@@ -99,7 +151,7 @@ class Talker:
     def stop(self):
         self.on = False
 
-    def say(self, text, slower=0, volume=100):
+    def say(self, text, slower=0, volume=100, moment=False):
         self.said.append(text)
         self.how = (slower, volume)
 
@@ -174,6 +226,61 @@ def test_toby_never_talks_over_you(ov, talker):  # noqa: F811
     assert talker.said == ["Tea is ready."]
 
 
+# ---- which voice for what ------------------------------------------------------------
+
+
+def job(seconds, *skills, reply="All done.", **more):
+    return tasks.Task(1, "x", reply=reply, started=time.time() - seconds, skills=set(skills), **more)
+
+
+def test_moments_are_chats_and_the_end_of_a_big_job(ov, monkeypatch):  # noqa: F811
+    assert ov._is_moment(job(90, "web_answer", "open_web"))
+    assert not ov._is_moment(job(5, "open_web")) and not ov._is_moment(job(90))  # small; or what it did isn't known
+    assert not ov._is_moment(job(90, "open_web", ok=False)) and not ov._is_moment(job(90, "open_web", waited=60))
+    monkeypatch.setattr(chat, "_talk", chat.Talk(False, [{"who": "toby", "said": "Tea, I'd say."}]))
+    assert ov._is_moment(job(1, reply="Tea, I'd say.")) and not ov._is_moment(job(1, reply="You have 2 mails."))
+    chat._talk.private = True
+    assert not ov._is_moment(job(1, reply="Tea, I'd say."))
+    assert not ov._is_moment(job(90, "open_web", secret="between us"))
+
+
+@pytest.mark.parametrize("skill", ["gmail_read", "gmail_search", "calendar_agenda", "message_contact", "reply_here", "notes",
+                                   "memory", "read_window", "look_at_window", "clipboard", "clips", "ask_file", "find_files",
+                                   "search_knowledge", "run_command", "a_new_skill"])
+def test_nothing_private_is_a_moment(ov, skill):  # noqa: F811
+    assert not ov._is_moment(job(90, "open_web", skill))
+
+
+def test_the_list_has_only_real_skills():
+    assert orpheus.NOT_PRIVATE - {"plan"} <= set(tools.TOOLS)
+
+
+def test_a_task_knows_its_skills(ov, monkeypatch):  # noqa: F811
+    task = tasks.Task(1, "x")
+    monkeypatch.setattr(tasks._local, "task", task, raising=False)
+    monkeypatch.setattr(ov.assistant, "_perform", lambda *a: "ok")
+    ov.assistant.run_tool("system_status", {})
+    assert task.skills == {"system_status"}
+
+
+def test_the_bar_says_which_moments(ov, talker, monkeypatch):  # noqa: F811
+    said = []
+    monkeypatch.setattr(ov, "speak", lambda text, sorry=False, moment=False: said.append(moment))
+    ov._on_reply("Opened Spotify.", True)
+    ov._on_reply("Tea, I'd say.", True, True)
+    for kind in ("focus", "day chat", "reminder", "watch"):
+        ov._on_buddy(overlay.buddy.Message("Time for a break.", kind, True))
+    assert said == [False, True, True, True, False, False]
+
+
+def test_the_chip_shows_the_voice(ov, talker):  # noqa: F811
+    ov.muted, ov.cfg["voice_engine"] = False, "groq"
+    for now, shown in (("Orpheus", "Voice on · Orpheus"), ("Kokoro", "Voice on · Kokoro"), ("Zira", "Voice on (Windows voice for now)")):
+        talker.now, talker.broken, talker.why = now, "", ""
+        ov._voice_news()
+        assert ov.voice_status["text"].cget("text") == shown
+
+
 # ---- calm voice --------------------------------------------------------------------
 
 
@@ -207,7 +314,7 @@ def test_problems_are_said_gently_and_nights_are_quiet(ov, talker, monkeypatch, 
 
 def test_a_failed_answer_is_gentle_aloud_but_exact_on_screen(ov, monkeypatch):  # noqa: F811
     told = []
-    monkeypatch.setattr(ov, "speak", lambda text, sorry=False: told.append((text, sorry)))
+    monkeypatch.setattr(ov, "speak", lambda text, sorry=False, moment=False: told.append((text, sorry)))
     ov._on_reply("I can't reach Groq.", False)
     ov._on_reply("Opened Spotify.", True)
     assert told == [("I can't reach Groq.", True), ("Opened Spotify.", False)]

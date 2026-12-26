@@ -1,6 +1,7 @@
 """toby doctor: each check, with the PC and Groq faked."""
 
 import datetime as dt
+import time
 from types import SimpleNamespace as NS
 
 import groq
@@ -78,7 +79,17 @@ def test_natural_voice(cfg, monkeypatch):
     monkeypatch.setattr(doctor.kokoro, "available", lambda: True)
     assert "downloads at the next start" in doctor.check_voice(cfg).detail
     monkeypatch.setattr(doctor.kokoro, "downloaded", lambda: True)
-    assert doctor.check_voice(cfg).detail == "natural voice (Kokoro)"
+
+    def speaks(make):
+        monkeypatch.setattr(doctor.kokoro, "Natural", lambda name: NS(make=make))
+        r = doctor.check_voice(cfg)
+        return r.status, r.detail
+
+    assert speaks(lambda text, rate: [0.5] * 48000)[0] == "ok"
+    assert speaks(lambda text, rate: time.sleep(0.01) or [0.5])[0] == "warn"  # slower than speaking
+    assert speaks(lambda text, rate: 1 / 0) == ("fail", "natural voice (Kokoro) can't speak: division by zero")
+    cfg["voice_engine"] = "groq"
+    assert "backup for Orpheus" in speaks(lambda text, rate: [0.5] * 48000)[1]
 
 
 def test_a_missing_natural_voice_is_not_healthy(cfg, monkeypatch):
