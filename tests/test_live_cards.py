@@ -43,7 +43,7 @@ def test_everything_stays_inside_the_card(hud_ov, monkeypatch, size):
     words = drawn(h, *size)
     assert {hud_pages.MARKS["running"], hud_pages.MARKS["failed"], "Thinking…"} <= words.keys()
     if size[0] >= 1920:  # smaller cards have two lines: what didn't work, and what's running
-        assert hud_pages.MARKS["done"] in words and "no internet" in words
+        assert hud_pages.MARKS["done"] in words and "No internet" in words
     for x1, y1, x2, y2 in h.card_places(h._layout(*size), h.card_slots.values()).values():
         inside = [h.c.bbox(i) for i in h.c.find_overlapping(x1 + 2, y1 + 2, x2 - 2, y2 - 2) if h.c.type(i) == "text"]
         assert len(inside) >= 4 and all(x1 < r[0] and r[2] < x2 and y1 < r[1] and r[3] < y2 for r in inside)
@@ -57,16 +57,18 @@ def test_progress_never_makes_up_a_total(hud_ov, monkeypatch):
     c.id = 3
     b.steps = [["x", True, ""], ["y", False, "no"], ["z", None]]
     assert hud_pages.progress(a) == (2, 5) and hud_pages.progress(b) == (1, 0)
+    assert (hud_pages.at_step(a), hud_pages.at_step(b), hud_pages.at_step(c)) == ("4/5", "1 done", "")
+    assert hud_pages.at_step(planned("next", "next")) == "" and hud_pages.at_step(planned("done", "done")) == "2/2"
     assert hud_pages.progress(c) == (0, 0)  # nothing left to do: no bar, and no crash
     monkeypatch.setattr(hud_ov.runner, "tasks", [a, b, c])
-    assert {"2 of 5", "1 done"} <= drawn(hud_ov.hud).keys()
+    assert {"#1 WORKING 4/5", "#2 WORKING 1 DONE"} <= drawn(hud_ov.hud).keys()
 
 
 def test_a_finished_small_card_says_why(hud_ov, monkeypatch):
     t = task(1, LONG, "failed", finished=1)
     t.steps = [["open it", True, ""], ["send it", False, "offline"]]
     monkeypatch.setattr(hud_ov.runner, "tasks", [t])
-    assert {"send it", "offline"} <= drawn(hud_ov.hud, 1280, 720).keys()
+    assert {"Send it", "Offline"} <= drawn(hud_ov.hud, 1280, 720).keys()
 
 
 @pytest.mark.parametrize("size", [(1280, 720), (1366, 768), (1920, 1080)])
@@ -96,4 +98,4 @@ def test_a_task_you_stopped_has_nothing_running(hud_ov, monkeypatch):
     t.steps = [["closing", None]]
     monkeypatch.setattr(hud_ov.runner, "tasks", [t])
     words = drawn(hud_ov.hud)
-    assert "closing" in words and hud_pages.MARKS["running"] not in words
+    assert "Closing" in words and hud_pages.MARKS["running"] not in words

@@ -763,10 +763,9 @@ def test_connecting_without_a_google_app_says_what_to_do(hud_ov):
 @pytest.mark.parametrize("width, height", [(1920, 1080), (1536, 864)])
 def test_hud_tabs_fit_in_the_header(hud_ov, width, height):
     h = hud_ov.hud
-    h.c.delete("all")
-    h._static(width, height)
+    drawn(h, width, height)
     boxes = [h.c.bbox(f"tab_{page}") for page in hud.PAGE_KEYS]
-    assert all(a[2] <= b[0] + 1 for a, b in zip(boxes, boxes[1:])), boxes
+    assert all(a[2] <= b[0] + 2 for a, b in zip(boxes, boxes[1:])), boxes  # Tk's boxes are a pixel wider on each side
 
 
 def drawn(h, width=1920, height=1080):
@@ -776,6 +775,127 @@ def drawn(h, width=1920, height=1080):
     h._static(width, height)
     h._live(width, height, 1.0, 0.0)
     return {h.c.itemcget(i, "text").replace("\u200a", ""): h.c.bbox(i) for i in h.c.find_all() if h.c.type(i) == "text"}
+
+
+SCREENS = [(1280, 720), (1366, 768), (1440, 900), (1536, 864), (1920, 1080), (2560, 1440)]
+
+
+def crowded(h, box) -> list[str]:
+    """The texts in that box that touch each other or its edge."""
+    x1, y1, x2, y2 = box
+    texts = [(h.c.itemcget(i, "text").replace("\u200a", ""), h.c.bbox(i)) for i in h.c.find_all() if h.c.type(i) == "text"]
+    texts = [(t, b) for t, b in texts if t and x1 < (b[0] + b[2]) / 2 < x2 and y1 < (b[1] + b[3]) / 2 < y2]
+    texts = [(t, (a, b + (d - b) * 0.2, c, d - (d - b) * 0.2)) for t, (a, b, c, d) in texts]  # a line's empty top and bottom
+    bad = [t for t, b in texts if b[0] < x1 + 6 or b[2] > x2 - 6 or b[1] < y1 + 6 or b[3] > y2 - 6]
+    for n, (t, a) in enumerate(texts):
+        bad += [f"{t} / {u}" for u, b in texts[n + 1:] if min(a[2], b[2]) - max(a[0], b[0]) > 1 and min(a[3], b[3]) > max(a[1], b[1])]
+    return bad
+
+
+@pytest.mark.parametrize("size", SCREENS)
+def test_nothing_touches_in_the_side_panels(hud_ov, monkeypatch, size):
+    h = hud_ov.hud
+    monkeypatch.setattr(h, "usage", {"tokens": 148_200, "audio_seconds": 1790.0, "calls": 1240})
+    h.shown.update(cpu=100, mem=100)
+    h.cards["media"] = hud.Card("media", "media", "Now playing", ["A song with quite a long name, by a band with a long name too"])
+    for n in range(6):
+        h.cards[f"t{n}"] = hud.Card(f"t{n}", "timer", "Call the landlord about the kitchen", ends=time.time() + 5000 + n)
+        h.log("CALENDAR", "Added the dentist on Tuesday at 10:00")
+    L = h._layout(*size)
+    for alerts in (0, 2):
+        for n in range(alerts):
+            h.cards[f"alert:{n}"] = hud.Card(f"alert:{n}", "alert", "Your disk is almost full", ["4 GB left."])
+        shown = drawn(h, *size)
+        assert "NEXT UP" in shown and "BATTERY" in shown and "MODEL" in shown and "CALENDAR" in shown
+        for box in (*L["left"], L["right"][0], L["right"][2]):
+            assert not crowded(h, box), size
+
+
+def test_the_ask_box_says_what_it_is_for_and_asks_only_what_you_typed(hud_ov, monkeypatch):
+    h, clicks, sent = hud_ov.hud, {}, []
+    monkeypatch.setattr(h, "_clickable", lambda tag, action: clicks.__setitem__(tag, action))
+    monkeypatch.setattr(h, "_on_enter", lambda: sent.append(h.entry.get()))
+    h.bound.clear()
+    drawn(h)
+    h._frame()
+    assert h.hint.winfo_manager() and h.entry.get() == ""  # the hint is no text of yours
+    ask = next(action for tag, action in clicks.items() if tag.startswith("btn_ASK"))
+    ask()
+    assert not sent  # an empty box would answer the question that waits for your OK
+    h.entry.insert(0, "open spotify")
+    h._frame()
+    assert not h.hint.winfo_manager()
+    ask()
+    assert sent == ["open spotify"]
+
+
+@pytest.mark.parametrize("size", SCREENS)
+def test_a_question_shows_all_of_it_and_a_yes_takes_a_second(hud_ov, monkeypatch, size):
+    from toby import tools
+    from toby.connectors import gmail
+
+    monkeypatch.setitem(tools.TOOLS, "gmail_send", gmail.CONNECTOR.tools["gmail_send"])
+    h, now = hud_ov.hud, time.time()
+    entry = {"question": "Toby wants to: send a mail to Sam. Allow?", "asked": now, "shown": True, "tool": "gmail_send",
+             "args": {"to": "sam@example.com", "subject": "Friday?", "body": "Hi Sam, does 14:00 work for you?"}}
+    hud_ov.confirm_waiting = [entry]
+    shown = drawn(h, *size)
+    assert {"sam@example.com", "Friday?", "Hi Sam, does 14:00 work for you?", "REVIEW"} <= set(shown) and "APPROVE" not in shown
+    h.c.delete("open_approvals")  # the panel's usual title, which is painted over
+    assert not crowded(h, h._layout(*size)["bottom"])
+    h.ask_seen = (entry, now - 1.1)
+    assert "APPROVE" in drawn(h, *size)
+    entry = {**entry, "args": {**entry["args"], "body": "One more line. " * 200}}  # too long to read here
+    hud_ov.confirm_waiting, h.ask_seen = [entry], (entry, now - 5)
+    assert "APPROVE" not in drawn(h, *size)
+    h.c.delete("open_approvals")
+    assert not crowded(h, h._layout(*size)["bottom"])
+    hud_ov.confirm_waiting = []
+
+
+@pytest.mark.parametrize("page", [p for p in hud.PAGE_KEYS if p != "overview"])
+def test_nothing_touches_on_the_other_pages(hud_ov, monkeypatch, page):
+    from toby import memory
+
+    h, now = hud_ov.hud, time.time()
+    hud_ov.cfg["hud_after_open"] = "full"
+    monkeypatch.setattr(h, "usage", {"tokens": 148_200, "audio_seconds": 1790.0, "calls": 1240})
+    monkeypatch.setattr(hud_ov.runner, "tasks", [task(1, "Summarise this week's mail"), task(2, "Tidy up", "waiting"), task(3, "A list of films", "queued")])
+    hud_ov.results.extend(("open_app", {"name": "notepad"}, "Opened Notepad and put it on the left side of the screen") for _ in range(9))
+    hud_ov.result_times.extend(now - n for n in range(9))
+    hud_ov.confirm_waiting = [{"question": "Toby wants to: close Spotify. Allow?", "asked": now, "shown": True, "tool": "close_app",
+                               "task": "Tidy up all the windows", "args": {"name": "spotify"}}]
+    hud_ov.decisions.append({"question": "Close Spotify", "tool": "close_app", "asked": now - 5, "answered": now, "ok": True, "args": {}})
+    for n in range(3):
+        h.cards[f"t{n}"] = hud.Card(f"t{n}", "timer", "Call the landlord", ends=now + 5000 + n, total=6000)
+        memory.remember(f"fact number {n} about the kitchen")
+    h.page = page
+    for size in ((1280, 720), (1536, 864), (1920, 1080)):
+        shown = drawn(h, *size)
+        for name, box in h.pbox.items():
+            assert not crowded(h, box), (size, name)
+        L, middles = h._layout(*size), {t: ((b[0] + b[2]) / 2, (b[1] + b[3]) / 2) for t, b in shown.items()}
+        end = max(b[3] for b in h.pbox.values())
+        assert not crowded(h, (0, 0, *size))
+        assert not [t for t, (x, y) in middles.items() if t.strip() and L["y0"] < y < end and not any(
+            a < x < c and b < y < d for a, b, c, d in h.pbox.values())], size  # nothing between the panels
+    hud_ov.confirm_waiting = []
+
+
+def test_what_toby_offers_takes_the_place_of_the_greeting(hud_ov, monkeypatch):
+    h = hud_ov.hud
+    monkeypatch.setattr(hud.voice, "late", lambda cfg: True)
+    assert any(t.startswith("I speak softly until") for t in drawn(h))
+    h.cards["alert:disk"] = hud.Card("alert:disk", "alert", "Your disk is almost full", ["4 GB left. " * 30], ttl=None)  # cut to two lines
+    for page in ("overview", "tasks"):
+        h.page = page
+        shown = drawn(h)
+        L, [text] = h._layout(1920, 1080), [t for t in shown if t.startswith("Your disk is almost full. 4 GB")]
+        assert "NOT NOW" in shown and L["head"] < shown[text][1] and shown[text][3] < L["top"]
+        assert L["bottom"][0] < shown[text][0] and shown[text][2] < shown["NOT NOW"][0]
+        assert not any(t.startswith("Good night") for t in shown)
+    h._strip_click("NOT NOW")
+    assert not h.strip()
 
 
 def test_the_header_is_one_row(hud_ov):
@@ -808,7 +928,7 @@ def test_the_fullest_header_still_fits_on_one_row(hud_ov, monkeypatch, size):
                  if h.c.type(i) == "text" and (box := h.c.bbox(i)) and y1 < (box[1] + box[3]) / 2 < head)
     words = [t for _, t in row]
     assert words[0] == "TOBY" and words[1].startswith("3 running · 2") and words[2:11] == [t for _, t in hud.PAGE_TITLES]
-    assert words[11] == "1 NEEDS YOU" and words[12].startswith("● LISTENING") and len(words) == 14
+    assert words[11] == "1 needs you" and words[12].startswith("Mic on") and len(words) == 14
     assert all(a[2] < b[0] for (a, _), (b, _) in zip(row, row[1:])), row
     assert x1 < row[0][0][0] and row[-1][0][2] < x2
     hud_ov.wake, hud_ov.confirm_waiting = None, []
@@ -819,15 +939,15 @@ def test_the_chips_in_the_header(hud_ov, monkeypatch):
     monkeypatch.setattr(h, "_clickable", lambda tag, action: clicks.__setitem__(tag, action))
     h.bound.clear()  # the first frame has connected them already
     shown = drawn(h)
-    assert "MIC READY" in shown and not any("NEED" in t for t in shown)
+    assert "Mic ready" in shown and not any("need" in t for t in shown)
     clicks["chip_mic"]()
-    assert "MIC OFF" in drawn(h) and not hud_ov.settings_open
+    assert "Mic off" in drawn(h) and not hud_ov.settings_open
     clicks["chip_mic"]()
     with monkeypatch.context() as m:
         m.setattr(hud_ov, "recorder", type("Open", (), {"recording": True, "level": 0.0})())
-        assert "● LISTENING" in drawn(h)
+        assert "Mic on" in drawn(h)
     hud_ov.confirm_waiting = [{"question": "Run X?", "asked": time.time()}]
-    assert "1 NEEDS YOU" in drawn(h)
+    assert "1 needs you" in drawn(h)
     clicks["chip_need"]()
     assert h.page == "approvals"
     hud_ov.confirm_waiting = []
@@ -903,7 +1023,7 @@ def test_a_small_screen_keeps_the_labels_around_the_core(hud_ov, monkeypatch):
     monkeypatch.setattr(hud_ov.runner, "tasks", [task(1, "tidy")])
     assert "#1 WORKING" in drawn(h, 1024, 768) and not h.carded
     assert h.c.itemcget(h.c.find_withtag("wires_left")[0], "state") == "normal"
-    assert "#1 WORKING" not in drawn(h) and h.carded
+    assert "#1 WORKING" in drawn(h) and h.carded  # there the card says it
 
 
 def test_no_task_card_while_you_share_your_screen(hud_ov, monkeypatch):
