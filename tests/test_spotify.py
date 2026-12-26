@@ -43,14 +43,19 @@ class Part:
     def FindAll(self, scope, wanted):
         return Items(p for p in self.everything() if wanted(p))
 
+    def FindFirst(self, scope, wanted):
+        return next(iter(self.FindAll(scope, wanted)), None)
+
     def GetRuntimeId(self):
         return (id(self),)
 
 
-def has(prop, value, flags=None):
-    if prop == "UIA_NamePropertyId":
-        return lambda part: value.lower() in part.CurrentName.lower()
-    return {"UIA_IsOffscreenPropertyId": lambda part: True,
+def contains(prop, value, flags):
+    return lambda part: value.lower() in part.CurrentName.lower()
+
+
+def has(prop, value):
+    return {"UIA_IsOffscreenPropertyId": lambda part: True, "UIA_NamePropertyId": lambda part: part.CurrentName == value,
             "UIA_ControlTypePropertyId": lambda part: part.CurrentControlType == value}[prop]
 
 
@@ -63,7 +68,8 @@ class Player:
         self.library, self.results = Part("DataGrid", "Your Library"), Part("DataGrid", "Search results")
         resume = Part("Button", "Play")
         self.titles[resume] = "Someone - Else"
-        self.search, self.slow = Part("Group", "Search for the last thing | Spotify", self.results), False
+        self.search = Part("Group", "Search for the last thing | Spotify", self.results)
+        self.named = "Search for {} | Spotify"  # "": the page still shows the last search
         self.page = Part("Window", IDLE, self.library, self.search, Part(
             "Group", "Now playing bar", Part("Group", "Player controls", Part("Button", "Next"), resume)))
 
@@ -89,8 +95,8 @@ class Player:
     def launch(self, kind, target):
         self.asked.append(target)
         self.open = True
-        if not self.slow:
-            self.search.CurrentName = f"Search for {unquote(target.removeprefix('spotify:search:')).title()} | Spotify"
+        if self.named:
+            self.search.CurrentName = self.named.format(unquote(target.removeprefix("spotify:search:")).title())
 
 
 @pytest.fixture
@@ -100,7 +106,7 @@ def player(monkeypatch):
     monkeypatch.setattr(spotify, "window", REAL_WINDOW)
     monkeypatch.setattr(winapi, "title", lambda hwnd: p.title)
     monkeypatch.setattr(uia, "_automation", lambda: (Names(), NS(
-        ElementFromHandle=lambda hwnd: p.page, CreatePropertyCondition=has, CreatePropertyConditionEx=has,
+        ElementFromHandle=lambda hwnd: p.page, CreatePropertyCondition=has, CreatePropertyConditionEx=contains,
         CreateAndCondition=lambda a, b: lambda part: a(part) and b(part),
         ControlViewWalker=NS(GetParentElement=lambda part: part.parent))))
     monkeypatch.setattr(uia, "press", p.press)
@@ -154,32 +160,47 @@ def test_presses_the_song_you_asked_for(player):
 
 
 @pytest.mark.parametrize("says", ["Song • LOTTE", "Song", "Album • Beyoncé", "Playlist • Beyoncé", "Artist", ""])
-def test_no_sure_match_plays_the_top_result_and_says_so(player, says):
+def test_no_sure_match_plays_the_top_result_and_names_it(player, says):
     top = player.shows("Halo", says, title="Adele - Hello", top=True)
     player.shows("Halo", "Album • Beyoncé")
-    assert spotify.play_song("halo by beyonce") == \
-        "I couldn't find exactly halo by beyonce, so I'm playing the top result: Hello by Adele."
+    assert spotify.play_song("halo by beyonce") == "Playing Hello by Adele."
     assert player.pressed == [top]
 
 
-def test_the_top_result_too_is_only_playing_when_the_title_says_so(player):
+@pytest.mark.parametrize("named", ["Results for {}", "Search for something like it | Spotify", "Search"])
+def test_a_page_with_another_name_than_before_is_new_too(player, named):
     player.shows("Hello", "Song • Adele", top=True)
-    player.plays, no = False, "I couldn't find exactly halo, so I pressed play on the top result, but Spotify "
-    assert spotify.play_song("halo") == no + "doesn't show that anything is playing."
-    player.title = "LOTTE - Tune"
-    assert spotify.play_song("halo") == no + "still shows Tune by LOTTE."
+    player.named = named
+    assert spotify.play_song("halo") == "Playing Hello by Adele."
 
 
-def test_the_last_searchs_top_result_is_not_yours(player):
+@pytest.mark.parametrize("before", ["Search for the last thing | Spotify", ""])
+def test_the_last_searchs_top_result_is_never_played(player, before):
     player.shows("Hello", "Song • Adele", top=True)
-    player.slow = True  # the page still shows what was searched before
+    player.search.CurrentName, player.named = before, ""
     assert "pressed nothing" in spotify.play_song("halo") and not player.pressed
+
+
+def test_when_the_open_page_cant_be_read_only_your_searchs_name_counts(player, monkeypatch):
+    player.shows("Hello", "Song • Adele", top=True)
+    monkeypatch.setattr(Part, "FindFirst", lambda *a: 1 / 0)
+    player.named = "Results for {}"
+    assert "pressed nothing" in spotify.play_song("halo") and not player.pressed
+    player.named = "Search for {} | Spotify"
+    assert spotify.play_song("halo") == "Playing Hello by Adele."
+
+
+def test_the_same_search_again_is_still_yours(player):
+    player.shows("Hello", "Song • Adele", top=True)
+    for _ in range(2):
+        assert spotify.play_song("halo") == "Playing Hello by Adele."
+        player.title = IDLE
 
 
 def test_a_slow_page_with_your_song_is_not_its_top_result(player, monkeypatch):
     player.shows("Hello", "Song • Adele", top=True)
     halo, looks, button = player.shows("Halo", "Song • Beyoncé"), [], spotify._button
-    monkeypatch.setattr(spotify, "_button", lambda *a: looks.append(1) if spotify._top(*a) and not looks else button(*a))
+    monkeypatch.setattr(spotify, "_button", lambda *a: looks.append(1) if spotify._top(*a, None) and not looks else button(*a))
     assert spotify.play_song("halo") == "Playing Halo by Beyoncé." and player.pressed == [halo]
 
 
@@ -203,9 +224,9 @@ def test_only_buttons_count(player):
 
 def test_says_what_really_plays(player):
     player.shows("Halo", "Song • Beyoncé", title="Adele - Hello")
-    assert spotify.play_song("halo") == "I pressed play on halo, but Spotify is playing Hello by Adele."
+    assert spotify.play_song("halo") == "Playing Hello by Adele."
     player.plays = False
-    assert spotify.play_song("halo") == "I pressed play on halo, but Spotify still shows Hello by Adele."
+    assert spotify.play_song("halo") == "I pressed play, but Spotify still shows Hello by Adele."
     player.title = IDLE
     assert "doesn't show that anything is playing" in spotify.play_song("halo")
 

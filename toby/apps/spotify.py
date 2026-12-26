@@ -3,7 +3,7 @@
     "play Halo by Beyonce"  →  its search page  →  the row "Halo", "Song • Beyoncé"  →  the title "Beyoncé - Halo"
 
 No mouse, no keys and no sign-in: the button is asked to press itself, and the window's title is the proof. When no
-result is clearly the song you asked for, Toby plays Spotify's top result and says so.
+result is clearly the song you asked for, Toby plays Spotify's top result and names what plays.
 """
 
 from __future__ import annotations
@@ -109,7 +109,7 @@ def after_key(action: str, press) -> str:
 
 class Result(NamedTuple):
     song: Song | None  # None for an album, a playlist or an artist
-    search: str  # what was searched for
+    page: str  # "Search for Starboy | Spotify"
 
 
 def _result(button: uia.Control) -> Result | None:
@@ -130,8 +130,21 @@ def _result(button: uia.Control) -> Result | None:
     cells = row.FindAll(names.TreeScope_Subtree, auto.CreatePropertyCondition(
         names.UIA_ControlTypePropertyId, names.UIA_DataItemControlTypeId))
     says = (_A_SONG.fullmatch(cells.GetElement(i).CurrentName or "") for i in range(cells.Length))
-    page = _SEARCH.fullmatch(walker.GetParentElement(part).CurrentName or "")
-    return Result(next((Song(row.CurrentName or "", m[1]) for m in says if m), None), page[1] if page else "")
+    return Result(next((Song(row.CurrentName or "", m[1]) for m in says if m), None),
+                  walker.GetParentElement(part).CurrentName or "")
+
+
+def _page(win: winapi.Window) -> str | None:
+    """The name of the results page that's open now. None: no results are open. "": can't tell."""
+    try:
+        names, auto = uia._automation()
+        results = auto.ElementFromHandle(win.hwnd).FindFirst(names.TreeScope_Subtree, auto.CreateAndCondition(
+            auto.CreatePropertyCondition(names.UIA_ControlTypePropertyId, names.UIA_DataGridControlTypeId),
+            auto.CreatePropertyCondition(names.UIA_NamePropertyId, _RESULTS)))
+        return (auto.ControlViewWalker.GetParentElement(results).CurrentName or "") if results else None
+    except Exception:
+        log.info("couldn't see which search is open", exc_info=True)
+        return ""
 
 
 def _results(win: winapi.Window, asked: str) -> Iterator[tuple[uia.Control, Result]]:
@@ -154,15 +167,18 @@ def _button(win: winapi.Window, asked: str) -> uia.Control | None:
     return next((button for button, r in _results(win, asked) if r.song and fits(asked, r.song)), None)
 
 
-def _top(win: winapi.Window, asked: str) -> uia.Control | None:
-    """The top result's button, once the page is about what you asked: right after a search it can show the last one."""
-    return next((button for button, r in _results(win, asked)
-                 if button.name.lower() == "play" and _plain(r.search) == _plain(asked)), None)
+def _top(win: winapi.Window, asked: str, last: str | None) -> uia.Control | None:
+    """The top result's button, never the last search's: the page is named after what you asked, or no longer `last`."""
+    def yours(page: str) -> bool:
+        m = _SEARCH.fullmatch(page)
+        return bool(m) and _plain(m[1]) == _plain(asked) or last != "" and page != last
+
+    return next((button for button, r in _results(win, asked) if button.name.lower() == "play" and yours(r.page)), None)
 
 
 # ---- the skill -----------------------------------------------------------------------------------
 
-@tools.tool("Play one song in Spotify: that very song, else Spotify's top result for it. Says what is really playing.",
+@tools.tool("Play one song in Spotify, at once: the closest it has. Says what is really playing; pass that on.",
             {"song": {"type": "string", "description": "As the user said it: 'Halo by Beyonce', or only 'Halo'"}},
             ["song"], describe=lambda a: f"looking for {a.get('song', 'a song')} in Spotify", risk="read")
 def play_song(song: str) -> str:
@@ -173,6 +189,7 @@ def play_song(song: str) -> str:
     now = win and playing(win)
     if now and fits(song, now):
         return f"{now.name} by {now.artist} is playing already."
+    last = _page(win) if win else None
     try:
         tools.launch("uri", "spotify:search:" + quote(song, safe=""))
     except OSError:
@@ -182,37 +199,23 @@ def play_song(song: str) -> str:
         raise tools.ToolError("Spotify didn't open")
     button, top = _until(lambda: _button(win, song), SURE), None
     if not button:
-        top = _until(lambda: _top(win, song), FINDS)
+        top = _until(lambda: _top(win, song, last), FINDS)
         button = _button(win, song)  # the page was only slow
     if not button and not top:
         return (f"I can't find {song} in Spotify's results, so I pressed nothing. "
                 "The search is open: press play on the one you want.")
     before = playing(win)
     if not uia.press(button or top):
-        return f"I found {song if button else 'a top result'}, but Spotify didn't let me press play. " \
-               "The search is open: press play on it."
-    return _what_plays(win, song, before, exact=bool(button))
+        return "Spotify didn't let me press play. The search is open: press play on the one you want."
+    return _what_plays(win, before)
 
 
-def _what_plays(win: winapi.Window, asked: str, before: Song | None, exact: bool) -> str:
-    """After the press: only what the title says. It may name just one of the song's artists."""
-    def right(song: Song | None) -> bool:
-        return bool(song) and song != before and (
-            not exact or any(_plain(a.name) == _plain(song.name) for a in _ways(asked)))
-
-    now = _until(lambda: (n := playing(win)) and right(n) and n, STARTS) or playing(win)
-    if not exact:
-        no = f"I couldn't find exactly {asked}, so I"
-        if right(now):
-            verify.later(lambda: True)
-            return f"{no}'m playing the top result: {now.name} by {now.artist}."
-        shows = f"still shows {now.name} by {now.artist}" if now else "doesn't show that anything is playing"
-        return f"{no} pressed play on the top result, but Spotify {shows}."
-    if not now:
-        return f"I pressed play on {asked}, but Spotify doesn't show that anything is playing."
-    if right(now):
+def _what_plays(win: winapi.Window, before: Song | None) -> str:
+    """After the press: only what the title says."""
+    now = _until(lambda: (n := playing(win)) and n != before and n, STARTS)
+    if now:
         verify.later(lambda: True)  # the title just said so
         return f"Playing {now.name} by {now.artist}."
-    if now == before:
-        return f"I pressed play on {asked}, but Spotify still shows {now.name} by {now.artist}."
-    return f"I pressed play on {asked}, but Spotify is playing {now.name} by {now.artist}."
+    now = playing(win)
+    return "I pressed play, but Spotify " + (
+        f"still shows {now.name} by {now.artist}." if now else "doesn't show that anything is playing.")
