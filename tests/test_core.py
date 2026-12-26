@@ -34,6 +34,20 @@ def test_open_app_is_local(assistant, pc, events):
     assert pc.launched and ("end", True, "") in events.log
 
 
+@pytest.mark.parametrize("text", [
+    "can you please open spotify", "open up spotify", "open spotify for me please", "okay open spotify now", "so we open Spotify",
+    "I want to open spotify", "go to spotify"])
+def test_open_app_in_everyday_words_is_local(assistant, pc, text):
+    assert assistant.handle(text) == ("Opening Spotify.", True) and len(pc.launched) == 1
+
+
+@pytest.mark.parametrize("text", ["go to sleep", "open up about my day", "we start tomorrow"])
+def test_other_uses_of_those_words_go_to_the_ai(cfg, events, pc, text):
+    a = core.Assistant(cfg, events)
+    a.brain.ask = lambda text: "from the AI"
+    assert a.handle(text) == ("from the AI", True) and not pc.launched
+
+
 def test_open_folder_is_local(assistant, pc):
     assistant.handle("open downloads")
     assert pc.opened and pc.opened[0].lower().endswith("downloads")

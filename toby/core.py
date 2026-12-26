@@ -302,7 +302,8 @@ class Assistant:
                               "I'll keep quiet until your break.")
         if TWO_JOBS.search(t):
             return None
-        m = re.fullmatch(r"(?:open|launch|start)\s+(.+)", t)
+        m = re.fullmatch(r"(?:(?:please|can you|could you|now|okay|ok|so|we|i want to|i wanna|let['’]?s) )*"
+                         r"(?:open(?: up)?|launch|start|go to)\s+(.+?)(?: (?:for me|please|now))*", t)
         if not m:
             return self.meaning_intent(t)
         target = m.group(1).strip()
