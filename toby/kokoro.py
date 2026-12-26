@@ -331,7 +331,8 @@ class Natural:
         sounds = [SOUNDS[c] for c in self.words(words)[0] if c in SOUNDS]
         pieces = [sounds[i:i + 500] for i in range(0, len(sounds), 500)]  # shortcut: may cut a word, only in 500+ sounds
         speed = max(0.5, min(2.0, 1.08 ** (rate - 1)))
-        out = [self.model.run(None, {"tokens": np.array([[0, *p, 0]]), "style": self.style[len(p) - 1],
+        # i8: the model wants 64 bits, and numpy 1 on Windows makes 32
+        out = [self.model.run(None, {"tokens": np.array([[0, *p, 0]], "i8"), "style": self.style[len(p) - 1],
                                      "speed": np.array([speed], "f4")})[0].ravel()
                for p in pieces if any(s > 16 for s in p)]  # more than punctuation
         if not out:
