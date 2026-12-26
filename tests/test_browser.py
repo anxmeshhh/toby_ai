@@ -3,10 +3,11 @@
 from types import SimpleNamespace as NS
 
 import pytest
+from test_driving import Buttons
 from test_hands import desk, toby  # noqa: F401  (fixtures)
 from test_uia import NAMES, REAL_NEEDS_YOU, Element, show  # noqa: F401  (show: a fixture)
 
-from toby import driving, uia, winapi
+from toby import driving, trust, uia, winapi
 
 WEB = 5
 
@@ -74,6 +75,12 @@ def test_a_page_it_cannot_see_is_not_made_up_from_the_buttons(toby, web, desk): 
     assert toby.run_tool("read_window", {}).endswith("(only what they selected: the browser doesn't share the page itself)\nSoak them")
 
 
+def test_a_click_that_worked_brings_in_nothing_foreign(toby, web, desk, monkeypatch):  # noqa: F811
+    page = Buttons(monkeypatch, "Next page")
+    said = toby.run_tool("click_button", {"button": "next page"})
+    assert page.pressed == ["Next page"] and said.startswith("Clicked") and not trust.has_read([{"role": "tool", "content": said}])
+
+
 # ---- a site that's open already (PL4.4) --------------------------------------------------
 
 @pytest.fixture
@@ -98,7 +105,7 @@ def tabbed(web, desk, monkeypatch):  # noqa: F811
     ({"url": "https://www.youtube.com/"}, "(3) Rain sounds - YouTube")])
 def test_goes_to_the_tab_instead_of_opening_it_again(toby, tabbed, desk, pc, ask, tab):  # noqa: F811
     said = toby.run_tool("open_web", ask)
-    assert "It was open already" in said and tab in said and "can't see the page" in said
+    assert "It was open already" in said and tab not in said and "can't see the page" in said  # the page wrote its title
     assert tabbed.pressed == [tab] and desk.front == WEB and not pc.browser
 
 

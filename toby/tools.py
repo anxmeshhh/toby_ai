@@ -887,6 +887,15 @@ def _button_risk(a: dict) -> str:
     return "sensitive" if unknown or any(FINAL_BUTTONS.search(n) for n in names) else "write"
 
 
+ON_A_PAGE = "On the web page: "  # opens an error that lists names from a page: others wrote those (trust.py)
+
+
+def _on_a_page(win: winapi.Window) -> str:
+    from . import setups
+
+    return ON_A_PAGE if win.exe.lower() in setups.BROWSERS else ""
+
+
 def find_button(win: winapi.Window, name: str, wait: float = 0) -> uia.Control:
     """The one button, menu, tab or link called `name` in this window, its open menus and its dialogs.
     wait: seconds a menu may take to open."""
@@ -900,10 +909,10 @@ def find_button(win: winapi.Window, name: str, wait: float = 0) -> uia.Control:
         time.sleep(0.1)
     if not found:
         seen = list(dict.fromkeys(c.name[:40] for c in uia.controls(windows)))
-        raise ToolError(f"I see no button called “{name}” in {_app_name(win)}. " + (
+        raise ToolError(f"{_on_a_page(win) if seen else ''}I see no button called “{name}” in {_app_name(win)}. " + (
             f"Some that are there: {', '.join(seen[:25])}" if seen else "The app doesn't share its buttons with me"))
     if len(found) > 1:
-        raise ToolError(f"there are {len(found)} buttons like “{name}” in {_app_name(win)}: "
+        raise ToolError(f"{_on_a_page(win)}there are {len(found)} buttons like “{name}” in {_app_name(win)}: "
                         f"{', '.join(dict.fromkeys(c.name[:40] for c in found[:10]))}. Ask the user which one")
     return found[0]
 
@@ -915,7 +924,7 @@ def _prepare_click(a: dict) -> dict:
         raise ToolError("which button?")
     first = find_button(win, path[0], 5 if a.get("shown") else 0).name
     if a.get("shown") and uia.same_name(first) != uia.same_name(path[0]):
-        raise ToolError(f"there is “{first}”, not the “{path[0]}” the user showed me, so I pressed nothing")
+        raise ToolError(f"{_on_a_page(win)}there is “{first}”, not the “{path[0]}” the user showed me, so I pressed nothing")
     return {**a, "win": win, "path": [first, *path[1:]]}
 
 
@@ -937,7 +946,7 @@ def click_button(button: str, window: str = "", win: winapi.Window | None = None
             so_far = f"pressed only “{' › '.join(done)}”" if done else "pressed nothing"
             control = find_button(win, name, wait=2 if done else 0)
             if uia.same_name(control.name) != uia.same_name(name):  # you said yes to that name, not to one like it
-                raise ToolError(f"there is “{control.name}”, not “{name}”, so I {so_far}")
+                raise ToolError(f"{_on_a_page(win)}there is “{control.name}”, not “{name}”, so I {so_far}")
             driving.check(so_far)
             if winapi.front() not in winapi.family(win.hwnd):
                 raise ToolError(f"'{shown_as(win)}' isn't the window in front, so I {so_far}")
@@ -1309,9 +1318,8 @@ def _browse(link: str) -> str:
     """Open a page, or go to its tab if that site is open already. Returns what happened."""
     from . import browser
 
-    tab = browser.go_to_tab(link)
-    if tab:
-        return f"It was open already, so I went to its tab “{tab}”. I can't see the page, and nothing on it was clicked or played"
+    if browser.go_to_tab(link):  # not its title: the page wrote that
+        return "It was open already, so I went to its tab. I can't see the page, and nothing on it was clicked or played"
     if webbrowser.open(link) is False:
         raise ToolError("the browser didn't open the page")
     return OPENED.format(link)

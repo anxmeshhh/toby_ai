@@ -89,8 +89,9 @@ def your_message(to: str, text: str, app: str, request: str) -> bool:
 
 
 def has_read(convo: list[dict]) -> bool:
-    """Whether the AI can see text from others here: a skill read it, or an earlier chat brought it back (brain.py)."""
-    return any(m.get("others") or any(c["function"]["name"] in READS_OTHERS for c in m.get("tool_calls") or []) for m in convo)
+    """Whether the AI can see text from others here: a skill read it, a click listed what's on a web page, or an earlier
+    chat brought it back (brain.py)."""
+    return any(m.get("others") or tools.ON_A_PAGE in (m.get("content") or "") or any(c["function"]["name"] in READS_OTHERS for c in m.get("tool_calls") or []) for m in convo)
 
 
 def leak(name: str, args: dict, request: str, convo: list[dict]) -> str:
