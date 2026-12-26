@@ -127,7 +127,7 @@ def build(name: str, progress=None) -> tuple[int, int]:
         pieces = chunks(read_text(p))
         if pieces:
             ix.add([f"{p.name}\n{c}" for c in pieces], [{"path": str(p), "mtime": mtime, "part": n}
-                                                        for n in range(len(pieces))])
+                                                        for n in range(len(pieces))], background=True)
             added += len(pieces)
         read += 1
         if progress:

@@ -21,6 +21,7 @@ import json
 import logging
 import os
 import threading
+import time
 
 import numpy as np
 
@@ -36,9 +37,17 @@ DIMS = 384
 DIR = config.HOME / "vectors"
 MODELS = config.HOME / "models"  # not fastembed's default in Temp, which Windows cleans out
 
+WAIT = 1.0  # seconds a request waits for the model; then it goes on without meaning-search
+PORTION = 4  # texts background work embeds before it looks whether a request is waiting: about 0.2 s
+QUIET = 2.0  # seconds background work rests after a request used the model: the same request often needs it again
+
 _model = None
-_lock = threading.Lock()
+_lock = threading.Lock()  # one at a time uses the model
 _failed = False
+_line = threading.Condition()  # guards the three below
+_waiting = 0  # requests waiting for the model
+_last = float("-inf")  # when a request last asked for it
+_stuck = False  # a request gave up on the one who has the model now, so nobody else waits for that one
 
 
 class SemanticUnavailable(Exception):
@@ -49,12 +58,41 @@ def available() -> bool:
     return not _failed and importlib.util.find_spec("fastembed") is not None
 
 
-def embed(texts: list[str]) -> np.ndarray:
-    """Unit-length vectors, one row per text. Loads the model on first use."""
+def _take_turn() -> None:
+    """For a request: get the model, before any background work. Raises when that takes too long: the first load may
+    download for minutes."""
+    global _waiting, _last, _stuck
+    with _line:
+        _waiting += 1
+        patience = 0 if _stuck else WAIT
+    got = _lock.acquire(timeout=patience)
+    with _line:
+        _waiting -= 1
+        _last, _stuck = time.monotonic(), not got
+        _line.notify_all()
+    if not got:
+        raise SemanticUnavailable("the embedding model is loading or busy")
+
+
+def _take_turn_in_background() -> None:
+    """Get the model once no request is waiting for it, or has just used it. A plain lock isn't fair: letting go of it
+    for a moment would mostly give it straight back."""
+    global _stuck
+    with _line:
+        while _waiting or time.monotonic() < _last + QUIET:
+            _line.wait(QUIET)
+    _lock.acquire()
+    with _line:
+        _stuck = False
+
+
+def embed(texts: list[str], background: bool = False) -> np.ndarray:
+    """Unit-length vectors, one row per text. Loads the model on first use.
+    background: nobody is waiting for this, so requests go first, however long it takes."""
+    if background and len(texts) > PORTION:
+        return np.vstack([embed(texts[i:i + PORTION], True) for i in range(0, len(texts), PORTION)])
     global _model, _failed
-    # the first load may download for minutes: a task doesn't wait for it, it works without meaning-search
-    if not _lock.acquire(timeout=-1 if _model is not None else 1):
-        raise SemanticUnavailable("embedding model still loading")
+    _take_turn_in_background() if background else _take_turn()
     try:
         if _model is None:
             try:
@@ -73,7 +111,7 @@ def embed(texts: list[str]) -> np.ndarray:
 def warm_up() -> None:
     """Load the model in the background at startup, so the first search is instant."""
     try:
-        embed(["hello"])
+        embed(["hello"], background=True)
     except SemanticUnavailable as exc:
         log.warning("%s", exc)
 
@@ -102,12 +140,15 @@ class Index:
         np.savez(self.path, v=self.vectors)
         self.meta_path.write_text(json.dumps(self.items, ensure_ascii=False), "utf-8")
 
-    def add(self, texts: list[str], metas: list[dict] | None = None) -> None:
+    def add(self, texts: list[str], metas: list[dict] | None = None, background: bool = False, wanted=None) -> None:
+        """wanted(): asked right before they go in; False when they were deleted while the model was busy."""
         if not texts:
             return
-        vecs = embed(texts)
+        vecs = embed(texts, background)
         metas = metas or [{} for _ in texts]
         with self.lock:
+            if wanted and not wanted():
+                return
             self.vectors = np.vstack([self.vectors, vecs])
             self.items += [{"text": t, **m} for t, m in zip(texts, metas)]
             self._save()

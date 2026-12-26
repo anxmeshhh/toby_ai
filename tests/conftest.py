@@ -273,7 +273,7 @@ def fake_embeddings(monkeypatch):
 
     from toby import semantic
 
-    def embed(texts):
+    def embed(texts, background=False):
         out = np.zeros((len(texts), semantic.DIMS), np.float32)
         for row, text in enumerate(texts):
             for word in re.findall(r"[a-z0-9]+", text.lower()):

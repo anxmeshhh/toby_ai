@@ -1,5 +1,8 @@
 """The vector store, and memory/chats found by meaning (with the fake embedder)."""
 
+import threading
+import time
+
 import pytest
 
 from toby import brain, memory, semantic
@@ -76,10 +79,6 @@ def test_works_without_semantic(monkeypatch):
 
 
 def test_a_task_does_not_wait_while_the_model_loads(monkeypatch):
-    import time
-
-    import pytest
-
     monkeypatch.setattr(semantic, "_model", None)
     assert semantic._lock.acquire()  # the start-up warm-up is still downloading the model
     try:
@@ -89,3 +88,104 @@ def test_a_task_does_not_wait_while_the_model_loads(monkeypatch):
         assert time.time() - started < 3
     finally:
         semantic._lock.release()
+
+
+# ---- a request never waits for Toby's own reading (MN2.9) ------------------------------------------
+
+class SlowModel:
+    """Takes `each` seconds per text. .order: the first word of every portion it got."""
+
+    def __init__(self, each=0.02):
+        self.each, self.order, self.started = each, [], threading.Event()
+
+    def embed(self, texts):
+        self.order.append(texts[0].split()[0])
+        self.started.set()
+        time.sleep(self.each * len(texts))
+        return [[1.0] + [0.0] * (semantic.DIMS - 1) for _ in texts]
+
+
+@pytest.fixture
+def slow(monkeypatch):
+    model = SlowModel()
+    monkeypatch.setattr(semantic, "embed", real_embed)
+    monkeypatch.setattr(semantic, "_model", model)
+    monkeypatch.setattr(semantic, "QUIET", 0.1)
+    monkeypatch.setattr(semantic, "_last", float("-inf"))
+    monkeypatch.setattr(semantic, "_stuck", False)
+    yield model
+    wait_for(lambda: not memory._late and not semantic._lock.locked())
+
+
+def wait_for(done, seconds=10):
+    end = time.monotonic() + seconds
+    while not done():
+        assert time.monotonic() < end, "it took too long"
+        time.sleep(0.01)
+
+
+def index_in_background(parts):
+    ix = semantic.index("project")
+    work = threading.Thread(target=lambda: ix.add([f"part {n}" for n in range(parts)], background=True), daemon=True)
+    work.start()
+    return ix, work
+
+
+def test_a_request_goes_before_the_indexing_which_still_gets_done(slow):
+    ix, work = index_in_background(60)  # 1.2 seconds in one go
+    assert slow.started.wait(5)
+    began = time.monotonic()
+    for _ in range(3):  # one request needs the model a few times
+        semantic.embed(["request"])
+    assert time.monotonic() - began < 0.6 and work.is_alive()
+    asked = [i for i, word in enumerate(slow.order) if word == "request"]
+    assert asked[-1] - asked[0] == 2  # no part of the index in between
+    work.join(10)
+    assert [it["text"] for it in ix.items] == [f"part {n}" for n in range(60)] and len(ix.vectors) == 60
+
+
+def test_a_busy_model_holds_a_request_up_only_once_and_the_chat_is_still_kept(slow, monkeypatch):
+    monkeypatch.setattr(semantic, "WAIT", 0.2)
+    with semantic._lock:  # it's loading, for as long as this lasts
+        began = time.monotonic()
+        for _ in range(5):
+            with pytest.raises(semantic.SemanticUnavailable):
+                semantic.embed(["request"])
+        memory.remember_chat("when is my exam", "It's on Friday.", others=True)
+        assert time.monotonic() - began < 0.5 and memory.chats() == []
+    wait_for(memory.chats)
+    [kept] = memory.chats()
+    assert "exam" in kept["text"] and kept["others"] is True
+    semantic.embed(["request"])  # and the next request uses the model again
+
+
+@pytest.mark.parametrize("forget", [memory.forget_chats, lambda: memory.forget_chats("You said: a secret\nToby answered: Okay.")])
+def test_a_chat_you_delete_before_it_is_stored_does_not_come_back(slow, monkeypatch, forget):
+    monkeypatch.setattr(semantic, "WAIT", 0.05)
+    with semantic._lock:
+        memory.remember_chat("a secret", "Okay.")
+        assert forget() == 1
+        memory.remember("I like tea")  # a fact comes later too
+    wait_for(lambda: len(semantic.index("memory")))
+    wait_for(lambda: not memory._late)
+    assert [it["text"] for it in semantic.index("memory").items] == ["I like tea"]
+
+
+def test_deleting_it_while_the_model_works_on_it_counts_too(slow):
+    slow.each = 0.3
+    memory._late.append({"text": "a secret", "kind": "chat"})
+    work = threading.Thread(target=memory._add_late, daemon=True)
+    work.start()
+    assert slow.started.wait(5)
+    memory.forget_chats()
+    work.join(10)
+    assert memory.chats() == [] and memory._late == []
+
+
+def test_a_model_that_cannot_load_leaves_nothing_waiting(monkeypatch):
+    def broken(texts, background=False):
+        raise semantic.SemanticUnavailable("no model")
+
+    monkeypatch.setattr(semantic, "embed", broken)
+    memory.remember_chat("hi", "Hello.")
+    wait_for(lambda: not memory._late)
