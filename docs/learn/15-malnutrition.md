@@ -74,7 +74,7 @@ Above the "took" line are the single steps, such as `task 7: looking 4.05s`. Use
 is big and you want to know if it was one long wait or many short ones.
 
 ## From a number to a fix
-On the owner's PC, WhatsApp shows Windows two windows, and Toby finds 9 chats in each. Measured there:
+On the owner's PC, WhatsApp shows Windows two windows, and Toby finds the same chats in each. Measured there:
 
 | Window | Find the search box | Read the chats | Find the message box |
 |---|---|---|---|

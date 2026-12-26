@@ -3,6 +3,9 @@
 Toby is built by a small team of AI agents working **at the same time**, each on its own
 phase, with the owner (anxmeshhh) in charge of what gets merged.
 
+This page describes the first rounds, up to 2026-12-23. Since then a fourth agent, theta, has joined, and
+what comes next is in the tree in the [README](../../README.md#roadmap).
+
 ```
                       OWNER (anxmeshhh)
                decides · reviews · presses Merge
@@ -32,11 +35,11 @@ phase, with the owner (anxmeshhh) in charge of what gets merged.
 
 ## How the agents are set up
 
-- Each agent has its **own copy of the repo** (a git *worktree*) in
-  `Desktop\toby_agents\alpha|beta|gamma`, on its own branch (`phase-6a/...` etc.), so they
+- Each agent has its **own copy of the repo** (a git *worktree*) in its own folder
+  (`alpha`, `beta`, `gamma`), on its own branch (`phase-6a/...` etc.), so they
   never overwrite each other's files.
 - Each runs in its **own PowerShell window** (a live Claude Code session), started by
-  `toby_agents\start-all.ps1`. The owner can watch and approve every action.
+  one script. The owner can watch and approve every action.
 - **Accounts:** alpha's window commits and pushes as laylatechie (its own git identity and
   login for that copy only); beta and gamma as anxmeshhh. The main login never changes.
 - The agents read their brief from [`briefs/`](briefs/) (copies kept here): `RULES.md` for
@@ -88,7 +91,7 @@ So far, and what's next:
 
 Small README updates by alpha come in between.
 
-What's next (the orchestrator hands these out):
+What came next then:
 
 | Agent | Phase | When |
 |---|---|---|

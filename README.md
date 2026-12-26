@@ -31,6 +31,7 @@ and with a natural voice.
 Needs Windows 10 or 11, Python 3.10+ and a free Groq key (the setup asks for it).
 
 ```powershell
+git clone https://github.com/anxmeshhh/toby_ai.git
 cd toby_ai
 pip install -e .        # puts the `toby` command on your PATH
 toby start              # the first time, a short guided setup runs first
@@ -146,6 +147,7 @@ All of them: [Safety, privacy and limits](docs/learn/safety-and-privacy.md).
 ## Roadmap
 
 ✅ done (merged) · 👀 built, waiting for review · 🔨 being built · ⬜ to do. The codes (V4, E2) are in the issue titles.
+In the tree, "you" is the owner, who tries each part by hand.
 
 ```
 TOBY
@@ -245,7 +247,7 @@ TOBY
     │   ├── ✅ V8 "Hey Jarvis" (opt-in, offline) (3 tasks)                  #82
     │   └── ✅ V9 Extras: Groq voices, offline speech-to-text (2 tasks)     #83
     │
-    ├── Phase C  TOBY STARTS THE CHAT                ✅ merged, PR #105 (alpha), off by default
+    ├── Phase C  TOBY STARTS THE CHAT                ✅ merged, PR #105 (alpha), "sometimes" at first
     │   ├── ✅ C1 Chat only at a natural break (6 tasks)                    #84
     │   ├── ✅ C2 Have a reason or stay silent (3 tasks)                    #85
     │   ├── ✅ C3 Easy outs: "not now" ends it at once (2 tasks)            #86
@@ -257,14 +259,15 @@ TOBY
     │   ├── ✅ C9 Small talk with an opinion (3 tasks)                      #92
     │   └── ✅ C10 End-of-day chat (opt-in) (2 tasks)                       #93
     │
-    ├── Phase H  HANDY HELPERS                       ✅ merged, PR #103 (gamma)
+    ├── Phase H  HANDY HELPERS                       ✅ merged, PR #103 (gamma); H8 to do
     │   ├── ✅ H1 Answers from the web, with links (6 tasks)                #94
     │   ├── ✅ H2 Dictate anywhere (opt-in) (6 tasks)                       #95
     │   ├── ✅ H3 Tidy my folders, safely (6 tasks)                         #96
     │   ├── ✅ H4 PC settings in plain words, with undo (5 tasks)           #97
     │   ├── ✅ H5 Clipboard history (opt-in) and snippets (6 tasks)         #98
     │   ├── ✅ H6 Jobs on whole files: PDF, convert, photos (6 tasks)       #99
-    │   └── ✅ H7 See my screen: one window you pick (3 tasks)              #100
+    │   ├── ✅ H7 See my screen: one window you pick (3 tasks)              #100
+    │   └── ⬜ H8 Drafts you can find again (4 tasks)                       #202
     │
     ├── Phase U  THE NEW LOOK                        ✅ merged, PR #158, #162, #163 (alpha), PR #169 (beta)
     │   ├── ✅ U0 A clickable mockup, for your OK first          #135 alpha
@@ -329,7 +332,8 @@ TOBY
     │   │   ├── ✅ MN2.5 Fewer AI round trips for common requests
     │   │   ├── ✅ MN2.6 Before and after numbers; all tests green
     │   │   ├── ✅ MN2.7 Read WhatsApp through its fast window
-    │   │   └── ✅ MN2.8 Toby's cursor, outline and pause: off at first, one switch
+    │   │   ├── ✅ MN2.8 Toby's cursor, outline and pause: off at first, one switch
+    │   │   └── ⬜ MN2.9 A request never waits while Toby reads its own files again
     │   ├── ✅ MN3 Accurate: the right thing, the first time        #186 theta
     │   │   ├── ✅ MN3.1 Old chats don't steer new requests
     │   │   ├── ✅ MN3.2 A bare "yes" or "no" only answers Toby's last question
@@ -343,7 +347,7 @@ TOBY
     │       ├── ✅ MN4.4 README ticks kept in step
     │       └── ✅ MN4.5 A read-only check of the real apps on this PC
     │
-    ├── Phase 7  MORE PLATFORMS                      🔨 PR #198-#201 done; PL2.7, PL3.4 and PL4.6 wait for you; #19-#24 to do
+    ├── Phase 7  MORE PLATFORMS                      🔨 PR #198-#201 merged; PL2.7, PL3.4 and PL4.6 wait for you; #19-#24 to do
     │   ├── ✅ PL1 App or website, whichever you have               #190 alpha, PR #198
     │   │   ├── ✅ PL1.1 The missing websites: Slack, Notion, Zoom, Google Docs and more
     │   │   ├── ✅ PL1.2 One rule for "open X": the app, else its website
@@ -361,7 +365,10 @@ TOBY
     │   │   ├── ✅ PL3.1 "play X by Y" presses that song's own Play button
     │   │   ├── ✅ PL3.2 "Playing X" only if Spotify's title says so
     │   │   ├── ✅ PL3.3 "next", "pause", "what's playing?" answer from the title
-    │   │   └── ⬜ PL3.4 All tests green; you try it by hand
+    │   │   ├── ⬜ PL3.4 All tests green; you try it by hand
+    │   │   ├── ⬜ PL3.5 Spotify's real page: finds the top result's button too
+    │   │   ├── ⬜ PL3.6 "open Spotify and play X" works like "play X"
+    │   │   └── ⬜ PL3.7 "play Starboy" starts a song right away, without asking back
     │   ├── ✅ PL4 Web pages in your browser                        #192 gamma, PR #200
     │   │   ├── ✅ PL4.1 Says so when the browser doesn't share its page
     │   │   ├── ✅ PL4.2 Dropped, not needed: a visible window shares its page anyway

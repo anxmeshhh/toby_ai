@@ -3,7 +3,7 @@
 Phase C lets Toby have a casual chat with you between work. That's nice from a friend and
 awful from a pop-up, so most of this phase is about when to stay silent.
 
-**Toby starting a chat is off by default.** Turn it on with **Chat** in `/settings`:
+**New installs start on "sometimes"; older ones keep their choice.** Change it with **Chat** in `/settings`:
 
 | Setting | What Toby does |
 |---|---|
@@ -121,7 +121,7 @@ also takes such sentences out of the answer before you see it (`_plain`). It kno
 English wordings, not every possible one.
 
 ## The end-of-day chat
-This one is separate, and also off by default. After the day wrap, Toby asks how it went and
+This one is separate, and off by default. After the day wrap, Toby asks how it went and
 what's first tomorrow. What you name comes back once the next day, and then it's forgotten.
 Turning it on turns on the day wrap too, if it was off.
 

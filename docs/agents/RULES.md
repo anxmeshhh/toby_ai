@@ -1,7 +1,8 @@
 # Rules for every Toby agent (alpha, beta, gamma)
 
 Toby is a Windows-only JARVIS-style assistant: Python 3.12 package `toby`, repo
-https://github.com/anxmeshhh/toby_ai (private). Read README.md (Roadmap, "At a glance"
+https://github.com/anxmeshhh/toby_ai (public: no real names, message texts or paths of the
+owner's PC in code, commits, issues or PRs; use Sam, Alex, Mom). Read README.md (Roadmap, "At a glance"
 tree) and the issues for your phase (`gh issue view N -R anxmeshhh/toby_ai`) first.
 
 Three agents work in parallel, each in its own git worktree and branch:
