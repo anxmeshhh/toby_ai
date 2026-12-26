@@ -383,6 +383,10 @@ The lesson: [15 Malnutrition](15-malnutrition.md).
   - [x] MN6.4: Take it back with Forget in /settings
   - [x] MN6.5: Still asks every time: sending in Toby's words, delete, pay, post, shut down
   - [ ] MN6.6: All tests green; you try it by hand
+- [x] MN7: Side by side: you work, Toby works (#225)
+  - [x] MN7.1: A question, a timer or listening never takes the keyboard from the app you're in
+  - [x] MN7.2: After a button, a rewrite or a song, your window comes back
+  - [ ] MN7.3: All tests green; you try it by hand
 
 ## Phase 7: More platforms
 First what helps with every app, then the platforms one by one.
