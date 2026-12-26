@@ -1682,28 +1682,30 @@ class Hud:
                                  key=tasks.place) + \
             [x for x in reversed(all_tasks) if not x.active]
         self._badge(box, f"{sum(x.working for x in active)} / {tasks.MAX_PARALLEL} WORKING", theme.ACCENT)
+        rem = -self.px(1)
+        left, right, y, row = x1 + 0.95 * rem, x2 - 0.95 * rem, y1 + 2.6 * rem, 1.8 * rem
         if not all_tasks:
-            note = self._text(x1 + 16, y1 + 56, "No tasks yet. Ask me a few things at once and they line up "
-                              "here: working, queued, then done.", 9, DIM)
-            self.c.itemconfigure(note, width=x2 - x1 - 32)
+            note = self._text(left, y, "No tasks yet. Ask for a few things at once and they line up here: working, queued, then done.",
+                              self.px(1), DIM)
+            self.c.itemconfigure(note, width=right - left)
             return
-        y, now = y1 + 54, time.time()
+        name = left + self.measure("#00", self.px(0.95), self.mono) + 0.5 * rem  # all names start at the same place
         for task in order:
-            if y + 22 > y2 - 8:
+            if y + row > y2 - 0.4 * rem:
                 break
-            color = STATUS_COLOR.get(task.status, theme.ACCENT)
-            if task.status in ("running", "waiting"):
-                self.c.create_rectangle(x1 + 6, y - 4, x2 - 6, y + 19, fill=SURFACE, width=0, tags="live")
-            self._text(x1 + 14, y, f"#{task.id}", 9, DIM, font=self.mono)
-            self._text(x1 + 50, y, self.fit(task.text, 10, (x2 - x1) * 0.45), 10, TEXT if task.active else DIM)
-            self._text(x2 - 64, y + 2, spaced(task_word(task)), 7, color, "ne", font=self.font)
-            self._text(x2 - 32, y + 1, ago(now - (task.created if task.active else task.finished)), 8, DIM, "ne",
-                       font=self.mono)
-            if task.active:
-                tag = f"x_task:{task.id}"
-                self._text(x2 - 14, y - 2, "×", 11, DIM, "ne", tag=("live", tag))
+            mid, edge = y + row / 2, right
+            if task.active and x1 < self.mouse[0] < x2 and y <= self.mouse[1] < y + row:  # the row under the mouse: × stops it
+                tag, edge = f"x_task:{task.id}", right - 1.2 * rem
+                self.c.create_rectangle(x1 + 0.4 * rem, y, x2 - 0.4 * rem, y + row, fill=SURFACE, width=0, tags="live")
+                self.c.create_rectangle(edge, y, x2 - 0.4 * rem, y + row, fill=SURFACE, width=0, tags=("live", tag))
+                self._text(right, mid, "×", self.px(1.2), TEXT, "e", tag=("live", tag))
                 self._bind_once(tag, lambda key=f"task:{task.id}": self.close_card(key))
-            y += 25
+            self._text(left, mid, f"#{task.id}", self.px(0.95), DIM, "w", font=self.mono)
+            state = self._text(edge, mid, spaced(task_word(task)), self.px(0.68), STATUS_COLOR.get(task.status, theme.ACCENT), "e",
+                               font=self.font)
+            room = self.c.bbox(state)[0] - 0.6 * rem - name
+            self._text(name, mid, self.fit(task.text, self.px(1), room), self.px(1), TEXT if task.active else DIM, "w")
+            y += row
 
     def _activity(self, box) -> None:
         x1, y1, x2, y2 = box
@@ -1824,6 +1826,8 @@ class Hud:
 
     def _queue(self, box, t_now: float) -> None:
         """The queue: what's executing in Toby's worker slots, what's waiting, what's ready."""
+        from . import hud_pages
+
         x1, y1, x2, y2 = box
         ov = self.ov
         all_tasks = list(ov.runner.tasks)
@@ -1834,49 +1838,57 @@ class Hud:
         busy = sum(x.working for x in lanes[0][1])
         self._badge(box, f"{busy} / {tasks.MAX_PARALLEL} SLOTS BUSY" if busy else MOOD_WORD.get(self.mood, "READY"),
                     theme.ACCENT)
-        bottom = y2 - 88  # room for the latest line and the input
-        gap = 14
-        width = (x2 - x1 - 32 - 2 * gap) / 3
+        rem = -self.px(1)
+        bottom, gap, row = y2 - 0.75 * rem - 40 - 0.3 * rem, 0.9 * rem, 1.67 * rem  # 40: the input
+        most = min(tasks.MAX_PARALLEL, max(len(items) for _, items, _ in lanes))
+        if roomy := y1 + 3.95 * rem + most * (row + 3) < bottom - 1.4 * rem:  # the latest line, if every running task still fits
+            bottom -= 1.4 * rem
+        width = (x2 - x1 - 1.9 * rem - 2 * gap) / 3
         for n, (label, items, color) in enumerate(lanes):
-            lx = x1 + 16 + n * (width + gap)
-            self._text(lx, y1 + 50, spaced(label), 7, color, font=self.font)
-            self._text(lx + width, y1 + 50, str(len(items)), 8, DIM, "ne", font=self.mono)
-            self.c.create_line(lx, y1 + 66, lx + width, y1 + 66, fill=blend(PANEL, color, 0.5), tags="live")
-            y = y1 + 74
+            lx, y = x1 + 0.95 * rem + n * (width + gap), y1 + 2.5 * rem
+            self._text(lx, y, spaced(label), self.px(0.68), theme.TITLE, font=self.font)
+            self._text(lx + width, y, str(len(items)), self.px(0.72), theme.TITLE, "ne", font=self.mono)
+            y += 1.15 * rem
+            self.c.create_line(lx, y, lx + width, y, fill=LINE, tags="live")
+            y += 0.3 * rem
             if not items:
-                self._text(lx, y + 2, {"EXECUTING": "Nothing running.", "IN QUEUE": "No one waiting.",
-                                       "READY": "Nothing finished yet."}[label], 9, DIM)
+                self._text(lx, y, {"EXECUTING": "Nothing running.", "IN QUEUE": "No one waiting.",
+                                   "READY": "Nothing finished yet."}[label], self.px(1), DIM)
             for i, task in enumerate(items):
-                if y + 25 > bottom:  # the lane's count above says how many there are in all
+                if y + row > bottom:  # the lane's count above says how many there are in all
                     break
-                self.c.create_rectangle(lx, y, lx + width, y + 25, fill=SURFACE, width=0, tags="live")
-                self.c.create_rectangle(lx, y, lx + 2, y + 25, fill=STATUS_COLOR.get(task.status, color), width=0,
+                self.c.create_rectangle(lx, y, lx + width, y + row, fill=SURFACE, width=0, tags="live")
+                self.c.create_rectangle(lx, y, lx + 2, y + row, fill=STATUS_COLOR.get(task.status, color), width=0,
                                         tags="live")
-                mx, my = lx + 14, y + 12.5
+                mx, my, r = lx + 0.8 * rem, y + row / 2, 0.3 * rem
+                state = STATUS_COLOR.get(task.status, color)
                 if task.status == "running":
-                    self.c.create_arc(mx - 5, my - 5, mx + 5, my + 5, start=-t_now * 360 % 360, extent=270,
+                    self.c.create_arc(mx - r, my - r, mx + r, my + r, start=-t_now * 360 % 360, extent=270,
                                       style="arc", outline=theme.ACCENT, width=2, tags="live")
-                    side = f"SLOT {i + 1}  {ago(t_now - task.created)}"
-                elif task.status == "waiting":
-                    self.c.create_oval(mx - 4, my - 4, mx + 4, my + 4, fill=AMBER, width=0, tags="live")
-                    side = "NEEDS YOU"
-                elif task.status == "queued":
-                    self._text(mx, my, str(i + 1), 8, DIM, "center", font=self.mono)
-                    side = "NEXT" if i == 0 else f"#{i + 1} IN LINE"
+                    side = hud_pages.at_step(task) if task_word(task) == "WORKING" else task_word(task)
+                elif task.holds_slot:
+                    self.c.create_oval(mx - r, my - r, mx + r, my + r, fill=AMBER, width=0, tags="live")
+                    side = task_word(task)
+                elif task.active:
+                    self._text(mx, my, str(i + 1), self.px(0.8), DIM, "center", font=self.mono)
+                    side = "PAUSED" if task.status == "paused" else "NEXT" if i == 0 else ""
                 else:
-                    self._text(mx, my, {"done": "✓", "failed": "✗"}.get(task.status, "–"), 9,
-                               STATUS_COLOR.get(task.status, MINT), "center")
+                    self._text(mx, my, {"done": "✓", "failed": "✗"}.get(task.status, "–"), self.px(0.9), state, "center")
                     side = ago(t_now - task.finished)
-                tag = self._text(lx + width - 8, my, spaced(side) if not side[0].isdigit() else side, 6,
-                                 AMBER if task.status == "waiting" else DIM, "e", font=self.font)
-                room = self.c.bbox(tag)[0] - (lx + 28) - 8
+                room = width - 1.5 * rem - 0.5 * rem
+                if side:
+                    tag = self._text(lx + width - 0.5 * rem, my, spaced(side) if side.isupper() else side, self.px(0.62),
+                                     state if task.holds_slot else DIM, "e", font=self.font)
+                    room = self.c.bbox(tag)[0] - (lx + 1.5 * rem) - 0.4 * rem
                 text = task.text if task.active else f"{task.text}: {task_detail(task)}"
-                self._text(lx + 28, my, self.fit(text, 9, room), 9, TEXT if task.active else DIM, "w")
-                y += 28
+                self._text(lx + 1.5 * rem, my, self.fit(text, self.px(1), room), self.px(1), TEXT if task.active else DIM, "w")
+                y += row + 3
+        if not roomy:
+            return
         last = next((r for r in reversed(self.feed_rows())  # Toby's latest line, not what you said
                      if r[0] != "›" and not r[2].startswith("\u201c")), None)
         line = last[2].replace("\n", " ") if last else f"Type below, or hold {ov.hotkey_label or 'the hotkey'} and talk."
-        self._text(x1 + 16, y2 - 80, self.fit(line, 10, x2 - x1 - 40), 10, last[3] if last else DIM)
+        self._text(x1 + 0.95 * rem, bottom + 0.75 * rem, self.fit(line, self.px(0.95), x2 - x1 - 1.9 * rem), self.px(0.95), last[3] if last else DIM, "w")
 
 
 def run_standalone(cfg: dict) -> int:
