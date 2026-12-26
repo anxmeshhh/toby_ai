@@ -1473,8 +1473,8 @@ class Hud:
         self._tokens(rb[0])
         if covered:
             for box in (lb[1], rb[1], rb[2]):
-                self._text(box[0] + 16, box[1] + 56, "Hidden while you share your screen.", 9, DIM)
-            self._text(L["bottom"][0] + 16, L["bottom"][1] + 56, self._hidden_note(), 10,
+                self._text(*self._inside(box)[:2], "Hidden while you share your screen.", self.px(1), DIM)
+            self._text(*self._inside(L["bottom"])[:2], self._hidden_note(), self.px(1),
                        AMBER if self.ov and self.ov.pending_confirm else DIM)
             return
         around = (L["cx"] - L["R"] * 1.6, L["cx"] + L["R"] * 1.6) if self.carded else (lb[0][2], rb[0][0])
@@ -1608,18 +1608,21 @@ class Hud:
             return
         left, y, right = place
         x1, x2 = left + (right - left) * 0.12, right - (right - left) * 0.12
-        rows = r.lines[:6]
-        bottom = y + 42 + 20 * (len(rows) + (len(r.lines) > 6))
+        rows, rem = r.lines[:6], self._layout(*self.size[:2])["rem"]
+        side, row, first, size = rem * 0.95, rem * 1.6, y + rem * 3, self.px(1)
+        bottom = first + row * (len(rows) + (len(r.lines) > 6) - 0.5) + rem * 0.5
         self.c.create_rectangle(x1, y, x2, bottom, fill=SURFACE, outline=theme.ACCENT, tags="live")
-        self._text(x1 + 14, y + 10, spaced(f"WHILE YOU WERE AWAY  ·  {ago(r.back - r.since).upper()}"), 8, theme.ACCENT, font=self.font)
-        self._text(x2 - 12, y + 6, "×", 12, DIM, "ne", tag=("live", "away_x"))
+        close = self._text(x2 - side, y + rem * 1.3, "×", self.px(1.3), DIM, "e", tag=("live", "away_x"))
+        title = spaced(f"WHILE YOU WERE AWAY  ·  {ago(r.back - r.since).upper()}")
+        self._text(x1 + side, y + rem * 1.3, self.fit(title, self.px(0.76), self.c.bbox(close)[0] - x1 - side * 2, self.font),
+                   self.px(0.76), theme.ACCENT, "w", font=self.font)
         self._bind_once("away_x", lambda: setattr(away, "report", None))
         for n, (kind, what) in enumerate(rows):
             color = {"Needs your OK": AMBER, "Didn't work": RED, "Done, but not confirmed": AMBER}.get(kind, MINT)
-            end = self.c.bbox(self._text(x1 + 14, y + 32 + 20 * n, kind, 9, color))[2]
-            self._text(end + 10, y + 32 + 20 * n, self.fit(what, 9, x2 - end - 24), 9, TEXT)
+            end = self.c.bbox(self._text(x1 + side, first + row * n, kind, size, color, "w"))[2] + rem * 0.6
+            self._text(end, first + row * n, self.fit(what, size, x2 - side - end), size, TEXT, "w")
         if len(r.lines) > 6:
-            self._text(x1 + 14, y + 32 + 20 * len(rows), f"and {len(r.lines) - 6} more on the Tasks page", 9, DIM)
+            self._text(x1 + side, first + row * len(rows), f"and {len(r.lines) - 6} more on the Tasks page", size, DIM, "w")
 
     def _inside(self, box) -> tuple[float, float, float, float, float]:
         """A panel's room under its title, inside the page's margins, and the page's base size."""

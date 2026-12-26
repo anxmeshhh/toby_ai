@@ -6,7 +6,7 @@ import time
 from types import SimpleNamespace as NS
 
 import pytest
-from test_overlay import hud_ov, ov  # noqa: F401  (fixtures)
+from test_overlay import SCREENS, crowded, hud_ov, ov  # noqa: F401  (fixtures)
 
 from toby import away, buddy, chat, hud, shield, tasks, winapi
 
@@ -117,6 +117,12 @@ def test_the_card_on_home(hud_ov, monkeypatch):
     texts = seen()
     assert hud.spaced("WHILE YOU WERE AWAY  ·  25M") in texts and "tidy up" in texts and "job 4" in texts
     assert "job 5" not in texts and "and 2 more on the Tasks page" in texts
+    for w, high in SCREENS:
+        h.size, L = (w, high, False, "overview"), h._layout(w, high)
+        h.c.delete("all")
+        h._while_away((L["cx"] - L["R"] * 1.6, L["top"], L["cx"] + L["R"] * 1.6))  # the narrowest: between task cards
+        [frame] = [h.c.coords(i) for i in h.c.find_all() if h.c.type(i) == "rectangle"]
+        assert not crowded(h, frame) and L["top"] <= frame[1] and frame[3] < L["bottom"][1], (w, high)
     monkeypatch.setattr(shield, "on", lambda cfg: True)
     assert "tidy up" not in seen()  # others can see your screen
     monkeypatch.setattr(shield, "on", lambda cfg: False)
