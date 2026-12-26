@@ -77,6 +77,8 @@ REAL: list[tuple[str, dict, str, str, dict]] = [
      {"media_keys": "pressed play/pause; I can't see what's playing", "play_song": NOT_FOUND}),
     ("play straight up by karan aujla on spotify", {"play_song": {"song": "straight up"}},
      "press play", PLAYING, {"play_song": NOT_FOUND}),
+    # The AI opened Spotify first and searched after that: 25 seconds
+    ("open spotify and play starboy", {"play_song": {"song": "starboy"}}, "", "", {"play_song": "Playing Starboy by The Weeknd."}),
     # Toby gave up because the PC was in use, then asked an old "which one?" instead of saying so
     ("message Sam on WhatsApp that I'll be late", {"message_contact": {"to": "sam", "text": "late"}},
      r"\b(using|busy|pc|computer)\b", SENT + r"|\bwhich\b",

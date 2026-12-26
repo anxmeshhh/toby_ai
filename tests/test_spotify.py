@@ -197,8 +197,9 @@ def test_you_hear_what_really_plays_without_the_ai(cfg, events, player):
     player.shows("Halo", "Song • Beyoncé")
     a = core.Assistant(cfg, events)
     a.brain.ask = lambda text: pytest.fail("no AI needed")
-    assert a.handle("play halo by beyonce") == ("Playing Halo by Beyoncé.", True)
-    player.title = IDLE
+    for said in ("play halo by beyonce", "open spotify and play halo"):
+        assert a.handle(said) == ("Playing Halo by Beyoncé.", True)
+        player.title = IDLE
     assert "pressed nothing" in a.handle("play hello by adele on spotify")[0]
 
 
