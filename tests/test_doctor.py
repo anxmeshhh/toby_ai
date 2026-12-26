@@ -1,6 +1,7 @@
 """toby doctor: each check, with the PC and Groq faked."""
 
 import datetime as dt
+import re
 import time
 from types import SimpleNamespace as NS
 
@@ -162,7 +163,8 @@ def test_messengers_are_read_and_left_alone(cfg, open_apps, desk, pc):  # noqa: 
     front, got = desk.front, dict(desk.got)
     r = doctor.check_messengers(cfg)
     assert (r.status, r.fix) == ("ok", "")
-    assert r.detail == "WhatsApp: search box 0.03s, 2 chats 0.10s, message box 0.03s"
+    seconds = r"\d\.\d\ds"  # a busy PC takes longer
+    assert re.fullmatch(f"WhatsApp: search box {seconds}, 2 chats {seconds}, message box {seconds}", r.detail)
     assert "Mom" not in r.detail and "Boss" not in r.detail
     assert desk.front == front and desk.got == got and not pc.launched and not pc.browser  # it only looked
 

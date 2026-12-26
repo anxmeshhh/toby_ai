@@ -9,6 +9,7 @@ Which file does what, and where your data is.
 | `toby/cli.py` | the `toby` command |
 | `toby/supervisor.py` | keeps Toby alive: restarts it if it crashes |
 | `toby/overlay.py` | the on-screen app: the small bar, hotkey, hold-to-talk, Allow/Deny |
+| `toby/canvas.py` | the main screen's canvas: only what changed is painted again |
 | `toby/hud.py` | the control room (main screen), its header and tabs, and mini mode |
 | `toby/hud_pages.py` | the other pages: Skills, Approvals, Tasks, Schedule, Usage, Connections, Log, Memory |
 | `toby/theme.py`, `toby/finder.py`, `toby/cursor.py` | colours, fonts and sizes for every window; the Ctrl+K search; Toby's own small cursors |

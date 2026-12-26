@@ -14,7 +14,7 @@ and with a natural voice.
 
 ## Status
 
-- **Version 0.4.0**, 2580 automated tests.
+- **Version 0.4.0**, 2599 automated tests.
 - What is done and what comes next: [the tree](#roadmap).
 - The newest features have only been tested with stand-ins, not yet with a real microphone, real apps or
   real mail.
@@ -164,13 +164,12 @@ TOBY
 │            every task: Roadmap in detail, the link below
 │
 ├── 👀 YOU TRY IT                                    built and merged, not yet tried by hand
-│   ├── ⬜ The new main screen, and three tasks at once      U5.7 #208, U6.6 #209
+│   ├── ⬜ Three tasks at once                               U6.6 #209
 │   ├── ⬜ The Config tab: pick a voice and hear it          U7.5 #217
 │   ├── ⬜ "Draft me a message to the team", "locate it"     H8.4
 │   ├── ⬜ Real requests: honest answers, the right thing    MN1.6, MN3.5
 │   ├── ⬜ Writes whole texts while you keep working         MN5.7 #220
 │   ├── ⬜ Fewer questions, and 3 seconds to stop a message  PL2.7, MN6.6 #221
-│   ├── ⬜ "Play X by Y" in Spotify                          PL3.4 #25
 │   └── ⬜ Web pages in your browser                         PL4.6
 │
 └── ⏳ TO DO
@@ -199,7 +198,6 @@ TOBY
     │   └── ⬜ Offer fixes: "Chrome uses 4 GB, close it?"
     │
     ├── Phase 9  POLISH AND SHIP
-    │   ├── 🔨 A lighter main screen (started)           U6.7 #209
     │   ├── ⬜ Sounds, reduced motion
     │   ├── ⬜ Speed + accessibility
     │   └── ⬜ Final user guide
