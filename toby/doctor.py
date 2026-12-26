@@ -12,6 +12,7 @@ import ctypes
 import datetime as dt
 import json
 import sys
+import time
 from dataclasses import dataclass
 from importlib import metadata
 from pathlib import Path
@@ -240,6 +241,43 @@ def check_apps(cfg) -> Result:
     return Result("ok", f"{n} apps I can open by name")
 
 
+SLOW = 2  # seconds for one look; Toby looks several times per message
+
+
+def check_messengers(cfg) -> Result:
+    """Can Toby read the messengers that are open now, and how fast? It looks the way it does before it messages
+    someone, but never opens, types or presses anything, and shows no names."""
+    from . import apps, tools, uia, winapi
+
+    def look(find, *args):
+        start = time.monotonic()
+        found = find(tools.read_through(win), *args)
+        return found, time.monotonic() - start
+
+    said, fixes, status = [], [], "off"  # off: nothing was checked
+    uia._automation()  # so the first look isn't blamed for the time this takes
+    for app in apps.APPS.values():
+        win = apps.open_window(app)
+        if not win:
+            continue
+        if winapi.minimized(win.hwnd):  # there is nothing on screen to find; Toby would restore it first
+            said.append(f"{app.name}: minimized, not checked")
+            continue
+        status = "ok"
+        box, box_took = look(apps.search_box, app.search)
+        chats, chats_took = look(apps.rows, box) if box else ([], 0)
+        writing, writing_took = look(uia.message_boxes)
+        said.append(f"{app.name}: {'' if box else 'no '}search box {box_took:.2f}s, "
+                    + (f"{plural(len(chats), 'chat')} {chats_took:.2f}s, " if box else "")
+                    + ("message box" if len(writing) == 1 else f"{len(writing) or 'no'} message boxes")
+                    + f" {writing_took:.2f}s")
+        if not app.keys and not chats:  # with keys, the search box only shows after Toby presses them
+            fixes.append(f"Toby can't message by name in {app.name}. If it asks you to log in, do that first.")
+        if max(box_took, chats_took, writing_took) > SLOW:
+            fixes.append(f"Toby reads {app.name} slowly, so a message there takes long.")
+    return Result("warn" if fixes else status, " · ".join(said) or "no messenger is open", " ".join(fixes))
+
+
 CHECKS = [
     ("Python", check_python),
     ("Packages", check_packages),
@@ -250,6 +288,7 @@ CHECKS = [
     ("Microphone", check_microphone),
     ("Hotkey", check_hotkey),
     ("Apps", check_apps),
+    ("Messengers", check_messengers),
     ("Toby", check_running),
     ("Autostart", check_autostart),
     ("Recent errors", check_log),

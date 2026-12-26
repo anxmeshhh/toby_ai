@@ -33,7 +33,7 @@ import time
 
 import groq
 
-from . import config, limits, tasks, tools
+from . import config, limits, tasks, timing, tools
 
 log = logging.getLogger("toby.brain")
 
@@ -251,7 +251,8 @@ class Brain:
                 if not waited and wait <= 30:
                     waited = True
                     self.events.waiting(wait, "Groq rate limit, retrying" if limited else "Groq is busy, retrying")
-                    time.sleep(wait)
+                    with timing.part("waiting for Groq"):
+                        time.sleep(wait)
                     continue
                 if limited:
                     raise BrainError("Groq's rate limit is maxed out right now. Give it a minute.") from None
@@ -311,7 +312,8 @@ class Brain:
             kwargs["extra_body"] = {"reasoning_effort": "none"}  # or its thinking could end up in the answer
         self.events.thinking(True)
         try:
-            return self.client.chat.completions.create(**kwargs)
+            with timing.part("AI thinking"):
+                return self.client.chat.completions.create(**kwargs)
         finally:
             self.events.thinking(False)
 
@@ -321,6 +323,11 @@ def memory_block(query: str = "") -> tuple[str, bool]:
     may have text from others in it."""
     from . import memory
 
+    with timing.part("remembering"):
+        return _memory_block(memory, query)
+
+
+def _memory_block(memory, query: str) -> str:
     boxes = memory.boxes(query)
     known = memory.for_prompt(boxes)
     out = f"\nWhat you remember about the user (use it; it's their own data):\n{known}" if known else ""

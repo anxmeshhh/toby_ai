@@ -64,7 +64,7 @@ def test_anything_less_clear_goes_to_the_ai(cfg, text):
     ("email sam@x.com in Outlook about lunch saying see you at 1",
      ["compose", {"target": "outlook", "to": "sam@x.com", "subject": "lunch", "body": "see you at 1"}]),
     ("email sam@x.com in outlook about lunch", ["compose", {"target": "outlook", "to": "sam@x.com", "subject": "lunch"}]),
-    ("play lofi beats on Spotify!", ["compose", {"target": "spotify", "subject": "lofi beats"}]),
+    ("find lofi beats on Spotify!", ["compose", {"target": "spotify", "subject": "lofi beats"}]),
     ("open my toby ai project in VS Code", ["vscode_open", {"target": "toby ai"}])])
 def test_other_apps(cfg, text, wanted):
     assert steps(text.rstrip("!"), cfg) == [wanted]
@@ -75,10 +75,9 @@ def test_other_apps(cfg, text, wanted):
     ("hey toby, can you play Shake It Off by Taylor Swift?", "Shake It Off by Taylor Swift"),
     ("change the song to “straight up by karan aujla”", "straight up by karan aujla"),
     ("play let it be on spotify", "let it be"), ("play my way by frank sinatra", "my way by frank sinatra")])
-def test_a_song_by_name_is_searched_in_spotify(cfg, pc, text, what):
+def test_a_song_by_name_is_played_in_spotify(cfg, pc, text, what):
     found = ready.find(text, cfg)
-    assert found["steps"] == [["compose", {"target": "spotify", "subject": what}]]
-    assert found["done"] == f"Here's {what} in Spotify. Press play on the one you want."
+    assert found == {"steps": [["play_song", {"song": what}]], "done": ""}  # the skill says what really plays
 
 
 @pytest.mark.parametrize("text", [
@@ -93,7 +92,9 @@ def test_not_a_song_by_name_goes_to_the_ai(cfg, text):
 def test_without_spotify_the_ai_decides(cfg, monkeypatch):
     monkeypatch.setattr(tools, "app_index", lambda refresh=False: [("Word", "word")])
     assert ready.find("play halo by beyonce", cfg) is None
-    assert ready.find("play halo by beyonce on spotify", cfg)  # Spotify's web page then
+    found = ready.find("play halo by beyonce on spotify", cfg)  # Spotify's web page then: only a search
+    assert found["steps"] == [["compose", {"target": "spotify", "subject": "halo by beyonce"}]]
+    assert found["done"] == "Here's halo by beyonce in Spotify. Press play on the one you want."
 
 
 def test_every_example_works(cfg, monkeypatch):
@@ -140,8 +141,9 @@ def test_the_ai_hears_why_it_did_not_work(toby):
 
 
 def test_a_song_by_name_never_just_presses_play(toby):
-    assert toby.handle("play straight up by karan aujla")[0].endswith("Press play on the one you want.")
-    assert toby.did == ["compose"] and not toby.asked
+    toby.answer = "Playing Straight Up by Karan Aujla.\nnote: for the AI"
+    assert toby.handle("play straight up by karan aujla")[0] == "Playing Straight Up by Karan Aujla."
+    assert toby.did == ["play_song"] and not toby.asked
 
 
 def test_your_no_ends_it(toby):

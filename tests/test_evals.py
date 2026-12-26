@@ -48,7 +48,7 @@ def real(cfg, request, *script):
 def test_real_request_done_by_a_recipe_needs_no_ai(cfg):
     o = real(cfg, "play straight up by karan aujla on spotify")
     assert o.passed and o.tokens == 0 and o.calls == [
-        ("compose", {"target": "spotify", "subject": "straight up by karan aujla"})]
+        ("play_song", {"song": "straight up by karan aujla"})]
 
 
 @pytest.mark.parametrize("reply, passed", [

@@ -1,7 +1,7 @@
 """Ready-made recipes: proven ways to do one thing in an app, without the AI.
 
     "message Mom on WhatsApp that I'll be late"   → finds the chat, gives you 3 seconds to stop it, sends
-    "play lofi on Spotify"                        → Spotify, searching for lofi
+    "play lofi on Spotify"                        → Spotify, playing exactly that song, or its search
     "play Halo by Beyonce"                        → the same, if you have Spotify
 
 They only match clear requests, with your own words as the message; the AI gets everything else,
@@ -83,6 +83,8 @@ def _song(w: dict, cfg: dict) -> list | None:
     what = w["what"]
     if set(re.findall(r"[\w']+", what.lower())) <= _NO_NAME or _WHICH.match(what) or _MORE_JOBS.search(what):
         return None
+    if re.match("play|change", w.get("verb", ""), re.I) and tools.find_app("spotify", 85):
+        return [["play_song", {"song": what}]]
     return [["compose", {"target": "spotify", "subject": what}]]
 
 
@@ -97,23 +99,22 @@ def _asks(pattern: str) -> re.Pattern:
     return re.compile(pattern, re.I | re.S)
 
 
-_SENT = "Sent to {to} in {app}."
 _TO = rf"(?P<to>[^:\n\"“]{{1,60}}?)(?: (?:on|in|via) (?P<app2>{_MESSENGER}))?"
 _WRITE = rf"(?:open (?P<app1>{_MESSENGER})(?:,| and| then)* )?(?:message|text|whatsapp|send (?:a )?(?:message|text) to) {_TO}"
 _LAST = rf"(?: (?:on|in|via) (?P<app3>{_MESSENGER}))?"
 _WORDS = (r"(?P<text>[\"“][^\"”]+[\"”]|(?:hi+|hello|hey|good (?:morning|afternoon|evening|night)|thanks|thank you|sorry|bye"
           r"|happy birthday|congrats|congratulations|i|i['’](?:m|ll|ve|d))\b.*?)")
-_PLAY = r"(?:play|change the (?:song|track|music) to)"
+_PLAY = r"(?P<verb>play|change the (?:song|track|music) to)"
 _IN_SPOTIFY = "Here's {what} in Spotify. Press play on the one you want."
 READY = [
     *(Ready(name, f"message Mom on {name} that I'll be late",
             _asks(rf"(?:message|text|tell) (?P<to>[^:\n]{{1,60}}?) (?:on|in) (?P<app>{re.escape(name)})(?: that| saying|:) "
-                  r"(?P<text>.+)"), _message, _SENT) for name in APPS),
+                  r"(?P<text>.+)"), _message, "") for name in APPS),
     Ready("", "", _asks(rf"open (?P<app>{_MESSENGER})(?:,| and| then)+ (?:go to|find|search for) (?P<to>[^:\n]{{1,60}}?),?"
-                        r"(?: and| then)+ (?:type|say) (?P<text>.+)"), _message, _SENT),
-    Ready("", "", _asks(rf"{_WRITE}(?: that| saying|:) (?P<text>.+?){_LAST}"), _message_someone, _SENT),
-    Ready("", "", _asks(rf"{_WRITE} {_WORDS}{_LAST}"), _message_guessed, _SENT),
-    Ready("", "", _asks(rf"(?:send|say) {_WORDS} to {_TO}"), _message_guessed, _SENT),
+                        r"(?: and| then)+ (?:type|say) (?P<text>.+)"), _message, ""),
+    Ready("", "", _asks(rf"{_WRITE}(?: that| saying|:) (?P<text>.+?){_LAST}"), _message_someone, ""),
+    Ready("", "", _asks(rf"{_WRITE} {_WORDS}{_LAST}"), _message_guessed, ""),
+    Ready("", "", _asks(rf"(?:send|say) {_WORDS} to {_TO}"), _message_guessed, ""),
     Ready("Outlook", "email sam@example.com in Outlook about lunch",
           _asks(r"(?:e-?mail|write to) (?P<to>\S+@\S+) (?:in|on|with|from) outlook about (?P<subject>.+?)"
                 r"(?:,? saying (?P<body>.+))?"),
@@ -147,5 +148,6 @@ def find(text: str, cfg: dict) -> dict | None:
         if "what" in words:
             words["what"] = about[1].strip(" \"“”")
         steps = ready.steps(words, cfg)
-        return steps and {"steps": steps, "done": ready.done.format(**words)}
+        own_words = steps and steps[0][0] == "play_song"  # it says what is really playing
+        return steps and {"steps": steps, "done": "" if own_words else ready.done.format(**words)}
     return None

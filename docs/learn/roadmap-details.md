@@ -335,14 +335,21 @@ Builds on Phase V. R4 is paused.
   - [ ] R4.9: Try Phonon 31M on this PC
   - [ ] R4.10: A sample of every voice for the README
 
-## Phase 7: More platforms (one issue each)
+## Phase 7: More platforms
+First what helps with every app, then the platforms one by one. The tasks are in the
+[README](../../README.md#roadmap).
+- [x] PL1: App or website, whichever you have (#190)
+- [ ] PL2: Fewer questions: your exact words are the OK, with a safety net for other people's text (#191)
+- [ ] PL3: Spotify: play the exact song, without a sign-in (#25)
+- [ ] PL4: Web pages in your browser (#192)
+
+Then, one issue each:
 - [ ] GitHub: issues, PRs, reviews, notifications
 - [ ] Slack: read channels, draft and send messages
 - [ ] Outlook / Microsoft 365: mail, calendar, OneDrive, Teams
 - [ ] Google Drive, Docs and Sheets
 - [ ] Zoom: meetings and recordings
 - [ ] Notion: pages and databases
-- [ ] Spotify: play, queue, playlists
 - [ ] Then the rest: Meta (Instagram, Facebook pages), Shopify, Stripe, Philips Hue, health and finance apps
 
 ## Phase 8: Proactive Toby

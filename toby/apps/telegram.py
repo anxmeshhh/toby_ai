@@ -6,4 +6,4 @@ import re
 
 from . import Messenger
 
-APP = Messenger("Telegram", web="https://web.telegram.org", search=re.compile(r"search$", re.I))
+APP = Messenger("Telegram", search=re.compile(r"search$", re.I))

@@ -1,4 +1,5 @@
 """Toby's own little cursor: it glides to the button or box Toby is about to use, so you see where it works.
+It's off until you turn on "Show me first" in Settings (driving.show_first).
 
 It isn't a mouse. Your own mouse never moves, clicks go through the cursor, and it never takes the keyboard.
 Each task that works on the screen has one, with its name and its own color (driving.pointers() says where).

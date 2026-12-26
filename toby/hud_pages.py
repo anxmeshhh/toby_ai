@@ -48,6 +48,7 @@ from . import (
     steps,
     tasks,
     theme,
+    timing,
     tools,
     verify,
 )
@@ -548,6 +549,20 @@ def step_list(h, task, x1, y, x2) -> None:
         y += 16
 
 
+def time_lines(h, task, width) -> list[str]:
+    """Where its time went, the longest first: "looking 4.2s · AI thinking 3.1s". Two lines at most."""
+    lines: list[str] = []
+    for part in filter(None, timing.words(task).split(" · ")):
+        longer = f"{lines[-1]} · {part}" if lines else part
+        if lines and h.measure(longer, 8) <= width:
+            lines[-1] = longer
+        elif len(lines) < 2:
+            lines.append(h.fit(part, 8, width))
+        else:
+            break
+    return lines
+
+
 def live_rows(task, most: int) -> list[tuple[str, str, str]]:
     """(status, what, why it didn't work) for the steps on a task's live card: a plan's, or else what it did
     so far. The one running now and those that didn't work go first, then the ones around it."""
@@ -904,10 +919,12 @@ def live_tasks(h, t) -> None:
             ph = 18 * len(plan.steps) + 8 if plan else 0
             rows, more = card_steps(task)
             sh = 16 * (len(rows) + bool(more)) + 6 if rows else 0
+            took = time_lines(h, task, c1 - c0 - 24)
+            th = 16 * len(took) + 6 * bool(took)
             badge = "" if task.active else "NOT CONFIRMED" if verify.unsure(task) else "CHECKED" * bool(verify.confirmed(task))
             again = task.status in ("done", "failed") and not task.work and task.text != chat.HIDDEN
             extra = _steer_height(task)  # only while it's going; the badge and RE-RUN come after
-            ch = (86 if needs else 66) + ph + sh + extra + 26 * bool(badge or again)
+            ch = (86 if needs else 66) + ph + sh + th + extra + 26 * bool(badge or again)
             if y + ch > y2 - 30:
                 h._text(c0 + 4, y + 4, f"{len(items) - n} more", 8, H.DIM)
                 break
@@ -927,8 +944,10 @@ def live_tasks(h, t) -> None:
                 h._text(c0 + 12, y + 58, h.fit("Needs your OK", 9, c1 - c0 - 140), 9, H.AMBER, font=h.mono)
                 button(h, c1 - 12, y + 64, "REVIEW", lambda: h.set_page("approvals"), primary=False, width=80)
             if plan:
-                plan_list(h, plan, c0 + 12, y + (88 if needs else 58), c1 - 12, y + ch - extra - sh - 6, size=8)
+                plan_list(h, plan, c0 + 12, y + (88 if needs else 58), c1 - 12, y + ch - extra - th - sh - 6, size=8)
             step_list(h, task, c0 + 12, y + (88 if needs else 58) + ph, c1 - 12)
+            for n_line, line in enumerate(took):
+                h._text(c0 + 12, y + (88 if needs else 58) + ph + sh + 16 * n_line, line, 8, H.DIM)
             if again:
                 _again(h, c1 - 12, y + ch - 22, f"t{task.id}", task.text)
             if badge:

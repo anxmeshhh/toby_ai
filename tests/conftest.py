@@ -67,6 +67,7 @@ from toby import (  # noqa: E402  (must come after TOBY_HOME and the keyring are
     watching,
     winapi,
 )
+from toby.apps import spotify  # noqa: E402
 from toby.connectors import google, oauth  # noqa: E402
 
 FAKE_APPS = [
@@ -116,6 +117,7 @@ def pc(monkeypatch):
     monkeypatch.setattr(winapi, "app_windows", lambda: [])
     monkeypatch.setattr(winapi, "family", lambda hwnd: [hwnd])
     monkeypatch.setattr(winapi, "explorer_folders", lambda: {})
+    monkeypatch.setattr(spotify, "window", lambda: None)  # not the real Spotify either
     monkeypatch.setattr(rewind, "_day", "")
     monkeypatch.setattr(rewind, "_entries", [])
     monkeypatch.setattr(rewind, "_open", False)

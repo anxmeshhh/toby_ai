@@ -470,3 +470,21 @@ def test_an_app_can_forbid_pictures(screen):
     assert not winapi.forbids_pictures(42)
     screen(affinity=17)
     assert winapi.forbids_pictures(42)
+
+
+def test_a_page_belongs_to_the_app_that_started_it(monkeypatch):
+    def its_process(hwnd, ref):
+        ref._obj.value = {1: 100, 2: 200, 3: 300}.get(hwnd, 0)
+
+    parents = {200: SimpleNamespace(pid=100), 300: SimpleNamespace(pid=999), 100: None}
+
+    def process(pid):
+        if pid not in parents:
+            raise winapi.psutil.NoSuchProcess(pid)
+        return SimpleNamespace(parent=lambda: parents[pid])
+
+    monkeypatch.setattr(winapi, "user32", SimpleNamespace(GetWindowThreadProcessId=its_process))
+    monkeypatch.setattr(winapi.psutil, "Process", process)
+    assert winapi.started_by(2, 1)
+    assert not winapi.started_by(3, 1) and not winapi.started_by(1, 2)  # someone else's; and never the other way
+    assert not winapi.started_by(7, 1) and not winapi.started_by(2, 7)  # a window that's gone

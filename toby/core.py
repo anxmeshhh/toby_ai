@@ -42,6 +42,7 @@ from . import (
     showme,
     steps,
     tasks,
+    timing,
     tools,
     trust,
     verify,
@@ -82,8 +83,13 @@ ANSWER_WITHIN = 600  # seconds a "yes" can still be about Toby's last question
 REPEAT = re.compile(r"(do )?(that|it) again|again|repeat( that| it)?|one more time|same again")
 
 
+# "what song is this?" is no command, though its meaning is close to "previous song"
+WHATS_PLAYING = re.compile(r"(?:(?:what'?s|what is) (?:(?:this|that|the) (?:song|track|music)|(?:currently |now )?playing)"
+                           r"|(?:what|which) (?:song|track|music) is (?:this|that|it|playing|on))"
+                           r"(?: (?:called|playing|right now|now|(?:on|in) spotify))*")
 # "open whatsapp and message sam hi": two jobs; a shortcut would do only the first
 TWO_JOBS = re.compile(r"\b(and|then|also|after that)\b|,")
+SURE = 85  # how close a name must be to an app's before Toby opens it without the AI
 MEMORY_IN_CHAT = re.compile(r"^remember that\b|^fix memory \d|\b(?:know|remember) about me$")
 
 
@@ -144,7 +150,8 @@ class Assistant:
         if not text:
             return self._limit_the_other(mine), True
         try:
-            local = self.quick_intent(text)
+            with timing.part("understanding"):
+                local = self.quick_intent(text)
             if local:
                 return local, True
             if chat.start(normalize(text)) or not repeat and chat.talking():
@@ -161,7 +168,8 @@ class Assistant:
         if not left:
             recipes.learn(text, self._did.steps)
         chat.answered(text, reply)
-        memory.remember_chat(text, reply, others=trust.has_read(self.brain.reads_from()))
+        with timing.part("remembering"):
+            memory.remember_chat(text, reply, others=trust.has_read(self.brain.reads_from()))
         self._note_question(reply)
         return reply, True
 
@@ -254,7 +262,7 @@ class Assistant:
                 return "", f"{text}\n({'. '.join(note)})"
             done.append(what)
         if not key:
-            return result if name == "message_contact" else recipe["done"], ""  # the name of the chat it really went to
+            return recipe["done"] or result.split("\nnote:")[0], ""
         recipes.count(key, True)
         return f"Done, the same way as last time: {', then '.join(done)}.", ""
 
@@ -317,6 +325,11 @@ class Assistant:
             nice = f"{amount} {'second' if unit.startswith('sec') else 'hour' if unit in ('hour', 'hr') else 'minute'}"
             return f"Timer set for {nice}{'' if amount == '1' else 's'}."
 
+        if WHATS_PLAYING.fullmatch(t.replace("’", "'")):
+            return self._music("whats_playing", "")
+        if t in ("play", "resume", "unpause", "press play"):  # by meaning, "play" is close to "play the next song"
+            return self._music("play_pause", "Pressed play/pause.")
+
         if re.fullmatch(r"(stop|end|cancel|quit) (the |my )?focus(ing)?( mode| time| session)?", t):
             return self._said(self.run_tool("focus", {"action": "stop"}), "Okay, focus is over.")
         m = re.fullmatch(r"(?:start )?focus(?: mode)? (?:for )?(\d+) ?(min|minute|hour|hr)s?", t)
@@ -335,14 +348,19 @@ class Assistant:
         if not m:
             return self.meaning_intent(t)
         target = m.group(1).strip()
-        if target in tools.SITES or re.fullmatch(r"[\w-]+(\.[\w-]+)+(/\S*)?", target):
+        if re.fullmatch(r"[\w-]+(\.[\w-]+)+(/\S*)?", target):
             return self._said(self.run_tool("open_web", {"url": target}), f"Opening {target}.")
         if tools.known_folder(target):
             return self._said(self.run_tool("open_path", {"path": target}), f"Opening {target}.")
-        found = tools.find_app(target, min_score=85)  # strict: only confident matches
-        if found:
-            return self._said(self.run_tool("open_app", {"name": target}), f"Opening {found[0]}.")
-        return self.meaning_intent(t)
+        return self._open(target) if tools.way_to(target, SURE) else self.meaning_intent(t)
+
+    def _open(self, name: str) -> str | None:
+        """The app, or its website if it isn't on this PC (tools.way_to)."""
+        way = tools.way_to(name, SURE)
+        if not way:
+            return None
+        step = ("open_web", {"url": name}) if way[1] == "web" else ("open_app", {"name": name})
+        return self._said(self.run_tool(*step), tools.opening(way))
 
     def _wrap(self, what: str, at: str) -> str:
         if what == "ask":
@@ -364,7 +382,16 @@ class Assistant:
         if not hit:
             return None
         tool, args, reply, _ = hit
+        if tool == "open_app":
+            return self._open(args["name"])
+        if tool == "media_keys":
+            return self._music(args["action"], reply)
         return self._said(self.run_tool(tool, args), reply)
+
+    def _music(self, action: str, reply: str) -> str | None:
+        """What Spotify showed after it, or `reply` if Spotify isn't open."""
+        result = self.run_tool("media_keys", {"action": action})
+        return self._said(result, result.split("\nnote:")[0] if "Spotify" in result else reply)
 
     def memory_intent(self, text: str) -> str | None:
         """"remember that…", "forget…", "what do you know about me": handled locally."""
@@ -533,7 +560,8 @@ class Assistant:
             return "error: the user skipped this step. Don't do it another way; go on with the rest."
         if step:
             step.status = "running"
-        result = self._perform(name, spec, args, task, approved)
+        with timing.part("working", name):
+            result = self._perform(name, spec, args, task, approved)
         if step:
             step.status = ("next" if result.startswith(tasks.CHANGED) else "failed" if result.startswith("error")
                            else "done")
@@ -656,7 +684,8 @@ class Assistant:
             if ok or changes:  # a change that failed may have half happened, so it's logged too
                 logged = buddy.record(desc, undo, tool=name, changed=changes or bool(undo),
                              allowed="you" if asks else "auto" if changes else "", ok=ok)
-        checked = verify.run()
+        with timing.part("checking"):
+            checked = verify.run()
         self.events.action_end(action, True, driving.take_note())
         if task and task.steps:
             task.steps[-1] += checked

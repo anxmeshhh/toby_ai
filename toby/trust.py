@@ -49,7 +49,7 @@ def _made_up(url: str, words: str, read: str) -> bool:
     """An address the AI wrote itself: it could carry what it read to someone else's site. Not one you said, one it
     was given, or just a site's name."""
     site = re.sub(r"^(https?://)?(www\.)?", "", url.strip(), flags=re.I).rstrip("/")
-    plain = site.lower() in tools.SITES or re.fullmatch(r"[a-z-]+\.[a-z]{2,}", site, re.I)
+    plain = tools._site(site) or re.fullmatch(r"[a-z-]+\.[a-z]{2,}", site, re.I)
     return bool(site) and not (plain or _said(site, words) or site in read)
 
 

@@ -83,6 +83,24 @@ def read(hwnd: int) -> str:
         return ""
 
 
+def shares_page(hwnd: int) -> bool:
+    """Whether this browser window shows its page now, and not only its own tabs and buttons. A covered or minimized
+    page is asleep and doesn't (measured with Brave 159: awake, it's there on the second look).
+    Also True when that can't be told: then reading it says what there is."""
+    try:
+        names, auto = _automation()
+        for again in (True, False):
+            for page in _find(names, auto, hwnd, names.UIA_ControlTypePropertyId, names.UIA_DocumentControlTypeId):
+                if page.FindFirst(names.TreeScope_Descendants, auto.CreateTrueCondition()):  # else an empty shell
+                    return True
+            if again:
+                time.sleep(0.6)  # the first question wakes it up
+        return False
+    except Exception:
+        log.warning("couldn't look for the page in window %s", hwnd, exc_info=True)
+        return True
+
+
 # ---- pages that are for you, not for Toby ----------------------------------------------
 
 # shortcut: English pages only; a login in any language is found by its password box
@@ -90,6 +108,9 @@ CAPTCHA = re.compile(r"i(?:'|’)?m not a robot|\bcaptcha\b|(?:verify|confirm|ch
                      r" (?:a |not a )?(?:human|robot|bot)", re.I)
 CODE = re.compile(r"\benter\b.{0,40}\bcode\b|\bcode\b.{0,30}\b(?:we sent|sent to)\b|\b(?:two|2)[- ](?:factor|step) (?:auth|verif)|"
                   r"open your authenticator|approve (?:the )?sign[- ]?in", re.I)
+# a sign-in that asks who you are first, and for the password on the next page. Not just a "Log in" link somewhere
+SIGN_IN = re.compile(r"\b(?:sign|log) ?in\s+(?:to|with|using)\b|\buse your \w+ account\b|\bforgot (?:your )?(?:email|username)\b", re.I)
+WHO = re.compile(r"(?:e-?mail|phone|mobile|user ?name)\b", re.I)
 SHORT_PAGE = 1500  # characters; a longer page is a mail or a chat that only talks about codes
 
 
@@ -100,13 +121,15 @@ def needs_you(hwnd: int) -> str:
         if _find(names, auto, hwnd, names.UIA_IsPasswordPropertyId, True):
             return "it asks for your password"
         text = _read(names, auto, hwnd)
+        asks_who = bool(SIGN_IN.search(text)) and any(WHO.match((e.CurrentName or "").strip()) for e in _find(
+            names, auto, hwnd, names.UIA_ControlTypePropertyId, names.UIA_EditControlTypeId))
     except Exception:
         log.info("couldn't look for a login in window %s", hwnd, exc_info=True)
         return ""
     if len(text) > SHORT_PAGE:
         return ""
     return "it wants to know that you're human" if CAPTCHA.search(text) else \
-        "it asks for a code that only you have" if CODE.search(text) else ""
+        "it asks for a code that only you have" if CODE.search(text) else "it asks you to sign in" if asks_who else ""
 
 
 # ---- message boxes ------------------------------------------------------------------
@@ -183,6 +206,22 @@ def controls(hwnds: list[int], name: str = "") -> list[Control]:
         except Exception:  # that window just closed, or it doesn't answer
             log.info("couldn't list the buttons of window %s", hwnd, exc_info=True)
     return found
+
+
+def tabs(hwnd: int) -> list[Control]:
+    """The browser's own tabs, not the ones a web page draws."""
+    try:
+        names, auto = _automation()
+        pages = [rect_of(e) for e in _find(names, auto, hwnd, names.UIA_ControlTypePropertyId, names.UIA_DocumentControlTypeId)]
+        found = []
+        for e in _find(names, auto, hwnd, names.UIA_ControlTypePropertyId, names.UIA_TabItemControlTypeId):
+            r = rect_of(e)
+            if e.CurrentName and not any(p[0] <= r[0] and p[1] <= r[1] and r[2] <= p[2] and r[3] <= p[3] for p in pages):
+                found.append(Control(e.CurrentName, "TabItem", r, e))
+        return found
+    except Exception:
+        log.warning("couldn't list the tabs of window %s", hwnd, exc_info=True)
+        return []
 
 
 def matching(name: str, found: list[Control]) -> list[Control]:

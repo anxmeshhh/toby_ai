@@ -11,7 +11,7 @@ wait for its turn on the keyboard
 a login, a CAPTCHA or a code? ──yes──► "Your turn", until you say "go on"
         │ no
         ▼
-outline the button or box ──► you press Esc? ──yes──► stop, and cancel the task
+about to send or delete? 0.7 s to press Esc ──► you did? ──yes──► stop, and cancel the task
         │
         ▼
 still the right window? ──no──► stop, and say why
@@ -101,15 +101,20 @@ The question comes late on purpose. You say yes to the chat Toby *found*, not to
 pressed on the way, and your message isn't typed until you agree.
 
 It works for WhatsApp, Telegram, Teams, Discord and Signal. The way there is the same for all, so
-each file in `apps/` only says what that app's search box is called, its website and its shortcut.
+each file in `apps/` only says what that app's search box is called and its shortcut. If the app isn't
+installed, Toby opens its website: `way_to()` in `tools.py` decides that here and for "open slack".
 
 `apps/ready.py` holds a few clear requests that need no AI at all, like "play lofi on Spotify" or
 "open budget in Excel". Anything less clear goes to the AI.
 
 ## Show me first
-Before Toby presses a button, types in a box or opens a chat, it outlines the spot for 0.7 seconds
-and the bar says what's next. That's your moment for Esc. Then it checks the window again, because a
-lot can change in 0.7 seconds. It's on by default; turn it off with **Show me first** in `/settings`.
+This one is **off by default**. Turn on **Show me first** in `/settings`, and Toby shows its own small
+cursor and outlines the spot for 0.7 seconds before it presses a button, types in a box or opens a
+chat. The bar says what's next. That's your moment for Esc. Then it checks the window again, because a
+lot can change in 0.7 seconds.
+
+One pause always stays, also with it off: 0.7 seconds before Toby sends something or presses a final
+button like Send or Delete.
 
 ## Show me once
 This one is **off by default**. Turn on **Show me once** in `/settings`, press SHOW ME on the
@@ -130,8 +135,8 @@ what a real app calls its buttons. Start with things that can't do any harm.
 1. In Notepad: "type a long story about a fox into notepad". Press Esc halfway.
 2. The same again, but move the mouse while it types.
 3. "Type hello into notepad", then press UNDO.
-4. "Click File > Save as in notepad". Look at the outline: is it in the right place, also on a
-   second screen?
+4. Turn on Show me first, then "click File > Save as in notepad". Look at the
+   outline: is it in the right place, also on a second screen?
 5. Open a login page, ask Toby to type something there, log in yourself, and say "go on".
 6. Message yourself on WhatsApp by name. Read the name in the question before you say yes.
 7. Turn on Show me once, record two clicks, save them, and say the name.

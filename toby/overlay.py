@@ -230,7 +230,7 @@ class Overlay:
         self.font = next((f for f in BODY if f in families), "TkDefaultFont")
         root.title("Toby")
         self.outline = Outline(root, theme.ACCENT)  # around what Toby is about to use
-        driving.show_first = bool(cfg.get("show_first", True))
+        driving.show_first = bool(cfg.get("show_first"))
         driving.watch_typing = bool(cfg.get("watch_typing", True))
         root.overrideredirect(True)  # no title bar, no taskbar button
         root.attributes("-topmost", True)
@@ -991,10 +991,10 @@ class Overlay:
               "do a job once, and Toby notes the buttons, to repeat it later", FAINT)
 
         r = row("Show me first")
-        shows = cfg.get("show_first", True)
+        shows = cfg.get("show_first")
         button(r, "On" if shows else "Off", self._toggle_show_first, OK if shows else DIM)
-        value(r, "outlines a button or box before Toby uses it, so you can stop it" if shows else
-              "Toby presses and types right away; Esc still stops it", FAINT)
+        value(r, "Toby's cursor and an outline show what it uses next, so you can stop it" if shows else
+              "no cursor, no outline; it only pauses before it sends. Esc stops it", FAINT)
 
         r = row("Watch me type")
         slowly = cfg.get("watch_typing", True)
@@ -1276,7 +1276,7 @@ class Overlay:
         self._save_settings()
 
     def _toggle_show_first(self) -> None:
-        self.cfg["show_first"] = driving.show_first = not self.cfg.get("show_first", True)
+        self.cfg["show_first"] = driving.show_first = not self.cfg.get("show_first")
         self._save_settings()
 
     def _toggle_watch_typing(self) -> None:

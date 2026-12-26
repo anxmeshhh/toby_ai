@@ -34,7 +34,7 @@ import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
 
-from . import limits, winapi
+from . import limits, timing, winapi
 
 log = logging.getLogger("toby.tasks")
 
@@ -94,6 +94,7 @@ class Task:
     waiting_since: float = 0.0  # 0 = not waiting now
     max_seconds: float = 0.0  # "give up after 10 minutes"; 0 = no limit
     max_tokens: int = 0
+    times: dict[str, float] = field(default_factory=dict)  # seconds by what they went to (timing.py)
 
     def __post_init__(self):
         self.resume.set()
@@ -276,6 +277,7 @@ class Runner:
             _local.task = None
         if task.active:
             self._finish(task, reply, ok=False)
+        timing.log.info("task %s took %.1fs: %s", task.id, task.finished - task.started, timing.words(task))
         self.on_done(task)
         self._pump()
 

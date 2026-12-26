@@ -171,7 +171,7 @@ def test_a_network_path_from_the_mail_itself_asks_too():
     ("watch", {"action": "start", "kind": "page", "target": "https://site.com/page"}),  # your own words
     ("watch", {"action": "start", "kind": "page", "target": "site.com/page"}),
     ("open_web", {"url": "https://python.org/downloads"}), ("open_web", {"url": "python.org/downloads/"}),  # it was given
-    ("open_web", {"url": "youtube"}), ("open_web", {"url": "https://www.github.com"}), ("open_web", {"query": "lofi"}),
+    ("open_web", {"url": "youtube"}), ("open_web", {"url": "google docs"}), ("open_web", {"url": "https://www.github.com"}), ("open_web", {"query": "lofi"}),
     ("open_path", {"path": r"C:\Users\me\report.pdf"}), ("vscode_open", {"target": "core.py:40"}),
     ("find_files", {"name": "resume.pdf"}), ("web_answer", {"question": "is Python 3.12.1 out? e.g. on python.org"}),
     ("watch", {"action": "start", "kind": "file", "target": "setup.exe"}), ("watch", {"action": "list"}),
