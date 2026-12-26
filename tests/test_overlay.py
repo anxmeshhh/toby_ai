@@ -765,7 +765,7 @@ def test_hud_tabs_fit_in_the_header(hud_ov, width, height):
     h = hud_ov.hud
     drawn(h, width, height)
     boxes = [h.c.bbox(f"tab_{page}") for page in hud.PAGE_KEYS]
-    assert all(a[2] <= b[0] + 1 for a, b in zip(boxes, boxes[1:])), boxes
+    assert all(a[2] <= b[0] + 2 for a, b in zip(boxes, boxes[1:])), boxes  # Tk's boxes are a pixel wider on each side
 
 
 def drawn(h, width=1920, height=1080):
@@ -775,6 +775,40 @@ def drawn(h, width=1920, height=1080):
     h._static(width, height)
     h._live(width, height, 1.0, 0.0)
     return {h.c.itemcget(i, "text").replace("\u200a", ""): h.c.bbox(i) for i in h.c.find_all() if h.c.type(i) == "text"}
+
+
+SCREENS = [(1280, 720), (1366, 768), (1440, 900), (1536, 864), (1920, 1080), (2560, 1440)]
+
+
+def crowded(h, box) -> list[str]:
+    """The texts in that box that touch each other or its edge."""
+    x1, y1, x2, y2 = box
+    texts = [(h.c.itemcget(i, "text").replace("\u200a", ""), h.c.bbox(i)) for i in h.c.find_all() if h.c.type(i) == "text"]
+    texts = [(t, b) for t, b in texts if t and x1 < (b[0] + b[2]) / 2 < x2 and y1 < (b[1] + b[3]) / 2 < y2]
+    texts = [(t, (a, b + (d - b) * 0.2, c, d - (d - b) * 0.2)) for t, (a, b, c, d) in texts]  # a line's empty top and bottom
+    bad = [t for t, b in texts if b[0] < x1 + 6 or b[2] > x2 - 6 or b[1] < y1 + 6 or b[3] > y2 - 6]
+    for n, (t, a) in enumerate(texts):
+        bad += [f"{t} / {u}" for u, b in texts[n + 1:] if min(a[2], b[2]) - max(a[0], b[0]) > 1 and min(a[3], b[3]) > max(a[1], b[1])]
+    return bad
+
+
+@pytest.mark.parametrize("size", SCREENS)
+def test_nothing_touches_in_the_side_panels(hud_ov, monkeypatch, size):
+    h = hud_ov.hud
+    monkeypatch.setattr(h, "usage", {"tokens": 148_200, "audio_seconds": 1790.0, "calls": 1240})
+    h.shown.update(cpu=100, mem=100)
+    h.cards["media"] = hud.Card("media", "media", "Now playing", ["A song with quite a long name, by a band with a long name too"])
+    for n in range(6):
+        h.cards[f"t{n}"] = hud.Card(f"t{n}", "timer", "Call the landlord about the kitchen", ends=time.time() + 5000 + n)
+        h.log("CALENDAR", "Added the dentist on Tuesday at 10:00")
+    L = h._layout(*size)
+    for alerts in (0, 2):
+        for n in range(alerts):
+            h.cards[f"alert:{n}"] = hud.Card(f"alert:{n}", "alert", "Your disk is almost full", ["4 GB left."])
+        shown = drawn(h, *size)
+        assert "NEXT UP" in shown and "BATTERY" in shown and "MODEL" in shown and "CALENDAR" in shown
+        for box in (*L["left"], L["right"][0], L["right"][2]):
+            assert not crowded(h, box), size
 
 
 def test_the_header_is_one_row(hud_ov):

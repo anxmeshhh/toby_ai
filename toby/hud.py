@@ -1541,87 +1541,98 @@ class Hud:
         if len(r.lines) > 6:
             self._text(x1 + 14, y + 32 + 20 * len(rows), f"and {len(r.lines) - 6} more on the Tasks page", 9, DIM)
 
+    def _inside(self, box) -> tuple[float, float, float, float, float]:
+        """A panel's room under its title, inside the page's margins, and the page's base size."""
+        rem = self._layout(*self.size[:2])["rem"]
+        return box[0] + rem * 0.95, box[1] + rem * 2.45, box[2] - rem * 0.95, box[3] - rem * 0.75, rem
+
+    def _meter(self, x1, y, x2, name: str, frac: float, value: str, note: str, color: str) -> None:
+        """One row with its bar: the name on the left, the value and a quiet note on the right. 1.3 rem + 7 high."""
+        rem = self._layout(*self.size[:2])["rem"]
+        mid = y + rem * 0.55
+        self._text(x1, mid, spaced(name), self.px(0.76), TEXT, "w", font=self.font)
+        if note:
+            x = self.c.bbox(self._text(x2, mid, note, self.px(1), DIM, "e"))[0] - rem * 0.6
+        else:
+            x = x2
+        self._text(x, mid, value, self.px(0.88), color, "e", font=self.mono)
+        self._segments(x1, y + rem * 1.3, x2, frac, color)
+
     def _limits(self, box) -> None:
         from . import memory
 
-        x1, y1, x2, y2 = box
         budget = int(self.cfg.get("daily_token_budget", 150_000))
         audio = float(self.cfg.get("daily_audio_minutes", 30)) * 60
-        rows = [("GROQ AI", "DAILY", self.usage.get("tokens", 0) / budget if budget else 0.0,
+        rows = [("GROQ AI", self.usage.get("tokens", 0) / budget if budget else 0.0,
                  f"resets {until_midnight()}"),
-                ("VOICE", "DAILY", self.usage.get("audio_seconds", 0.0) / audio if audio else 0.0,
+                ("VOICE", self.usage.get("audio_seconds", 0.0) / audio if audio else 0.0,
                  f"resets {until_midnight()}"),
-                ("MEMORY", "FACTS", self.facts / memory.MAX_FACTS, f"{self.facts} saved")]
-        high = max(r[2] for r in rows)
+                ("MEMORY", self.facts / memory.MAX_FACTS, f"{self.facts} saved")]
+        high = max(r[1] for r in rows)
         self._badge(box, "OK" if high < 0.8 else "HIGH", theme.ACCENT if high < 0.8 else AMBER)
-        y, step = y1 + 56, (y2 - y1 - 66) / 3
-        for name, period, frac, note in rows:
-            color = AMBER if frac >= 0.8 else theme.ACCENT
-            item = self._text(x1 + 16, y, spaced(name), 9, TEXT, font=self.font)
-            self._text(self.c.bbox(item)[2] + 8, y + 2, spaced(period), 7, DIM, font=self.font)
-            self._text(x2 - 100, y, f"{frac * 100:.0f}%", 9, color, "ne", font=self.mono)
-            self._text(x2 - 16, y + 1, note, 8, DIM, "ne")
-            self._segments(x1 + 16, y + 27, x2 - 16, frac, color)
-            y += step
+        x1, y, x2, bottom, rem = self._inside(box)
+        row = rem * 1.3 + 7
+        gap = (bottom - y - len(rows) * row) / (len(rows) + 1)
+        for name, frac, note in rows:
+            y += gap
+            self._meter(x1, y, x2, name, frac, f"{frac * 100:.0f}%", note, AMBER if frac >= 0.8 else theme.ACCENT)
+            y += row
 
     def _timers(self, box) -> None:
-        x1, y1, x2, y2 = box
+        x1, y, x2, bottom, rem = self._inside(box)
         now = time.time()
         timers = sorted((c for c in self.cards.values() if c.kind == "timer" and not c.gone), key=lambda c: c.ends)
         media = self.cards.get("media")
-        self._badge(box, "RUNNING" if timers else "IDLE", theme.ACCENT if timers else DIM)
-        y = y1 + 54
-        self._text(x1 + 16, y + 2, spaced("NEXT UP"), 7, DIM, font=self.font)
-        nxt = f"{timers[0].title} in {countdown(timers[0].ends - now)}" if timers else "No timers running"
-        self._text(x2 - 16, y - 2, self.fit(nxt, 11, x2 - x1 - 110, self.font), 11, theme.ACCENT if timers else DIM, "ne",
-                   font=self.font)
-        y += 30
-        for c in timers[:4]:
-            if y + 26 > y2 - 54:
-                break
-            if c is timers[0]:
-                self.c.create_rectangle(x1 + 10, y - 4, x2 - 10, y + 22, fill=SURFACE, width=0, tags="live")
-            self._text(x1 + 18, y, time.strftime("%H:%M", time.localtime(c.ends)), 9, DIM, font=self.mono)
-            self._text(x1 + 78, y, c.title, 10, TEXT)
-            self._text(x2 - 18, y, countdown(c.ends - now), 9, AMBER, "ne", font=self.mono)
-            y += 28
-        if media and not media.gone:
-            self._text(x1 + 18, y2 - 48, "Now playing", 9, theme.ACCENT)
-            self._text(x1 + 18, y2 - 28, self.fit("♪ " + media.lines[0], 9, x2 - x1 - 36), 9, TEXT)
-        else:
-            self._text(x1 + 18, y2 - 28, "> Say \u201cset a timer for 10 minutes\u201d.", 8, DIM)
+        self._badge(box, f"{len(timers)} RUNNING" if timers else "IDLE", theme.ACCENT if timers else DIM)
+        nxt, more = rem * 4, rem * 1.5  # the next one's height, and a line for each one after it
+        foot = rem * 2.7
+        rest = timers[1:1 + max(0, int((bottom - y - nxt - foot - rem) / more))]
+        gap = (bottom - y - nxt - len(rest) * more - foot) / 3
+        y += gap
+        self._text(x1, y + rem * 0.5, spaced("NEXT UP"), self.px(0.76), DIM, "w", font=self.font)
+        self._text(x1, y + rem * 1.9, self.fit(timers[0].title if timers else "No timers running", self.px(1.25), x2 - x1),
+                   self.px(1.25), theme.ACCENT if timers else DIM, "w")
+        if timers:
+            self._text(x1, y + rem * 3.35, f"{time.strftime('%H:%M', time.localtime(timers[0].ends))}  in {countdown(timers[0].ends - now)}",
+                       self.px(0.88), TEXT, "w", font=self.mono)
+        y += nxt
+        for c in rest:
+            left = self._text(x2, y + more / 2, countdown(c.ends - now), self.px(0.88), DIM, "e", font=self.mono)
+            self._text(x1, y + more / 2, self.fit(c.title, self.px(1), self.c.bbox(left)[0] - x1 - rem), self.px(1), TEXT, "w")
+            y += more
+        y += gap
+        playing = media and not media.gone
+        self._text(x1, y + rem * 0.65, "Now playing" if playing else "Try it", self.px(1), theme.ACCENT if playing else DIM, "w")
+        self._text(x1, y + rem * 2.05, self.fit("♪ " + media.lines[0] if playing else "Say “set a timer for 10 minutes”.", self.px(1), x2 - x1),
+                   self.px(1), TEXT if playing else DIM, "w")
 
     def _pulse(self, box, d) -> None:
-        x1, y1, x2, y2 = box
+        x1, y, x2, bottom, rem = self._inside(box)
         problems = [c for c in self.cards.values() if c.kind == "alert" and not c.gone]
         self._badge(box, f"{len(problems)} ALERT{'S' * (len(problems) != 1)}" if problems else "ALL CLEAR",
                     AMBER if problems else theme.ACCENT)
-        y = y1 + 52
-        big = self._text(x1 + 16, y, f"{self.shown['cpu']:.0f}", 26, theme.TITLE, font=self.mono)
-        bx = self.c.bbox(big)[2]
-        self._text(bx + 8, y + 22, spaced("CPU %"), 7, DIM, font=self.font)
-        self._spark(bx + 64, y + 6, x2 - 16, y + 36, self.cpu_hist, 100)
-        y += 58
         bat = f"{d['bat']:.0f}%" if d["bat"] is not None else "On AC power"
         rows = [("MEMORY", self.shown["mem"] / 100, f"{self.shown['mem']:.0f}%", True),
                 ("DISK USED", d.get("disk", 0) / 100, f"{d.get('disk', 0):.0f}%", True),
                 ("BATTERY", (d["bat"] or 100) / 100, bat, False)]
+        down, unit = speed(d["down"])
+        notes = [(c.title, AMBER) for c in problems[:2]] or [(f"Up for {duration(d['uptime'])}, {down} {unit} down", DIM)]
+        big, row, note = rem * 2.1, rem * 1.3 + 7, rem * 1.35
+        gap = max(0, (bottom - y - big - 3 * row - len(notes) * note) / 6)
+        y += gap
+        left = self.c.bbox(self._text(x1, y + big / 2, f"{self.shown['cpu']:.0f}", self.px(2.1), theme.TITLE, "w", font=self.mono))[2]
+        left = self.c.bbox(self._text(left + rem * 0.6, y + big / 2, spaced("CPU %"), self.px(0.76), DIM, "w", font=self.font))[2]
+        self._spark(left + rem * 0.7, y, x2, y + big, self.cpu_hist, 100)
+        y += big + gap
         for name, frac, value, warn_high in rows:
-            color = AMBER if warn_high and frac >= 0.9 else theme.ACCENT
-            self._text(x1 + 16, y, spaced(name), 7, DIM, font=self.font)
-            self._text(x2 - 16, y - 3, value, 9, color, "ne", font=self.mono)
-            self._segments(x1 + 16, y + 20, x2 - 16, frac, color, height=6)
-            y += 34
-        for c in problems[:2]:
-            self._text(x1 + 16, y, c.title, 9, AMBER)
-            y += 18
-        if not problems:
-            down, unit = speed(d["down"])
-            self._text(x1 + 16, y2 - 20, spaced(f"UPTIME {duration(d['uptime']).upper()}   DOWN {down} {unit}"), 7,
-                       DIM, font=self.font)
+            self._meter(x1, y, x2, name, frac, value, "", AMBER if warn_high and frac >= 0.9 else theme.ACCENT)
+            y += row + gap
+        for text, color in notes:
+            self._text(x1, y + note / 2, self.fit(text, self.px(1), x2 - x1), self.px(1), color, "w")
+            y += note
 
     def _tokens(self, box) -> None:
-        x1, y1, x2, y2 = box
+        x1, y, x2, bottom, rem = self._inside(box)
         used, budget = self.usage.get("tokens", 0), int(self.cfg.get("daily_token_budget", 150_000))
         online = ONLINE["ok"] if self.online is None else self.online
         if not config.api_key(self.cfg):
@@ -1631,21 +1642,17 @@ class Hud:
         else:
             ok = used < budget * 0.8
             self._badge(box, "UNDER BUDGET" if ok else "NEAR LIMIT", theme.ACCENT if ok else AMBER)
-        y = y1 + 52
-        big = self._text(x1 + 16, y, f"{used:,}", 26, theme.TITLE, font=self.mono)
-        self._text(self.c.bbox(big)[2] + 10, y + 16, f"of {budget // 1000}K", 10, DIM)
-        self._text(x2 - 16, y + 16, spaced("TODAY"), 7, DIM, "ne", font=self.font)
-        bottom = y2 - 58
-        self._spark(x1 + 16, y + 50, x2 - 16, bottom, self.token_hist or [0, 0], max(max(self.token_hist, default=0),
-                                                                                       1), fill_under=True)
-        self.c.create_line(x1 + 16, bottom + 8, x2 - 16, bottom + 8, fill=LINE, tags="live")
+        big = self._text(x1, y + rem * 1.05, f"{used:,}", self.px(2.1), theme.TITLE, "w", font=self.mono)
+        self._text(self.c.bbox(big)[2] + rem * 0.6, y + rem * 1.4, f"of {budget // 1000}K", self.px(1), DIM, "w")
+        self._spark(x1, y + rem * 2.4, x2, bottom - rem * 3.1, self.token_hist or [0, 0],
+                    max(max(self.token_hist, default=0), 1), fill_under=True)
         cols = [("CALLS", str(self.usage.get("calls", 0))),
                 ("VOICE", f"{self.usage.get('audio_seconds', 0.0) / 60:.1f} min"),
                 ("MODEL", str(self.cfg.get("model", "")).split("/")[-1])]
-        cw = (x2 - x1 - 32) / 3
-        for i, (name, value) in enumerate(cols):
-            self._text(x1 + 16 + i * cw, bottom + 16, spaced(name), 7, DIM, font=self.font)
-            self._text(x1 + 16 + i * cw, bottom + 32, self.fit(value, 10, cw - 8, self.mono), 10, TEXT,
+        for (name, value), at in zip(cols, (0, 0.28, 0.6)):  # a model's name needs the most room
+            x = x1 + (x2 - x1) * at
+            self._text(x, bottom - rem * 1.9, spaced(name), self.px(0.76), DIM, "w", font=self.font)
+            self._text(x, bottom - rem * 0.65, self.fit(value, self.px(0.88), x2 - x, self.mono), self.px(0.88), TEXT, "w",
                        font=self.mono)
 
     def _roster(self, box, all_tasks) -> None:
@@ -1679,23 +1686,27 @@ class Hud:
             y += 25
 
     def _activity(self, box) -> None:
-        x1, y1, x2, y2 = box
+        x1, y, x2, bottom, rem = self._inside(box)
         self._badge(box, "LIVE", theme.ACCENT)
         if not self.activity:
-            self._text(x1 + 16, y1 + 56, "What I do shows up here, as it happens.", 9, DIM)
+            note = self._text(x1, y, "What I do shows up here, as it happens.", self.px(1), DIM)
+            self.c.itemconfigure(note, width=x2 - x1)
             return
-        y = y1 + 54
+        row = rem * 1.7
+        words = x1 + rem * 3.1 + max(self.measure(spaced(tag), self.px(0.76), self.font) for _, tag, *_ in self.activity) + rem * 0.7
         for n, (when, tag, text, color, link) in enumerate(self.activity):
-            if y + 20 > y2 - 8:
+            if y + row > bottom:
                 break
-            self._text(x1 + 14, y, time.strftime("%H:%M:%S", time.localtime(when)), 8, DIM, font=self.mono)
-            self._text(x1 + 86, y + 1, spaced(tag), 7, TAG_COLOR.get(tag, theme.ACCENT), font=self.font)
-            item_tag = f"act_{when}_{n}"
-            self._text(x1 + 150, y - 1, self.fit(text, 9, x2 - x1 - 164), 9, theme.ACCENT if link else color,
+            mid, item_tag = y + row / 2, f"act_{when}_{n}"
+            self._text(x1, mid, time.strftime("%H:%M", time.localtime(when)), self.px(0.88), DIM, "w", font=self.mono)
+            self._text(x1 + rem * 3.1, mid, spaced(tag), self.px(0.76),
+                       TAG_COLOR.get(tag, theme.ACCENT if color == TEXT else color), "w", font=self.font)
+            self._text(words, mid, self.fit(text, self.px(1), x2 - words), self.px(1),
+                       theme.ACCENT if link else DIM if color == DIM else TEXT, "w",
                        tag=("live", item_tag) if link else "live")
             if link:
                 self._bind_once(item_tag, lambda p=link: self.open_link(p))
-            y += 24
+            y += row
 
     def _orbit(self, cx, cy, R, t) -> None:
         """Each task in flight is a marker circling the core, labelled with what it's doing."""
