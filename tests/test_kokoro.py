@@ -419,7 +419,7 @@ def test_choosing_windows_downloads_nothing(ov, start, web):  # noqa: F811
 
 def test_the_greeting_waits_for_the_voice(ov, monkeypatch):  # noqa: F811
     monkeypatch.setattr(kokoro, "available", lambda: True)
-    ready = NS(wanted=ov._wanted_voice(), label="Zira", close=lambda: None, talking=lambda: False)
+    ready = NS(wanted=ov._wanted_voice(), label="Zira", now="Zira", broken="", why="", close=lambda: None, talking=lambda: False)
     ov.hello_due = True
     ov._on_voice_ready(ready)
     ov._on_voice_ready(ready)
@@ -484,7 +484,7 @@ def test_mixing_two_voices(picker):
 
 
 def test_hear_it_waits_for_the_new_voice(picker):
-    new = NS(wanted=picker._wanted_voice(), label="Kokoro", close=lambda: None, talking=lambda: False)
+    new = NS(wanted=picker._wanted_voice(), label="Kokoro", now="Kokoro", broken="", why="", close=lambda: None, talking=lambda: False)
     picker._hear_it()  # just changed: the voice is still loading, so nobody hears this one
     picker.spoken.clear()
     picker._on_voice_ready(new)
@@ -530,7 +530,7 @@ def test_settings_offers_the_missing_voice(ov, monkeypatch):  # noqa: F811
 
 def test_toby_says_once_that_the_natural_voice_is_missing(ov, monkeypatch):  # noqa: F811
     def ready():
-        ov._on_voice_ready(NS(wanted=ov._wanted_voice(), label="Zira", close=lambda: None, talking=lambda: False))
+        ov._on_voice_ready(NS(wanted=ov._wanted_voice(), label="Zira", now="Zira", broken="", why="", close=lambda: None, talking=lambda: False))
 
     monkeypatch.setattr(buddy, "is_busy", lambda: False)
     monkeypatch.setattr(ov, "_get_voice", lambda: None)

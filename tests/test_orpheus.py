@@ -135,7 +135,8 @@ def refusal(kind, status, message="no", **headers):
 
 @pytest.mark.parametrize("no, why, rest", [
     (refusal(groq.BadRequestError, 400, "model_terms_required: accept the terms"), "terms", orpheus.REST),
-    (refusal(groq.RateLimitError, 429, **{"retry-after": "7"}), "limit", 7),
+    (refusal(groq.RateLimitError, 429, **{"retry-after": "7"}), "busy", 7),
+    (refusal(groq.RateLimitError, 429, **{"retry-after": "4000"}), "limit", 4000),
     (refusal(groq.RateLimitError, 429), "limit", orpheus.REST),
     (refusal(groq.AuthenticationError, 401), "key", orpheus.REST),
     (groq.APITimeoutError(httpx.Request("POST", "https://x")), "offline", orpheus.OFFLINE_REST),
@@ -156,7 +157,7 @@ def test_an_old_groq_package_is_named(groq_voice, ov, cfg, monkeypatch):  # noqa
     monkeypatch.setattr(overlay.buddy, "notify", lambda text, *a, **k: told.append(text))
     monkeypatch.setattr(overlay.kokoro, "available", lambda: True)  # else its backup is offered too
     ov.cfg["voice_engine"] = cfg["voice_engine"] = "groq"
-    speaks = NS(label="Orpheus", wanted=ov._wanted_voice(), close=lambda: None)
+    speaks = NS(label="Orpheus", now="Orpheus", broken="", why="", wanted=ov._wanted_voice(), close=lambda: None)
     ov._on_voice_ready(speaks)
     assert told == []
     monkeypatch.delattr(groq.resources.audio, "Speech")
@@ -166,6 +167,50 @@ def test_an_old_groq_package_is_named(groq_voice, ov, cfg, monkeypatch):  # noqa
     groq_voice.no = AttributeError("'Audio' object has no attribute 'speech'")
     groq_voice.say("One.")
     assert groq_voice.engine.why == "old" and groq_voice.engine.backup.said == ["One."]
+
+
+def test_routine_lines_never_go_to_groq(groq_voice):
+    groq_voice.engine.say("You have 2 mails.", 1, 100, ALWAYS)
+    assert not groq_voice.asked and groq_voice.engine.backup.said == ["You have 2 mails."]
+
+
+def test_the_windows_voice_is_the_backup_when_kokoro_cannot_speak(groq_voice, cfg, monkeypatch):
+    def broken(name):
+        raise ValueError("no sound")
+
+    monkeypatch.setattr(orpheus.kokoro, "available", lambda: True)
+    monkeypatch.setattr(orpheus.kokoro, "downloaded", lambda: True)
+    monkeypatch.setattr(orpheus.kokoro, "Natural", broken)
+    assert isinstance(orpheus.Orpheus("troy", cfg).backup, Backup)
+
+
+def test_todays_use_is_counted_and_stops_before_the_limit(groq_voice, cfg):
+    groq_voice.say("One. Two.")
+    groq_voice.say("A" * 190 + ". " + "B" * 190 + ".")
+    assert orpheus.used_today() == (3, 100)
+    config.add_speech(orpheus.ENOUGH - 4)
+    groq_voice.say("The last one.")
+    groq_voice.say("One too many.")
+    assert orpheus.used_today() == (95, 100) and groq_voice.engine.why == "limit"
+    assert groq_voice.engine.backup.said == ["One too many."] and len(groq_voice.asked) == 4
+    groq_voice.no = refusal(groq.RateLimitError, 429)
+    config.USAGE_FILE.unlink()  # the next day
+    groq_voice.say("Three.")
+    assert orpheus.used_today() == (0, 100)  # a no doesn't count
+
+
+def test_the_limit_is_told_once_a_day(ov, monkeypatch):  # noqa: F811
+    told = []
+    monkeypatch.setattr(overlay.buddy, "notify", lambda text, *a, **k: told.append(text))
+    ov.voice = NS(label="Orpheus", now="Kokoro", broken="", why="busy")
+    ov._voice_news()
+    assert told == []
+    for ov.voice.why in ("limit", "", "limit"):
+        ov._voice_news()
+    ov.voice_news = ()  # a restart
+    ov._voice_news()
+    assert len(told) == 1 and "Kokoro speaks now" in told[0]
+    ov.voice = None
 
 
 def test_stopped_means_silent(groq_voice):

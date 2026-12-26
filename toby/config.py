@@ -230,6 +230,23 @@ def add_usage(tokens: int, model: str = "", prompt: int = 0, completion: int = 0
     return _save_usage(u)
 
 
+def add_speech(requests: int) -> dict:
+    """Count what the online voice was asked for today."""
+    u = usage_today()
+    u["speech_requests"] = u.get("speech_requests", 0) + requests
+    return _save_usage(u)
+
+
+def once_today(what: str) -> bool:
+    """True the first time today, also after a restart."""
+    u = usage_today()
+    if what in u.get("told", []):
+        return False
+    u["told"] = [*u.get("told", []), what]
+    _save_usage(u)
+    return True
+
+
 def decisions() -> list[dict]:
     """Recent Allow/Deny answers: {asked, answered, ok, question, tool, task}."""
     found = _read_json(DECISIONS_FILE, [])

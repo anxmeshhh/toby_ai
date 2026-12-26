@@ -90,6 +90,7 @@ class Task:
     # what beta's 6d features keep on a task
     allowed: set = field(default_factory=set)  # skills, or exact steps, you OK'd for the rest of this task (details.py)
     tokens: int = 0  # AI usage so far
+    skills: set[str] = field(default_factory=set)  # what it used: decides which voice may tell you about it (overlay.py)
     waited: float = 0.0  # seconds spent paused or waiting for your OK: that's not Toby's time (limits.py)
     waiting_since: float = 0.0  # 0 = not waiting now
     max_seconds: float = 0.0  # "give up after 10 minutes"; 0 = no limit
