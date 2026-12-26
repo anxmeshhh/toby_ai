@@ -104,8 +104,8 @@ def chip(h, x, y, text, color=None, fill=None, tag="live", spread=True) -> int:
     return right
 
 
-def button(h, x2, y, label, action, primary=True, width=104, height=26, layer="live") -> None:
-    tag = f"btn_{label}_{int(x2)}"
+def button(h, x2, y, label, action, primary=True, width=104, height=26, layer="live", tag=None) -> None:
+    tag = tag or f"btn_{label}_{int(x2)}"
     width = max(width, h.measure(H.spaced(label), h.px(0.76), h.font) + 16)
     h.c.create_rectangle(x2 - width, y - height / 2, x2, y + height / 2, fill=theme.ACCENT if primary else H.SURFACE,
                          outline=theme.ACCENT, tags=(layer, tag))
@@ -821,7 +821,7 @@ def static_tasks(h, C) -> None:
     x1, y1, x2, y2 = C
     g = int(h.size[0] * 0.012)
     top = y1 + max(132, int((y2 - y1) * 0.17))
-    foot = y1 + int((y2 - y1) * 0.72)
+    foot = top + int((y2 - y1) * 0.55)
     h.pbox = {"command": (x1, y1, x2, top), "board": (x1, top + g, x2, foot)}
     pro = h.cfg.get("pro_mode")
     (a0, a1), (b0, b1) = cols(x1, x2, (0.5, 0.5), g)

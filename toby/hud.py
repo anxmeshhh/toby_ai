@@ -1355,7 +1355,7 @@ class Hud:
         x2 -= side * (1 if main else 0.2)
         for n, ((label, _), width) in reversed(list(enumerate(zip(strip[1], words)))):
             button(self, x2, y, label, lambda label=label: self._strip_click(label), primary=not n and len(words) > 1, width=width,
-                   height=30 if main else high - 4)
+                   height=30 if main else high - 4, tag=f"strip_{label}")
             x2 -= width + rem * 0.5
 
     def _centered(self, y, parts, size, font=None) -> None:
