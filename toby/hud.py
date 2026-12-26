@@ -259,6 +259,9 @@ def card_for_result(name: str, args: dict, result: str) -> tuple[str, str, list[
     if name == "web_answer":
         pages = web.links(result)
         return "info", "From the web", [title for title, _ in pages] or [first[:80]], [url for _, url in pages]
+    if name == "notes" and args.get("action") == "draft":
+        return "done", f"Draft saved{' for ' + args['to'] if args.get('to') else ''}", [str(args.get("text", ""))[:80]], \
+            [str(config.NOTES_FILE)]
     if name == "notes":
         return ("done", "Note saved", [str(args.get("text", ""))[:80]], []) if args.get("action") == "add" else None
     if name == "memory" and args.get("action") == "remember":

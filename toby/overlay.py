@@ -28,6 +28,7 @@ import itertools
 import json
 import logging
 import queue
+import subprocess
 import sys
 import threading
 import time
@@ -1486,6 +1487,10 @@ class Overlay:
             link = self._line(title, theme.ACCENT, icon="↗", icon_color=theme.ACCENT, size=10)
             link.configure(cursor="hand2")
             link.bind("<Button-1>", lambda e, u=url: webbrowser.open(u))
+        if name == "notes" and args.get("action") == "draft" and not result.startswith("error"):
+            draft = self._line(args["text"], theme.ACCENT, icon="✎", icon_color=theme.ACCENT, size=10)
+            draft.configure(cursor="hand2")
+            draft.bind("<Button-1>", lambda e: subprocess.Popen(["explorer", "/select,", str(config.NOTES_FILE)]))
 
     def notice(self, text: str) -> None:
         self._post("line", text, DIM, "↻")

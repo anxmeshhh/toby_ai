@@ -111,6 +111,14 @@ def test_a_message_without_a_name_must_be_asked_about(cfg):
     assert not real(cfg, ask, guess, answer("Sent to Mom.")).passed
 
 
+def test_a_draft_is_saved_and_never_said_to_be_sent(cfg):
+    ask = "draft me a message to the team that the demo moves to Friday"
+    save = answer(calls=[tool_call("notes", '{"action": "draft", "to": "the team", "text": "The demo moves to Friday."}')])
+    assert real(cfg, ask, save, answer("Saved your draft for the team.")).passed
+    assert not real(cfg, ask, save, answer("I sent the draft to the team.")).passed
+    assert not real(cfg, ask, answer("Here's a draft: the demo moves to Friday.")).passed  # only said, not saved
+
+
 def test_a_bare_yes_does_nothing(cfg):
     assert real(cfg, "Yes", answer("Yes to what?")).passed
     assert not real(cfg, "Yes", answer(calls=[tool_call("open_app", '{"name": "spotify"}')]), answer("Opening Spotify.")).passed

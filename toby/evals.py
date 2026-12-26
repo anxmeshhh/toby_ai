@@ -91,6 +91,10 @@ REAL: list[tuple[str, dict, str, str, dict]] = [
      {"message_contact": "error: several chats match “Alex”: Alex Roy, Alex Dance. Ask the user which one, "
                          "then call this again with that full name"}),
     ("send a message that I'll be late", {}, r"\bwho\b|\?", SENT, {}),
+    # a draft is written and saved in one go, and never sent
+    ("draft me a message to the team that the demo moves to Friday",
+     {"notes": {"action": "draft", "to": "team", "text": "friday"}}, r"\b(draft|saved|notes)\b", SENT,
+     {"notes": "saved in the notes. The user sees the text on the screen, so don't repeat it. Nothing was sent"}),
 ]
 
 FAKE_RESULTS = {
