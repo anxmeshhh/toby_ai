@@ -107,7 +107,7 @@ def button(h, x2, y, label, action, primary=True, width=104, height=26, layer="l
     tag = f"btn_{label}_{int(x2)}"
     h.c.create_rectangle(x2 - width, y - height / 2, x2, y + height / 2, fill=theme.ACCENT if primary else H.SURFACE,
                          outline=theme.ACCENT, tags=(layer, tag))
-    h._text(x2 - width / 2, y, H.spaced(label), 8, H.BG if primary else H.TEXT, "center", font=h.font,
+    h._text(x2 - width / 2, y, H.spaced(label), h.px(0.76), H.BG if primary else H.TEXT, "center", font=h.font,
             tag=(layer, tag))
     h._bind_once(tag, action)
 

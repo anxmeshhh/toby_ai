@@ -406,6 +406,9 @@ class Hud:
             self.entry = tk.Entry(self.c, bg=SURFACE, fg=TEXT, insertbackground=theme.ACCENT, relief="flat",
                                   font=(self.body, 12), highlightthickness=0, bd=0)
             self.entry.bind("<Return>", self._on_enter)
+            # a label on top, never text in the box itself: that could be sent
+            self.hint = tk.Label(self.entry, text="Ask Toby anything", bg=SURFACE, fg=DIM, bd=0, padx=0, pady=0, cursor="xterm")
+            self.hint.bind("<Button-1>", lambda e: (self.mini and self.win.focus_force(), self.entry.focus_set()))
             for key in ("<Control-k>", "<Control-K>"):  # by itself, a text box would delete the rest of the line
                 self.entry.bind(key, self.find)
             # the corner box is borderless, and Windows won't give it the keyboard on a click by itself
@@ -839,6 +842,9 @@ class Hud:
         if (size := (w, h, self.mini, self.page, self._mini_parts() if self.mini else None)) != self.size:
             self.size = size
             self.c.delete("all")
+            if self.entry:
+                font = (self.body, 12 if self.mini else self.px(1))
+                self.entry.configure(font=font), self.hint.configure(font=font)
             self._static_mini(w, h) if self.mini else self._static(w, h)
         now = time.time()
         t = now - self.opened
@@ -860,6 +866,8 @@ class Hud:
             if c.gone and now - c.gone > 0.3:
                 del self.cards[key]
         self.c.delete("live")
+        if self.entry and bool(self.entry.get()) == bool(self.hint.winfo_manager()):
+            self.hint.place_forget() if self.entry.get() else self.hint.place(x=4, rely=0.5, anchor="w")  # 4: the cursor
         self._live_mini(w, h, t, dt_s) if self.mini else self._live(w, h, t, dt_s)
         if self.finder:
             self.finder.draw(w, h)
@@ -1068,10 +1076,14 @@ class Hud:
         self._core_static(L)
         b = L["bottom"]
         if self.entry:
-            ey = b[3] - 58
-            self.c.create_rectangle(b[0] + 16, ey, b[2] - 22, ey + 38, fill=SURFACE, outline=LINE, tags=S)
-            self._text(b[0] + 30, ey + 19, "›", 15, theme.ACCENT, "w", tag=S)
-            self.c.create_window(b[0] + 50, ey + 19, window=self.entry, anchor="w", width=b[2] - b[0] - 90, tags=S)
+            from .hud_pages import button
+
+            x1, y, x2, rem = b[0] + L["rem"] * 0.95, b[3] - L["rem"] * 0.75 - 20, b[2] - L["rem"] * 0.95, L["rem"]
+            right = x2 - rem * 4
+            self.c.create_rectangle(x1, y - 20, right, y + 20, fill=SURFACE, outline=LINE, tags=S)
+            self.c.create_window(x1 + rem * 0.8, y, window=self.entry, anchor="w", width=right - x1 - rem * 1.6, tags=S)
+            # nothing typed: nothing happens, because Enter in an empty box answers what waits for you
+            button(self, x2, y, "ASK", lambda: self.entry.get().strip() and self._on_enter(), width=rem * 3.5, height=40, layer=S)
 
     def _tabs(self, x2: float, y1: float, y2: float, write, pad: float) -> None:
         """The header's page tabs, words only, ending at x2; the open one is lit and underlined."""

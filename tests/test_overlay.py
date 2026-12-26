@@ -811,6 +811,24 @@ def test_nothing_touches_in_the_side_panels(hud_ov, monkeypatch, size):
             assert not crowded(h, box), size
 
 
+def test_the_ask_box_says_what_it_is_for_and_asks_only_what_you_typed(hud_ov, monkeypatch):
+    h, clicks, sent = hud_ov.hud, {}, []
+    monkeypatch.setattr(h, "_clickable", lambda tag, action: clicks.__setitem__(tag, action))
+    monkeypatch.setattr(h, "_on_enter", lambda: sent.append(h.entry.get()))
+    h.bound.clear()
+    drawn(h)
+    h._frame()
+    assert h.hint.winfo_manager() and h.entry.get() == ""  # the hint is no text of yours
+    ask = next(action for tag, action in clicks.items() if tag.startswith("btn_ASK"))
+    ask()
+    assert not sent  # an empty box would answer the question that waits for your OK
+    h.entry.insert(0, "open spotify")
+    h._frame()
+    assert not h.hint.winfo_manager()
+    ask()
+    assert sent == ["open spotify"]
+
+
 def test_the_header_is_one_row(hud_ov):
     h, now = hud_ov.hud, core.tasks.Task
     shown = drawn(h)
