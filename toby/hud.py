@@ -1102,14 +1102,13 @@ class Hud:
         n = 100
         for i in range(n):
             a = math.pi / 2 - math.tau * i / n
-            self._text(cx + R * 1.13 * math.cos(a), cy - R * 1.13 * math.sin(a), ring[i % len(ring)], 7, DIM,
+            self._text(cx + R * 1.13 * math.cos(a), cy - R * 1.13 * math.sin(a), ring[i % len(ring)], -max(8, round(R * 0.062)), DIM,
                        "center", font=self.font, tag=S, angle=math.degrees(a) - 90)
         for r in (1.04, 1.22):
             self.c.create_oval(cx - R * r, cy - R * r, cx + R * r, cy + R * r, outline=LINE, tags=S)
-        for side, boxes, labels in ((-1, L["left"][:2], ("LIMITS", "TIMERS")), (1, L["right"][:2], ("TOKENS",
-                                                                                                  "ROSTER"))):
+        for side, boxes in ((-1, L["left"][:2]), (1, L["right"][:2])):
             wires = (S, "wires_left" if side < 0 else "wires_right")
-            for box, label in zip(boxes, labels):
+            for box in boxes:
                 px, py = (box[2] if side < 0 else box[0]), (box[1] + box[3]) / 2
                 bend = cx + side * R * 1.5
                 a = math.atan2(py - cy, bend - cx)
@@ -1117,7 +1116,6 @@ class Hud:
                 self.c.create_line(px, py, bend, py, ex, ey, fill=LINE, tags=wires)
                 for x, y in ((px, py), (bend, py)):
                     self.c.create_rectangle(x - 3, y - 3, x + 3, y + 3, fill=theme.ACCENT, width=0, tags=wires)
-                self._text((px + bend) / 2, py - 8, spaced(label), 7, DIM, "s", font=self.font, tag=wires)
 
     def _static_mini(self, w: int, h: int) -> None:
         self.beetle = None  # the canvas was cleared
@@ -1427,7 +1425,8 @@ class Hud:
     def _core(self, L, t, dt_s, busy, need) -> None:
         """The heart: a segmented ring around a glowing well, showing how busy Toby is."""
         cx, cy, R = L["cx"], L["cy"], L["R"]
-        self.phase += dt_s * MOODS.get(self.mood, MOODS["idle"])
+        mood = "working" if busy and self.mood in ("idle", "sleeping") else self.mood
+        self.phase += dt_s * MOODS.get(mood, MOODS["idle"])
         ph = self.phase
 
         def box(r):
@@ -1465,18 +1464,18 @@ class Hud:
             p = min(1.0, since / 1.2)
             r = R * (0.45 + 0.85 * p)
             self.c.create_oval(*box(r), outline=blend(BG, theme.ACCENT, 1 - p), width=3, tags="live")
-            top = "ROLL CALL" if since < 1.6 else f"{ok} OF {total} RESPONDING"
+            top = "ROLL CALL" if since < 1.6 else "ANSWERED"
             value = f"{min(ok, int(since / 1.4 * ok))} / {total}" if since < 1.6 else f"{ok} / {total}"
         else:
-            top = "CLICK FOR ROLL CALL" if hover else "TASK LOAD"
+            top = "ROLL CALL" if hover else "TASK LOAD"
             value = f"{busy} / {tasks.MAX_PARALLEL}"
-        self._text(cx, cy - R * 0.2, spaced(top), 8 if len(top) < 12 else 6, theme.ACCENT if hover or since < 3.5 else DIM,
-                   "center", font=self.font)
-        self._text(cx, cy + R * 0.02, value.replace(" ", ""), max(14, int(R * 0.11)), theme.TITLE, "center",
+        small = -max(10, round(R * 0.07))
+        self._text(cx, cy - R * 0.2, spaced(top), small, theme.ACCENT if hover or since < 3.5 else DIM, "center",
+                   font=self.font)
+        self._text(cx, cy + R * 0.02, value.replace(" ", ""), -max(18, round(R * 0.19)), theme.TITLE, "center",
                    font=self.mono)
-        word = MOOD_WORD.get(self.mood, "READY")
-        sub = f"{word}  ·  {need} NEED{'S' * (need == 1)} YOU" if need else word
-        self._text(cx, cy + R * 0.25, spaced(sub), 7, AMBER if need else theme.ACCENT, "center", font=self.font)
+        self._text(cx, cy + R * 0.22, spaced("NEEDS YOU" if need else MOOD_WORD.get(mood, "READY")), small,
+                   AMBER if need or mood == "error" else theme.ACCENT, "center", font=self.font)
 
     def _task_cards(self, L: dict, all_tasks: list) -> None:
         """A card beside the core for each task that has started, until a moment after it ends."""
