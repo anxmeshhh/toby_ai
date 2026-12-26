@@ -65,7 +65,9 @@ def late(cfg: dict) -> bool:
 class Sapi:
     """The Windows engine. Every engine has the same few parts: `label`, `voices`, `say()`
     (returns when it's ready for the next sentence, or as soon as going() is False),
-    `playing()` (still busy after say() returned?) and `cut()` (silence now, from any thread)."""
+    `playing()` (still busy after say() returned?) and `cut()` (silence now, from any thread).
+    One with a voice for special moments (orpheus.py) also has `reply()` for a whole reply in it, where False means
+    that nothing was said, and `backup`, the engine that says the rest."""
 
     def __init__(self, name: str):
         import comtypes
@@ -103,13 +105,15 @@ class Voice:
         self.enabled = enabled
         self.ok = False
         self.label = ""
+        self.now = ""  # the voice that spoke last
+        self.broken = ""  # a voice that failed, so another one stepped in
         self.error = ""
         self._name = voice_name
         self._rate = rate
-        self._make_engine, self._engine = engine, None
-        self._queue: queue.Queue[tuple[int, str, int, int] | None] = queue.Queue()
+        self._make_engine, self._engine, self._spare = engine, None, None
+        self._queue: queue.Queue[tuple[int, list[str], int, int, bool] | None] = queue.Queue()
         self._turn = 0  # stop() moves this on; anything from an earlier turn is dropped
-        self._left = 0  # sentences of this turn that aren't done yet
+        self._left = 0  # replies of this turn that aren't done yet
         self._lock = threading.Lock()  # guards the two above
         self._ready = threading.Event()
         threading.Thread(target=self._worker, daemon=True, name="toby-voice").start()
@@ -117,14 +121,13 @@ class Voice:
 
     # -- public ---------------------------------------------------------------------
 
-    def say(self, text: str, slower: int = 0, volume: int = 100) -> None:
-        """`slower` is in steps of the speed setting; `volume` is 0 to 100."""
-        if self.enabled and self.ok:
-            pieces = sentences(text)
+    def say(self, text: str, slower: int = 0, volume: int = 100, moment: bool = False) -> None:
+        """`slower` is in steps of the speed setting; `volume` is 0 to 100. `moment`: worth the online voice, and
+        fine to send to it."""
+        if self.enabled and self.ok and (pieces := sentences(text)):
             with self._lock:
-                self._left += len(pieces)
-                for sentence in pieces:
-                    self._queue.put((self._turn, sentence, slower, volume))
+                self._left += 1
+                self._queue.put((self._turn, pieces, slower, volume, moment))
 
     def stop(self) -> None:
         """Cut off whatever is being said now, and drop anything queued."""
@@ -133,6 +136,11 @@ class Voice:
             self._left = 0
         if self._engine:
             self._engine.cut()
+
+    @property
+    def why(self) -> str:
+        """Why the online voice isn't speaking (orpheus.WHY); "" if it can, or if there is none."""
+        return getattr(self._engine, "why", "")
 
     def talking(self) -> bool:
         return self._left > 0 or bool(self._engine and self._engine.playing())
@@ -156,7 +164,7 @@ class Voice:
     def _worker(self) -> None:
         try:
             self._engine = self._make_engine(self._name)
-            self.label = self._engine.label
+            self.label = self.now = self._engine.label
             self.ok = True
         except Exception as exc:  # no SAPI, broken files, etc. Toby still works as text.
             self.error = str(exc) or exc.__class__.__name__
@@ -165,12 +173,35 @@ class Voice:
             self._ready.set()
 
         while (item := self._queue.get()) is not None:
-            turn, text, slower, volume = item
-            if turn == self._turn:
+            turn, pieces, slower, volume, moment = item
+            try:
+                self._say(pieces, int(self._rate) - slower, volume, moment, lambda turn=turn: turn == self._turn)
+            except Exception:
+                log.exception("no voice could say it")
+            with self._lock:
+                if turn == self._turn:
+                    self._left -= 1
+
+    def _say(self, pieces: list[str], rate: int, volume: int, moment: bool, going) -> None:
+        """One reply in one voice. When that voice fails on a sentence, the Windows voice says it, and the rest too."""
+        engine = self._engine
+        if going() and moment and hasattr(engine, "reply"):
+            try:
+                if engine.reply(pieces, volume, going):
+                    self.now = engine.label
+                    return
+            except Exception:
+                log.exception("the voice %s failed", engine.label)
+        for sentence in pieces:
+            if going() and engine is not self._spare:
+                self.now = getattr(engine, "backup", engine).label
                 try:
-                    self._engine.say(text, int(self._rate) - slower, volume, lambda turn=turn: turn == self._turn)
+                    engine.say(sentence, rate, volume, going)
+                    continue
                 except Exception:
-                    log.exception("couldn't say a sentence")
-                with self._lock:
-                    if turn == self._turn:
-                        self._left -= 1
+                    log.exception("the voice %s failed", self.now)
+                    self.broken, self._spare = self.now, self._spare or Sapi("")
+                    engine = self._spare
+            if going():
+                self.now = engine.label
+                engine.say(sentence, rate, volume, going)

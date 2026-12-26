@@ -65,7 +65,7 @@ def ov(cfg, monkeypatch):
             time.sleep(0.1)
     o.assistant = core.Assistant(cfg, o)
     o.spoken = []
-    o.speak = lambda text, sorry=False: o.spoken.append(text)
+    o.speak = lambda text, sorry=False, moment=False: o.spoken.append(text)
     yield o
     if o.pending_confirm:  # never leave a worker thread waiting forever
         o._answer_confirm(False)

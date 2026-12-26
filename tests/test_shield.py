@@ -105,7 +105,7 @@ def test_show_anyway_lasts_for_this_sharing_only(cfg, share):
 
 def test_toby_is_silent_while_you_share(ov, share, monkeypatch):  # noqa: F811
     said, stopped = [], []
-    ov.voice = SimpleNamespace(say=lambda text, **how: said.append(text), stop=lambda: stopped.append(1))
+    ov.voice = SimpleNamespace(now="Kokoro", broken="", why="", say=lambda text, **how: said.append(text), stop=lambda: stopped.append(1))
     ov.muted = False
     speak = overlay.Overlay.speak
     speak(ov, "hello")

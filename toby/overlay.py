@@ -59,6 +59,7 @@ from . import (
     moonshine,
     orchestrator,
     orpheus,
+    phonon,
     rewind,
     semantic,
     shield,
@@ -180,8 +181,10 @@ class Overlay:
         self.inbox: queue.Queue = queue.Queue()
         self.voice: Voice | None = None
         self.hello_due = False  # the greeting waits for the voice to load
-        self.sample_due = False  # and so does "Hear it"
+        self.sample_due = False  # and so does "Play sample"
+        self.voice_news = ()  # (the voice that spoke last, one that broke, why the online one is silent), as shown
         self.voice_installing = False
+        self.orpheus_says = ""  # how the test after "I've accepted" went
         self.muted = False
         self.busy = False
         self.visible = True
@@ -655,13 +658,13 @@ class Overlay:
             self._submit(command)
         self._focus()
 
-    def _say(self, text: str, color: str = FG, speak: bool = True, sorry: bool = False) -> None:
+    def _say(self, text: str, color: str = FG, speak: bool = True, sorry: bool = False, moment: bool = False) -> None:
         """Type a reply out letter by letter and speak it."""
         self._feed_open()
         lbl = self._line("", color=color, size=12)
         self.typing = {"label": lbl, "text": text, "i": 0, "step": max(1, len(text) // 70)}
         if speak:
-            self.speak(text, sorry=sorry)
+            self.speak(text, sorry=sorry, moment=moment)
         self._type_step()
 
     def _type_step(self) -> None:
@@ -804,6 +807,10 @@ class Overlay:
         def value(parent, text, fg=FG):
             tk.Label(parent, text=text, fg=fg, bg=BG, font=(self.font, 11)).pack(side="left", padx=(0, self._s(6)))
 
+        def note(text):  # a line of its own, as long as it needs to be
+            tk.Label(self._row(), text=text, fg=FAINT, bg=BG, font=(self.font, 10), justify="left", anchor="w",
+                     wraplength=self.wrap).pack(side="left")
+
         r = row("Your name")
         name = tk.Entry(r, bg=SURFACE, fg=FG, insertbackground=theme.ACCENT, relief="flat", bd=0,
                         font=(self.font, 11), width=18, highlightthickness=0)
@@ -824,6 +831,7 @@ class Overlay:
             button(r, "‹", lambda: self._cycle_voice(-1))
             value(r, self._voice_label())
             button(r, "›", lambda: self._cycle_voice(1))
+            button(r, "Play sample", self._hear_it)
             if kokoro.chosen(cfg):
                 _, second, percent = kokoro.mix(cfg["natural_voice"])
                 r = row("Mix in")
@@ -837,19 +845,34 @@ class Overlay:
                 else:
                     value(r, "blend in a second voice to make your own", FAINT)
             if cfg["voice_engine"] == "groq":
-                value(r, "what I say is sent to Groq · about 100 sentences a day", FAINT)
-            if not kokoro.available():
+                used, limit = orpheus.used_today()
+                note(f"Orpheus says the moments that matter; they are sent to Groq ({used} of {limit} today). "
+                     "The voice on this PC says the rest.")
+                if not cfg["orpheus_ready"]:
+                    r = row("Set it up")
+                    button(r, "1. Open its terms", lambda: webbrowser.open(orpheus.TERMS))
+                    button(r, "2. I've accepted", self._test_orpheus)
+                    note(self.orpheus_says or "Press 1, sign in on Groq's page and accept the terms there. Then come back and "
+                         "press 2: Orpheus says a test sentence.")
+            if cfg["voice_engine"] == "phonon" and not phonon.ready():
+                r = row("Phonon")
+                if self.voice_installing:
+                    value(r, "getting it…", FAINT)
+                else:
+                    button(r, "Get it", lambda: (self._install_voice(), self._show_settings()))
+                    value(r, f"{phonon.SIZE}, once · free, works offline", FAINT)
+                note("An extra voice on this PC. Until it's here, my usual voice speaks.")
+            elif not kokoro.available():
                 r = row("Natural voice")
                 if self.voice_installing:
                     value(r, "installing…", FAINT)
                 else:
                     button(r, "Install it", lambda: (self._install_voice(), self._show_settings()))
-                    value(r, "not on this PC yet · free, works offline, about 124 MB", FAINT)
+                    value(r, "not on this PC yet · free, works offline, about 209 MB", FAINT)
             r = row("Speed")
             button(r, "–", lambda: self._change_rate(-1))
             value(r, f"{cfg['voice_rate']:+d}")
             button(r, "+", lambda: self._change_rate(1))
-            button(r, "Hear it", self._hear_it)
             r = row("Quiet hours")
             at = cfg["quiet_hours"]
             button(r, "on" if at else "off", lambda: self._set_quiet("" if at else QUIET_START), OK if at else DIM)
@@ -1076,26 +1099,60 @@ class Overlay:
         self.hush()
         own = kokoro.chosen(self.cfg) and kokoro.mix(self.cfg["natural_voice"])[1]
         me = kokoro.label(self.cfg).replace(" (British)", "").replace(" + ", " with ") if own else "how I sound"
-        self.speak(f"Hi there. This is {me}.")
+        self.speak(f"Hi there. This is {me}.", moment=True)
+
+    def _test_orpheus(self) -> None:
+        """You accepted the terms: let Orpheus make one sentence, in the background."""
+        if self.orpheus_says != "trying it…":
+            self.orpheus_says = "trying it…"
+            threading.Thread(target=self._try_orpheus, daemon=True, name="toby-orpheus-test").start()
+        self._show_settings()
+
+    def _try_orpheus(self) -> None:
+        try:
+            orpheus.Orpheus(self.cfg["groq_voice"], dict(self.cfg)).make("This is how I sound.")
+            config.add_speech(1)
+            why = ""
+        except Exception as exc:
+            log.warning("the test of the expressive voice failed: %s", str(exc)[:200])
+            why = orpheus.reason(exc)[0]
+        self._post("orpheus_tested", why)
+
+    def _on_orpheus_tested(self, why: str) -> None:
+        self.orpheus_says = orpheus.WHY[why] if why else ""
+        if not why:
+            self.cfg["orpheus_ready"] = True
+            if self.cfg["voice_engine"] == "groq":  # not if you chose another voice meanwhile
+                self._apply_voice()
+                self._hear_it()
+        self._save_settings(redraw=self.settings_open)
 
     def _engines(self) -> list[str]:
-        return [*(["natural"] if kokoro.available() else []), *(["groq"] if config.api_key(self.cfg) else []), "windows"]
+        return [*(["natural"] if kokoro.available() else []), "phonon", *(["groq"] if config.api_key(self.cfg) else []), "windows"]
 
     def _install_voice(self) -> str:
-        """You said yes to the natural voice: get it in the background, then switch to it."""
+        """You said yes to the natural voice (or to Phonon, if that's your choice): get it in the background, then
+        switch to it."""
         if not self.voice_installing:
             self.voice_installing = True
-            self.cfg["voice_engine"] = "natural"
+            if self.cfg["voice_engine"] == "windows":
+                self.cfg["voice_engine"] = "natural"
             self._save_settings(redraw=False)
             threading.Thread(target=self._get_voice, daemon=True, name="toby-voice-install").start()
         return "Okay, I'm getting it. I'll switch when it's ready."
 
     def _get_voice(self) -> None:
+        extra = self.cfg["voice_engine"] == "phonon" and not phonon.ready()
         try:
-            kokoro.install()
+            if extra:
+                phonon.get(lambda percent: self._post("voice_progress", percent))
+            else:
+                kokoro.install()
         except OSError as exc:
             log.warning("couldn't install the natural voice: %s", exc)
-            buddy.notify("I couldn't install my natural voice. In the toby_ai folder, run: pip install -e .",
+            self._post("voice_kept")
+            buddy.notify("I couldn't get the Phonon voice. Try again later in /settings." if extra else
+                         "I couldn't install my natural voice. In the toby_ai folder, run: pip install -e .",
                          "voice", asked=True)
         else:
             self._start_voice()
@@ -1106,6 +1163,8 @@ class Overlay:
         """(setting, voices, function that says female or male) of the engine you chose; None for Windows."""
         if kokoro.chosen(self.cfg):
             return "natural_voice", kokoro.VOICES, kokoro.kind
+        if self.cfg["voice_engine"] == "phonon":
+            return "phonon_voice", phonon.VOICES, phonon.kind
         return ("groq_voice", orpheus.VOICES, orpheus.kind) if self.cfg["voice_engine"] == "groq" else None
 
     def _toggle_engine(self) -> None:
@@ -1712,13 +1771,20 @@ class Overlay:
                 self._status(READY_SUBTITLE)
                 self._set_bug("idle")
             return
-        self._on_reply(task.secret or buddy.finished(task), task.ok)
+        self._on_reply(task.secret or buddy.finished(task), task.ok, self._is_moment(task))
         task.secret = ""
         self._offer_tip(task)
         self._buddy_break()
         if task.steps and task.ok:  # after a failure, a chat is the last thing you need
             chat.job_done(task.text, time.time() - task.started - task.waited, self.cfg)
         chat.offer()
+
+    def _is_moment(self, task: tasks.Task) -> bool:
+        """Whether Orpheus may say this answer: a chat, or the end of a big job with nothing private in it."""
+        if task.secret or not task.ok:
+            return False
+        big = time.time() - task.started - task.waited >= buddy.LONG_TASK
+        return chat.said_it(task.reply) or big and bool(task.skills) and task.skills <= orpheus.NOT_PRIVATE
 
     def _on_automation(self, rule: dict) -> None:
         """A rule's trigger happened: its steps become a task, unless the last run is still going."""
@@ -1750,13 +1816,13 @@ class Overlay:
                 and not config.usage_today().get("audio_seconds"):
             buddy.tip("voice", f"By the way, you can hold {self.hotkey_label} and just talk to me.")
 
-    def _on_reply(self, reply: str, ok: bool) -> None:
+    def _on_reply(self, reply: str, ok: bool, moment: bool = False) -> None:
         still = len(self.runner.active())
         self.busy = bool(still)
         self.thinking_since = None
         self._status(READY_SUBTITLE if not still else f"Still working on {still} more…")
         self._set_bug("talking")
-        self._say(reply, color=FG if ok else WARN, sorry=not ok)
+        self._say(reply, color=FG if ok else WARN, sorry=not ok, moment=moment)
         talk_time = min(4.0, 0.6 + len(reply) / 45)
         if not ok:
             self.root.after(int(talk_time * 1000), lambda: self._set_bug("error", 1.6))
@@ -1791,7 +1857,7 @@ class Overlay:
         self._line(message.text, FG, icon="◆", icon_color=theme.ACCENT)
         if message.asked:
             if not message.quiet:
-                self.speak(message.text)
+                self.speak(message.text, moment=message.kind in ("day chat", "focus"))
         else:
             row = tk.Frame(self.feed, bg=BG)
             row.pack(fill="x", anchor="w", padx=(self._s(22), 0), pady=(self._s(2), self._s(4)))
@@ -1855,6 +1921,7 @@ class Overlay:
         if not self.quitting:
             if self.voice and shield.silent(self.cfg):  # sharing may have started mid-sentence
                 self.voice.stop()
+            self._voice_news()
             self._buddy_break(False)
             try:
                 rewind.tick(self.cfg)
@@ -1887,13 +1954,22 @@ class Overlay:
         self.voice = voice
         self._update_voice_status()
         if self.hello_due and not self.activity:  # not once you've started on something
-            self.speak(greeting(self.cfg))
+            self.speak(greeting(self.cfg), moment=True)
         self.hello_due = False
         if self.sample_due:
             self._hear_it()
-        if self.cfg["voice_engine"] == "natural" and not kokoro.available():
-            buddy.notify("This is a Windows voice: my natural one isn't installed on this PC. It's free, and works "
-                         "offline. Shall I get it?", "voice", button=("Install it", self._install_voice))
+        if self.cfg["voice_engine"] in ("natural", "groq") and not kokoro.available() and not self.voice_installing:
+            what = "This is a Windows voice: my natural one" if self.cfg["voice_engine"] == "natural" else \
+                "My backup voice, for when Orpheus can't speak,"
+            if not buddy.notify(f"{what} isn't installed on this PC. It's free, and works offline. Shall I get it?",
+                                "voice", button=("Install it", self._install_voice)):
+                self._line(f"{what} isn't installed. To get it: /settings, Install it.", DIM)
+        if self.cfg["voice_engine"] == "groq" and orpheus.too_old():
+            buddy.notify(orpheus.WHY["old"], "voice", asked=True, quiet=True)
+
+    def _on_voice_broken(self) -> None:
+        self._update_voice_status()
+        self._line("My natural voice doesn't work right now, so you hear the Windows one. To see why, run: toby doctor", WARN)
 
     def _on_voice_kept(self) -> None:
         self._update_voice_status()
@@ -1905,16 +1981,34 @@ class Overlay:
         if self.cfg["voice"]:
             self._set_status(self.voice_status, OK, f"Getting my natural voice, {percent}%")
 
+    def _voice_news(self) -> None:
+        """Show which voice speaks now, and say once why one doesn't: broken, used up for today, or its terms."""
+        if not self.voice or (news := (self.voice.now, self.voice.broken, self.voice.why)) == self.voice_news:
+            return
+        if news[1] and (not self.voice_news or not self.voice_news[1]):
+            buddy.notify(f"The {news[1]} voice stopped working, so a Windows voice speaks. Run  toby logs  to see why.",
+                         "voice", asked=True, quiet=True)
+        if news[2] == "limit" and config.once_today("orpheus limit"):
+            buddy.notify(f"The Orpheus voice has reached its free limit for today, so {news[0]} speaks now.", "voice",
+                         asked=True, quiet=True)
+        if news[2] == "terms" and config.once_today("orpheus terms"):
+            buddy.notify("To hear the Orpheus voice, accept its terms once, in the Groq account and organisation your key "
+                         f"belongs to: {orpheus.TERMS}", "voice", asked=True, quiet=True)
+        self.voice_news = news
+        self._update_voice_status()
+
     def _update_voice_status(self) -> None:
         if not self.cfg["voice"]:
             self._set_status(self.voice_status, FAINT, "Voice off")
         elif self.muted:
             self._set_status(self.voice_status, WARN, "Muted")
         elif self.voice:
-            stand_in = self.cfg["voice_engine"] != "windows" and self.voice.label not in ("Kokoro", "Orpheus")
+            ours = self.voice.now in ("Kokoro", "Orpheus", "Phonon")
+            stand_in = self.cfg["voice_engine"] != "windows" and not ours
             stuck = self.cfg["voice_engine"] == "natural" and not kokoro.available()
             self._set_status(self.voice_status, OK, "Voice on (natural voice not installed)" if stuck else
-                             "Voice on (Windows voice for now)" if stand_in else "Voice on")
+                             "Voice on (Windows voice for now)" if stand_in else
+                             f"Voice on · {self.voice.now}" if ours else "Voice on")
         else:
             self._set_status(self.voice_status, FAINT, "Voice starting…")
 
@@ -2113,13 +2207,14 @@ class Overlay:
 
     # ================================================================ voice ===========
 
-    def speak(self, text: str, sorry: bool = False) -> None:
-        """`sorry`: something went wrong, so say it gently."""
+    def speak(self, text: str, sorry: bool = False, moment: bool = False) -> None:
+        """`sorry`: something went wrong, so say it gently. `moment`: worth the online voice, and nothing private in it."""
         if self.recorder.recording or self.dictating:  # never talk over you; the text is on screen
             return
         if self.voice and not self.muted and not shield.silent(self.cfg):
             quiet = late(self.cfg)
-            self.voice.say(gentle(text) if sorry else text, slower=sorry + 2 * quiet, volume=60 if quiet else 100)
+            self.voice.say(gentle(text) if sorry else text, slower=sorry + 2 * quiet, volume=60 if quiet else 100,
+                           moment=moment)
 
     def hush(self) -> bool:
         """Stop talking at once (any thread). True if Toby was talking."""
@@ -2130,12 +2225,12 @@ class Overlay:
         return talking
 
     def _wanted_voice(self) -> tuple:
-        return tuple(self.cfg[k] for k in ("voice_engine", "natural_voice", "groq_voice", "voice_name", "voice_rate"))
+        return tuple(self.cfg[k] for k in ("voice_engine", "natural_voice", "groq_voice", "phonon_voice", "voice_name", "voice_rate"))
 
     def _start_voice(self) -> None:
         if not self.cfg["voice"]:
             return
-        wanted = engine, natural, expressive, name, rate = self._wanted_voice()  # read before the slow start-up
+        wanted = engine, natural, expressive, extra, name, rate = self._wanted_voice()  # read before the slow start-up
 
         def start(*args, **options) -> bool:
             v = Voice(True, *args, **options)
@@ -2146,21 +2241,31 @@ class Overlay:
                 log.warning("voice unavailable: %s", v.error)
             return v.ok
 
-        if engine == "groq" and start(expressive, rate, engine=functools.partial(orpheus.Orpheus, cfg=dict(self.cfg))):
-            return
-        use_natural = engine == "natural" and kokoro.available()
-        if use_natural and kokoro.downloaded() and start(natural, rate, engine=kokoro.Natural):
-            return
-        if not start(name, rate):  # the Windows voice, also while the natural one is on its way
+        use_natural = engine != "windows" and kokoro.available()  # Orpheus needs it too, as its backup
+
+        def best() -> bool:
+            expressive_one = functools.partial(orpheus.Orpheus, cfg=dict(self.cfg))
+            if engine == "groq" and start(expressive, rate, engine=expressive_one):
+                return True
+            if engine == "phonon" and phonon.ready() and start(extra, rate, engine=phonon.Phonon):
+                return True
+            if not use_natural or not kokoro.downloaded():
+                return False
+            if not start(natural, rate, engine=kokoro.Natural):
+                self._post("voice_broken")
+                return False
+            return True
+
+        if not best() and not start(name, rate):  # the Windows voice, also while the natural one is on its way
             self._post("voice_failed")
-        if use_natural and not kokoro.downloaded():
+        if use_natural and not kokoro.complete():
             try:
                 kokoro.download(lambda percent: self._post("voice_progress", percent))
             except OSError as exc:
                 log.warning("couldn't get the natural voice: %s", exc)
                 self._post("voice_kept")
             else:
-                start(natural, rate, engine=kokoro.Natural)
+                best()
 
     # ================================================================ hotkey ==========
 
@@ -2260,7 +2365,7 @@ class Overlay:
             self._set_bug("happy", 1.4)
             self._status(READY_SUBTITLE)
             self.hello_due = self.voice is None
-            self.speak(greeting(self.cfg))
+            self.speak(greeting(self.cfg), moment=True)
 
         self.root.after(700, lambda: self._set_bug("idle"))
         self.root.after(1100, hello_now)

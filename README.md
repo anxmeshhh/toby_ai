@@ -14,7 +14,7 @@ and with a natural voice.
 
 ## Status
 
-- **Version 0.4.0**, 2366 automated tests.
+- **Version 0.4.0**, 2430 automated tests.
 - What is done and what comes next: [the tree](#roadmap).
 - The newest features have only been tested with stand-ins, not yet with a real microphone, real apps or
   real mail.
@@ -37,7 +37,7 @@ pip install -e .        # puts the `toby` command on your PATH
 toby start              # the first time, a short guided setup runs first
 ```
 
-- The first start downloads two models, once: the voice (124 MB) and search by meaning (about 70 MB).
+- The first start downloads two models, once: the voice (209 MB) and search by meaning (about 70 MB).
 - After an update: `pip install -e .`, then `toby stop` and `toby start`.
 - Tests: `python -m pytest`. They fake every PC action.
 
@@ -96,14 +96,22 @@ to "Ask". Ask, Auto or Off for each skill is on the Approvals page.
 
 All free. Pick one in `/settings`.
 
-| Voice | Today | Planned (R4, paused) |
+| Voice | What it does | To get it |
 | --- | --- | --- |
-| **Orpheus** (Groq, online) | off until you choose it and accept its terms on Groq once; about 100 sentences a day, each one sent to Groq | the main voice, for the moments that matter |
-| **Kokoro** (on this PC) | the voice Toby starts with; takes over when Groq says no | the always-ready backup, and routine lines |
-| **Windows** | speaks until Kokoro is installed | the last resort |
-| **Phonon 31M** (on this PC) | not in Toby | to be tried; added only if it sounds good |
+| **Kokoro** (on this PC) | the voice Toby starts with, and the backup for Orpheus; 7 voices | 209 MB, once, at the first start |
+| **Orpheus** (Groq, online) | off until you choose it; says only moments like a greeting, a chat or the end of a big job, never your mail, messages or notes; stops at 95 of about 100 free requests a day; 6 voices | accept its terms on Groq once |
+| **Phonon 31M** (on this PC) | an extra choice; 2 voices | 74 MB, once, when you press "Get it" |
+| **Windows** | speaks when no other voice can | already there |
 
-Audio samples of every voice will be listed here. There are none yet.
+**Hear them:** press play, and turn the sound on if it's muted. Every voice says the same sentence.
+
+Kokoro, 7 voices, 45 seconds:
+
+https://github.com/user-attachments/assets/c675695e-c10b-4d2a-ba62-d0d9b374e0c9
+
+Phonon, 2 voices, 12 seconds:
+
+https://github.com/user-attachments/assets/0b8dd4a4-042f-4c24-b995-6099aa3226f6
 
 ## Safety
 
@@ -270,12 +278,14 @@ TOBY
     │   ├── ✅ H7 See my screen: one window you pick (3 tasks)              #100
     │   └── ⬜ H8 Drafts you can find again (4 of 5 tasks)                  #202
     │
-    ├── Phase U  THE NEW LOOK                        ✅ merged, PR #158, #162, #163 (alpha), PR #169 (beta)
+    ├── Phase U  THE NEW LOOK                        🔨 PR #158, #162, #163, #169 merged; U5 and U6 in the works
     │   ├── ✅ U0 A clickable mockup, for your OK first          #135 alpha
     │   ├── ✅ U1 One theme file for every window                #136 alpha
     │   ├── ✅ U2 A calm header: one clean row                   #137 beta
     │   ├── ✅ U3 Dynamic layout: cards that fit the moment      #138 beta
-    │   └── ✅ U4 All 9 tabs restyled, plus Ctrl+K search        #139 alpha
+    │   ├── ✅ U4 All 9 tabs restyled, plus Ctrl+K search        #139 alpha
+    │   ├── 🔨 U5 The main screen like the approved page         #208 beta
+    │   └── 👀 U6 Parallel tasks, side by side                   #209 alpha, PR #214
     │
     ├── Phase M  MINI BUDDY                          ✅ merged, PR #167 (gamma)
     │   ├── ✅ M1 Small new moves: blink, doze, happy, worried   #140 gamma
@@ -300,21 +310,24 @@ TOBY
     │   ├── ✅ T3 Follow up on what you told Toby                #151 theta
     │   └── ✅ T4 Small talk at natural breaks, else quiet       #152 theta
     │
-    ├── Phase R  A REAL VOICE                        ✅ merged, PR #161 (beta); R4 is paused
+    ├── Phase R  A REAL VOICE                        🔨 PR #161, #175, #210, #211, #213 merged; R4.10 waits for you
     │   ├── ✅ R1 Notice when the natural voice is missing       #153 beta
     │   ├── ✅ R2 Better pauses and emphasis                     #154 beta
     │   ├── ✅ R3 Mix two voices into your own sound             #155 beta
-    │   └── ⬜ R4 The best free voice: Orpheus first, Kokoro backup #156 beta
+    │   └── 🔨 R4 The best free voice: Orpheus first, Kokoro backup #156 gamma, theta
     │       ├── ✅ R4.1 Rest only as long as Groq asks              PR #175
-    │       ├── ⬜ R4.2 Make the free limit last: join short sentences
-    │       ├── ⬜ R4.3 "Best" mode: Orpheus for moments that matter
-    │       ├── ⬜ R4.4 Kokoro always ready as the backup
-    │       ├── ⬜ R4.5 Count today's Orpheus use
-    │       ├── ⬜ R4.6 Short lines kept on this PC: instant, free
-    │       ├── ⬜ R4.7 A little emotion where it fits
-    │       ├── ⬜ R4.8 One-time setup and a voice picker
-    │       ├── ⬜ R4.9 Try Phonon 31M on this PC
-    │       └── ⬜ R4.10 A sample of every voice for the README
+    │       ├── ✅ R4.2 Make the free limit last: join short sentences
+    │       ├── ✅ R4.3 "Best" mode: Orpheus for moments that matter
+    │       ├── ✅ R4.4 Kokoro always ready as the backup
+    │       ├── ✅ R4.5 Count today's Orpheus use
+    │       ├── ✅ R4.6 Short lines kept on this PC: instant, free
+    │       ├── ✅ R4.7 A little emotion where it fits
+    │       ├── ✅ R4.8 One-time setup and a voice picker
+    │       ├── ✅ R4.9 Try Phonon 31M on this PC
+    │       ├── ⬜ R4.10 A sample of every voice; Orpheus's wait for its terms
+    │       ├── ✅ R4.11 Says so when the groq package is too old
+    │       ├── ✅ R4.12 Phonon as an extra voice to pick
+    │       └── ✅ R4.13 Hear the voices in the README                PR #212
     │
     ├── Phase MN  MALNUTRITION                       ✅ merged, PR #188, #189, #193-#197, #203; MN1.6 and MN3.5 wait for you
     │   ├── ✅ MN1 Honest answers: "done" only when Toby checked    #184 beta

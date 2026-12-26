@@ -17,7 +17,7 @@ from dataclasses import dataclass
 from importlib import metadata
 from pathlib import Path
 
-from . import config, kokoro
+from . import config, kokoro, orpheus, phonon
 
 PACKAGES = ("rich", "groq", "psutil", "comtypes", "sounddevice", "keyring")
 
@@ -112,9 +112,25 @@ def check_usage(cfg) -> Result:
 def check_voice(cfg) -> Result:
     if not cfg.get("voice", True):
         return Result("off", "spoken replies are off")
-    if kokoro.chosen(cfg):
-        return Result("ok", "natural voice (Kokoro)" + ("" if kokoro.downloaded() else ", downloads at the next start"))
-    if cfg["voice_engine"] == "natural":
+    if cfg["voice_engine"] == "groq" and orpheus.too_old():
+        return Result("warn", "the groq package is too old for the Orpheus voice, so another voice speaks",
+                      "In the toby_ai folder run:  pip install -e .")
+    extra = cfg["voice_engine"] == "phonon" and phonon.ready()
+    if extra or cfg["voice_engine"] != "windows" and kokoro.available():
+        name = "natural voice (Phonon)" if extra else "natural voice (Kokoro)" + (
+            ", the backup for Orpheus" if cfg["voice_engine"] == "groq" else "")
+        if not extra and not kokoro.downloaded():
+            return Result("ok", f"{name}, downloads at the next start")
+        try:  # really make a sentence, without playing it: with fakes only, a silent voice went unseen
+            engine = phonon.Phonon(cfg["phonon_voice"]) if extra else kokoro.Natural(cfg["natural_voice"])
+            start = time.perf_counter()
+            faster = len(engine.make("Hello, this is Toby.", 1)) / kokoro.RATE / (time.perf_counter() - start)
+        except Exception as exc:
+            return Result("fail", f"{name} can't speak: {exc}",
+                          f"Delete the folder {kokoro.folder()} and start Toby: it downloads the voice again.")
+        return Result("ok", f"{name}, {faster:.1f}x as fast as it needs to be") if faster > 1 else Result(
+            "warn", f"{name} is too slow on this PC right now, so you hear gaps", "Close programs that keep the PC busy.")
+    if cfg["voice_engine"] != "windows":
         return Result("warn", "the natural voice isn't installed, so Toby uses a Windows voice",
                       "In the toby_ai folder run:  pip install -e .")
     try:
