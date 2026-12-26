@@ -632,8 +632,8 @@ class Assistant:
         if getattr(self._did, "by_ai", False):
             said, convo = getattr(self._did, "said", ""), self.brain.reads_from()
             foreign, address = trust.not_your_idea(name, args, said, convo), trust.leak(name, args, said, convo)
-            if name == "notes":  # a draft keeps this mark
-                args = {**args, "others": trust.has_read(convo)}
+            if name == "notes":  # a note keeps this mark
+                args = {**args, "others": trust.marked(args["action"], args.get("text", ""), said, convo)}
             if address:  # before prepare: that may already look at the address
                 blocked = self._blocked(name, args, foreign=True, what=f"contact {address}")
                 if blocked:

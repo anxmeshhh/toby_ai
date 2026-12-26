@@ -1823,7 +1823,7 @@ def search_knowledge(query: str, where: str = "documents") -> str:
     return "\n\n".join(f"{it['path']} (match {score:.2f}):\n{it['text'][:500]}" for score, it in hits)
 
 
-FROM_OTHERS = "(with text from others)"  # on a draft made after reading a mail, a page … (trust.py)
+FROM_OTHERS = "(with text from others)"  # on a note or draft made after reading a mail, a page … (trust.py)
 
 
 def _write_note(note: str, text: str) -> None:
@@ -1837,7 +1837,7 @@ def _write_note(note: str, text: str) -> None:
 
 
 def _notes() -> list[str]:
-    """Every note, oldest first. The lines of a draft are indented, so they stay with it."""
+    """Every note, oldest first. Its further lines are indented, so they stay with it."""
     found: list[str] = []
     for line in config.NOTES_FILE.read_text("utf-8").splitlines() if config.NOTES_FILE.exists() else ():
         if found and (not line.strip() or line[0] in " \t"):
@@ -1898,7 +1898,7 @@ def notes(action: str, text: str = "", to: str = "", others: bool = False) -> st
     if not text.strip():
         raise ToolError(f"{'note' if action == 'add' else 'draft'} is empty")
     if action == "add":
-        _write_note(text.strip(), text)
+        _write_note((f"{FROM_OTHERS} " if others else "") + "\n  ".join(text.strip().splitlines()), text)
         return "saved"
     who = " ".join(to.split()).strip(" :.")[:60]
     body = "\n".join(f"  {line}".rstrip() for line in text.strip().splitlines())
