@@ -13,6 +13,7 @@ from test_apps import Phone
 from test_hands import CHAT, desk, toby  # noqa: F401  (fixtures)
 
 from toby import apps, config, driving, tasks, timing, uia, winapi
+from toby.apps import spotify
 
 PAGE = 8
 FRAME_LOOK = {"search": 2.4, "rows": 7.7, "box": 2.4}  # seconds, through WhatsApp's frame
@@ -21,7 +22,7 @@ PAGE_LOOK = {"search": 0.03, "rows": 0.1, "box": 0.03}  # the same, through the 
 
 @pytest.fixture
 def pretend(desk, monkeypatch):  # noqa: F811
-    """WhatsApp is open on another chat, and Toby's settings are the ones it comes with."""
+    """WhatsApp is open on another chat, Spotify is open and silent, and Toby's settings are the ones it comes with."""
     clock = {"slept": 0.0}
     real = time.perf_counter
 
@@ -66,13 +67,19 @@ def pretend(desk, monkeypatch):  # noqa: F811
     monkeypatch.setattr(uia, "message_boxes", costs("box", lambda hwnd: [
         uia.Box(f"Type a message to {phone.open}", phone.typed(), None)]))
     monkeypatch.setattr(uia, "needs_you", costs("box", lambda hwnd: ""))
+
+    plays = []  # Spotify: the song is in the results at once, and starts when its button is pressed
+    monkeypatch.setattr(spotify, "window", lambda: winapi.Window(9, "Spotify Premium", "Spotify.exe"))
+    monkeypatch.setattr(spotify, "playing", lambda win: plays[-1] if plays else None)
+    monkeypatch.setattr(spotify, "_button", lambda win, asked: spotify.Song(asked, "Sam"))
+    monkeypatch.setattr(uia, "press", lambda song: plays.append(song) or "pressed")
     return clock
 
 
 @pytest.mark.parametrize("ask, answer, most", [
     ("message mom on WhatsApp that I'll be late", "Sent to mom in WhatsApp.", 5.0),
     ("open spotify", "Opening Spotify.", 0.5),
-    ("play lofi on Spotify", "Spotify", 0.5)])
+    ("play lofi on Spotify", "Playing lofi by Sam.", 0.5)])
 def test_everyday_requests_are_quick(pretend, toby, monkeypatch, ask, answer, most):  # noqa: F811
     toby.brain.ask = lambda text: pytest.fail("this needs no AI")
     task = tasks.Task(1, ask)
