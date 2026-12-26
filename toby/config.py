@@ -65,6 +65,7 @@ DEFAULTS = {
     "main_screen": "hud",
     "hud_after_open": "corner",  # after Toby opens an app/site/file: "corner" (shrink), "full" (stay), "hide"  # what the hotkey opens: "hud" (full screen) or "bar" (small floating bar)
     "write_actions": "auto",  # steps that change something (close an app, edit a file): "auto", or "ask" first
+    "ask_messages": False,  # True: "Allow?" before every message, also when name and text are your own words
     "permissions": {},  # per skill, over the defaults: {"close_app": "auto"}; "ask", "auto" or "off"
     "pro_mode": False,  # skills for developers, like starting a team of coding agents
     "nudge_budget": 3,  # suggestions you didn't ask for, per day; 0 = none

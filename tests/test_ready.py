@@ -128,7 +128,8 @@ ASK = "message Mom on WhatsApp that I'll be late"
 
 
 def test_done_without_the_ai(toby):
-    assert toby.handle(ASK) == ("Sent to Mom in WhatsApp.", True)
+    toby.answer = "Sent to Mom ❤️ in WhatsApp."  # the chat it really went to
+    assert toby.handle(ASK) == (toby.answer, True)
     assert toby.did == ["message_contact"] and not toby.asked
 
 

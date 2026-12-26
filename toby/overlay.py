@@ -906,6 +906,13 @@ class Overlay:
         value(r, "Toby just does it; sending, deleting and paying still ask" if auto else
               "Toby asks before every change, like closing an app", FAINT)
 
+        r = row("Messages")
+        ask = self.cfg.get("ask_messages")
+        button(r, "Ask" if ask else "Just send", self._toggle_ask_messages)
+        value(r, "Toby asks before every message" if ask else
+              "in your own words: 3 seconds to stop it, then it's sent" if tools.may_send_yours(self.cfg) else
+              "Toby still asks, because of Changes or Permissions", FAINT)
+
         r = row("Pro mode")
         pro = cfg.get("pro_mode")
         button(r, "on" if pro else "off", self._toggle_pro, OK if pro else DIM)
@@ -1247,6 +1254,10 @@ class Overlay:
 
     def _toggle_write_actions(self) -> None:
         self.cfg["write_actions"] = "ask" if self.cfg.get("write_actions") == "auto" else "auto"
+        self._save_settings()
+
+    def _toggle_ask_messages(self) -> None:
+        self.cfg["ask_messages"] = not self.cfg.get("ask_messages")
         self._save_settings()
 
     def _toggle_pro(self) -> None:

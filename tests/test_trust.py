@@ -162,3 +162,28 @@ def test_it_asks_before_the_file_is_even_looked_for(toby, monkeypatch):
     toby.script(answer(calls=[READ]), answer(calls=[call("convert_file", file=SHARE, to="jpg")]), answer("No."))
     toby.handle("what does this mail say, please")
     assert looked == [] and len(toby.asked()) == 1 and f"contact {SHARE}" in toby.asked()[0]
+
+
+@pytest.mark.parametrize("request_, yours", [
+    ("message pratik hi", True), ("Hey Toby, open WhatsApp and send hi to Pratik, please!", True),
+    ("say hi to Pratik", True), ("send Pratik a message saying hi", True), ("open whatsapp, go to pratik and type hi", True),
+    ("tell Pratik on Telegram: Hi!", False), ("message Pratik can you hi", False), ("tell Pratik to hi", False),
+    ("don't message Pratik hi", False), ("message Pratik hi later", False), ("message Pratik hi and tell Sam too", False),
+    ("message Pratik hi there", False),  # the AI left a word out
+    ("message Pratik something nice", False), ("message Prat hi", False), ("say hi", False), ("", False),
+])
+def test_only_your_exact_words_are_your_message(request_, yours):
+    assert trust.your_message("Pratik", "hi", "WhatsApp", request_) is yours
+
+
+def test_a_name_inside_the_text_and_a_smiley():
+    assert trust.your_message("Sam", "hi Sam", "WhatsApp", "message Sam hi Sam")
+    assert not trust.your_message("Sam", "hi Sam", "WhatsApp", "message hi Sam")
+    assert not trust.your_message("Sam", "hi 😘", "WhatsApp", "message Sam hi")
+    assert trust.your_message("Sam", "hi 😘", "WhatsApp", "message Sam hi 😘")
+
+
+def test_another_app_only_when_you_named_it():
+    assert trust.your_message("Sam", "hi", "Telegram", "tell Sam on Telegram: hi")
+    assert not trust.your_message("Sam", "hi", "Telegram", "tell Sam hi")
+    assert not trust.your_message("Sam", "I like telegram", "Telegram", "tell Sam I like Telegram")

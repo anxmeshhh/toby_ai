@@ -111,6 +111,12 @@ class Assistant:
 
     def handle(self, text: str) -> tuple[str, bool]:
         """Returns (reply, ok). ok is False when something went wrong."""
+        try:
+            return self._handle(text)
+        finally:
+            self._did.said = ""  # your words count for your request only
+
+    def _handle(self, text: str) -> tuple[str, bool]:
         mine = tasks.current()
         if chat.off_record() or mine and mine.secret:  # no jobs, no commands, nothing kept
             try:
@@ -145,6 +151,7 @@ class Assistant:
                 said = chat.reply(text, self.brain)
                 if said is not None:
                     return said, True
+            self._did.said = text
             learned, left = self._from_recipe(text, repeat)
             if learned:
                 return learned, True
@@ -247,7 +254,7 @@ class Assistant:
                 return "", f"{text}\n({'. '.join(note)})"
             done.append(what)
         if not key:
-            return recipe["done"], ""
+            return result if name == "message_contact" else recipe["done"], ""  # the name of the chat it really went to
         recipes.count(key, True)
         return f"Done, the same way as last time: {', then '.join(done)}.", ""
 
@@ -588,6 +595,8 @@ class Assistant:
                     if blocked.startswith("error: the user declined"):
                         steps.never_ran(task, f"contacting {address}", steps.SAID_NO)
                     return blocked
+        yours = (name == "message_contact" and not foreign and tools.may_send_yours(self.cfg) and not (task and task.changes)
+                 and trust.your_message(args["to"], args["text"], args.get("app") or "WhatsApp", getattr(self._did, "said", "")))
         if spec.get("prepare"):
             try:
                 args = spec["prepare"](args)
@@ -596,6 +605,11 @@ class Assistant:
                 return f"error: {friendly(exc)}"
         desc = spec["describe"](args)
         changes, asks = tools.risk_of(name, args) != "read", foreign or tools.needs_ok(name, args, self.cfg)
+        if yours and args["alone"] and args["to"] and not args["draft"]:
+            approved, asks = True, False  # your words are the OK; last_chance() below gives you time to stop it
+            self._did.said = ""  # and they are that only once
+        else:
+            yours = False
         once = changes or asks
         blocked = self._blocked(name, args, approved, foreign)
         if blocked:
@@ -610,6 +624,8 @@ class Assistant:
         driving.take_note()
         driving.used()
         try:
+            if yours:
+                driving.last_chance(f"sending to {args['to']}", args["text"])
             for attempt in range(RETRIES + 1):
                 try:
                     result = str(spec["fn"](**args))

@@ -147,6 +147,11 @@ def set_permission(name: str, mode: str, cfg: dict) -> None:
     cfg["permissions"] = {**(cfg.get("permissions") or {}), name: mode}
 
 
+def may_send_yours(cfg: dict) -> bool:
+    """Whether a message in your own words goes out after a countdown instead of a question."""
+    return cfg.get("write_actions") == "auto" and not cfg.get("ask_messages") and _chosen("message_contact", cfg) is None
+
+
 def needs_ok(name: str, args: dict, cfg: dict) -> bool:
     """Whether this call must be approved. Auto covers a skill's normal use; a call riskier
     than that (opening an .exe, closing a window) still follows the rule for its own risk."""

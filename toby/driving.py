@@ -180,6 +180,25 @@ def your_turn(why: str, done: str) -> None:
         raise ToolError(f"the user changed the task meanwhile, so I {done}")
 
 
+LAST_CHANCE = 3.0  # seconds to stop a message that goes out without a question
+
+
+def last_chance(what: str, text: str) -> None:
+    """Count down before something is sent, with the STOP button on screen. Raises when you stopped it.
+    Any key or mouse move of yours holds it, and then it counts from the start again. what: "sending to Mom"."""
+    from .tools import ToolError
+
+    with hands(what) as drive:
+        left, holds = LAST_CHANCE, drive.holds
+        while left > 0:
+            drive.step = f"{what} in {int(left + 0.99)}: “{text}”"
+            drive.stopped.wait(0.1)
+            check("sent nothing")
+            if drive.task and drive.task.inbox:
+                raise ToolError("the user changed the task meanwhile, so I sent nothing")
+            left, holds = (left - 0.1 if drive.holds == holds else LAST_CHANCE), drive.holds
+
+
 def go_on(said: str = "") -> bool:
     """You did your part (said: your words, if you said it). False: nothing was waiting for that."""
     waiting = [d for d in list(_drives) if d.handed]
