@@ -1,6 +1,7 @@
 """Playing one song in Spotify, on a pretend Spotify. The real one is never read or pressed."""
 
 from types import SimpleNamespace as NS
+from urllib.parse import unquote
 
 import pytest
 from test_uia import Items
@@ -62,7 +63,8 @@ class Player:
         self.library, self.results = Part("DataGrid", "Your Library"), Part("DataGrid", "Search results")
         resume = Part("Button", "Play")
         self.titles[resume] = "Someone - Else"
-        self.page = Part("Window", IDLE, self.library, Part("Group", "", self.results), Part(
+        self.search, self.slow = Part("Group", "Search for the last thing | Spotify", self.results), False
+        self.page = Part("Window", IDLE, self.library, self.search, Part(
             "Group", "Now playing bar", Part("Group", "Player controls", Part("Button", "Next"), resume)))
 
     def shows(self, name, says, title="", top=False, where=None):
@@ -87,6 +89,8 @@ class Player:
     def launch(self, kind, target):
         self.asked.append(target)
         self.open = True
+        if not self.slow:
+            self.search.CurrentName = f"Search for {unquote(target.removeprefix('spotify:search:')).title()} | Spotify"
 
 
 @pytest.fixture
@@ -101,7 +105,7 @@ def player(monkeypatch):
         ControlViewWalker=NS(GetParentElement=lambda part: part.parent))))
     monkeypatch.setattr(uia, "press", p.press)
     monkeypatch.setattr(tools, "launch", p.launch)
-    for name in ("OPENS", "FINDS", "STARTS", "KEY"):
+    for name in ("OPENS", "SURE", "FINDS", "STARTS", "KEY"):
         monkeypatch.setattr(spotify, name, 0.25)  # one look
     return p
 
@@ -150,9 +154,38 @@ def test_presses_the_song_you_asked_for(player):
 
 
 @pytest.mark.parametrize("says", ["Song • LOTTE", "Song", "Album • Beyoncé", "Playlist • Beyoncé", "Artist", ""])
-@pytest.mark.parametrize("top", [True, False])
-def test_someone_elses_song_or_no_song_at_all_is_not_pressed(player, says, top):
-    player.shows("Halo", says, top=top)
+def test_no_sure_match_plays_the_top_result_and_says_so(player, says):
+    top = player.shows("Halo", says, title="Adele - Hello", top=True)
+    player.shows("Halo", "Album • Beyoncé")
+    assert spotify.play_song("halo by beyonce") == \
+        "I couldn't find exactly halo by beyonce, so I'm playing the top result: Hello by Adele."
+    assert player.pressed == [top]
+
+
+def test_the_top_result_too_is_only_playing_when_the_title_says_so(player):
+    player.shows("Hello", "Song • Adele", top=True)
+    player.plays, no = False, "I couldn't find exactly halo, so I pressed play on the top result, but Spotify "
+    assert spotify.play_song("halo") == no + "doesn't show that anything is playing."
+    player.title = "LOTTE - Tune"
+    assert spotify.play_song("halo") == no + "still shows Tune by LOTTE."
+
+
+def test_the_last_searchs_top_result_is_not_yours(player):
+    player.shows("Hello", "Song • Adele", top=True)
+    player.slow = True  # the page still shows what was searched before
+    assert "pressed nothing" in spotify.play_song("halo") and not player.pressed
+
+
+def test_a_slow_page_with_your_song_is_not_its_top_result(player, monkeypatch):
+    player.shows("Hello", "Song • Adele", top=True)
+    halo, looks, button = player.shows("Halo", "Song • Beyoncé"), [], spotify._button
+    monkeypatch.setattr(spotify, "_button", lambda *a: looks.append(1) if spotify._top(*a) and not looks else button(*a))
+    assert spotify.play_song("halo") == "Playing Halo by Beyoncé." and player.pressed == [halo]
+
+
+@pytest.mark.parametrize("says", ["Song • LOTTE", "Song", "Album • Beyoncé"])
+def test_without_a_top_result_nothing_unsure_is_pressed(player, says):
+    player.shows("Halo", says)
     said = spotify.play_song("halo by beyonce")
     assert not player.pressed and "pressed nothing" in said and "search is open" in said
 

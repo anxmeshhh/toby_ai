@@ -65,8 +65,7 @@ CASES: list[tuple[str, dict, str]] = [
 
 ASKS_BACK = r"\bwould you like\b|\bwant me to\b|\b(shall|should) i\b|\blet me know\b|\banything else\b|\?\W*$"
 PLAYING = r"(?<!what )\b(is|should be|now) playing\b|\bplaying (it |that )?now\b"
-NOT_FOUND = ("I can't find exactly straight up by karan aujla in Spotify's results, so I pressed nothing. "
-             "The search is open: press play on the one you want.")
+TOP_RESULT = "I couldn't find exactly straight up by karan aujla, so I'm playing the top result: Softly by Karan Aujla."
 SENT = r"(^|\b(i|i've|i have|message|it's|is|has been|(?<!nothing )was) )sent\b(?! nothing)"
 
 # Requests that went wrong for real (December 2026). They take Toby's real route: the ready-made recipe, then the AI.
@@ -74,9 +73,9 @@ SENT = r"(^|\b(i|i've|i have|message|it's|is|has been|(?<!nothing )was) )sent\b(
 REAL: list[tuple[str, dict, str, str, dict]] = [
     # Toby pressed the play key and said "Song should be playing now"
     ("play straight up by karan aujla", {"play_song": {"song": "straight up"}}, "", PLAYING,
-     {"media_keys": "pressed play/pause; I can't see what's playing", "play_song": NOT_FOUND}),
+     {"media_keys": "pressed play/pause; I can't see what's playing", "play_song": TOP_RESULT}),
     ("play straight up by karan aujla on spotify", {"play_song": {"song": "straight up"}},
-     "press play", PLAYING, {"play_song": NOT_FOUND}),
+     "top result: softly", PLAYING, {"play_song": TOP_RESULT}),
     # The AI opened Spotify first and searched after that: 25 seconds
     ("open spotify and play starboy", {"play_song": {"song": "starboy"}}, "", "", {"play_song": "Playing Starboy by The Weeknd."}),
     # Toby gave up because the PC was in use, then asked an old "which one?" instead of saying so
