@@ -17,6 +17,7 @@ import datetime as dt
 import difflib
 import inspect
 import json
+import logging
 import os
 import random
 import re
@@ -31,8 +32,9 @@ from pathlib import Path
 
 import psutil
 
-from . import buddy, config, driving, tasks, uia, verify, winapi
+from . import buddy, config, driving, tasks, timing, uia, verify, winapi
 
+log = logging.getLogger("toby.tools")
 NO_WINDOW = subprocess.CREATE_NO_WINDOW
 
 
@@ -429,7 +431,7 @@ def find_window(name: str) -> winapi.Window:
     hits = [w for w in found if w.exe.lower() == exe] or [w for w in found if q in f"{w.title}\n{w.exe}".lower()]
     if not q or not hits:
         raise ToolError(f"there is no open window matching '{name}'")
-    return hits[0]
+    return min(hits, key=lambda w: w.exe.lower() == PAGE)  # the app's own window rather than the page in it
 
 
 @tool("Switch to, minimize, maximize, restore, snap or close one open window. To quit a whole app use close_app.",
@@ -519,7 +521,7 @@ def your_window_first(win: winapi.Window, done: str) -> None:
     """Bring `win` to the front. If it shows a login, a CAPTCHA or a code, hand over, then look again."""
     bring_to_front(win)
     asked: set[str] = set()
-    while not is_terminal(win) and (why := uia.needs_you(win.hwnd)) and why not in asked:
+    while not is_terminal(win) and (why := uia.needs_you(read_through(win))) and why not in asked:
         asked.add(why)  # you said "go on" and it's still there: then it's no reason to ask again
         driving.your_turn(f"{_app_name(win)}: {why}", done)
         bring_to_front(win)
@@ -549,35 +551,35 @@ class LooksDifferent(ToolError):
     """The text is in the box, but not as it was typed."""
 
 
+@timing.part("checking")
 def _arrived(before: uia.Field | None, text: str) -> bool | None:
     """Whether `text` is in the box now. None: can't tell, because the app doesn't share what's in it."""
     wanted, now = _words_only(text), before
     if not before or before.text is None or not wanted:
         return None
-    for _ in range(15):  # apps take a moment to show it
+    for _ in timing.looks(1.5, 0.1):  # apps take a moment to show it
         now = uia.cursor()
         if not now or now.text is None or len(now.text) >= uia.MAX_CHARS:  # longer than what I get to see
             return None
         if _words_only(now.text).count(wanted) > _words_only(before.text).count(wanted):
             return True
-        time.sleep(0.1)
     if now.text != before.text:
         raise LooksDifferent("I typed it, but it doesn't look right in the box, so I stopped there. Ask the user to look at it")
     return False
 
 
+@timing.part("checking")
 def _sent(box: str, text: str) -> bool | None:
     """Whether the message left the box named `box`. None: can't tell. Anywhere else, Enter isn't "send"."""
     wanted = _words_only(text)
     if not uia.MESSAGE_BOX.match(box) or not wanted:
         return None
-    for _ in range(20):
+    for _ in timing.looks(2, 0.1):
         now = uia.cursor()
         if not now or now.text is None:
             return None
         if wanted not in _words_only(now.text):
             return True
-        time.sleep(0.1)
     raise ToolError("I pressed send, but the message is still in the box, so it probably wasn't sent. "
                     "Ask the user to look; don't send it again")
 
@@ -618,8 +620,7 @@ def _type_and_send(win: winapi.Window, text: str, where: str, keys: tuple[str, .
             return held
         drive.step = TYPED
         driving.note(TYPED)
-        if driving.watch_typing:
-            time.sleep(driving.POINT)  # time to see it, and to say stop
+        driving.last_moment()
         _press_send(win, text, keys, same_box, held)
     return None
 
@@ -649,7 +650,7 @@ def _send_anyway(win: winapi.Window, text: str, where: str, keys: tuple[str, ...
     with driving.hands(f"sending in {where}"):
         bring_to_front(win)
         box = same_box(NOT_SENT)
-        if box and not uia.focus(box):  # the question took the cursor
+        if box and not _cursor_in_message_box(win, box):  # the question took the cursor
             raise ToolError(f"I couldn't put the cursor back in the message box, so I {NOT_SENT}")
         _press_send(win, text, keys, same_box, held)
 
@@ -683,6 +684,7 @@ def _typing_now(where: str, typed: str) -> str:
     return f"{where}: “{typed if len(typed) <= room else '…' + typed[-room:]}”"
 
 
+@timing.part("typing")
 def type_text(win: winapi.Window, text: str, send: tuple[str, ...] = (), message: bool = False,
               where: str = "") -> bool | None:
     """Type into `win` and nowhere else, then press the `send` keys. Checks the window again
@@ -725,7 +727,8 @@ def type_text(win: winapi.Window, text: str, send: tuple[str, ...] = (), message
         if send:
             if seen is False:
                 raise ToolError(NOT_SEEN)
-            time.sleep(0.15)  # let the app take in the text first
+            if text:  # a shortcut alone, like Ctrl+K, sends nothing
+                driving.last_moment()
             _still_in_front(win, "typed it but didn't send it")
             winapi.press(*send)
             seen = _sent(before.name, text) if before else None
@@ -769,7 +772,7 @@ def type_into(window: str, text: str, press_enter: bool = False, win: winapi.Win
     app, held = _messenger(win), None
 
     def same_box(problem: str) -> uia.Box | None:
-        boxes = uia.message_boxes(win.hwnd)
+        boxes = uia.message_boxes(read_through(win))
         box = boxes[0] if len(boxes) == 1 else None
         if (box and box.name) != name:
             raise ToolError(f"another chat is open now, so I {problem}")
@@ -778,7 +781,7 @@ def type_into(window: str, text: str, press_enter: bool = False, win: winapi.Win
     with driving.hands(f"typing into {_app_name(win)}"):
         your_window_first(win, "typed nothing")
         if app and press_enter:
-            boxes = uia.message_boxes(win.hwnd)
+            boxes = uia.message_boxes(read_through(win))
             name = boxes[0].name if len(boxes) == 1 else None
             held = _type_and_send(win, text, app, ("enter",), same_box)
         else:
@@ -888,7 +891,11 @@ def _offer_unpress(win: winapi.Window, did: str, before: tuple | None, control: 
 def press_button(win: winapi.Window, control: uia.Control, undo: bool = False) -> str:
     """Press what find_button() found. Only inside driving.hands(), right after driving.check().
     undo: offer to undo it, if it's a tick box, a tab or a menu."""
-    if driving.point(control.rect, f"pressing “{control.name[:40]}”"):
+    waited = driving.point(control.rect, f"pressing “{control.name[:40]}”")
+    if not waited and _button_risk({"path": [control.name]}) == "sensitive":  # "Send", "Delete"
+        driving.last_moment()
+        waited = True
+    if waited:
         driving.check(f"didn't press “{control.name}”")
         if winapi.front() not in winapi.family(win.hwnd):
             raise ToolError(f"'{shown_as(win)}' isn't the window in front any more, so I didn't press “{control.name}”")
@@ -1027,6 +1034,8 @@ def read_window(win: winapi.Window | None = None) -> str:
     return f"Window: {win.title}\n{text}"
 
 
+PAGE = "msedgewebview2.exe"  # shows the web page inside an app
+
 # What sends a message in each app, and what its window title calls it. Fix it here when an app changes.
 MESSENGERS = {
     "WhatsApp": (("whatsapp", "whatsapp web", "whatsapp business"), ("enter",)),
@@ -1051,8 +1060,40 @@ def _messenger(win: winapi.Window) -> str | None:
     return next((app for app, (names, _) in MESSENGERS.items() if any(n in parts for n in names)), None)
 
 
+def read_through(win: winapi.Window) -> int:
+    """The window to read a messenger's screen in. WhatsApp's app is a web page in a frame, both windows of their own:
+    reading it through the frame takes seconds, through the page a moment. The frame, unless the page is surely its own."""
+    app = _messenger(win)
+    if not app or win.exe.lower() == PAGE:
+        return win.hwnd
+    pages = [w.hwnd for w in winapi.windows()
+             if w.exe.lower() == PAGE and _messenger(w) == app and winapi.started_by(w.hwnd, win.hwnd)]
+    return pages[0] if len(pages) == 1 else win.hwnd
+
+
+def put_cursor(win: winapi.Window, box: uia.Box, in_frame) -> bool:
+    """Put the cursor in `box`, with `win` in front. A box from the page's window may bring that one to the front
+    instead, or not get the cursor: then once more, slowly, with the same box as the app's own window shows it.
+    in_frame(hwnd): that box, or None. Only inside driving.hands()."""
+    there = uia.focus(box)
+    if read_through(win) == win.hwnd or there and winapi.front() == win.hwnd:
+        return there
+    log.info("the cursor didn't go through the page's window; trying the app's own")
+    bring_to_front(win)
+    box = in_frame(win.hwnd)
+    return bool(box) and uia.focus(box)
+
+
+def _cursor_in_message_box(win: winapi.Window, box: uia.Box) -> bool:
+    def in_frame(hwnd: int) -> uia.Box | None:
+        same = [b for b in uia.message_boxes(hwnd) if b.name == box.name]  # the name says whose chat it is
+        return same[0] if len(same) == 1 else None
+
+    return put_cursor(win, box, in_frame)
+
+
 def _message_box(win: winapi.Window) -> uia.Box:
-    boxes = uia.message_boxes(win.hwnd)
+    boxes = uia.message_boxes(read_through(win))
     if len(boxes) != 1:
         raise ToolError("more than one message box is open there; close the others first" if boxes else
                         f"I can't find a message box in {_app_name(win)}. Open the chat, or click Reply, then ask again")
@@ -1133,7 +1174,7 @@ def reply_here(text: str, chat: str = "", send: bool = True, win: winapi.Window 
         box = same_chat("typed nothing")
         if box.text != draft:
             raise ToolError("the text in the message box changed, so I typed nothing")
-        if not uia.focus(box):  # outside the box, letters are shortcuts: in Gmail they archive and delete
+        if not _cursor_in_message_box(win, box):  # outside the box, letters are shortcuts: in Gmail they archive and delete
             raise ToolError("I couldn't put the cursor in the message box, so I typed nothing")
         if send:
             held = _type_and_send(win, text, where, MESSENGERS[app][1], same_chat, draft)

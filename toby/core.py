@@ -42,6 +42,7 @@ from . import (
     showme,
     steps,
     tasks,
+    timing,
     tools,
     verify,
     wrap,
@@ -137,7 +138,8 @@ class Assistant:
         if not text:
             return self._limit_the_other(mine), True
         try:
-            local = self.quick_intent(text)
+            with timing.part("understanding"):
+                local = self.quick_intent(text)
             if local:
                 return local, True
             if chat.start(normalize(text)) or not repeat and chat.talking():
@@ -153,7 +155,8 @@ class Assistant:
         if not left:
             recipes.learn(text, self._did.steps)
         chat.answered(text, reply)
-        memory.remember_chat(text, reply)
+        with timing.part("remembering"):
+            memory.remember_chat(text, reply)
         self._note_question(reply)
         return reply, True
 
@@ -516,7 +519,8 @@ class Assistant:
             return "error: the user skipped this step. Don't do it another way; go on with the rest."
         if step:
             step.status = "running"
-        result = self._perform(name, spec, args, task, approved)
+        with timing.part("working", name):
+            result = self._perform(name, spec, args, task, approved)
         if step:
             step.status = ("next" if result.startswith(tasks.CHANGED) else "failed" if result.startswith("error")
                            else "done")
@@ -620,7 +624,8 @@ class Assistant:
             if ok or changes:  # a change that failed may have half happened, so it's logged too
                 logged = buddy.record(desc, undo, tool=name, changed=changes or bool(undo),
                              allowed="you" if asks else "auto" if changes else "", ok=ok)
-        checked = verify.run()
+        with timing.part("checking"):
+            checked = verify.run()
         self.events.action_end(action, True, driving.take_note())
         if task and task.steps:
             task.steps[-1] += checked
