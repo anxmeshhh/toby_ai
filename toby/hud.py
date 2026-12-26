@@ -39,7 +39,6 @@ from tkinter import font as tkfont
 import psutil
 
 from . import (
-    __version__,
     automations,
     away,
     buddy,
@@ -863,10 +862,18 @@ class Hud:
     # ------------------------------------------------------------------ drawing ----
 
     def _layout(self, w: int, h: int) -> dict:
-        fx1, fy1, fx2, fy2 = int(w * 0.03), int(h * 0.025), int(w * 0.97), int(h * 0.975)
-        head = fy1 + int(h * 0.062)
-        cw, gap = int(w * 0.215), int(h * 0.018)
-        y0, y_end = head + int(h * 0.028), fy2 - int(h * 0.034)  # room for the footer inside the frame
+        """Every place on the screen, with the sizes of design/mockup-u0.html. "rem" is its base size in
+        pixels: gaps and texts (`px`) are multiples of it, so they grow and shrink together."""
+        def clamp(low, size, high):
+            return max(low, min(high, size))
+
+        rem = clamp(14, w * 0.0055 + h * 0.0085, 21)
+        fx1, fy1 = int(clamp(14, w * 0.03, 60)), int(clamp(14, h * 0.025, 28))
+        fx2, fy2 = w - fx1, h - fy1
+        head = fy1 + int(max(50, h * 0.066))
+        pad, gap = int(rem * 1.5), int(rem)
+        y0, y_end = head + int(rem * 1.3), fy2 - 28 - int(rem * 0.5)  # 28: the footer, inside the frame
+        cw = int((fx2 - fx1 - 4 * pad) * 22 / 97)
         span = y_end - y0 - 2 * gap
 
         def column(x1, ratios):
@@ -876,13 +883,17 @@ class Hud:
                 y += int(span * r) + gap
             return out
 
-        left = column(fx1 + int(w * 0.018), (0.27, 0.36, 0.37))
-        right = column(fx2 - int(w * 0.018) - cw, (0.31, 0.32, 0.37))
-        bottom = (left[0][2] + int(w * 0.02), y_end - int(span * 0.34), right[0][0] - int(w * 0.02), y_end)
-        top = y0 + int(h * 0.11)  # under the greeting
-        R = int(min((bottom[1] - top) * 0.42, (right[0][0] - left[0][2]) * 0.3))
+        left = column(fx1 + pad, (0.27, 0.36, 0.37))
+        right = column(fx2 - pad - cw, (0.31, 0.32, 0.37))
+        bottom = (left[0][2] + pad, y_end - int((y_end - y0) * 0.34), right[0][0] - pad, y_end)
+        top = y0 + int(rem * 4.6)  # under the greeting
+        R = int(min((bottom[1] - top) * 0.34, (fx2 - fx1) * 0.15))  # clear of the greeting and Ask Toby
         return {"frame": (fx1, fy1, fx2, fy2), "head": head, "left": left, "right": right, "bottom": bottom,
-                "top": top, "cx": w // 2, "cy": (top + bottom[1]) // 2, "R": R, "y0": y0}
+                "top": top, "cx": w // 2, "cy": (top + bottom[1]) // 2, "R": R, "y0": y0, "rem": rem}
+
+    def px(self, rem: float) -> int:
+        """A text size of the page as Tk wants it; negative is in pixels, whatever Windows' scaling is."""
+        return -round(self._layout(*self.size[:2])["rem"] * rem)
 
     @staticmethod
     def card_places(L: dict, slots) -> dict[int, tuple]:
@@ -973,22 +984,23 @@ class Hud:
         """Chamfered glass panel: two cut corners, hairline border, accent brackets.
         link: a page; clicking the title opens it (the overview's panels lead to their pages)."""
         x1, y1, x2, y2 = box
-        k, b, S = 18, 14, "static"
+        k, b, S = 16, 15, "static"
+        rem = self._layout(*self.size[:2])["rem"]
         self.c.create_polygon(x1, y1, x2 - k, y1, x2, y1 + k, x2, y2, x1 + k, y2, x1, y2 - k, fill=PANEL,
                               outline=LINE, tags=S)
         self.c.create_line(x1, y1 + b, x1, y1, x1 + b, y1, fill=theme.ACCENT, tags=S)
         self.c.create_line(x2 - b, y2, x2, y2, x2, y2 - b, fill=theme.ACCENT, tags=S)
         tag = (S, f"open_{link}") if link else S
-        item = self._text(x1 + 16, y1 + 21, spaced(title), 9, theme.TITLE, "w", font=self.font, tag=tag)
+        self._text(x1 + rem * 0.95, y1 + rem * 1.32, spaced(title), self.px(0.84), theme.TITLE, "w", font=self.font, tag=tag)
         if link:
-            self._text(self.c.bbox(item)[2] + 8, y1 + 21, "›", 11, theme.ACCENT, "w", tag=tag)
             self._clickable(f"open_{link}", lambda: self.set_page(link))
 
     def _badge(self, box, text: str, color: str) -> None:
-        x2, y = box[2] - 24, box[1] + 21
-        item = self._text(x2 - 8, y, spaced(text), 7, color, "e", font=self.font)
+        rem = self._layout(*self.size[:2])["rem"]
+        x2, y, side, half = box[2] - rem * 0.95, box[1] + rem * 1.32, rem * 0.45, rem * 0.6
+        item = self._text(x2 - side, y, spaced(text), self.px(0.66), color, "e", font=self.font)
         left = self.c.bbox(item)[0]
-        self.c.create_rectangle(left - 8, y - 10, x2, y + 10, outline=BADGE_LINE if color == theme.ACCENT else color,
+        self.c.create_rectangle(left - side, y - half, x2, y + half, outline=BADGE_LINE if color == theme.ACCENT else color,
                                 tags="live")
 
     def _segments(self, x1, y, x2, frac, color, n=30, height=7) -> None:
@@ -1024,9 +1036,10 @@ class Hud:
             ox, oy = x - dx * 5, y - dy * 5  # brackets just outside the frame's corners
             self.c.create_line(ox, oy + dy * 22, ox, oy, ox + dx * 22, oy, fill=theme.ACCENT, width=2, tags=S)
         self.c.create_line(fx1, L["head"], fx2, L["head"], fill=LINE, tags=S)
-        name = self._text(fx1 + 28, mid, spaced("TOBY"), 15, theme.TITLE, "w", font=self.font, tag=S)
-        self.status_x = self.c.bbox(name)[2] + 14
-        self.chips_x = fx2 - 28 - self.measure("00:00", 16, self.mono) - 18
+        pad = int(L["rem"] * 1.5)
+        name = self._text(fx1 + pad, mid, spaced("TOBY"), self.px(1.45), theme.TITLE, "w", font=self.font, tag=S)
+        self.status_x = self.c.bbox(name)[2] + int(L["rem"])
+        self.chips_x = fx2 - pad - self.measure("00:00", self.px(1.3), self.mono) - int(L["rem"])
         words = sum(self.measure(title, 8, self.font) for _, title in PAGE_TITLES) + 26 * len(PAGE_TITLES)
         for self.wide in (True, False):  # small screens: a shorter status and chips, so the tabs keep their room
             self.status_w = self.measure("3 running · 2 queued" + " · 1 paused" * self.wide, 10)
@@ -1036,14 +1049,11 @@ class Hud:
             if right - left >= words:
                 break
         self._tabs(left, right, fy1, L["head"])
-        fy = fy2 - 14
-        for x in (fx1 + 18, fx2 - 18):  # footer rules, as in the corners of a scope
-            self.c.create_line(x, fy - 10, x, fy + 6, fill=LINE, tags=S)
-        name = self._text(fx1 + 30, fy, spaced(dict(PAGE_TITLES)[self.page]), 7, DIM, "w", font=self.mono, tag=S)
-        self.date_x = self.c.bbox(name)[2] + 22
-        self._text(fx2 - 30, fy, spaced("SHRINK  CTRL+M"), 7, theme.ACCENT, "e", font=self.mono, tag=(S, "shrink"))
-        self._text(self.c.bbox("shrink")[0] - 22, fy, spaced(f"CTRL+K SEARCH     CTRL+1…{len(PAGE_KEYS)} PAGES     ESC HIDES     TOBY {__version__}"),
-                   7, DIM, "e", font=self.mono, tag=S)
+        fy, small = fy2 - 14, self.px(0.68)
+        self._text(fx1 + pad, fy, spaced(dict(PAGE_TITLES)[self.page]), small, DIM, "w", font=self.font, tag=S)
+        self._text(fx2 - pad, fy, spaced("SHRINK CTRL+M"), small, DIM, "e", font=self.font, tag=(S, "shrink"))
+        self._text(self.c.bbox("shrink")[0], fy, spaced(f"CTRL+K SEARCH  ·  CTRL+1…{len(PAGE_KEYS)} PAGES  ·  "),
+                   small, DIM, "e", font=self.font, tag=S)
         self._clickable("shrink", self.toggle_mini)
         if self.page != "overview":
             from . import hud_pages
@@ -1307,10 +1317,10 @@ class Hud:
         self._text(x1 + 14, y, self.fit(strip[0], 10, left - x1 - 24), 10, TEXT, "w")
 
     def _centered(self, y, parts, size, font=None) -> None:
-        """Several differently colored pieces on one line, centered as a whole."""
+        """Several differently colored pieces on one line, centered as a whole; y is the line's middle."""
         x = self.size[0] / 2 - sum(self.measure(text, size, font) for text, _ in parts) / 2
         for text, color in parts:
-            self._text(x, y, text, size, color, font=font)
+            self._text(x, y, text, size, color, "w", font=font)
             x += self.measure(text, size, font)
 
     def _mic_words(self, listening: bool) -> str:
@@ -1355,8 +1365,9 @@ class Hud:
         _, fy1, fx2, fy2 = L["frame"]
         now = dt.datetime.now()
         mid = (fy1 + L["head"]) / 2
-        self._text(fx2 - 28, mid, now.strftime("%H:%M"), 16, theme.TITLE, "e", font=self.mono)
-        self._text(self.date_x, fy2 - 14, spaced(now.strftime("%a %d %b %Y").upper()), 7, DIM, "w", font=self.mono)
+        rem = L["rem"]
+        self._text(fx2 - int(rem * 1.5), mid, now.strftime("%H:%M"), self.px(1.3), theme.TITLE, "e", font=self.mono)
+        self._text(w * 0.41, fy2 - 14, spaced(now.strftime("%a %d %b %Y").upper()), self.px(0.68), DIM, "center", font=self.font)
         self._chips(mid)
         all_tasks = list(self.ov.runner.tasks) if self.ov else []
         running = [x for x in all_tasks if x.status == "running"]
@@ -1367,7 +1378,7 @@ class Hud:
         self._text(self.status_x, mid, self.fit(self.status(all_tasks), 10, self.status_w), 10, TEXT, "w")
         self._draw_strip(L, w)
         if self.cfg.get("rewind"):  # always in sight while it's recording
-            y, x = L["frame"][3] - 14, w * 0.4
+            y, x = L["frame"][3] - 14, w * 0.46
             for label, color, action in (("●  REWIND ON", AMBER, None), ("PAUSE", theme.ACCENT, "_set_rewind"),
                                          ("WIPE", theme.ACCENT, "_wipe_rewind")):
                 tag = f"rewind_{label[-5:].strip()}"
@@ -1387,13 +1398,12 @@ class Hud:
 
         name = config.user_name(self.cfg) or "there"
         part = "morning" if now.hour < 12 else "afternoon" if now.hour < 17 else "evening"
-        gy = L["y0"] + int(h * 0.015)
-        self._centered(gy, [(f"Good {part}, ", TEXT), (f"{name}.", theme.ACCENT)], 26, self.light)
+        self._centered(L["y0"] + rem * 1.2, [(f"Good {part}, ", TEXT), (f"{name}.", theme.ACCENT)], self.px(2.1), self.light)
         summary = (f"{len(running)} running, {len(queued)} queued, {len(done)} done today. " if all_tasks
                    else "All quiet. Ask me anything, or give me a few things at once. ")
         parts = [(summary, TEXT)] + ([(f"{len(waiting)} need{'s' * (len(waiting) == 1)} your OK.", AMBER)]
                                      if waiting else [])
-        self._centered(gy + int(h * 0.055), parts, 11)
+        self._centered(L["y0"] + rem * 3.3, parts, self.px(1))
 
         self._task_cards(L, [] if covered else all_tasks)
         self._core(L, t, dt_s, busy, len(waiting))
@@ -1408,7 +1418,7 @@ class Hud:
                        AMBER if self.ov and self.ov.pending_confirm else DIM)
             return
         around = (L["cx"] - L["R"] * 1.6, L["cx"] + L["R"] * 1.6) if self.carded else (lb[0][2], rb[0][0])
-        self._while_away((around[0], gy + int(h * 0.085), around[1]))  # between the task cards
+        self._while_away((around[0], L["top"], around[1]))  # between the task cards
         self._timers(lb[1])
         self._roster(rb[1], all_tasks)
         self._activity(rb[2])

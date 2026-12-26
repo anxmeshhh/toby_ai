@@ -135,22 +135,25 @@ def test_copied_text_is_not_shown_on_a_card():
     assert hud.card_for_result("clipboard", {"action": "write"}, "replaced the clipboard")[0] == "done"
 
 
-@pytest.mark.parametrize("width, height, core", [
-    (1280, 720, 135), (1366, 768, 144), (1440, 900, 169), (1536, 864, 162), (1920, 1080, 203), (1920, 1200, 225),
-    (2560, 1440, 271), (3440, 1440, 271),
-])
-def test_task_cards_fit_around_a_full_size_core(width, height, core):
+@pytest.mark.parametrize("width, height", [(1280, 720), (1366, 768), (1440, 900), (1536, 864), (1920, 1080),
+                                           (1920, 1200), (2560, 1440), (3440, 1440)])
+def test_the_core_and_its_cards_have_room(width, height):
     L = hud.Hud._layout(None, width, height)
-    assert L["R"] == core  # the owner's rule: the core never shrinks for the cards
+    ring = L["R"] * 1.22  # the same with and without tasks: nothing here knows about them
+    assert L["cy"] - ring > L["top"] + 10 and L["cy"] + ring < L["bottom"][1] - 10  # the greeting, Ask Toby
     for slots in ({0}, {0, 1}, {0, 1, 2}, {1, 2}):
         places = hud.Hud.card_places(L, slots)
         assert set(places) == slots
         for x1, y1, x2, y2 in places.values():
             assert x2 - x1 >= hud.CARD_MIN and L["top"] <= y1 and y2 <= L["bottom"][1]
             assert L["left"][0][2] < x1 and x2 < L["right"][0][0]
-            assert x2 < L["cx"] - core * 1.22 or x1 > L["cx"] + core * 1.22
+            assert x2 < L["cx"] - ring or x1 > L["cx"] + ring
         if 0 in slots and 2 in slots:
             assert places[0][3] < places[2][1]
+
+
+def test_the_core_has_the_size_of_the_approved_page():
+    assert 400 <= hud.Hud._layout(None, 1920, 1080)["R"] * 1.22 * 2 <= 420
 
 
 def test_no_cards_beside_the_core_on_a_small_screen():
