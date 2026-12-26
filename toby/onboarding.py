@@ -139,7 +139,7 @@ def step_voice(cfg: dict) -> None:
         if pick != now:
             cfg["natural_voice"] = next(v for v in kokoro.VOICES if kokoro.kind(v) == pick)
         _say("" if kokoro.downloaded() else "I'll download my voice once, about 209 MB, when I wake up. "
-             "Until then I use a Windows voice.", "Hear it, or pick another one, in /settings.", "")
+             "Until then I use a Windows voice.", "Play a sample, or pick another one, in /settings.", "")
         return
     if cfg["voice_engine"] == "natural":
         _say("My natural voice isn't installed on this PC. Get it later with \"Install it\" in /settings.",
