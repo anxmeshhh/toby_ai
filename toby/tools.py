@@ -1847,13 +1847,41 @@ def _notes() -> list[str]:
     return found
 
 
+YOUR_DRAFT = "Your draft"  # how the answer starts when there is one
+_DRAFT = re.compile(rf"- (\d{{4}}-\d\d-\d\d \d\d:\d\d) Draft(?: for (.+?))?( {re.escape(FROM_OTHERS)})?:")
+
+
+def drafts(to: str = "", about: str = "") -> list[str]:
+    """The drafts for this person with these words in them, newest first, ready to show."""
+    def has(words: str, where: str) -> bool:
+        return all(re.search(rf"(?<!\w){re.escape(w)}", where, re.I) for w in re.findall(r"\w+", words)
+                   if w.lower() not in ("the", "my", "our", "a"))
+
+    found = []
+    for note in reversed(_notes()):
+        head, _, body = note.partition("\n")
+        m, text = _DRAFT.fullmatch(head.rstrip()), "\n".join(line.removeprefix("  ") for line in body.splitlines()).strip()
+        if m and text and has(to, m[2] or "") and has(about, f"{m[2]} {text}"):
+            found.append(f"{YOUR_DRAFT}{' for ' + m[2] if m[2] else ''}, from {m[1]}{m[3] or ''}:\n{text}")
+    return found
+
+
+def _find_draft(to: str, about: str) -> str:
+    found = drafts(to, about)
+    if found:
+        return found[0]
+    which = f"{' for ' + to if to else ''}{' about ' + about if about else ''}"
+    return f"There's no draft{which} in your notes."
+
+
 @tool("Save a note, read back recent notes, or save a message you wrote for the user to send later "
       "('draft me a message to the team'; not a mail, not a reply in the chat they have open). Never sends anything.",
-      {"action": _str("add or read a note; draft: save a message", enum=["add", "read", "draft"]),
-       "text": _str("The note, or the whole message you wrote"),
-       "to": _str("draft: who it's for, as the user said it")}, ["action"],
-      describe=lambda a: "saving a note" if a.get("action") == "add" else "reading notes" if a.get("action") == "read"
-      else f"saving a draft{' for ' + a['to'] if a.get('to') else ''}", risk="read")
+      {"action": _str("add or read a note; draft: save a message; find: such a draft", enum=["add", "read", "draft", "find"]),
+       "text": _str("The note, the whole message you wrote, or for find: words in it"),
+       "to": _str("draft, find: who it's for, as the user said it")}, ["action"],
+      describe=lambda a: {"add": "saving a note", "read": "reading notes"}.get(a.get("action"))
+      or f"{'looking for your' if a.get('action') == 'find' else 'saving a'} draft{' for ' + a['to'] if a.get('to') else ''}",
+      risk="read")
 def notes(action: str, text: str = "", to: str = "", others: bool = False) -> str:
     """others: the AI had read text from others when it wrote this (core.py says so, never the AI)."""
     config.ensure_home()
@@ -1864,6 +1892,8 @@ def notes(action: str, text: str = "", to: str = "", others: bool = False) -> st
                 break
             kept.insert(0, note.rstrip())
         return "\n".join(kept) or "no notes yet"
+    if action == "find":
+        return _find_draft(to, text)
     if not text.strip():
         raise ToolError(f"{'note' if action == 'add' else 'draft'} is empty")
     if action == "add":

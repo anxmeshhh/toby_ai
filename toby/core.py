@@ -87,6 +87,9 @@ REPEAT = re.compile(r"(do )?(that|it) again|again|repeat( that| it)?|one more ti
 WHATS_PLAYING = re.compile(r"(?:(?:what'?s|what is) (?:(?:this|that|the) (?:song|track|music)|(?:currently |now )?playing)"
                            r"|(?:what|which) (?:song|track|music) is (?:this|that|it|playing|on))"
                            r"(?: (?:called|playing|right now|now|(?:on|in) spotify))*")
+# "find my draft to the team", "show my last draft". Not "find my draft contract": that's a file
+FIND_DRAFT = re.compile(r"(?:locate|find|show|get|where'?s|where is)(?: me)?(?: (?:my|the|that))?(?: (?:last|latest|newest|recent))? "
+                        r"drafts?(?: (?:message|reply|text))?(?: (?:to|for) (?P<to>.+?))?(?: about (?P<about>.+))?")
 # "open whatsapp and message sam hi": two jobs; a shortcut would do only the first
 TWO_JOBS = re.compile(r"\b(and|then|also|after that)\b|,")
 SURE = 85  # how close a name must be to an app's before Toby opens it without the AI
@@ -298,6 +301,15 @@ class Assistant:
             result = self.run_tool("window_setup", setup)
             said = self._said(result, result[:1].upper() + result[1:] + ".")
             return said or f"I couldn't do that: {result.removeprefix('error: ')}."
+        draft = FIND_DRAFT.fullmatch(t.replace("’", "'")) if not TWO_JOBS.search(t) else None
+        if draft or re.fullmatch(r"locate(?: it| that)?", t) and tools.drafts():  # without drafts, "it" is something else
+            def typed(words: str | None) -> str:  # with your capitals: "Sam"
+                at = text.lower().rfind(words) if words else -1
+                return text[at:at + len(words)] if at >= 0 else words or ""
+
+            named = {"to": typed(draft["to"]), "text": typed(draft["about"])} if draft else {}
+            result = self.run_tool("notes", {"action": "find", **named})
+            return self._said(result, result)
         if t in ("time", "what time is it", "what's the time", "whats the time"):
             return f"It's {dt.datetime.now():%I:%M %p}.".replace(" 0", " ")
         if t in ("date", "what's the date", "whats the date", "what day is it", "today's date"):

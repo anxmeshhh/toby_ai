@@ -1487,8 +1487,10 @@ class Overlay:
             link = self._line(title, theme.ACCENT, icon="↗", icon_color=theme.ACCENT, size=10)
             link.configure(cursor="hand2")
             link.bind("<Button-1>", lambda e, u=url: webbrowser.open(u))
-        if name == "notes" and args.get("action") == "draft" and not result.startswith("error"):
-            draft = self._line(args["text"], theme.ACCENT, icon="✎", icon_color=theme.ACCENT, size=10)
+        shown = "" if name != "notes" or result.startswith("error") else args["text"] if args.get("action") == "draft" else \
+            "Show it in your notes" if result.startswith(tools.YOUR_DRAFT) else ""
+        if shown:
+            draft = self._line(shown, theme.ACCENT, icon="✎", icon_color=theme.ACCENT, size=10)
             draft.configure(cursor="hand2")
             draft.bind("<Button-1>", lambda e: subprocess.Popen(["explorer", "/select,", str(config.NOTES_FILE)]))
 

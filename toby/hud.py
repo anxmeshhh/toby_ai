@@ -262,6 +262,9 @@ def card_for_result(name: str, args: dict, result: str) -> tuple[str, str, list[
     if name == "notes" and args.get("action") == "draft":
         return "done", f"Draft saved{' for ' + args['to'] if args.get('to') else ''}", [str(args.get("text", ""))[:80]], \
             [str(config.NOTES_FILE)]
+    if name == "notes" and result.startswith(tools.YOUR_DRAFT):
+        head, _, text = result.partition(":\n")
+        return "info", head, [text.splitlines()[0][:80]], [str(config.NOTES_FILE)]
     if name == "notes":
         return ("done", "Note saved", [str(args.get("text", ""))[:80]], []) if args.get("action") == "add" else None
     if name == "memory" and args.get("action") == "remember":
