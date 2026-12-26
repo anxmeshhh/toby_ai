@@ -69,8 +69,8 @@ def test_open_folder_is_local(assistant, pc):
     assert pc.opened and pc.opened[0].lower().endswith("downloads")
 
 
-@pytest.mark.parametrize("text", ["Open Spotify and message Pratik hi.", "open spotify then play lofi",
-                                  "open spotify, then search for jazz"])
+@pytest.mark.parametrize("text", ["Open Spotify and message Sam hi.", "open spotify then open chrome",
+                                  "open spotify, then lock my pc", "open spotify and play lofi, then lock my pc"])
 def test_two_jobs_in_one_go_to_the_ai(cfg, events, pc, monkeypatch, text):
     from toby import intents
 

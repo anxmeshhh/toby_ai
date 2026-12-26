@@ -2,6 +2,7 @@
 
     "message Mom on WhatsApp that I'll be late"   → finds the chat, gives you 3 seconds to stop it, sends
     "play lofi on Spotify"                        → Spotify, playing exactly that song, or its search
+    "open Spotify and play lofi"                  → the same
     "play Halo by Beyonce"                        → the same, if you have Spotify
 
 They only match clear requests, with your own words as the message; the AI gets everything else,
@@ -95,6 +96,11 @@ def _any_song(w: dict, cfg: dict) -> list | None:
     return _song(w, cfg)
 
 
+def _song_there(w: dict, cfg: dict) -> list | None:
+    """"open Spotify and play X": what comes after X can be one more job, or a time."""
+    return None if _NOT_JUST_A_SONG.search(w["what"]) else _song(w, cfg)
+
+
 def _asks(pattern: str) -> re.Pattern:
     return re.compile(pattern, re.I | re.S)
 
@@ -125,6 +131,8 @@ READY = [
           "Opening {what}."),
     Ready("Spotify", "play lofi on Spotify", _asks(rf"(?:{_PLAY}|find|search for) (?P<what>.+) (?:on|in) spotify"),
           _song, _IN_SPOTIFY),
+    Ready("", "", _asks(rf"(?:open|go to) spotify(?:,| and| then)* (?:{_PLAY}|find|search for) (?P<what>.+?)"
+                        r"(?: (?:on|in) spotify)?[.!?]*"), _song_there, _IN_SPOTIFY),
     Ready("", "", _asks(rf"{_PLAY} (?P<what>.+)"), _any_song, _IN_SPOTIFY),
     Ready("VS Code", "open toby ai in VS Code",
           _asks(r"open (?:the |my )?(?P<what>.+?)(?: project| folder| repo)? in (?:vs ?code|visual studio code)"),
@@ -142,7 +150,7 @@ def find(text: str, cfg: dict) -> dict | None:
         words = {k: v.strip(" ,") if k == "text" else v.strip(" ,\"“”") for k, v in m.groupdict().items() if v}
         about = [words.get("to", ""), words.get("what", "").rstrip(".!?")]
         # "play it", "my project": only the AI can find out which
-        vague = ready.steps not in (_song, _any_song) and recipes.UNSTABLE.search(" ".join(about).lower())
+        vague = ready.steps not in (_song, _song_there, _any_song) and recipes.UNSTABLE.search(" ".join(about).lower())
         if vague or about[1].lower() in ("project", "folder", "file", "sheet"):
             return None
         if "what" in words:
