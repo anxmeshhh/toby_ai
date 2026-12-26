@@ -893,8 +893,8 @@ def _typing_line(a: dict) -> str:
             + (" to search" if a.get("search") else " and pressing Enter" if a.get("press_enter") and not a.get("box") else ""))
 
 
-@tool("Type text into an open app's window, where its cursor is. press_enter also sends/submits it.",
-      {"window": _str("App or part of the window title"), "text": _str("Exact text to type"),
+@tool("Type or write text into an open app's window, where its cursor is, of any length. press_enter also sends/submits it.",
+      {"window": _str("App or part of the window title"), "text": _str("Exactly what to type. To write about a topic: the whole article, 250+ words with line breaks"),
        "press_enter": {"type": "boolean"}}, ["window", "text"],
       confirm=_typing_is_risky, describe=_typing_line, risk="write", prepare=_prepare_typing)
 def type_into(window: str, text: str, press_enter: bool = False, win: winapi.Window | None = None, search: str = "",
@@ -1506,7 +1506,7 @@ def _doc_path(name: str) -> Path:
       {"action": _str("create a new one, append to the end, or replace all its text",
                       enum=["create", "append", "replace"]),
        "name": _str("File name, e.g. 'ideas'; .md unless it ends in .txt"),
-       "text": _str("The text to write")}, ["action", "name", "text"],
+       "text": _str("The text to write; an article they asked for: all of it, 250+ words with line breaks")}, ["action", "name", "text"],
       confirm=lambda a: a.get("action") == "replace",  # overwriting loses the old text
       describe=lambda a: {"append": "adding to", "replace": "replacing everything in"}.get(
           a.get("action"), "creating") + f" '{a.get('name', '')}' on your Desktop", risk="write")

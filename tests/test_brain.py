@@ -254,6 +254,14 @@ def test_when_both_gpt_oss_models_are_limited_a_third_one_answers(make):
     assert set(brain.BACKUP.values()) <= set(brain.BACKUP)
 
 
+def test_a_whole_text_fits_in_one_call(make):
+    text = "Software testing\n\n" + "Unit tests check one small part. " * 300
+    b = make(answer(calls=[tool_call("type_into", json.dumps({"window": "notepad", "text": text}))]), answer("It's in Notepad."))
+    assert b.ask("write about software testing in notepad") == "It's in Notepad."
+    assert b.ran == [("type_into", {"window": "notepad", "text": text})]
+    assert all(r["max_tokens"] >= 4000 for r in b.client.requests)
+
+
 def test_no_key(cfg, events):
     cfg["groq_api_key"] = ""
     with pytest.raises(brain.BrainError, match="toby setup"):
