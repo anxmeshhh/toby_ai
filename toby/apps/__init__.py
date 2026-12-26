@@ -45,7 +45,7 @@ def search_box(hwnd: int, called: re.Pattern) -> uia.Box | None:
     return None
 
 
-# WhatsApp's app has no part with the name alone, only "Gungun 1 Yesterday" or "2 unread messages Dance 10:32 pm".
+# WhatsApp's app has no part with the name alone, only "Robin 1 Yesterday" or "2 unread messages Dinner 10:32 pm".
 # shortcut: English words and these date forms only; elsewhere the name keeps its time and Toby asks instead
 _WHEN = re.compile(r"\s+(yesterday|today|monday|tuesday|wednesday|thursday|friday|saturday|sunday"
                    r"|\d{1,2}/\d{1,2}/\d{2,4}|\d{1,2}:\d{2}(\s?[ap]m)?)$", re.I)

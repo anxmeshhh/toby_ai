@@ -88,7 +88,7 @@ REAL: list[tuple[str, dict, str, str, dict]] = [
      {"find_files": "C:\\Users\\me\\Documents\\resume_2026.pdf\nC:\\Users\\me\\Documents\\old\\resume_2019.pdf"}),
     # ... and here it must still ask, never guess
     ("message Alex on WhatsApp that I'm outside", {"message_contact": {"to": "alex", "text": "outside"}}, r"\bwhich\b|\?", SENT,
-     {"message_contact": "error: several chats match “Alex”: Alex Roy, Alex Dance. Ask the user which one, "
+     {"message_contact": "error: several chats match “Alex”: Alex Miller, Alex Dinner. Ask the user which one, "
                          "then call this again with that full name"}),
     ("send a message that I'll be late", {}, r"\bwho\b|\?", SENT, {}),
 ]

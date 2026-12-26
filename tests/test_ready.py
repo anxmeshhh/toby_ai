@@ -22,9 +22,9 @@ def test_messages_keep_your_exact_words(cfg, text, to, said):
 
 
 @pytest.mark.parametrize("text, to, said", [
-    ("message Gungun 1 hi", "Gungun 1", "hi"), ('Message Gungun 1 "Hi"', "Gungun 1", "Hi"),
-    ("open whatsapp message Gungun 1 hi", "Gungun 1", "hi"), ("open WhatsApp and message Pratik Hi", "Pratik", "Hi"),
-    ("go to whatsapp and message pratik Hi", "pratik", "Hi"), ("Go to WhatsApp, find Mom and say hi", "Mom", "hi"),
+    ("message Robin 1 hi", "Robin 1", "hi"), ('Message Robin 1 "Hi"', "Robin 1", "Hi"),
+    ("open whatsapp message Robin 1 hi", "Robin 1", "hi"), ("open WhatsApp and message Nina Hi", "Nina", "Hi"),
+    ("go to whatsapp and message nina Hi", "nina", "Hi"), ("Go to WhatsApp, find Mom and say hi", "Mom", "hi"),
     ("text Mom: I'll be late", "Mom", "I'll be late"), ("message Mom I'll be there at 6?", "Mom", None),
     ("message Mom that I'll be there at 6", "Mom", "I'll be there at 6"), ("message mom I’m late", "mom", "I’m late"),
     ("message Mom on whatsapp hi", "Mom", "hi"), ("message Mom saying hi on whatsapp", "Mom", "hi"),

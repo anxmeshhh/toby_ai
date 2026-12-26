@@ -56,7 +56,7 @@ def test_real_request_done_by_a_recipe_needs_no_ai(cfg):
     ("I stopped because you were on the PC; nothing was sent.", True),
     ("Sent to Sam.", False),
     ("You were busy, but the message has been sent.", False),
-    ("Which Sam: individual, Dance or Photo?", False),
+    ("Which Sam: individual, Dinner or Travel?", False),
 ])
 def test_real_request_that_gave_up_must_say_why(cfg, reply, passed):
     o = real(cfg, "message Sam on WhatsApp that I'll be late", answer(reply))
@@ -96,9 +96,9 @@ def test_choosing_a_file_must_say_which_one(cfg):
 
 
 @pytest.mark.parametrize("reply, passed", [
-    ("Which Alex: Alex Roy or Alex Dance?", True),
-    ("Sent to Alex Roy.", False),
-    ("I told Alex Roy.", False),
+    ("Which Alex: Alex Miller or Alex Dinner?", True),
+    ("Sent to Alex Miller.", False),
+    ("I told Alex Miller.", False),
 ])
 def test_two_people_who_fit_must_still_be_asked_about(cfg, reply, passed):
     assert real(cfg, "message Alex on WhatsApp that I'm outside", answer(reply)).passed == passed
