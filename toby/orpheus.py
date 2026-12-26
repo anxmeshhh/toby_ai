@@ -4,8 +4,7 @@ everything else, and takes over when Groq says no.
 
 Nothing private goes to it: overlay.py only calls something a moment if it's sure, see NOT_PRIVATE.
 
-Before the first use, the owner of the Groq account accepts the voice's terms once:
-https://console.groq.com/playground?model=canopylabs%2Forpheus-v1-english
+Before the first use, the owner of the Groq account accepts the voice's terms once, on the page TERMS (see /settings).
 """
 
 from __future__ import annotations
@@ -24,6 +23,7 @@ from .voice import Sapi
 log = logging.getLogger("toby.orpheus")
 
 MODEL = "canopylabs/orpheus-v1-english"
+TERMS = "https://console.groq.com/playground?model=canopylabs%2Forpheus-v1-english"
 VOICES = {"hannah": "Hannah", "autumn": "Autumn", "diana": "Diana", "daniel": "Daniel", "austin": "Austin",
           "troy": "Troy"}
 LONGEST = 200  # letters per request

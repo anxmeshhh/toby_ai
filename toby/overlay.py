@@ -180,9 +180,10 @@ class Overlay:
         self.inbox: queue.Queue = queue.Queue()
         self.voice: Voice | None = None
         self.hello_due = False  # the greeting waits for the voice to load
-        self.sample_due = False  # and so does "Hear it"
+        self.sample_due = False  # and so does "Play sample"
         self.voice_news = ()  # (the voice that spoke last, one that broke, why the online one is silent), as shown
         self.voice_installing = False
+        self.orpheus_says = ""  # how the test after "I've accepted" went
         self.muted = False
         self.busy = False
         self.visible = True
@@ -825,6 +826,7 @@ class Overlay:
             button(r, "‹", lambda: self._cycle_voice(-1))
             value(r, self._voice_label())
             button(r, "›", lambda: self._cycle_voice(1))
+            button(r, "Play sample", self._hear_it)
             if kokoro.chosen(cfg):
                 _, second, percent = kokoro.mix(cfg["natural_voice"])
                 r = row("Mix in")
@@ -838,7 +840,12 @@ class Overlay:
                 else:
                     value(r, "blend in a second voice to make your own", FAINT)
             if cfg["voice_engine"] == "groq":
-                value(r, "what I say is sent to Groq · about 100 sentences a day", FAINT)
+                value(r, "the moments that matter, sent to Groq · this PC says the rest", FAINT)
+                if not cfg["orpheus_ready"]:
+                    r = row("Set it up")
+                    button(r, "1. Open its terms", lambda: webbrowser.open(orpheus.TERMS))
+                    button(r, "2. I've accepted", self._test_orpheus)
+                    value(r, self.orpheus_says or "first 1: sign in at Groq and accept · then 2: you hear a test", FAINT)
             if not kokoro.available():
                 r = row("Natural voice")
                 if self.voice_installing:
@@ -850,7 +857,6 @@ class Overlay:
             button(r, "–", lambda: self._change_rate(-1))
             value(r, f"{cfg['voice_rate']:+d}")
             button(r, "+", lambda: self._change_rate(1))
-            button(r, "Hear it", self._hear_it)
             r = row("Quiet hours")
             at = cfg["quiet_hours"]
             button(r, "on" if at else "off", lambda: self._set_quiet("" if at else QUIET_START), OK if at else DIM)
@@ -1078,6 +1084,31 @@ class Overlay:
         own = kokoro.chosen(self.cfg) and kokoro.mix(self.cfg["natural_voice"])[1]
         me = kokoro.label(self.cfg).replace(" (British)", "").replace(" + ", " with ") if own else "how I sound"
         self.speak(f"Hi there. This is {me}.", moment=True)
+
+    def _test_orpheus(self) -> None:
+        """You accepted the terms: let Orpheus make one sentence, in the background."""
+        if self.orpheus_says != "trying it…":
+            self.orpheus_says = "trying it…"
+            threading.Thread(target=self._try_orpheus, daemon=True, name="toby-orpheus-test").start()
+        self._show_settings()
+
+    def _try_orpheus(self) -> None:
+        try:
+            orpheus.Orpheus(self.cfg["groq_voice"], dict(self.cfg)).make("This is how I sound.")
+            why = ""
+        except Exception as exc:
+            log.warning("the test of the expressive voice failed: %s", str(exc)[:200])
+            why = orpheus.reason(exc)[0]
+        self._post("orpheus_tested", why)
+
+    def _on_orpheus_tested(self, why: str) -> None:
+        self.orpheus_says = orpheus.WHY[why] if why else ""
+        if not why:
+            self.cfg["orpheus_ready"] = True
+            if self.cfg["voice_engine"] == "groq":  # not if you chose another voice meanwhile
+                self._apply_voice()
+                self._hear_it()
+        self._save_settings(redraw=self.settings_open)
 
     def _engines(self) -> list[str]:
         return [*(["natural"] if kokoro.available() else []), *(["groq"] if config.api_key(self.cfg) else []), "windows"]
