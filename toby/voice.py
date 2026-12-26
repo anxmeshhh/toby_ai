@@ -65,7 +65,8 @@ def late(cfg: dict) -> bool:
 class Sapi:
     """The Windows engine. Every engine has the same few parts: `label`, `voices`, `say()`
     (returns when it's ready for the next sentence, or as soon as going() is False),
-    `playing()` (still busy after say() returned?) and `cut()` (silence now, from any thread)."""
+    `playing()` (still busy after say() returned?) and `cut()` (silence now, from any thread).
+    One that can say a whole reply in one go also has `reply()`; False means it said nothing."""
 
     def __init__(self, name: str):
         import comtypes
@@ -107,9 +108,9 @@ class Voice:
         self._name = voice_name
         self._rate = rate
         self._make_engine, self._engine = engine, None
-        self._queue: queue.Queue[tuple[int, str, int, int] | None] = queue.Queue()
+        self._queue: queue.Queue[tuple[int, list[str], int, int] | None] = queue.Queue()
         self._turn = 0  # stop() moves this on; anything from an earlier turn is dropped
-        self._left = 0  # sentences of this turn that aren't done yet
+        self._left = 0  # replies of this turn that aren't done yet
         self._lock = threading.Lock()  # guards the two above
         self._ready = threading.Event()
         threading.Thread(target=self._worker, daemon=True, name="toby-voice").start()
@@ -119,12 +120,10 @@ class Voice:
 
     def say(self, text: str, slower: int = 0, volume: int = 100) -> None:
         """`slower` is in steps of the speed setting; `volume` is 0 to 100."""
-        if self.enabled and self.ok:
-            pieces = sentences(text)
+        if self.enabled and self.ok and (pieces := sentences(text)):
             with self._lock:
-                self._left += len(pieces)
-                for sentence in pieces:
-                    self._queue.put((self._turn, sentence, slower, volume))
+                self._left += 1
+                self._queue.put((self._turn, pieces, slower, volume))
 
     def stop(self) -> None:
         """Cut off whatever is being said now, and drop anything queued."""
@@ -165,12 +164,20 @@ class Voice:
             self._ready.set()
 
         while (item := self._queue.get()) is not None:
-            turn, text, slower, volume = item
-            if turn == self._turn:
+            turn, pieces, slower, volume = item
+            self._say(pieces, int(self._rate) - slower, volume, lambda turn=turn: turn == self._turn)
+            with self._lock:
+                if turn == self._turn:
+                    self._left -= 1
+
+    def _say(self, pieces: list[str], rate: int, volume: int, going) -> None:
+        """One reply, sentence by sentence unless the engine can say it as a whole."""
+        whole = getattr(self._engine, "reply", None)
+        if going() and whole and whole(pieces, volume, going):
+            return
+        for sentence in pieces:
+            if going():
                 try:
-                    self._engine.say(text, int(self._rate) - slower, volume, lambda turn=turn: turn == self._turn)
+                    self._engine.say(sentence, rate, volume, going)
                 except Exception:
                     log.exception("couldn't say a sentence")
-                with self._lock:
-                    if turn == self._turn:
-                        self._left -= 1
