@@ -84,6 +84,16 @@ def test_stop_drops_the_sentences_that_were_waiting(toby_voice, speech):
     assert speech.said == speech.cut == ["First one."]
 
 
+def test_a_voice_can_say_a_reply_as_a_whole(toby_voice, speech):
+    whole, speech_says = [], speech.said
+    speech.finish.set()
+    toby_voice._engine.reply = lambda pieces, volume, going: len(pieces) > 1 and not whole.append(pieces)
+    toby_voice.say("One. Two.")
+    toby_voice.say("Three.")
+    toby_voice.wait()
+    assert whole == [["One.", "Two."]] and speech_says == ["Three."]
+
+
 # ---- stop at once ------------------------------------------------------------------
 
 

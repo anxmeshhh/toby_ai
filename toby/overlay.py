@@ -1898,6 +1898,8 @@ class Overlay:
             if not buddy.notify(f"{what} isn't installed on this PC. It's free, and works offline. Shall I get it?",
                                 "voice", button=("Install it", self._install_voice)):
                 self._line(f"{what} isn't installed. To get it: /settings, Install it.", DIM)
+        if self.cfg["voice_engine"] == "groq" and orpheus.too_old():
+            buddy.notify(orpheus.WHY["old"], "voice", asked=True, quiet=True)
 
     def _on_voice_broken(self) -> None:
         self._update_voice_status()

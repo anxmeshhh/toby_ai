@@ -1,6 +1,7 @@
 """The expressive voice, with a pretend Groq and speaker."""
 
 import sys
+import threading
 import time
 from types import SimpleNamespace as NS
 
@@ -10,7 +11,7 @@ import pytest
 from test_kokoro import FakeVoice, Speaker, picker  # noqa: F401  (fixture)
 from test_overlay import ov, texts  # noqa: F401  (fixtures)
 
-from toby import config, ears, orpheus, overlay
+from toby import config, doctor, ears, orpheus, overlay, voice
 
 ALWAYS = lambda: True  # noqa: E731
 
@@ -29,14 +30,28 @@ class Backup:
         pass
 
 
+class Short(Speaker):
+    """A sound is over when it was looked at three times."""
+
+    looks = 0
+
+    def play(self, audio, rate):
+        super().play(audio, rate)
+        self.looks = 0
+
+    def get_stream(self):
+        self.looks += 1
+        self.active = self.active and self.looks < 4
+        return super().get_stream()
+
+
 @pytest.fixture
 def groq_voice(cfg, monkeypatch):
     """The engine, with what was asked of Groq in .asked; set .no to make Groq refuse."""
-    box = NS(asked=[], no=None, speaker=Speaker())
+    box = NS(asked=[], no=None, speaker=Short())
 
     def create(**kwargs):
         box.asked.append(kwargs)
-        box.speaker.active = False  # what was playing has ended meanwhile
         if box.no:
             raise box.no
         return NS(read=lambda: ears.to_wav(b"\x00\x40" * 1600))
@@ -45,11 +60,20 @@ def groq_voice(cfg, monkeypatch):
     monkeypatch.setitem(sys.modules, "sounddevice", box.speaker)
     monkeypatch.setattr(orpheus, "Sapi", Backup)
     box.engine = orpheus.Orpheus("troy", cfg)
+
+    def say(text, going=ALWAYS, volume=100):
+        """A reply, the way voice.py says it."""
+        pieces = voice.sentences(text)
+        if not box.engine.reply(pieces, volume, going):
+            for piece in pieces:
+                box.engine.say(piece, 1, volume, going)
+
+    box.say = say
     return box
 
 
 def test_groq_makes_the_sound(groq_voice):
-    groq_voice.engine.say("Hello there.", 1, 50, ALWAYS)
+    groq_voice.say("Hello there.", volume=50)
     assert [(a["voice"], a["input"]) for a in groq_voice.asked] == [("troy", "Hello there.")]
     assert groq_voice.speaker.played == [(1600, 0.25)] and groq_voice.engine.backup.said == []
     assert groq_voice.engine.playing()
@@ -58,17 +82,48 @@ def test_groq_makes_the_sound(groq_voice):
 
 
 def test_long_sentences_are_sent_in_pieces(groq_voice):
-    groq_voice.engine.say("word " * 90, 1, 100, ALWAYS)
+    groq_voice.say("word " * 90)
     assert len(groq_voice.asked) == 3 and all(len(a["input"]) <= 200 for a in groq_voice.asked)
+    assert len(groq_voice.speaker.played) == 3 and not groq_voice.engine.backup.said
+
+
+def test_short_sentences_share_a_request(groq_voice):
+    groq_voice.say("Good morning.\nIt's Friday. Shall we start?")
+    assert [a["input"] for a in groq_voice.asked] == ["Good morning. It's Friday. Shall we start?"]
+    assert orpheus.joined(["a" * 150, "b" * 60, "c"]) == ["a" * 150, "b" * 60 + " c"]
+
+
+def test_a_very_long_reply_stays_with_the_other_voice(groq_voice):
+    groq_voice.say("word " * 200)
+    assert not groq_voice.asked and len(groq_voice.engine.backup.said) == 1
+
+
+def test_the_voice_never_changes_halfway(groq_voice, monkeypatch):
+    make = groq_voice.engine.make
+    monkeypatch.setattr(groq_voice.engine, "make", lambda text: make(text) if text[0] == "A" else 1 / 0)
+    groq_voice.say("A" * 190 + ". " + "B" * 190 + ".")
+    assert not groq_voice.speaker.played and len(groq_voice.engine.backup.said) == 2
+
+
+def test_a_slow_groq_is_not_a_long_silence(groq_voice, monkeypatch):
+    answer = threading.Event()
+    monkeypatch.setattr(orpheus, "PATIENCE", 0.1)
+    monkeypatch.setattr(groq_voice.engine, "make", lambda text: answer.wait(5))
+    groq_voice.say("One.")
+    assert groq_voice.engine.backup.said == ["One."] and groq_voice.engine.why == "offline"
+    groq_voice.engine.rest_until, stop = 0, iter([True, True])
+    groq_voice.say("Two.", going=lambda: next(stop, False))  # you pressed Esc while Toby waited for Groq
+    assert groq_voice.engine.backup.said == ["One."]
+    answer.set()
 
 
 def test_when_groq_says_no_the_other_voice_takes_over(groq_voice):
     groq_voice.no = RuntimeError("model_terms_required")
-    groq_voice.engine.say("One.", 1, 100, ALWAYS)
-    groq_voice.engine.say("Two.", 1, 100, ALWAYS)
+    groq_voice.say("One.")
+    groq_voice.say("Two.")
     assert groq_voice.engine.backup.said == ["One.", "Two."] and len(groq_voice.asked) == 1  # not asked every time
     groq_voice.no, groq_voice.engine.rest_until = None, 0
-    groq_voice.engine.say("Three.", 1, 100, ALWAYS)
+    groq_voice.say("Three.")
     assert len(groq_voice.asked) == 2 and len(groq_voice.speaker.played) == 1
 
 
@@ -87,16 +142,33 @@ def refusal(kind, status, message="no", **headers):
 ])
 def test_it_rests_as_long_as_groq_asks(groq_voice, no, why, rest):
     engine, groq_voice.no = groq_voice.engine, no
-    engine.say("One.", 1, 100, ALWAYS)
+    groq_voice.say("One.")
     assert engine.backup.said == ["One."] and engine.why == why
     assert engine.rest_until - time.monotonic() == pytest.approx(rest, abs=1)
     groq_voice.no, engine.rest_until = None, 0
-    engine.say("Two.", 1, 100, ALWAYS)
+    groq_voice.say("Two.")
     assert engine.why == "" and len(groq_voice.speaker.played) == 1
 
 
+def test_an_old_groq_package_is_named(groq_voice, ov, cfg, monkeypatch):  # noqa: F811
+    told = []
+    monkeypatch.setattr(overlay.buddy, "notify", lambda text, *a, **k: told.append(text))
+    monkeypatch.setattr(overlay.kokoro, "available", lambda: True)  # else its backup is offered too
+    ov.cfg["voice_engine"] = cfg["voice_engine"] = "groq"
+    speaks = NS(label="Orpheus", wanted=ov._wanted_voice(), close=lambda: None)
+    ov._on_voice_ready(speaks)
+    assert told == []
+    monkeypatch.delattr(groq.resources.audio, "Speech")
+    ov._on_voice_ready(speaks)
+    assert len(told) == 1 and "pip install -e ." in told[0]
+    assert "too old" in doctor.check_voice(cfg).detail and "pip install -e ." in doctor.check_voice(cfg).fix
+    groq_voice.no = AttributeError("'Audio' object has no attribute 'speech'")
+    groq_voice.say("One.")
+    assert groq_voice.engine.why == "old" and groq_voice.engine.backup.said == ["One."]
+
+
 def test_stopped_means_silent(groq_voice):
-    groq_voice.engine.say("One.", 1, 100, lambda: False)
+    groq_voice.say("One.", going=lambda: False)
     assert not groq_voice.asked and not groq_voice.engine.backup.said and not groq_voice.speaker.played
 
 
