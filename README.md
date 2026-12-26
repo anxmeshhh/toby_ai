@@ -154,267 +154,64 @@ All of them: [Safety, privacy and limits](docs/learn/safety-and-privacy.md).
 
 ## Roadmap
 
-✅ done (merged) · 👀 built, waiting for review · 🔨 being built · ⬜ to do. The codes (V4, E2) are in the issue titles.
+✅ done (merged) · 👀 built, you try it · 🔨 being built · ⬜ to do. The codes (U7, PL3) are in the issue titles.
 In the tree, "you" is the owner, who tries each part by hand.
 
 ```
 TOBY
 │
-├── ✅ DONE
-│   ├── Phase 1  Foundation        brain, PC tools, voice
-│   ├── Phase 2  On screen         floating window, hotkey
-│   ├── Phase 3  Solid base        tests, settings, crash safety
-│   ├── Phase 4  Ears              hold to talk
-│   ├── Phase 5  Memory            remembers you, many tasks at once, search by meaning
-│   └── Screen   Control room HUD  9 pages, fonts, motion
+├── ✅ DONE  Phases 1 to 6, Buddy, V, C, H, U, M, P, W, T, R, MN and PL1-PL4
+│            every task: Roadmap in detail, the link below
+│
+├── 👀 YOU TRY IT                                    built and merged, not yet tried by hand
+│   ├── ⬜ The new main screen, and three tasks at once      U5.7 #208, U6.6 #209
+│   ├── ⬜ The Config tab: pick a voice and hear it          U7.5 #217
+│   ├── ⬜ "Draft me a message to the team", "locate it"     H8.4
+│   ├── ⬜ Real requests: honest answers, the right thing    MN1.6, MN3.5
+│   ├── ⬜ Fewer questions, and 3 seconds to stop a message  PL2.7
+│   ├── ⬜ "Play X by Y" in Spotify                          PL3.4 #25
+│   └── ⬜ Web pages in your browser                         PL4.6
 │
 └── ⏳ TO DO
     │
-    ├── Phase 6  TOBY THE AGENT                      ✅ all of it is merged
-    │   ├── 6a  Steerable tasks                          ✅ merged, PR #31 (alpha)
-    │   │   ├── ✅ Task engine v2: pause, redirect, priority, retry   #2 #3
-    │   │   ├── ✅ Orchestrator: "cancel task 2", "what are you doing?" #4
-    │   │   └── ✅ Test the full mail example                          #5
-    │   ├── 6b  Desktop hands                            ✅ merged, PR #30 (beta)
-    │   │   ├── ✅ Safety level for every tool (read / write / sensitive) #6
-    │   │   ├── ✅ Make and update Desktop documents                    #7
-    │   │   ├── ✅ VS Code: jump to file, line, function                #8
-    │   │   ├── ✅ Windows: switch, snap, minimize, close               #9
-    │   │   ├── ✅ Clipboard: summarize, translate, fix                 #10
-    │   │   └── ✅ Permissions panel: Ask / Auto / Off per skill        #33
-    │   ├── 6c  Connect your accounts                    ✅ merged, PR #32 (gamma)
-    │   │   ├── ✅ Smart links: mail, events, messages pre-filled      #29
-    │   │   ├── ✅ Safe login (OAuth + Windows Credential Manager)      #11
-    │   │   ├── ✅ Connections page in the HUD                          #12
-    │   │   ├── ✅ Setup guide per platform                             #13
-    │   │   ├── ✅ Gmail: read, search, draft, send (asks)              #14
-    │   │   └── ✅ Calendar: agenda, free time, add events              #15
-    │   ├── 6d  Watch and steer                          ✅ merged, PR #131 (alpha), PR #130 (beta)
-    │   │   ├── ✅ D1 Living summaries (5 tasks)                     #16
-    │   │   ├── ✅ D2 Steer better (5 tasks)                         #17
-    │   │   ├── ✅ D3 Progress you can trust (3 tasks)               #112
-    │   │   ├── ✅ D4 Change your mind mid-task (6 tasks)            #113
-    │   │   ├── ✅ D5 Check the result (4 tasks)                     #114
-    │   │   ├── ✅ D6 While you were away (3 tasks)                  #115
-    │   │   ├── ✅ D7 Ask by risk, exact details (4 tasks)           #116
-    │   │   ├── ✅ D8 Learning docs: lessons 13 and 14 (4 tasks)     #18
-    │   │   ├── ✅ D9 Do that again (3 tasks)                        #117
-    │   │   └── ✅ D10 Limits per task (3 tasks)                     #118
-    │   └── 6e  Hands on any app                         ✅ merged, PR #133 (gamma), PR #129, #132 (theta)
-    │       ├── ✅ Type into any app; Enter only after you OK it     #34 (B2)
-    │       ├── ✅ Tell a running Claude Code session what to do     #36 (B5)
-    │       ├── ✅ E1 WhatsApp by name (3 tasks)                     #35
-    │       ├── ✅ E2 Use the app's own buttons (3 tasks)            #119
-    │       ├── ✅ E3 Check before and after (4 tasks)               #120
-    │       ├── ✅ E4 "Your turn" handoff (4 tasks)                  #121
-    │       ├── ✅ E5 Kill switch (3 tasks)                          #122
-    │       ├── ✅ E6 App recipes (2 tasks)                          #123
-    │       ├── ✅ E7 More messengers (3 tasks)                      #124
-    │       ├── ✅ E8 Show me once (opt-in) (3 tasks)                #125
-    │       ├── ✅ E9 Show me first (2 tasks)                        #126
-    │       └── ✅ E10 Undo app actions (3 tasks)                    #127
+    ├── Phase IM  IMPROVEMENTS                       ⬜ planned, not started
+    │   ├── ⬜ IM1 Thinks before it acts, and tries another way
+    │   ├── ⬜ IM2 Works with Claude Code: writes the prompt, reads the answer
+    │   ├── ⬜ IM3 Work mode: "let's work on Toby"
+    │   ├── ⬜ IM4 A real conversation: just answer, and corrections stick
+    │   └── ⬜ IM5 More accurate, measured with real requests
     │
-    ├── Buddy track  A FRIEND, NOT A POP-UP
-    │   ├── B1  Buddy foundation                         ✅ merged, PR #64 (alpha)
-    │   │   ├── ✅ Quiet by default: never interrupts you             #39
-    │   │   ├── ✅ Nudge budget: ~3 suggestions a day                 #40
-    │   │   ├── ✅ One trick at a time                                #41
-    │   │   ├── ✅ Personal touch                                     #42
-    │   │   ├── ✅ Undo that                                          #43
-    │   │   └── ✅ "What did you do today?"                           #44
-    │   ├── B2  Works where you are                      ✅ merged, PR #65 (beta)
-    │   │   ├── ✅ Fix this, anywhere                                 #45
-    │   │   ├── ✅ What's this error?                                 #46
-    │   │   └── ✅ Reply in context                                   #47
-    │   ├── B3  Has your back                            ✅ merged, PR #63 (gamma)
-    │   │   ├── ✅ Keep an eye on it                                  #48
-    │   │   ├── ✅ Before you go                                      #49
-    │   │   ├── ✅ Screen-share shield                                #50
-    │   │   └── ✅ Plan preview                                       #51
-    │   ├── B4  Remembers for you                        ✅ merged, PR #68 (alpha)
-    │   │   ├── ✅ Save my setup                                      #52
-    │   │   ├── ✅ Gets better quietly                                #53
-    │   │   ├── ✅ End-of-day wrap (opt-in)                           #54
-    │   │   └── ✅ Rewind (opt-in)                                    #55
-    │   └── B5  Superpowers                              ✅ merged, PR #69 (beta), PR #73 (gamma)
-    │       ├── ✅ Toby runs coding agents (pro mode)                 #56
-    │       ├── ✅ Speak automations                                  #57
-    │       ├── ✅ Phone to PC handoff                                #58
-    │       ├── ✅ Focus guardian                                     #59
-    │       ├── ✅ Promise catcher (opt-in)                           #60
-    │       └── ✅ Meeting prep (opt-in)                              #61
+    ├── Phase SB  SECOND BRAIN                       ⬜ planned, not started
+    │   ├── ⬜ SB1 Brain setting in the Config tab: Smart, Unlimited or Auto
+    │   ├── ⬜ SB2 Pick the Ollama model inside Toby
+    │   ├── ⬜ SB3 Groq's limit reached? The job goes on, on this PC
+    │   ├── ⬜ SB4 Light on the PC: loads only when needed
+    │   └── ⬜ SB5 Tested with real requests before it is trusted
     │
-    ├── Phase V  TOBY'S VOICE                        ✅ merged, PR #104 (beta)
-    │   ├── ✅ V1 Voice samples: you picked Kokoro and Phonon                #75
-    │   ├── ✅ V2 Natural voice, offline; Windows voice as backup (6 tasks) #76
-    │   ├── ✅ V3 Pick a voice: male or female, speed (3 tasks)             #77
-    │   ├── ✅ V4 Talk sooner: sentence by sentence (3 tasks)               #78
-    │   ├── ✅ V5 Stop Toby: the talk key silences it (4 tasks)             #79
-    │   ├── ✅ V6 Calm voice for errors and late at night (2 tasks)         #80
-    │   ├── ✅ V7 Don't cut me off (3 tasks)                                #81
-    │   ├── ✅ V8 "Hey Jarvis" (opt-in, offline) (3 tasks)                  #82
-    │   └── ✅ V9 Extras: Groq voices, offline speech-to-text (2 tasks)     #83
-    │
-    ├── Phase C  TOBY STARTS THE CHAT                ✅ merged, PR #105 (alpha), "sometimes" at first
-    │   ├── ✅ C1 Chat only at a natural break (6 tasks)                    #84
-    │   ├── ✅ C2 Have a reason or stay silent (3 tasks)                    #85
-    │   ├── ✅ C3 Easy outs: "not now" ends it at once (2 tasks)            #86
-    │   ├── ✅ C4 Ask before remembering: Yes / No / Never (3 tasks)        #87
-    │   ├── ✅ C5 "What I learned about you" page (4 tasks)                 #88
-    │   ├── ✅ C6 Off the record: "just between us" (2 tasks)               #89
-    │   ├── ✅ C7 "Why did you say that?" (3 tasks)                         #90
-    │   ├── ✅ C8 Work and personal memory kept apart (3 tasks)             #91
-    │   ├── ✅ C9 Small talk with an opinion (3 tasks)                      #92
-    │   └── ✅ C10 End-of-day chat (opt-in) (2 tasks)                       #93
-    │
-    ├── Phase H  HANDY HELPERS                       ✅ merged, PR #103 (gamma), PR #206 (alpha); H8 waits for you
-    │   ├── ✅ H1 Answers from the web, with links (6 tasks)                #94
-    │   ├── ✅ H2 Dictate anywhere (opt-in) (6 tasks)                       #95
-    │   ├── ✅ H3 Tidy my folders, safely (6 tasks)                         #96
-    │   ├── ✅ H4 PC settings in plain words, with undo (5 tasks)           #97
-    │   ├── ✅ H5 Clipboard history (opt-in) and snippets (6 tasks)         #98
-    │   ├── ✅ H6 Jobs on whole files: PDF, convert, photos (6 tasks)       #99
-    │   ├── ✅ H7 See my screen: one window you pick (3 tasks)              #100
-    │   └── ⬜ H8 Drafts you can find again (4 of 5 tasks)                  #202
-    │
-    ├── Phase U  THE NEW LOOK                        ✅ merged, PR #158, #162, #163, #169, #214, #216; U5.7, U6.6 and U7 wait for you
-    │   ├── ✅ U0 A clickable mockup, for your OK first          #135 alpha
-    │   ├── ✅ U1 One theme file for every window                #136 alpha
-    │   ├── ✅ U2 A calm header: one clean row                   #137 beta
-    │   ├── ✅ U3 Dynamic layout: cards that fit the moment      #138 beta
-    │   ├── ✅ U4 All 9 tabs restyled, plus Ctrl+K search        #139 alpha
-    │   ├── ✅ U5 The main screen like the approved page         #208 beta, PR #216
-    │   ├── ✅ U6 Parallel tasks, side by side                   #209 alpha, PR #214
-    │   └── 👀 U7 A Config tab with every voice                  #217, PR #218
-    │
-    ├── Phase M  MINI BUDDY                          ✅ merged, PR #167 (gamma)
-    │   ├── ✅ M1 Small new moves: blink, doze, happy, worried   #140 gamma
-    │   ├── ✅ M2 A tiny info strip under the buddy              #141 gamma
-    │   └── ✅ M3 Hover for details, click to open               #142 gamma
-    │
-    ├── Phase P  PARALLEL WORK YOU CAN SEE           ✅ merged, PR #168, #170 (alpha)
-    │   ├── ✅ P1 Every running task as a live card              #143 alpha
-    │   ├── ✅ P2 A task stack in the mini buddy                 #144 alpha
-    │   └── ✅ P3 Pause or stop any task from either window      #145 alpha
-    │
-    ├── Phase W  WATCH TOBY WORK                     ✅ merged, PR #159, #166 (gamma)
-    │   ├── ✅ W1 Natural letter-by-letter typing                #146 gamma
-    │   ├── ✅ W2 The bar shows app, contact and exact words     #147 gamma
-    │   ├── ✅ W3 Read it back before sending                    #148 gamma
-    │   ├── ✅ W4 Toby's own little cursor on your screen        #164 gamma
-    │   └── ✅ W5 One cursor per task when tasks run together    #165 gamma
-    │
-    ├── Phase T  TOBY TALKS FIRST                    ✅ merged, PR #160 (theta)
-    │   ├── ✅ T1 Tune the chats Toby already starts             #149 theta
-    │   ├── ✅ T2 A check-in after a long task                   #150 theta
-    │   ├── ✅ T3 Follow up on what you told Toby                #151 theta
-    │   └── ✅ T4 Small talk at natural breaks, else quiet       #152 theta
-    │
-    ├── Phase R  A REAL VOICE                        ✅ merged, PR #161, #175, #210, #211, #213
-    │   ├── ✅ R1 Notice when the natural voice is missing       #153 beta
-    │   ├── ✅ R2 Better pauses and emphasis                     #154 beta
-    │   ├── ✅ R3 Mix two voices into your own sound             #155 beta
-    │   └── ✅ R4 The best free voice: Kokoro, and Phonon to pick  #156 gamma, theta
-    │       ├── ✅ R4.1 Rest only as long as Groq asks              PR #175
-    │       ├── ✅ R4.2 Make the free limit last: join short sentences
-    │       ├── ✅ R4.3 "Best" mode: Orpheus for moments that matter
-    │       ├── ✅ R4.4 Kokoro always ready as the backup
-    │       ├── ✅ R4.5 Count today's Orpheus use
-    │       ├── ✅ R4.6 Short lines kept on this PC: instant, free
-    │       ├── ✅ R4.7 A little emotion where it fits
-    │       ├── ✅ R4.8 One-time setup and a voice picker
-    │       ├── ✅ R4.9 Try Phonon 31M on this PC
-    │       ├── ✅ R4.10 A sample of every voice; Orpheus is switched off
-    │       ├── ✅ R4.11 Says so when the groq package is too old
-    │       ├── ✅ R4.12 Phonon as an extra voice to pick
-    │       └── ✅ R4.13 Hear the voices in the README                PR #212
-    │
-    ├── Phase MN  MALNUTRITION                       ✅ merged, PR #188, #189, #193-#197, #203; MN1.6 and MN3.5 wait for you
-    │   ├── ✅ MN1 Honest answers: "done" only when Toby checked    #184 beta
-    │   │   ├── ✅ MN1.1 Tool results say exactly what happened, no more
-    │   │   ├── ✅ MN1.2 The AI sees each step's check: worked, failed, unknown
-    │   │   ├── ✅ MN1.3 Reply guard: "I couldn't check that it worked"
-    │   │   ├── ✅ MN1.4 No skill for it? "I can't do that yet", and what works
-    │   │   ├── ✅ MN1.5 Says plainly when it stopped because you used the PC
-    │   │   ├── ⬜ MN1.6 All tests green; you try the real requests
-    │   │   └── ✅ MN1.7 Questions name the app, not the song that is playing
-    │   ├── ✅ MN2 Fast: measure every wait, cut the needless ones  #185 gamma
-    │   │   ├── ✅ MN2.1 Time every step of a task in toby.log
-    │   │   ├── ✅ MN2.2 Show the timings on the task's card
-    │   │   ├── ✅ MN2.3 Measure real jobs and list the slowest waits
-    │   │   ├── ✅ MN2.4 Cut waits that keep nobody safe
-    │   │   ├── ✅ MN2.5 Fewer AI round trips for common requests
-    │   │   ├── ✅ MN2.6 Before and after numbers; all tests green
-    │   │   ├── ✅ MN2.7 Read WhatsApp through its fast window
-    │   │   ├── ✅ MN2.8 Toby's cursor, outline and pause: off at first, one switch
-    │   │   └── ✅ MN2.9 A request never waits while Toby reads its own files again
-    │   ├── ✅ MN3 Accurate: the right thing, the first time        #186 theta
-    │   │   ├── ✅ MN3.1 Old chats don't steer new requests
-    │   │   ├── ✅ MN3.2 A bare "yes" or "no" only answers Toby's last question
-    │   │   ├── ✅ MN3.3 "play X by Y" opens Spotify's search for X
-    │   │   ├── ✅ MN3.4 Old answers are harmless now, nothing deleted
-    │   │   └── ⬜ MN3.5 All tests green; you try the real requests
-    │   └── ✅ MN4 Proof: real-request checks and the docs          #187 alpha
-    │       ├── ✅ MN4.1 Today's real requests in toby eval
-    │       ├── ✅ MN4.2 This phase in the README tree
-    │       ├── ✅ MN4.3 A lesson: what it means, how to read the timings
-    │       ├── ✅ MN4.4 README ticks kept in step
-    │       └── ✅ MN4.5 A read-only check of the real apps on this PC
-    │
-    ├── Phase 7  MORE PLATFORMS                      🔨 PR #198-#201, #205 merged; PL2.7, PL3.4 and PL4.6 wait for you; #19-#24 to do
-    │   ├── ✅ PL1 App or website, whichever you have               #190 alpha, PR #198
-    │   │   ├── ✅ PL1.1 The missing websites: Slack, Notion, Zoom, Google Docs and more
-    │   │   ├── ✅ PL1.2 One rule for "open X": the app, else its website
-    │   │   ├── ✅ PL1.3 Toby says which way it took
-    │   │   └── ✅ PL1.4 This phase in the README and the docs; all tests green
-    │   ├── ✅ PL2 Fewer questions                                  #191 beta, PR #201
-    │   │   ├── ✅ PL2.1 Safety net first: after reading others' text, Toby asks
-    │   │   ├── ✅ PL2.2 Changes run on their own, with Undo where there is one
-    │   │   ├── ✅ PL2.3 Enter in a search box is a search, not a send
-    │   │   ├── ✅ PL2.4 Your exact words are the OK: 3 seconds to stop it
-    │   │   ├── ✅ PL2.5 Always asks: delete, pay, post, shut down, run commands
-    │   │   ├── ✅ PL2.6 The AI asks back less
-    │   │   └── ⬜ PL2.7 All tests green; you try it by hand
-    │   ├── ✅ PL3 Spotify: the exact song                          #25 theta, PR #199, #205
-    │   │   ├── ✅ PL3.1 "play X by Y" presses that song's own Play button
-    │   │   ├── ✅ PL3.2 "Playing X" only if Spotify's title says so
-    │   │   ├── ✅ PL3.3 "next", "pause", "what's playing?" answer from the title
-    │   │   ├── ⬜ PL3.4 All tests green; you try it by hand
-    │   │   ├── ✅ PL3.5 Finds the Play buttons on Spotify's real page too
-    │   │   ├── ✅ PL3.6 "open Spotify and play X" works like "play X"
-    │   │   └── ✅ PL3.7 "play Starboy" starts a song right away, without asking back
-    │   ├── ✅ PL4 Web pages in your browser                        #192 gamma, PR #200
-    │   │   ├── ✅ PL4.1 Says so when the browser doesn't share its page
-    │   │   ├── ✅ PL4.2 Dropped, not needed: a visible window shares its page anyway
-    │   │   ├── ✅ PL4.3 Dropped together with PL4.2
-    │   │   ├── ✅ PL4.4 Goes to the tab that's already open
-    │   │   ├── ✅ PL4.5 A sign-in page is your turn
-    │   │   └── ⬜ PL4.6 All tests green; you try it by hand
-    │   ├── Work       ⬜ GitHub  ⬜ Slack  ⬜ Notion  ⬜ Zoom
-    │   ├── Microsoft  ⬜ Outlook, Teams, OneDrive
-    │   ├── Google     ⬜ Drive, Docs, Sheets
+    ├── Phase 7  MORE PLATFORMS
+    │   ├── Work       ⬜ GitHub #19  ⬜ Slack #20  ⬜ Notion #24  ⬜ Zoom #23
+    │   ├── Microsoft  ⬜ Outlook, Teams, OneDrive #21
+    │   ├── Google     ⬜ Drive, Docs, Sheets #22
     │   └── Later      ⬜ Instagram/Facebook, Shopify, Stripe, smart lights, health, finance
     │
     ├── Phase 8  PROACTIVE TOBY
-    │   ├── ✅ Alerts: battery, memory, disk, offline
     │   └── ⬜ Offer fixes: "Chrome uses 4 GB, close it?"
     │
     ├── Phase 9  POLISH AND SHIP
-    │   ├── ✅ Fonts bundled
+    │   ├── 🔨 A lighter main screen (started)           U6.7 #209
     │   ├── ⬜ Sounds, reduced motion
     │   ├── ⬜ Speed + accessibility
     │   └── ⬜ Final user guide
     │
     └── FUTURE ENHANCEMENTS                          ⬜ ideas, no issues yet
         ├── ⬜ 1 Morning briefing: meetings, important mail, weather
-        ├── ⬜ 2 Reminders that survive restarts
+        ├── ⬜ 2 Timers that survive a restart
         ├── ⬜ 3 Talk to Toby from your phone: WhatsApp or Telegram to the PC
-        ├── ⬜ 4 Routines: "work mode" opens apps, focus, music
-        ├── ⬜ 5 Spots repeated work and offers to do it
-        ├── ⬜ 6 Meeting helper: live notes and a to-do list
-        ├── ⬜ 7 "What's this?" hotkey: explains what's on screen
-        ├── ⬜ 8 Safety shield: ignores tricks hidden in web pages or emails
-        └── ⬜ 9 Installer and auto-update
+        ├── ⬜ 4 Spots repeated work and offers to do it
+        ├── ⬜ 5 Meeting helper: live notes and a to-do list
+        ├── ⬜ 6 "What's this?" hotkey: explains what's on screen
+        ├── ⬜ 7 Safety shield: ignores tricks hidden in web pages or emails
+        └── ⬜ 8 Installer and auto-update
 
 Later: browser actions · plug-in tools
 ```
