@@ -520,7 +520,7 @@ def know(cfg):
     ("write a mail about the budget", True, False), ("book a dentist for me", False, True),
     ("tell my boss I'm sick", True, True)])
 def test_a_request_gets_the_right_box(know, request_, work, personal):
-    block = memory_block(request_)
+    block, _ = memory_block(request_)
     assert ("Kim" in block, "nuts" in block, "tea" in block) == (work, personal, True)
 
 

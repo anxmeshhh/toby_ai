@@ -88,14 +88,15 @@ def your_message(to: str, text: str, app: str, request: str) -> bool:
                              rf"(?:{to_them}|{it_to_them}|{in_the_chat})(?: please)?", words))
 
 
-def _has_read(convo: list[dict]) -> bool:
-    return any(c["function"]["name"] in READS_OTHERS for m in convo for c in m.get("tool_calls") or [])
+def has_read(convo: list[dict]) -> bool:
+    """Whether the AI can see text from others here: a skill read it, or an earlier chat brought it back (brain.py)."""
+    return any(m.get("others") or any(c["function"]["name"] in READS_OTHERS for c in m.get("tool_calls") or []) for m in convo)
 
 
 def leak(name: str, args: dict, request: str, convo: list[dict]) -> str:
     """The address this step of the AI would contact and that you must see first, or "". For every skill, also the
     ones that only read: what the AI read could leave inside the address. Ask before the step prepares anything."""
-    if not _has_read(convo):
+    if not has_read(convo):
         return ""
     words, read = _flat(request), "\n".join(json.loads(m["content"])["data"] for m in convo if m["role"] == "tool")
     for text in _strings(args):
@@ -117,7 +118,7 @@ def leak(name: str, args: dict, request: str, convo: list[dict]) -> str:
 def not_your_idea(name: str, args: dict, request: str, convo: list[dict]) -> bool:
     """Whether this step of the AI must ask, because it may come from something it read.
     request: your own words. convo: the conversation the AI works from, this step's call included."""
-    if not _has_read(convo) or tools.risk_of(name, args) == "read":
+    if not has_read(convo) or tools.risk_of(name, args) == "read":
         return False
     words = _flat(request)
     asked = name in SAID_AS and re.search(rf" (?:{SAID_AS[name]}) ", words)

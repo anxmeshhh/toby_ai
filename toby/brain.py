@@ -158,7 +158,7 @@ class Brain:
         users = [i for i, m in enumerate(convo) if m["role"] == "user"]
         start = users[-KEEP_TURNS] if len(users) > KEEP_TURNS else 0
         full_from = users[-FULL_TURNS] if len(users) >= FULL_TURNS else 0
-        return [m for i, m in enumerate(convo[start:], start)
+        return [{k: v for k, v in m.items() if k != "others"} for i, m in enumerate(convo[start:], start)  # Groq refuses that key
                 if i >= full_from or not (m["role"] == "tool" or m.get("tool_calls"))]
 
     def current_model(self) -> str:
@@ -185,8 +185,12 @@ class Brain:
     def _complete(self, convo: list[dict]):
         self.check_budget()
         now = dt.datetime.now().strftime("%A %d %B %Y, %I:%M %p")
+        request = next((m for m in reversed(convo) if m["role"] == "user"), {"content": ""})
+        remembered, others = memory_block(request["content"])
+        if others:
+            request["others"] = True  # for trust.py, as long as this exchange is in the conversation
         messages = [{"role": "system", "content": SYSTEM.format(
-            now=now, user=config.user_name(self.cfg) or "unknown", memory=memory_block(next((m["content"] for m in reversed(convo) if m["role"] == "user"), "")))},
+            now=now, user=config.user_name(self.cfg) or "unknown", memory=remembered)},
                     *self._window(convo)]
         return self._send(messages).message
 
@@ -312,18 +316,19 @@ class Brain:
             self.events.thinking(False)
 
 
-def memory_block(query: str = "") -> str:
-    """Newest facts, plus earlier facts and chats related in meaning to this request."""
+def memory_block(query: str = "") -> tuple[str, bool]:
+    """Newest facts, plus earlier facts and chats related in meaning to this request; and whether one of those chats
+    may have text from others in it."""
     from . import memory
 
     boxes = memory.boxes(query)
     known = memory.for_prompt(boxes)
     out = f"\nWhat you remember about the user (use it; it's their own data):\n{known}" if known else ""
-    extra = [it["text"] for it in memory.related(query, only=boxes) if it["text"] not in known] if query else []
+    extra = [it for it in memory.related(query, only=boxes) if it["text"] not in known] if query else []
     if extra:
         out += ("\nRelated from earlier conversations (those are over: background only, never go on with them):\n"
-                + "\n".join(f"- {t[:300]}" for t in extra))
-    return out
+                + "\n".join(f"- {it['text'][:300]}" for it in extra))
+    return out, any(it.get("others") for it in extra)
 
 
 def _arguments(call):

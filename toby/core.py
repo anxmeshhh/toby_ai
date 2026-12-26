@@ -161,7 +161,7 @@ class Assistant:
         if not left:
             recipes.learn(text, self._did.steps)
         chat.answered(text, reply)
-        memory.remember_chat(text, reply)
+        memory.remember_chat(text, reply, others=trust.has_read(self.brain.reads_from()))
         self._note_question(reply)
         return reply, True
 
