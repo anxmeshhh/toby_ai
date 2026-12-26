@@ -2171,7 +2171,7 @@ class Overlay:
 
         if not best() and not start(name, rate):  # the Windows voice, also while the natural one is on its way
             self._post("voice_failed")
-        if use_natural and not kokoro.downloaded():
+        if use_natural and not kokoro.complete():
             try:
                 kokoro.download(lambda percent: self._post("voice_progress", percent))
             except OSError as exc:

@@ -102,8 +102,20 @@ def install() -> None:
         raise OSError(f"pip couldn't install {', '.join(missing())}: {done.stderr.strip()[-500:]}")
 
 
+def _model_file():
+    """The model, or until that's here the one of an earlier version: slower, but the same voice."""
+    new, old = folder() / "kokoro-fp16.onnx", folder() / _OLD
+    return new if new.is_file() or not old.is_file() else old
+
+
 def downloaded(files: dict | None = None) -> bool:
-    return all((folder() / name).is_file() for name in files or FILES)
+    """Is there enough to work with? For the voice itself, an earlier version's model will do (see complete())."""
+    needed = files or {**FILES, "kokoro-fp16.onnx": ()}
+    return all((_model_file() if name == "kokoro-fp16.onnx" else folder() / name).is_file() for name in needed)
+
+
+def complete() -> bool:
+    return all((folder() / name).is_file() for name in FILES)
 
 
 def download(progress=lambda percent: None, files: dict | None = None) -> None:
@@ -131,9 +143,6 @@ def download(progress=lambda percent: None, files: dict | None = None) -> None:
                 part.replace(folder() / name)
             finally:
                 part.unlink(missing_ok=True)
-        if not files:
-            with contextlib.suppress(OSError):  # still in use: the next download gets it
-                (folder() / _OLD).unlink(missing_ok=True)
 
 
 # ---- text to sounds --------------------------------------------------------------------
@@ -233,13 +242,13 @@ class Speller:
 
 
 @functools.lru_cache(1)
-def _model():
+def _model(path: str):
     """Kept in memory, so trying another voice doesn't load it all again."""
     import onnxruntime
 
     options = onnxruntime.SessionOptions()
     options.intra_op_num_threads = 4  # as fast as it needs to be, without taking over the PC
-    return onnxruntime.InferenceSession(str(folder() / "kokoro-fp16.onnx"), options, providers=["CPUExecutionProvider"])
+    return onnxruntime.InferenceSession(path, options, providers=["CPUExecutionProvider"])
 
 
 @functools.lru_cache(1)
@@ -334,7 +343,8 @@ class Natural:
 
         self.np, self.speaker = np, Speaker()
         self.playing, self.cut = self.speaker.playing, self.speaker.cut
-        self.words, self.model = _words(name.startswith("b")), _model()
+        model = _model_file()
+        self.words, self.model = _words(name.startswith("b")), _model(str(model))
         with np.load(folder() / "voices.npz") as styles:
             first, second, percent = mix(name)
             self.style = styles[first]
@@ -343,6 +353,9 @@ class Natural:
         self.voices = [name]
         if self.make("Hello.", 1) is None:  # warms it up, and a voice that can't speak must fail here, not go silent
             raise RuntimeError("the voice made no sound")
+        if model.name != _OLD:  # the new one is here and speaks
+            with contextlib.suppress(OSError):  # still in use: the next start gets it
+                (folder() / _OLD).unlink(missing_ok=True)
 
     def make(self, text: str, rate: int):
         """The sound of one sentence, or None if there's nothing in it Kokoro can say."""

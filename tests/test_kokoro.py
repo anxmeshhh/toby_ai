@@ -381,14 +381,30 @@ def test_orpheus_gets_its_backup_too(ov, start, web, monkeypatch):  # noqa: F811
     assert start() == ["Kokoro"]
 
 
-def test_the_old_slower_model_goes_once_the_new_one_is_here(web):
-    kokoro.folder().mkdir(parents=True)
-    old = kokoro.folder() / "kokoro.onnx"
+def test_the_old_model_speaks_until_the_new_one_does(model, monkeypatch):
+    old, new = kokoro.folder() / "kokoro.onnx", kokoro.folder() / "kokoro-fp16.onnx"
+    loaded, make = [], kokoro.Natural.make
+    monkeypatch.setitem(sys.modules, "onnxruntime", NS(SessionOptions=NS, InferenceSession=lambda path, *a, **k: (
+        loaded.append(Path(path).name), NS(run=lambda _, feed: [np.ones(2400, "f4")]))[1]))
+    assert not kokoro.downloaded()
     old.write_bytes(b"old")
-    kokoro.download(files={"words.safetensors": kokoro.FILES["words.safetensors"]})
-    assert old.exists()
-    kokoro.download()
-    assert not old.exists() and kokoro.downloaded()
+    assert kokoro.downloaded() and not kokoro.complete()  # it can speak, and the new one still has to come
+    kokoro.Natural("af_heart")
+    new.write_bytes(b"new")
+    assert kokoro.complete() and old.exists()
+    monkeypatch.setattr(kokoro.Natural, "make", lambda *a: None)
+    with pytest.raises(RuntimeError, match="no sound"):
+        kokoro.Natural("af_heart")
+    assert old.exists()  # the new one is broken: keep it
+    monkeypatch.setattr(kokoro.Natural, "make", make)
+    kokoro.Natural("af_heart")
+    assert loaded == ["kokoro.onnx", "kokoro-fp16.onnx"] and not old.exists()
+
+
+def test_an_update_keeps_the_natural_voice_meanwhile(start, web):
+    start()
+    (kokoro.folder() / "kokoro-fp16.onnx").rename(kokoro.folder() / "kokoro.onnx")
+    assert start() == ["Kokoro", "voice_progress", "Kokoro"]
 
 
 def test_a_broken_voice_is_not_a_secret(ov):  # noqa: F811
