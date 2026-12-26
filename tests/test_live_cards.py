@@ -61,7 +61,7 @@ def test_progress_never_makes_up_a_total(hud_ov, monkeypatch):
     assert hud_pages.at_step(planned("next", "next")) == "" and hud_pages.at_step(planned("done", "done")) == "2/2"
     assert hud_pages.progress(c) == (0, 0)  # nothing left to do: no bar, and no crash
     monkeypatch.setattr(hud_ov.runner, "tasks", [a, b, c])
-    assert {"2 of 5", "1 done"} <= drawn(hud_ov.hud).keys()
+    assert {"#1 WORKING 4/5", "#2 WORKING 1 done"} <= drawn(hud_ov.hud).keys()
 
 
 def test_a_finished_small_card_says_why(hud_ov, monkeypatch):

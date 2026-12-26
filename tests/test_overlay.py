@@ -1018,7 +1018,7 @@ def test_a_small_screen_keeps_the_labels_around_the_core(hud_ov, monkeypatch):
     monkeypatch.setattr(hud_ov.runner, "tasks", [task(1, "tidy")])
     assert "#1 WORKING" in drawn(h, 1024, 768) and not h.carded
     assert h.c.itemcget(h.c.find_withtag("wires_left")[0], "state") == "normal"
-    assert "#1 WORKING" not in drawn(h) and h.carded
+    assert "#1 WORKING" in drawn(h) and h.carded  # there the card says it
 
 
 def test_no_task_card_while_you_share_your_screen(hud_ov, monkeypatch):

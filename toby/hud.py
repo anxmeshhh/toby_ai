@@ -94,7 +94,7 @@ def task_word(task) -> str:
 TAG_COLOR = {"YOU": DIM, "FAILED": RED, "ALERT": AMBER, "MEMORY": VIOLET, "DONE": MINT}
 FPS_MS = 33
 EVENT_SECONDS = 45  # how long a result counts as fresh
-CARD_MIN, CARD_GAP = 100, 12  # a task card beside the core: narrower than this isn't readable
+CARD_MIN = 120  # a task card beside the core: narrower than this isn't readable
 TASK_SECONDS = 25  # a finished task's card (and its line in mini mode) stays this long
 PLATE = 132  # mini mode: least height of the part with the beetle
 MINI_ROWS = 4  # mini mode: tasks in the list
@@ -350,6 +350,7 @@ class Hud:
         self.light = next((f for f in LIGHT if f in families), self.font)
         self.body = next((f for f in BODY if f in families), "TkDefaultFont")
         self.mono = next((f for f in MONO if f in families), "TkFixedFont")
+        self.widths: dict[tuple, int] = {}  # measure()
         self.c = tk.Canvas(self.win, bg=BG, highlightthickness=0)
         self.c.pack(fill="both", expand=True)
         self.c.bind("<Motion>", lambda e: setattr(self, "mouse", (e.x, e.y)))  # for the core's sight
@@ -388,6 +389,8 @@ class Hud:
         self.hushed: set[str] = set()  # alerts you said Not now to
         self.card_slots: dict[int, int] = {}  # task → its place beside the core (card_places)
         self.card_y: dict[int, float] = {}
+        self.card_time = 0.0  # when they last moved
+        self.card_screen = (0, 0)  # the core's middle when they got their place
         self.carded = False  # are there cards beside the core right now?
         self.ask_seen: tuple = (None, 0.0)  # the question on the main screen, and since when
         self.mini = False
@@ -919,18 +922,20 @@ class Hud:
     def card_places(L: dict, slots) -> dict[int, tuple]:
         """{slot: box} for the task cards beside the core: 0 and 2 on the left, 1 on the right.
         The core never makes room for them; {} on a screen too small to have any beside it."""
-        ring = int(L["R"] * 1.22) + 12
-        width = L["cx"] - ring - (L["left"][0][2] + 14)
+        ring, rem = int(L["R"] * 1.22) + 12, L["rem"]
+        width = L["cx"] - ring - L["bottom"][0]
         if width < CARD_MIN:
             return {}
-        height = int((L["bottom"][1] - L["top"]) * 0.46)
+        gap = int(0.7 * rem)
+        # as high as two lines of name and three steps need, or half the room; all the same, so they line up
+        height = int(min(11.2 * rem, (L["bottom"][1] - L["top"] - gap - rem) / 2))
         out = {}
         for side in (0, 1):
             here = sorted(s for s in slots if s % 2 == side)
             x = L["cx"] + ring if side else L["cx"] - ring - width
-            y = L["cy"] - (len(here) * (height + CARD_GAP) - CARD_GAP) // 2  # centered on the core
+            y = L["cy"] - (len(here) * (height + gap) - gap) // 2  # centered on the core
             for n, slot in enumerate(here):
-                top = y + n * (height + CARD_GAP)
+                top = y + n * (height + gap)
                 out[slot] = (x, top, x + width, top + height)
         return out
 
@@ -941,7 +946,13 @@ class Hud:
     def measure(self, text: str, size: int, font: str | None = None) -> int:
         # No tkfont.Font objects kept: their cleanup calls Tk, and Tk aborts if that
         # happens on a background thread. Ask Tk to measure directly instead.
-        return int(self.win.tk.call("font", "measure", (font or self.body, self._grown(size)), text))
+        # The same words come back every frame, and each question to Tk takes time, so the widths are kept.
+        key = text, self._grown(size), font or self.body
+        if key not in self.widths:
+            if len(self.widths) > 5000:
+                self.widths.clear()
+            self.widths[key] = int(self.win.tk.call("font", "measure", (key[2], key[1]), text))
+        return self.widths[key]
 
     def fit(self, text: str, size: int, width: float, font: str | None = None) -> str:
         """Shorten text with … until it fits `width` pixels in that font."""
@@ -1544,14 +1555,17 @@ class Hud:
                     slots[task.id] = min(free) if free else slots.pop(spare[0])
         places = self.card_places(L, slots.values())
         self.carded = bool(places)
+        if self.card_screen != (L["cx"], L["cy"]):  # another screen size: they're in place at once
+            self.card_screen, self.card_y = (L["cx"], L["cy"]), {}
         for side, n in (("left", 0), ("right", 1)):  # the card's own line takes over from the panels' lines
             self.c.itemconfigure(f"wires_{side}", state="hidden" if any(s % 2 == n for s in places) else "normal")
         for key in self.card_y.keys() - slots.keys():
             del self.card_y[key]
+        step, self.card_time = 1 - 0.75 ** ((now - self.card_time) / 0.033), now  # by the clock: just as fast on a busy PC
         for key, slot in slots.items() if places else ():
             x1, y1, x2, y2 = places[slot]
             y = self.card_y.get(key, y1)
-            y = self.card_y[key] = y + (y1 - y) * 0.25  # glides when another card comes or goes
+            y = self.card_y[key] = y + (y1 - y) * step  # glides when another card comes or goes
             task = show[key]
             left = TASK_SECONDS - (now - task.finished) if not task.active else 1
             self._task_card(L, task, (x1, y, x2, y + y2 - y1), min(1.0, (now - task.started) / 0.35, left / 0.6))
@@ -1559,24 +1573,33 @@ class Hud:
     def _task_card(self, L: dict, task, box, k: float) -> None:
         """k: how far it has faded in, 0 to 1."""
         x1, y1, x2, y2 = box
-        cx, cy, R, mid, cut = L["cx"], L["cy"], L["R"] * 1.22, (y1 + y2) / 2, 12
+        cx, cy, R, mid, cut = L["cx"], L["cy"], L["R"] * 1.22, (y1 + y2) / 2, 16
         color = STATUS_COLOR.get(task.status, theme.ACCENT)
         edge = blend(BG, color if task.status in ("waiting", "paused", "failed") else BADGE_LINE, k)
-        a = math.atan2(mid - cy, (x1 + x2) / 2 - cx)
-        self.c.create_line(x2 if x2 < cx else x1, mid, cx + R * math.cos(a), cy + R * math.sin(a), fill=edge, tags="live")
+        start, turn = (x2, x2 + 9) if x2 < cx else (x1, x1 - 9)  # its line: straight out, then to the core's ring
+        a, tie = math.atan2(mid - cy, turn - cx), ("live", f"tie:{task.id}")
+        ex, ey = cx + R * math.cos(a), cy + R * math.sin(a)
+        self.c.create_line(start, mid, turn, mid, ex, ey, fill=blend(BG, color, 0.55 * k), tags=tie)
+        dots = [(start, mid, 3), (ex, ey, 2)]
+        if task.status == "running":  # a spark runs from the core to its card
+            p = time.time() * 0.8 % 1
+            dots.append((ex + (turn - ex) * p, ey + (mid - ey) * p, 2))
+        for x, y, r in dots:
+            self.c.create_rectangle(x - r, y - r, x + r, y + r, fill=blend(BG, color, k), width=0, tags=tie)
         self.c.create_polygon(x1, y1, x2 - cut, y1, x2, y1 + cut, x2, y2, x1 + cut, y2, x1, y2 - cut,
                               fill=blend(BG, PANEL, k), outline=edge, tags="live")
-        room = x2 - x1 - 24
-        title = self._text(x1 + 12, y1 + 12, self.fit(task.text, 10, room * 1.7), 10, blend(BG, TEXT, k))
-        self.c.itemconfigure(title, width=room)  # on two lines
-        y = self.c.bbox(title)[3] + 6
-        word = self._text(x1 + 12, y, spaced(task_word(task)), 7, blend(BG, color, k), font=self.font)
-        side = ago(time.time() - (task.started if task.active else task.finished))
-        if self.c.bbox(word)[2] + 8 + self.measure(side, 7, self.mono) < x2 - 12:
-            self._text(x2 - 12, y, side, 7, blend(BG, DIM, k), "ne", font=self.mono)
+        for x, y, d in ((x1, y1, 14), (x2, y2, -14)):  # the bright corners every panel has
+            self.c.create_line(x, y + d, x, y, x + d, y, fill=blend(BG, color if color != DIM else BADGE_LINE, k), tags="live")
         from . import hud_pages
 
-        hud_pages.live_steps(self, task, x1 + 12, y + 20, x2 - 12, y2 - 12, k)
+        rem = L["rem"]
+        x1, x2, y = x1 + 0.7 * rem, x2 - 0.7 * rem, y1 + 1.2 * rem
+        name = hud_pages.wrapped(self, " ".join(task.text.split()), self.px(1), x2 - x1)
+        for n, line in enumerate(name[:2]):
+            more = n == 1 and len(name) > 2
+            self._text(x1, y, self.fit(line + "…", self.px(1), x2 - x1) if more else line, self.px(1), blend(BG, theme.TITLE, k), "w")
+            y += 1.2 * rem
+        hud_pages.live_steps(self, task, x1, y - 0.35 * rem, x2, y2 - 0.65 * rem, k)
 
     def _while_away(self, place) -> None:
         """What happened while you were away, under the greeting, until you close it or an hour later."""
@@ -1727,9 +1750,8 @@ class Hud:
             self.c.itemconfigure(note, width=right - left)
             return
         name = left + self.measure("#00", self.px(0.95), self.mono) + 0.5 * rem  # all names start at the same place
-        for task in order:
-            if y + row > y2 - 0.4 * rem:
-                break
+        room = int((y2 - 0.4 * rem - y) // row)
+        for task in self._fitting(order, room):
             mid, edge = y + row / 2, right
             if task.active and x1 < self.mouse[0] < x2 and y <= self.mouse[1] < y + row:  # the row under the mouse: × stops it
                 tag, edge = f"x_task:{task.id}", right - 1.2 * rem
@@ -1740,9 +1762,22 @@ class Hud:
             self._text(left, mid, f"#{task.id}", self.px(0.95), DIM, "w", font=self.mono)
             state = self._text(edge, mid, spaced(task_word(task)), self.px(0.68), STATUS_COLOR.get(task.status, theme.ACCENT), "e",
                                font=self.font)
-            room = self.c.bbox(state)[0] - 0.6 * rem - name
-            self._text(name, mid, self.fit(task.text, self.px(1), room), self.px(1), TEXT if task.active else DIM, "w")
+            wide = self.c.bbox(state)[0] - 0.6 * rem - name
+            self._text(name, mid, self.fit(task.text, self.px(1), wide), self.px(1), TEXT if task.active else DIM, "w")
             y += row
+        self._and_more("roster", len(order), room, name, y + row / 2)
+
+    @staticmethod
+    def _fitting(items: list, room: int) -> list:
+        """The first ones there are rows for. If they don't all fit, the last row is for _and_more."""
+        return items if len(items) <= room else items[:max(0, room - 1)]
+
+    def _and_more(self, where: str, count: int, room: int, x: float, y: float) -> None:
+        """"and 3 more" in the last row, when a list doesn't fit; it opens the Tasks page."""
+        if count > room:
+            tag = f"more_{where}"
+            self._text(x, y, f"and {count - max(0, room - 1)} more", self.px(0.92), theme.ACCENT, "w", tag=("live", tag))
+            self._bind_once(tag, lambda: self.set_page("tasks"))
 
     def _activity(self, box) -> None:
         x1, y, x2, bottom, rem = self._inside(box)
@@ -1768,24 +1803,22 @@ class Hud:
             y += row
 
     def _orbit(self, cx, cy, R, t) -> None:
-        """Each task in flight is a marker circling the core, labelled with what it's doing."""
-        live = [x for x in (self.ov.runner.tasks if self.ov else []) if x.active][:6]
-        for task in live:
+        """Every task that has started circles the core with its number, like on its card and in the roster."""
+        for task in [x for x in (self.ov.runner.tasks if self.ov else []) if x.holds_slot]:
             a = task.id * 2.4 + t * (0.22 if task.status == "running" else 0.06)
             x, y = cx + R * 1.04 * math.cos(a), cy - R * 1.04 * math.sin(a)
-            color = AMBER if task.status == "waiting" else theme.ACCENT if task.status == "running" else DIM
-            self.c.create_polygon(x, y - 6, x + 6, y, x, y + 6, x - 6, y, fill="", outline=color, tags="live")
-            self.c.create_line(x - 9, y, x + 9, y, fill=color, tags="live")
-            self.c.create_line(x, y - 9, x, y + 9, fill=color, tags="live")
-            if self.carded:  # the cards beside the core say it, and a label would run across them
-                continue
-            label = spaced(f"#{task.id} {task_word(task)}")
-            side = 1 if math.cos(a) >= 0 else -1
-            item = self._text(x + side * 12, y - 10, label, 6, theme.TITLE if task.status != "queued" else DIM,
-                              "w" if side > 0 else "e", font=self.mono)
+            color, tag = STATUS_COLOR.get(task.status, theme.ACCENT), ("live", f"mark:{task.id}")
+            self.c.create_polygon(x, y - 6, x + 6, y, x, y + 6, x - 6, y, fill=BG, outline=color, tags=tag)
+            self.c.create_line(x - 9, y, x + 9, y, fill=color, tags=tag)
+            self.c.create_line(x, y - 9, x, y + 9, fill=color, tags=tag)
+            if self.carded:  # its card says the rest
+                item = self._text(x, y + 17, f"#{task.id}", self.px(0.55), theme.TITLE, "center", font=self.mono, tag=tag)
+            else:
+                side = 1 if math.cos(a) >= 0 else -1
+                item = self._text(x + side * 12, y - 10, spaced(f"#{task.id} {task_word(task)}"), 6, theme.TITLE,
+                                  "w" if side > 0 else "e", font=self.mono, tag=tag)
             x1, y1, x2, y2 = self.c.bbox(item)
-            back = self.c.create_rectangle(x1 - 4, y1 - 1, x2 + 4, y2 + 1, fill=BG, outline=blend(BG, color, 0.6),
-                                           tags="live")
+            back = self.c.create_rectangle(x1 - 3, y1, x2 + 3, y2, fill=BG, outline=blend(BG, color, 0.6), tags=tag)
             self.c.tag_lower(back, item)
 
     def _ask(self, box, queued) -> None:
@@ -1917,9 +1950,8 @@ class Hud:
             if not items:
                 self._text(lx, y, {"EXECUTING": "Nothing running.", "IN QUEUE": "No one waiting.",
                                    "READY": "Nothing finished yet."}[label], self.px(1), DIM)
-            for i, task in enumerate(items):
-                if y + row > bottom:  # the lane's count above says how many there are in all
-                    break
+            fit = int((bottom + 3 - y) // (row + 3))
+            for i, task in enumerate(self._fitting(items, fit)):
                 self.c.create_rectangle(lx, y, lx + width, y + row, fill=SURFACE, width=0, tags="live")
                 self.c.create_rectangle(lx, y, lx + 2, y + row, fill=STATUS_COLOR.get(task.status, color), width=0,
                                         tags="live")
@@ -1946,6 +1978,7 @@ class Hud:
                 text = task.text if task.active else f"{task.text}: {task_detail(task)}"
                 self._text(lx + 1.5 * rem, my, self.fit(text, self.px(1), room), self.px(1), TEXT if task.active else DIM, "w")
                 y += row + 3
+            self._and_more(label, len(items), fit, lx + 1.5 * rem, y + row / 2)
         if not roomy:
             return
         last = next((r for r in reversed(self.feed_rows())  # Toby's latest line, not what you said

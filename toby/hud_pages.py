@@ -28,6 +28,7 @@ from __future__ import annotations
 import calendar
 import datetime as dt
 import hashlib
+import math
 import threading
 import time
 
@@ -602,27 +603,29 @@ def at_step(task) -> str:
 
 
 def live_steps(h, task, x1, y, x2, bottom, k: float) -> None:
-    """Under the name and state on a task's live card. k: how far the card has faded in."""
-    colors = {"running": theme.ACCENT, "done": H.MINT, "failed": H.RED}
-    done, total = progress(task)
-    buttons = task_buttons(task)
-    if done or total or buttons:  # the foot: a bar, and under it the buttons and the count
-        x = x1
-        for label in buttons:
-            tag = f"card_{label}:{task.id}"
-            h._text(x, bottom, H.spaced(label), 7, H.blend(H.BG, theme.ACCENT, k), "w", font=h.font, tag=("live", tag))
-            h._bind_once(tag, lambda label=label: steer(h.ov.runner, task.id, label))
-            x += h.measure(H.spaced(label), 7, h.font) + 12
-        said = f"{done} of {total}" if total else f"{done} done" if done else ""
-        if said and x + h.measure(said, 7, h.mono) <= x2:  # a small card: the bar says it
-            h._text(x2, bottom, said, 7, H.blend(H.BG, H.DIM, k), "e", font=h.mono)
-        bottom -= 9
-        if total:
-            h.c.create_line(x1, bottom, x2, bottom, fill=H.blend(H.BG, H.LINE, k), width=3, tags="live")
-            if done:
-                h.c.create_line(x1, bottom, x1 + (x2 - x1) * done / total, bottom, width=3, tags="live",
-                                fill=H.blend(H.BG, H.STATUS_COLOR.get(task.status, theme.ACCENT), k))
-    room = max(0, int((bottom - y) // 16))  # in lines
+    """Under the name on a task's live card: a bar with a piece for each step, its number and state, the steps, and
+    what you can do. k: how far the card has faded in."""
+    def ink(color):
+        return H.blend(H.BG, color, k)
+
+    rem, state = -h.px(1), H.STATUS_COLOR.get(task.status, theme.ACCENT)
+    colors = {"running": state, "done": H.MINT, "failed": H.RED}
+    pieces = [s.status for s in task.plan.steps if s.status != "skipped"] if task.plan else []
+    if pieces:  # without a plan nobody knows how many steps there will be, so no bar
+        wide, pulse = (x2 - x1 + 3) / len(pieces), 0.85 + 0.15 * math.sin(time.time() * 4)
+        for n, status in enumerate(pieces):
+            color = H.blend(H.LINE, colors[status], pulse if status == "running" and task.working else 1) if status in colors else H.LINE
+            h.c.create_rectangle(x1 + n * wide, y, x1 + (n + 1) * wide - 3, y + 5, fill=ink(color), width=0, tags="live")
+        y += 5 + 0.3 * rem
+    said = f"#{task.id} {H.task_word(task)} {at_step(task)}".strip()
+    h._text(x1, y + 0.45 * rem, H.spaced(said), h.px(0.68), ink(state), "w", font=h.font)
+    y += 1.1 * rem
+    if task_buttons(task):
+        high = max(24, 1.42 * rem)
+        steer_buttons(h, task, x1, bottom - high, x2, bottom, "card", k, h.px(0.72))
+        bottom -= high + 0.3 * rem
+    size, line = h.px(0.92), 1.2 * rem
+    room = max(0, int((bottom - y) // line))  # in lines
     rows = live_rows(task, room)
     if room > 1 + task.active and any(status == "failed" and why for status, _, why in rows):
         rows = live_rows(task, room - 1)  # leave a line to say why
@@ -632,13 +635,13 @@ def live_steps(h, task, x1, y, x2, bottom, k: float) -> None:
     for status, what, why in rows:
         if status == "running" and not task.active:
             status = "skipped"  # it was stopped in the middle of this one
-        color = colors.get(status, H.DIM)
-        h._text(x1, y, MARKS[status], 8, H.blend(H.BG, color, k))
-        h._text(x1 + 16, y, h.fit(what, 8, x2 - x1 - 16), 8, H.blend(H.BG, H.DIM if status == "done" else color, k))
-        y += 16
+        y += line
+        h._text(x1, y - line / 2, "·" if status == "next" else MARKS[status], h.px(0.8), ink(colors.get(status, H.DIM)), "w")
+        h._text(x1 + 1.2 * rem, y - line / 2, h.fit(what, size, x2 - x1 - 1.2 * rem), size,
+                ink({"running": H.TEXT, "failed": H.RED}.get(status, H.DIM)), "w")
         if status == "failed" and why and spare > 0:
-            h._text(x1 + 16, y, h.fit(why, 8, x2 - x1 - 16), 8, H.blend(H.BG, H.RED, k))
-            y, spare = y + 16, spare - 1
+            y, spare = y + line, spare - 1
+            h._text(x1 + 1.2 * rem, y - line / 2, h.fit(why, size, x2 - x1 - 1.2 * rem), size, ink(H.RED), "w")
 
 
 def wrapped(h, text: str, size: int, width: float) -> list[str]:
@@ -1027,7 +1030,7 @@ def steer(runner, task_id: int, label: str) -> None:
     {"PAUSE": runner.pause, "RESUME": runner.resume, "STOP": runner.cancel}[label](task_id)
 
 
-def steer_buttons(h, task, x1, y1, x2, y2, key: str, k: float = 1.0) -> None:
+def steer_buttons(h, task, x1, y1, x2, y2, key: str, k: float = 1.0, size: int = 8) -> None:
     """PAUSE and STOP side by side, as wide as there is room for. k: how far they have faded in."""
     labels = task_buttons(task)
     for n, label in enumerate(labels):
@@ -1037,7 +1040,7 @@ def steer_buttons(h, task, x1, y1, x2, y2, key: str, k: float = 1.0) -> None:
         under = left <= h.mouse[0] <= right and y1 <= h.mouse[1] <= y2
         h.c.create_rectangle(left, y1, right, y2, fill=H.blend(H.BG, H.HOVER if under else H.PANEL, k),
                              outline=H.blend(H.BG, color if under else edge, k), tags=("live", tag))
-        h._text((left + right) / 2, (y1 + y2) / 2, H.spaced(label), 8, H.blend(H.BG, color, k), "center", font=h.font, tag=("live", tag))
+        h._text((left + right) / 2, (y1 + y2) / 2, H.spaced(label), size, H.blend(H.BG, color, k), "center", font=h.font, tag=("live", tag))
         h._bind_once(tag, lambda label=label: steer(h.ov.runner, task.id, label))
 
 
