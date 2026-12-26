@@ -15,7 +15,7 @@ PAGES = {
     "overview": "home core", "skills": "tools abilities recipes setups", "approvals": "questions permissions ask auto off allow deny",
     "tasks": "queue running working done", "schedule": "timers calendar today", "usage": "tokens limits budget cost",
     "connections": "accounts gmail calendar sign in", "log": "history undo export what did you do",
-    "memory": "facts remember forget learned conversations"}
+    "memory": "facts remember forget learned conversations", "config": "voices kokoro phonon windows sample speed sound settings"}
 SETTINGS = {
     "Your name": "call me", "Voice": "speak sound mute male female", "Mix in": "voice blend second",
     "Set it up": "orpheus groq terms accept voice", "Phonon": "voice download zoey easton",
@@ -38,7 +38,7 @@ def everything(h) -> list[tuple[str, str, str, object]]:
 
     found = [(title.capitalize(), "PAGE", PAGES[page], lambda p=page: h.set_page(p)) for page, title in PAGE_TITLES]
     if h.ov:
-        found += [(name, "SETTING", words, lambda n=name: _setting(h, n)) for name, words in SETTINGS.items()]
+        found += [(name, "SETTING", words, lambda n=name: open_setting(h, n)) for name, words in SETTINGS.items()]
     return found + [(name.replace("_", " ").capitalize(), "SKILL", tools.TOOLS[name]["schema"]["function"]["description"],
                      lambda n=name: _skill(h, n)) for name in tools.names(h.cfg)]
 
@@ -50,7 +50,7 @@ def search(items: list, typed: str) -> list:
     return sorted(hits, key=lambda i: not all(w in i[0].lower() for w in words))
 
 
-def _setting(h, name: str) -> None:
+def open_setting(h, name: str) -> None:
     h.ov._show_settings(name)
     h.ov._appear()  # settings are in the bar: put it on top of the main screen
     h.ov._focus()

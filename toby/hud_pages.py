@@ -39,9 +39,12 @@ from . import (
     coding,
     config,
     details,
+    finder,
     history,
+    kokoro,
     limits,
     living,
+    phonon,
     recipes,
     semantic,
     setups,
@@ -1584,7 +1587,93 @@ def _facts(h, box) -> None:
         h._text(x1 + 18, y + 18, h.fit(source, 8, x2 - x1 - 36), 8, H.DIM)
 
 
+# ------------------------------------------------------------------ config -----------
+
+VOICE_GROUPS = (("natural", "KOKORO", "Natural. On this PC, works offline."),
+                ("phonon", "PHONON", "Small and quick. On this PC, works offline."),
+                ("windows", "WINDOWS", "Came with your PC. Speaks when no other voice can."))
+
+
+def static_config(h, C) -> None:
+    x1, y1, x2, y2 = C
+    g = int(h.size[0] * 0.012)
+    foot = y2 - int(h._layout(*h.size[:2])["rem"] * 8.4)
+    h.pbox = {"speak": (x1, foot + g, x2, y2)}
+    for (engine, title, _), (a, b) in zip(VOICE_GROUPS, cols(x1, x2, (0.4, 0.3, 0.3), g)):
+        h.pbox[engine] = (a, y1, b, foot)
+        h._panel(h.pbox[engine], title)
+    h._panel(h.pbox["speak"], "HOW I SPEAK")
+    h.voices_here = None
+
+
+def live_config(h, t) -> None:
+    ov, cfg, rem, size = h.ov, h.cfg, h._layout(*h.size[:2])["rem"], h.px(1)
+    getting = bool(ov and ov.voice_installing)
+    if h.voices_here is None or h.voices_here[0] != getting:  # looking for the files takes too long for every frame
+        h.voices_here = getting, {"natural": kokoro.available(), "phonon": phonon.ready(), "windows": True}
+    installed = ov._voice_names() if ov else []
+    default = (cfg["voice_name"] or (ov.voice.label if ov and ov.voice else "")).lower()
+    voices = {"natural": [(v, name, kokoro.kind(v)) for v, name in kokoro.VOICES.items()],
+              "phonon": [(v, name, phonon.kind(v)) for v, name in phonon.VOICES.items()],
+              "windows": [(v, v.replace("Microsoft ", "").replace(" Desktop", ""), "") for v in installed]}
+    now = {"natural": kokoro.mix(cfg["natural_voice"])[0], "phonon": cfg["phonon_voice"],
+           "windows": next((v for v in installed if default in v.lower()), "")}
+    for engine, _, about in VOICE_GROUPS:
+        box = x1, y1, x2, y2 = h.pbox[engine]
+        here, mine = h.voices_here[1][engine], cfg["voice"] and cfg["voice_engine"] == engine
+        wait = getting and not here and mine
+        h._badge(box, "GETTING IT…" if wait else "NOT HERE YET" if not here else "YOUR VOICE" if mine else "READY",
+                 H.AMBER if wait else theme.ACCENT if mine and here else H.DIM)
+        left, right, high = x1 + rem * 0.95, x2 - rem * 0.95, rem * 2.3
+        h._text(left, y1 + rem * 3, h.fit(about, size, right - left), size, H.DIM, "w")
+        y = y1 + rem * 5
+        # shortcut: more Windows voices than fit aren't shown; /settings goes through all of them
+        for n, (voice, name, kind) in enumerate(voices[engine][:int((y2 - rem * (0.8 if here else 3.6) - y) / high + 0.5)]):
+            on, tag = mine and here and voice == now[engine], ("live", f"voice_{engine}_{n}")
+            state = "" if not here else "PLAY" if not on else "STARTING…" if not ov or not ov.voice else \
+                "SPEAKING" if ov.voice.talking() else "IN USE"
+            h.c.create_rectangle(left, y - high * 0.44, right, y + high * 0.44, fill=H.SURFACE if on else H.PANEL, width=0, tags=tag)
+            if on:
+                h.c.create_line(left, y - high * 0.44, left, y + high * 0.44, fill=theme.ACCENT, width=2, tags=tag)
+            x, r = left + rem * 0.8, rem * 0.35
+            h.c.create_polygon(x, y - r, x, y + r, x + r * 1.7, y, fill=theme.ACCENT if here else H.LINE, tags=tag)
+            end = right - rem * 0.6
+            if state:
+                end = h.c.bbox(h._text(end, y, H.spaced(state), h.px(0.7), theme.ACCENT if on else H.DIM, "e", font=h.font, tag=tag))[0] - rem * 0.6
+            words = kokoro.label(cfg) if on and engine == "natural" else name  # with what you mixed in
+            shown = h._text(x + rem * 1.2, y, h.fit(words, size, end - x - rem * 1.2), size, theme.TITLE if on else H.TEXT if here else H.DIM, "w", tag=tag)
+            x = h.c.bbox(shown)[2] + rem * 0.7
+            if kind and x + h.measure(kind, size) < end:
+                h._text(x, y, kind, size, H.DIM, "w", tag=tag)
+            if ov:
+                h._bind_once(tag[1], lambda e=engine, v=voice: ov.pick_voice(e, v))
+            y += high
+        if not here and ov and not getting:
+            button(h, right, y + rem * 0.4, "GET IT", lambda e=engine, v=now[engine]: ov.pick_voice(e, v), width=rem * 6, height=rem * 1.9,
+                   tag=f"get_{engine}")
+            cost = "about 209 MB" if engine == "natural" else phonon.SIZE
+            h._text(left, y + rem * 0.4, h.fit(f"{cost}, once. Free.", size, right - left - rem * 7), size, H.DIM, "w")
+
+    x1, y1, x2, y2 = h.pbox["speak"]
+    x, y, high = x1 + rem * 0.95, y1 + rem * 3.6, rem * 1.9
+    if not ov:
+        h._text(x, y, "Start Toby to pick a voice.", size, H.DIM, "w")
+        return
+    for tag, before, label, act in (("voice_on", "Voice", "ON" if cfg["voice"] else "OFF", ov._toggle_voice),
+                                    ("voice_slower", "Speed", "–", lambda: ov._change_rate(-1)),
+                                    ("voice_faster", f"{cfg['voice_rate']:+d}", "+", lambda: ov._change_rate(1))):
+        x = h.c.bbox(h._text(x, y, before, size, H.TEXT, "w"))[2] + rem * 0.8 + rem * 3
+        button(h, x, y, label, act, primary=label == "ON", width=rem * 3, height=high, tag=tag)
+        x += rem * (0.8 if label == "–" else 2)
+    more = h.c.bbox(h._text(x2 - rem * 0.95, y, H.spaced("ALL SETTINGS") + "  ›", h.px(0.76), theme.ACCENT, "e", font=h.font, tag=("live", "all_settings")))[0]
+    h._bind_once("all_settings", lambda: finder.open_setting(h, "Voice"))
+    h._text(x, y, h.fit(ov.voice_status["text"].cget("text"), size, more - x - rem), size, H.DIM, "w")  # also how far a download is
+    h._text(x1 + rem * 0.95, y + rem * 2, "Click a voice: you hear it, and I use it from now on.", size, H.DIM, "w")
+
+
 STATIC = {"skills": static_skills, "approvals": static_approvals, "tasks": static_tasks, "schedule": static_schedule,
-          "usage": static_usage, "connections": static_connections, "log": static_log, "memory": static_memory}
+          "usage": static_usage, "connections": static_connections, "log": static_log, "memory": static_memory,
+          "config": static_config}
 LIVE = {"skills": live_skills, "approvals": live_approvals, "tasks": live_tasks, "schedule": live_schedule,
-        "usage": live_usage, "connections": live_connections, "log": live_log, "memory": live_memory}
+        "usage": live_usage, "connections": live_connections, "log": live_log, "memory": live_memory,
+        "config": live_config}
