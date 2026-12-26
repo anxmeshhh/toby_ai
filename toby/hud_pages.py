@@ -617,7 +617,7 @@ def live_steps(h, task, x1, y, x2, bottom, k: float) -> None:
             color = H.blend(H.LINE, colors[status], pulse if status == "running" and task.working else 1) if status in colors else H.LINE
             h.c.create_rectangle(x1 + n * wide, y, x1 + (n + 1) * wide - 3, y + 5, fill=ink(color), width=0, tags="live")
         y += 5 + 0.3 * rem
-    said = f"#{task.id} {H.task_word(task)} {at_step(task)}".strip()
+    said = f"#{task.id} {H.task_word(task)} {at_step(task)}".strip().upper()
     h._text(x1, y + 0.45 * rem, H.spaced(said), h.px(0.68), ink(state), "w", font=h.font)
     y += 1.1 * rem
     if task_buttons(task):
@@ -637,11 +637,11 @@ def live_steps(h, task, x1, y, x2, bottom, k: float) -> None:
             status = "skipped"  # it was stopped in the middle of this one
         y += line
         h._text(x1, y - line / 2, "·" if status == "next" else MARKS[status], h.px(0.8), ink(colors.get(status, H.DIM)), "w")
-        h._text(x1 + 1.2 * rem, y - line / 2, h.fit(what, size, x2 - x1 - 1.2 * rem), size,
+        h._text(x1 + 1.2 * rem, y - line / 2, h.fit(what[:1].upper() + what[1:], size, x2 - x1 - 1.2 * rem), size,
                 ink({"running": H.TEXT, "failed": H.RED}.get(status, H.DIM)), "w")
         if status == "failed" and why and spare > 0:
             y, spare = y + line, spare - 1
-            h._text(x1 + 1.2 * rem, y - line / 2, h.fit(why, size, x2 - x1 - 1.2 * rem), size, ink(H.RED), "w")
+            h._text(x1 + 1.2 * rem, y - line / 2, h.fit(why[:1].upper() + why[1:], size, x2 - x1 - 1.2 * rem), size, ink(H.RED), "w")
 
 
 def wrapped(h, text: str, size: int, width: float) -> list[str]:

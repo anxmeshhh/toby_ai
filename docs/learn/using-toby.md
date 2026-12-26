@@ -67,7 +67,7 @@ Type in the box at the bottom of the screen, or **hold Ctrl+Space and say it**, 
 - `turn on rewind`, later `what PDF did I have open yesterday at 4?` · `wipe rewind`
 
 **Several things at once:** send a new request while others are still running. Up to 3 run
-side by side; the rest wait their turn in the task roster.
+side by side; the rest wait their turn. Each one gets a number (#1, #2, #3) that is the same everywhere on the main screen.
 
 ### Chatting with Toby
 
@@ -109,12 +109,13 @@ speech-to-text and coding agents (pro mode). You'll find them in `/settings`.
 | --- | --- |
 | Header | the nine tabs, the mic, what needs you, the clock |
 | Centre | a greeting, a one-line summary, and the **core**: a segmented ring that turns faster while Toby works, with the task load (running / 3) |
+| Beside the core | a **card** for each running task: its name, a bar with a piece for every step, "#1 WORKING 2/5", the step it's at, and PAUSE and STOP. A line ties it to the core, and its number circles the ring. Amber: it needs you. Red: something went wrong, and the card says what |
 | Left | **Usage limits** (AI tokens, voice minutes, memory), **Timers / now playing**, **PC pulse** (CPU line, memory, disk, battery, alerts) |
-| Right | **Tokens today** with a graph, the **Task roster** (working, queued, needs you, done; × cancels), **Activity** (a timestamped log of everything Toby does; found files are clickable) |
-| Bottom | **Ask Toby**: the latest lines and the input. When Toby needs permission it becomes **Waiting on you**, with Approve and Deny |
+| Right | **Tokens today** with a graph, the **Task roster** (a row for every task: working, queued, needs you, done; point at a row and × cancels it), **Activity** (a timestamped log of everything Toby does; found files are clickable) |
+| Bottom | **Ask Toby**: what's executing, who's next in the queue, what's ready, and the input. More tasks than rows? It says "and 4 more", and a click opens the Tasks page. When Toby needs permission it becomes **Waiting on you**, with Approve and Deny |
 
-**Pages:** the tabs in the header (or **Ctrl+1 … Ctrl+9**) switch between nine pages. Panel
-titles with a **›** on the overview open the matching page.
+**Pages:** the tabs in the header (or **Ctrl+1 … Ctrl+9**) switch between nine pages. Click a
+panel's title on the overview to open the matching page.
 
 | Page | What's on it |
 | --- | --- |
@@ -132,8 +133,11 @@ titles with a **›** on the overview open the matching page.
 Your choice is saved.
 
 **Mini mode (Ctrl+M):** a small always-on-top box in the corner, so you can watch work happen
-while you use other apps. Hover it for the task list, with PAUSE and STOP on each task. Click the
-beetle to go back to full screen.
+while you use other apps. It says what Toby is doing, and how much runs and waits. Hover it for the
+tasks, with PAUSE and STOP on each one, and a box to ask for more. Click the beetle to go back to full screen.
+
+**No made-up numbers:** "2/5" shows only when Toby made a plan with 5 steps. Without a plan nobody knows how many there will
+be, so it says "2 done" and shows no bar.
 
 Prefer the small floating bar? `/settings` → Main screen.
 
