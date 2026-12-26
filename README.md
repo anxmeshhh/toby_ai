@@ -14,7 +14,7 @@ and with a natural voice.
 
 ## Status
 
-- **Version 0.4.0**, 2066 automated tests.
+- **Version 0.4.0**, 2091 automated tests.
 - What is done and what comes next: [the tree](#roadmap).
 - The newest features have only been tested with stand-ins, not yet with a real microphone, real apps or
   real mail.
@@ -57,7 +57,7 @@ toby logs        what Toby has been doing (-f to follow, -n 100 for more)
 
 | | Try |
 | --- | --- |
-| Apps, sites, sound | `open chrome` · `play lofi beats on youtube` · `make it quieter` · `lock my pc` |
+| Apps, sites, sound | `open chrome` · `open slack` (the app, else its website) · `play lofi beats on youtube` · `make it quieter` · `lock my pc` |
 | Files | `find my resume` · `what's the total in invoice.pdf?` · `tidy my downloads` · `convert photo.png to jpg` |
 | Your PC | `how's my battery?` · `what's using my memory?` · `turn on dark mode` |
 | Web | `what's the latest version of Python?` (answers with links) |
@@ -330,11 +330,35 @@ TOBY
     │       ├── ✅ MN4.4 README ticks kept in step
     │       └── ✅ MN4.5 A read-only check of the real apps on this PC
     │
-    ├── Phase 7  MORE PLATFORMS                                       #19-#25
+    ├── Phase 7  MORE PLATFORMS                      🔨 being built           #19-#25
+    │   ├── ✅ PL1 App or website, whichever you have               #190 alpha
+    │   │   ├── ✅ PL1.1 The missing websites: Slack, Notion, Zoom, Google Docs and more
+    │   │   ├── ✅ PL1.2 One rule for "open X": the app, else its website
+    │   │   ├── ✅ PL1.3 Toby says which way it took
+    │   │   └── ✅ PL1.4 This phase in the README and the docs; all tests green
+    │   ├── 🔨 PL2 Fewer questions                                  #191 beta
+    │   │   ├── ⬜ PL2.1 Safety net first: after reading others' text, Toby asks
+    │   │   ├── ⬜ PL2.2 Changes run on their own, with Undo where there is one
+    │   │   ├── ⬜ PL2.3 Enter in a search box is a search, not a send
+    │   │   ├── ⬜ PL2.4 Your exact words are the OK: 3 seconds to stop it
+    │   │   ├── ⬜ PL2.5 Always asks: delete, pay, post, shut down, run commands
+    │   │   ├── ⬜ PL2.6 The AI asks back less
+    │   │   └── ⬜ PL2.7 All tests green; you try it by hand
+    │   ├── 🔨 PL3 Spotify: the exact song                          #25 theta
+    │   │   ├── ⬜ PL3.1 "play X by Y" presses that song's own Play button
+    │   │   ├── ⬜ PL3.2 "Playing X" only if Spotify's title says so
+    │   │   ├── ⬜ PL3.3 "next", "pause", "what's playing?" answer from the title
+    │   │   └── ⬜ PL3.4 All tests green; you try it by hand
+    │   ├── 🔨 PL4 Web pages in your browser                        #192 gamma
+    │   │   ├── ⬜ PL4.1 Says so when the browser doesn't share its page
+    │   │   ├── ⬜ PL4.2 "Read web pages" in Settings, off at first
+    │   │   ├── ⬜ PL4.3 A browser that Toby starts gets it too
+    │   │   ├── ⬜ PL4.4 Goes to the tab that's already open
+    │   │   ├── ⬜ PL4.5 A sign-in page is your turn
+    │   │   └── ⬜ PL4.6 All tests green; you try it by hand
     │   ├── Work       ⬜ GitHub  ⬜ Slack  ⬜ Notion  ⬜ Zoom
     │   ├── Microsoft  ⬜ Outlook, Teams, OneDrive
     │   ├── Google     ⬜ Drive, Docs, Sheets
-    │   ├── Fun        ⬜ Spotify
     │   └── Later      ⬜ Instagram/Facebook, Shopify, Stripe, smart lights, health, finance
     │
     ├── Phase 8  PROACTIVE TOBY

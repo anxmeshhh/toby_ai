@@ -10,7 +10,6 @@ import logging
 import re
 import time
 import unicodedata
-import webbrowser
 from typing import Any, NamedTuple
 
 from .. import driving, setups, timing, tools, uia, winapi
@@ -21,7 +20,6 @@ log = logging.getLogger("toby.apps")
 
 class Messenger(NamedTuple):
     name: str  # as in tools.MESSENGERS, and in the Start menu
-    web: str  # used when the app isn't installed; "" if there is no website
     search: re.Pattern  # what it calls its search box
     keys: tuple[str, ...] = ()  # what opens the search box, if it isn't always there
 
@@ -171,17 +169,14 @@ def open_window(app: Messenger) -> winapi.Window | None:
 
 
 def _window(app: Messenger) -> winapi.Window:
-    """The app's open window, else start it."""
+    """The app's open window, else start it, or its website (tools.way_to)."""
     win = open_window(app)
     if win:
         return win
-    installed = tools.find_app(app.name, min_score=85)
-    if installed:
-        tools.launch(*installed[1:])
-    else:
-        if not app.web:
-            raise ToolError(f"{app.name} isn't installed")
-        webbrowser.open(app.web)
+    way = tools.way_to(app.name, min_score=85)
+    if not way:
+        raise ToolError(f"{app.name} isn't installed")
+    tools.start(way)
     win = _until(lambda: open_window(app), 20)
     if not win:
         raise ToolError(f"{app.name} didn't open")

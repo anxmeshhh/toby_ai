@@ -4,4 +4,4 @@ import re
 
 from . import Messenger
 
-APP = Messenger("Signal", web="", search=re.compile(r"search$", re.I))
+APP = Messenger("Signal", search=re.compile(r"search$", re.I))
