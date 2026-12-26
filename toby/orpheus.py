@@ -4,7 +4,8 @@ everything else, and takes over when Groq says no.
 
 Nothing private goes to it: overlay.py only calls something a moment if it's sure, see NOT_PRIVATE.
 
-Before the first use, the owner of the Groq account accepts the voice's terms once, on the page TERMS (see /settings).
+Toby no longer offers it (U7): it speaks only with "voice_engine": "groq" in config.json, and after the owner of the Groq
+account accepted its terms once, on the page TERMS.
 """
 
 from __future__ import annotations
