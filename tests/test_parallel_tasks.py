@@ -2,6 +2,8 @@
 
 # ruff: noqa: F811  (pytest fixtures are used by name)
 
+import math
+
 import pytest
 from test_live_cards import planned
 from test_overlay import drawn, hud_ov, ov, task  # noqa: F401  (hud_ov, ov: fixtures)
@@ -90,3 +92,42 @@ def test_a_card_has_a_bar_piece_for_each_step_and_real_buttons(hud_ov, monkeypat
     assert only[2] - only[0] > 1.8 * (stop[2] - stop[0])  # by itself it's as wide as the card
     x1, _, x2, y2 = places[1]
     assert x1 < pause[0] and stop[2] < x2 and stop[3] < y2
+
+
+@pytest.mark.parametrize("size", SIZES)
+def test_every_card_is_tied_to_the_core_in_its_own_color(hud_ov, monkeypatch, size):
+    h = hud_ov.hud
+    three(monkeypatch, hud_ov)
+    drawn(h, *size)
+    L = h._layout(*size)
+    for n, slot in h.card_slots.items():
+        x1, y1, x2, y2 = h.card_places(L, h.card_slots.values())[slot]
+        line = next(i for i in h.c.find_withtag(f"tie:{n}") if h.c.type(i) == "line")
+        ax, ay, _, _, bx, by = h.c.coords(line)
+        assert ax == (x1 if slot == 1 else x2) and y1 < ay < y2
+        assert math.hypot(bx - L["cx"], by - L["cy"]) == pytest.approx(L["R"] * 1.22, abs=1)
+        inks = {h.c.itemcget(i, "fill") for i in h.c.find_withtag(f"tie:{n}")}
+        assert (theme.AMBER if n == 2 else theme.ACCENT) in inks
+
+
+def test_the_numbers_circle_the_core(hud_ov, monkeypatch):
+    h = hud_ov.hud
+    three(monkeypatch, hud_ov, task(4, "tidy", "queued"))
+    drawn(h)
+    cx, cy, R = h.core_at
+
+    def where(t):
+        h.c.delete("live")
+        h._live(1920, 1080, t, 0.0)
+        out = {}
+        for n in (1, 2, 3):
+            item = next(i for i in h.c.find_withtag(f"mark:{n}") if h.c.type(i) == "text")
+            assert h.c.itemcget(item, "text") == f"#{n}"
+            x1, y1, x2, y2 = h.c.bbox(*h.c.find_withtag(f"mark:{n}"))
+            assert abs(math.hypot((x1 + x2) / 2 - cx, (y1 + y2) / 2 - cy) - R * 1.04) < 20
+            out[n] = x1, y1
+        return out
+
+    first = where(1.0)
+    assert all(first[n] != there for n, there in where(4.0).items())
+    assert not h.c.find_withtag("mark:4")  # it hasn't started

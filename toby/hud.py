@@ -1540,8 +1540,16 @@ class Hud:
         cx, cy, R, mid, cut = L["cx"], L["cy"], L["R"] * 1.22, (y1 + y2) / 2, 16
         color = STATUS_COLOR.get(task.status, theme.ACCENT)
         edge = blend(BG, color if task.status in ("waiting", "paused", "failed") else BADGE_LINE, k)
-        a = math.atan2(mid - cy, (x1 + x2) / 2 - cx)
-        self.c.create_line(x2 if x2 < cx else x1, mid, cx + R * math.cos(a), cy + R * math.sin(a), fill=edge, tags="live")
+        start, turn = (x2, x2 + 9) if x2 < cx else (x1, x1 - 9)  # its line: straight out, then to the core's ring
+        a, tie = math.atan2(mid - cy, turn - cx), ("live", f"tie:{task.id}")
+        ex, ey = cx + R * math.cos(a), cy + R * math.sin(a)
+        self.c.create_line(start, mid, turn, mid, ex, ey, fill=blend(BG, color, 0.55 * k), tags=tie)
+        dots = [(start, mid, 3), (ex, ey, 2)]
+        if task.status == "running":  # a spark runs from the core to its card
+            p = time.time() * 0.8 % 1
+            dots.append((ex + (turn - ex) * p, ey + (mid - ey) * p, 2))
+        for x, y, r in dots:
+            self.c.create_rectangle(x - r, y - r, x + r, y + r, fill=blend(BG, color, k), width=0, tags=tie)
         self.c.create_polygon(x1, y1, x2 - cut, y1, x2, y1 + cut, x2, y2, x1 + cut, y2, x1, y2 - cut,
                               fill=blend(BG, PANEL, k), outline=edge, tags="live")
         for x, y, d in ((x1, y1, 14), (x2, y2, -14)):  # the bright corners every panel has
@@ -1736,24 +1744,22 @@ class Hud:
             y += 24
 
     def _orbit(self, cx, cy, R, t) -> None:
-        """Each task in flight is a marker circling the core, labelled with what it's doing."""
-        live = [x for x in (self.ov.runner.tasks if self.ov else []) if x.active][:6]
-        for task in live:
+        """Every task that has started circles the core with its number, like on its card and in the roster."""
+        for task in [x for x in (self.ov.runner.tasks if self.ov else []) if x.holds_slot]:
             a = task.id * 2.4 + t * (0.22 if task.status == "running" else 0.06)
             x, y = cx + R * 1.04 * math.cos(a), cy - R * 1.04 * math.sin(a)
-            color = AMBER if task.status == "waiting" else theme.ACCENT if task.status == "running" else DIM
-            self.c.create_polygon(x, y - 6, x + 6, y, x, y + 6, x - 6, y, fill="", outline=color, tags="live")
-            self.c.create_line(x - 9, y, x + 9, y, fill=color, tags="live")
-            self.c.create_line(x, y - 9, x, y + 9, fill=color, tags="live")
-            if self.carded:  # the cards beside the core say it, and a label would run across them
-                continue
-            label = spaced(f"#{task.id} {task_word(task)}")
-            side = 1 if math.cos(a) >= 0 else -1
-            item = self._text(x + side * 12, y - 10, label, 6, theme.TITLE if task.status != "queued" else DIM,
-                              "w" if side > 0 else "e", font=self.mono)
+            color, tag = STATUS_COLOR.get(task.status, theme.ACCENT), ("live", f"mark:{task.id}")
+            self.c.create_polygon(x, y - 6, x + 6, y, x, y + 6, x - 6, y, fill=BG, outline=color, tags=tag)
+            self.c.create_line(x - 9, y, x + 9, y, fill=color, tags=tag)
+            self.c.create_line(x, y - 9, x, y + 9, fill=color, tags=tag)
+            if self.carded:  # its card says the rest
+                item = self._text(x, y + 17, f"#{task.id}", self.px(0.55), theme.TITLE, "center", font=self.mono, tag=tag)
+            else:
+                side = 1 if math.cos(a) >= 0 else -1
+                item = self._text(x + side * 12, y - 10, spaced(f"#{task.id} {task_word(task)}"), 6, theme.TITLE,
+                                  "w" if side > 0 else "e", font=self.mono, tag=tag)
             x1, y1, x2, y2 = self.c.bbox(item)
-            back = self.c.create_rectangle(x1 - 4, y1 - 1, x2 + 4, y2 + 1, fill=BG, outline=blend(BG, color, 0.6),
-                                           tags="live")
+            back = self.c.create_rectangle(x1 - 3, y1, x2 + 3, y2, fill=BG, outline=blend(BG, color, 0.6), tags=tag)
             self.c.tag_lower(back, item)
 
     def _ask(self, box, queued) -> None:
