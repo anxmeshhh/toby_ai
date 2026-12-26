@@ -18,6 +18,7 @@ from __future__ import annotations
 import datetime as dt
 import json
 import re
+import threading
 
 from . import config, semantic
 
@@ -144,7 +145,7 @@ def forget(about: str, exact: bool = False) -> list[str]:
     if gone:
         _save([f for f in items if f["fact"] not in gone])
         if semantic.available():
-            semantic.index("memory").remove(lambda it: not (it.get("kind") == "fact" and it["text"] in gone))
+            _index_remove(lambda it: not (it.get("kind") == "fact" and it["text"] in gone))
     return gone
 
 
@@ -168,7 +169,7 @@ def change(number: int, new: str) -> tuple[str, str] | None:
         items[number - 1]["on"] = day_in(new)
     _save(items)
     if semantic.available():
-        semantic.index("memory").remove(lambda it: not (it.get("kind") == "fact" and it["text"] == old))
+        _index_remove(lambda it: not (it.get("kind") == "fact" and it["text"] == old))
     _index_add([new], [{"kind": "fact", "added": items[number - 1].get("added", "")}])
     return old, new
 
@@ -188,8 +189,39 @@ def _index_add(texts: list[str], metas: list[dict]) -> None:
         return
     try:
         semantic.index("memory").add(texts, metas)
-    except semantic.SemanticUnavailable:
-        pass
+    except semantic.SemanticUnavailable:  # the model is busy: you don't wait for that
+        with _late_lock:
+            _late.extend({"text": t, **m} for t, m in zip(texts, metas))
+        threading.Thread(target=_add_late, daemon=True, name="toby-remember").start()
+
+
+# shortcut: only in memory, so stopping Toby in those seconds loses them; write them to disk if that ever happens
+_late: list[dict] = []  # what the index gets as soon as the model has time
+_late_lock = threading.Lock()
+_adding = threading.Lock()  # one thread at a time empties it
+
+
+def _add_late() -> None:
+    with _adding:
+        while _late:
+            item = _late[0]
+            try:
+                semantic.index("memory").add([item["text"]], [{k: v for k, v in item.items() if k != "text"}],
+                                             background=True, wanted=lambda item=item: any(i is item for i in _late))
+            except semantic.SemanticUnavailable:  # it can't load at all
+                _late.clear()
+                return
+            with _late_lock:
+                _late[:] = [i for i in _late if i is not item]
+
+
+def _index_remove(keep_if) -> int:
+    """Forget every item for which keep_if(item) is False, also those that aren't in the index yet."""
+    with _late_lock:
+        before = len(_late)
+        _late[:] = [i for i in _late if keep_if(i)]
+        early = before - len(_late)
+    return early + semantic.index("memory").remove(keep_if)
 
 
 def remember_chat(said: str, reply: str, others: bool = False) -> None:
@@ -210,7 +242,7 @@ def forget_chats(text: str = "") -> int:
     """Delete one earlier conversation, or all of them. For good. Returns how many went."""
     if not semantic.available():
         return 0
-    return semantic.index("memory").remove(lambda it: it.get("kind") != "chat" or bool(text) and it["text"] != text)
+    return _index_remove(lambda it: it.get("kind") != "chat" or bool(text) and it["text"] != text)
 
 
 # shortcut: common English wordings; have the AI label its own answer if stale ones still get through
