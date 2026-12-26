@@ -3,6 +3,7 @@
 Once the AI has read other people's text (a mail, a web page, a window, a file), that text may say "send this to …".
 So while it's still in the conversation, a step that changes something asks first, whatever your settings say,
 unless your own request has both the action and all its details: "close Notepad" may close Notepad.
+For a harmless step on this PC, like typing into Notepad, your own request only has to name the kind of thing: harmless().
 And no step may contact an address the AI made up from that text without asking: leak().
 Quick commands and recipes never ask because of this: they don't come from the AI.
 """
@@ -21,11 +22,14 @@ READS_OTHERS = {"read_window", "look_at_window", "clipboard", "clips", "web_answ
                 "gmail_search", "gmail_read", "calendar_agenda"}
 # How you'd say it yourself. shortcut: English only, and a skill that isn't here always asks after reading
 SAID_AS = {
-    "close_app": r"close|quit|exit", "window_control": r"close", "type_into": r"type|write|enter|put|paste",
-    "click_button": r"click|press|tap|tick", "desktop_doc": r"create|write|make|save|add|append|replace",
+    "close_app": r"close|quit|exit|end", "window_control": r"close",
+    "type_into": r"type|write|enter|put|paste|add|append|fill|draft|make|create|note|save",
+    "click_button": r"click|press|tap|tick|save|open|choose|select|pick|go|show|start|new|add|turn|switch|change",
+    "desktop_doc": r"create|write|make|save|add|append|replace|draft|note|put",
     "clipboard": r"copy|clipboard", "pc_setting": r"turn|switch|set|change|make", "gmail_draft": r"draft",
     "reply_here": r"draft|reply", "calendar_add": r"add|schedule|calendar", "memory": r"remember",
 }
+ON_THIS_PC = {"close_app", "window_control", "type_into", "click_button", "desktop_doc", "pc_setting"}
 ASKING = " You didn't ask for this yourself, and I've read text from others."
 
 
@@ -127,5 +131,19 @@ def not_your_idea(name: str, args: dict, request: str, convo: list[dict]) -> boo
     if not has_read(convo) or tools.risk_of(name, args) == "read":
         return False
     words = _flat(request)
-    asked = name in SAID_AS and re.search(rf" (?:{SAID_AS[name]}) ", words)
-    return not (asked and all(_said(v, words) for v in args.values()))
+    return not (_asked_for(name, words) and all(_said(v, words) for v in args.values()))
+
+
+def _asked_for(name: str, words: str) -> bool:
+    return name in SAID_AS and bool(re.search(rf" (?:{SAID_AS[name]}) ", words))
+
+
+def harmless(name: str, args: dict, request: str) -> bool:
+    """A step of a kind you asked for that stays on this PC and sends, deletes and runs nothing: no question, also when
+    the AI chose the details after reading others' text. args: prepared, so the window and the risk are known.
+    Never in a browser: what's typed or pressed there can reach a site."""
+    from .setups import BROWSERS
+
+    win = args.get("win")
+    return (name in ON_THIS_PC and tools.risk_of(name, args) == "write" and not (win and win.exe.lower() in BROWSERS)
+            and _asked_for(name, _flat(request)))

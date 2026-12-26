@@ -47,7 +47,7 @@ over in a blink doesn't show it.) `check()` is the important part:
   you back in the window you were in. After a minute without a pause it gives up on that step.
 - **An app with one of Windows' own text boxes, like Notepad?** Then no keyboard is needed at all: the text
   goes straight into the box (`winapi.write_box`), also while the app is behind other windows.
-- **Anywhere else** a text of 20 letters or more is pasted in one go. Sending letters in fast bursts looked
+- **Anywhere else** a text of more than 20 letters is pasted in one go. Sending letters in fast bursts looked
   fine in the tests, but the new Notepad read them too late and repeated the last one of each burst.
 
 Esc works in any app, but that app gets the key too, so it may also close a menu there.

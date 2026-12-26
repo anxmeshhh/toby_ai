@@ -830,15 +830,18 @@ def _check_typed(seen: bool | None) -> None:
 
 # shortcut: English names only; in another language Enter still asks
 SEARCH_BOX = re.compile(r"\b(search|find)\b", re.I)
+FILE_NAME = re.compile(r"file name:?", re.I)  # in Windows' own Save as and Open; before it writes over a file, Windows asks
 STARTS_THINGS = {"searchhost.exe", "searchapp.exe", "startmenuexperiencehost.exe", "explorer.exe"}  # Enter there opens a program
 
 
 def _search_box(win: winapi.Window) -> str:
-    """The name of the search box the cursor is in, once `win` is in front; "" if it's any other box, or I can't tell."""
+    """The name of the search or file name box the cursor is in, once `win` is in front: Enter sends nothing there.
+    "" if it's any other box, or I can't tell."""
     box = uia.cursor()
     if not box or box.password or box.locked or win.exe.lower() in STARTS_THINGS or uia.MESSAGE_BOX.match(box.name):
         return ""
-    return box.name if SEARCH_BOX.search(box.name) else ""
+    file_name = FILE_NAME.fullmatch(box.name) and winapi.window_class(win.hwnd) == "#32770"  # Windows' own dialogs
+    return box.name if file_name or SEARCH_BOX.search(box.name) else ""
 
 
 def _write_in(win: winapi.Window, box: int, text: str) -> None:
@@ -890,7 +893,7 @@ def _typing_line(a: dict) -> str:
     text, win = a.get("text", ""), a.get("win")
     shown = text if len(text) <= SHOWN_IN_FULL else f"{text[:SHOWN_IN_FULL]}… ({len(text)} characters)"
     return (f"typing “{shown}” into “{shown_as(win) if win else a.get('window', '')}”"
-            + (" to search" if a.get("search") else " and pressing Enter" if a.get("press_enter") and not a.get("box") else ""))
+            + (" to search" if SEARCH_BOX.search(a.get("search", "")) else " and pressing Enter" if a.get("press_enter") and not a.get("box") else ""))
 
 
 @tool("Type or write text into an open app's window, where its cursor is, of any length. press_enter also sends/submits it.",
@@ -927,7 +930,7 @@ def type_into(window: str, text: str, press_enter: bool = False, win: winapi.Win
     if held is not None:
         _send_anyway(win, text, app, ("enter",), same_box, held)
     driving.go_back(win)
-    return f"{'Searched in' if search else 'Sent in' if press_enter else 'Typed into'} {_app_name(win)}."
+    return f"{'Searched in' if SEARCH_BOX.search(search) else 'Entered in' if search else 'Sent in' if press_enter else 'Typed into'} {_app_name(win)}."
 
 
 # ==== buttons and menus =============================================================

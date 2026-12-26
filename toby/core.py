@@ -651,6 +651,7 @@ class Assistant:
             except Exception as exc:  # e.g. no such window: nothing was asked or done yet
                 steps.never_ran(task, spec["describe"](args), friendly(exc))
                 return f"error: {friendly(exc)}"
+        foreign = foreign and not trust.harmless(name, args, said)
         desc = spec["describe"](args)
         changes, asks = tools.risk_of(name, args) != "read", foreign or tools.needs_ok(name, args, self.cfg)
         if yours and args["alone"] and args["to"] and not args["draft"]:
