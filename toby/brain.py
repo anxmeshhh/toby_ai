@@ -38,7 +38,9 @@ from . import config, limits, tasks, timing, tools
 log = logging.getLogger("toby.brain")
 
 SYSTEM = """You are Toby, a personal assistant running in a terminal on the user's Windows laptop, in the spirit of JARVIS: calm, capable, lightly witty, never wordy.
-- Replies are shown in the terminal AND read aloud: 1-3 short sentences, plain text, no markdown, no lists, no emoji.
+- What you SAY is shown in the terminal AND read aloud: 1-3 short sentences, plain text, no markdown, no lists, no emoji.
+- A question ("what is X?", "explain X") is answered by saying it, never with a document.
+- Only when they tell you to write, draft or make a text: what you WRITE into an app or a file is complete and long. "Write about X" means a finished article, at least 250 words unless they give a length: a title, an introduction, one numbered point or paragraph for each part with an explanation and an example, an ending, with blank lines between them and no markdown signs. A message or mail is only as long as it needs. Put all of it into the text of ONE call: type_into for an open app, desktop_doc if they name no place. Never ask what to write, and never repeat the text in what you say: only say where it is.
 - Use tools to act on the computer. Never claim you did something unless a tool result says so; if a tool fails, say what happened and what to do next, in one sentence.
 - If no tool does what they asked, don't do something that only looks like it. Say "I can't do that yet" and name the closest thing that works.
 - For anything you can do with a specific tool, use it; use run_command only when nothing else fits.
@@ -58,6 +60,7 @@ SEE = """The user shares a picture of one window on their PC and asks about it. 
 SEES = "qwen/qwen3.8-27b"  # the one Groq model open to everyone that takes pictures
 
 MAX_STEPS = 8  # tool rounds per request
+ANSWER_TOKENS = 4096  # room for a whole text in one call; Groq only counts what is used
 KEEP_TURNS = 6  # user messages kept in history
 FULL_TURNS = 2  # of those, the latest ones keep their tool calls and results
 MAX_TOOL_OUTPUT = 1500
@@ -88,7 +91,7 @@ class Brain:
         self.events = events
         self.preview = None  # assistant's function: sees all calls of one answer before the first one runs
         key = config.api_key(cfg)
-        self.client = groq.Groq(api_key=key, timeout=40, max_retries=1) if key else None
+        self.client = groq.Groq(api_key=key, timeout=40, max_retries=0) if key else None  # retries: _send, without silent waits
         self.history: list[dict] = []
         self.lock = threading.Lock()
         self._mine = threading.local()  # .convo: what the request on this thread works from
@@ -192,7 +195,7 @@ class Brain:
         messages = [{"role": "system", "content": SYSTEM.format(
             now=now, user=config.user_name(self.cfg) or "unknown", memory=remembered)},
                     *self._window(convo)]
-        return self._send(messages).message
+        return self._send(messages, max_tokens=ANSWER_TOKENS).message
 
     def rewrite(self, text: str, how: str) -> str:
         """`text` changed the way the user asked. A separate request without tools or history,
@@ -234,17 +237,17 @@ class Brain:
         only: the one model that can do this, so there is no backup."""
         limits.check(tasks.current())
         model = only or self.current_model()
-        switched, waited, retried = bool(only), False, False
+        tried, waited, retried, dropped = {model}, False, False, False
         while True:
             try:
                 resp = self._call(model, messages, **options)
                 break
             except (groq.RateLimitError, groq.InternalServerError) as exc:
                 limited = isinstance(exc, groq.RateLimitError)
-                if not switched:  # each model has its own limits: try the backup first
-                    switched = True
+                if not only and BACKUP.get(model) not in tried:  # each model has its own limits: the next one answers now
                     backup = self._use_backup(model, "rate-limited" if limited else "overloaded")
                     if backup:
+                        tried.add(backup)
                         model = backup
                         continue
                 wait = _retry_after(exc) if limited else 3.0
@@ -262,7 +265,10 @@ class Brain:
             except groq.APITimeoutError:  # (a kind of connection error, so it comes first)
                 raise BrainError("Groq took too long to answer. Try again in a moment.") from None
             except groq.APIConnectionError:
-                raise BrainError("I can't reach Groq. Check the internet connection.") from None
+                if dropped:
+                    raise BrainError("I can't reach Groq. Check the internet connection.") from None
+                dropped = True  # one lost connection is no reason to give up
+                time.sleep(0.5)
             except groq.BadRequestError as exc:
                 log.warning("Groq refused the request: %s", str(exc)[:600])
                 if not retried and "tool_use_failed" in str(exc):

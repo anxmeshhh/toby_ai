@@ -515,6 +515,8 @@ def window_control(action: str, name: str) -> str:
 
 TERMINALS = {"windowsterminal.exe", "openconsole.exe", "conhost.exe", "cmd.exe", "powershell.exe", "pwsh.exe",
              "wsl.exe", "bash.exe", "mintty.exe", "alacritty.exe", "wezterm-gui.exe"}
+CODE_APPS = {"code.exe", "cursor.exe", "windsurf.exe", "devenv.exe", "pycharm64.exe", "idea64.exe", "webstorm64.exe",
+             "studio64.exe"}  # with a terminal inside, where a new line runs something
 CONSOLE_CLASSES = {"ConsoleWindowClass", "CASCADIA_HOSTING_WINDOW_CLASS"}
 _hands = driving.lock  # tasks run side by side, but there is one keyboard and one clipboard
 SHOWN_IN_FULL = 600  # longest text an approval can show you completely
@@ -549,25 +551,27 @@ def _letters(title: str) -> str:
     return re.sub(r"[\W\d_]+", "", title)  # "(3) Chat" and "● notes" are still the same window
 
 
-def bring_to_front(win: winapi.Window) -> None:
-    """Make `win` the window that gets the typing, or stop."""
-    driving.check("typed nothing")
+def bring_to_front(win: winapi.Window, done: str = "typed nothing") -> None:
+    """Make `win` the window that gets the typing, or stop. done: what Toby did until now, for the error."""
+    driving.check(done)
     if win.exe.lower() in SHOWS_THE_SONG:  # the next song has another title: look whether it's still that app
         now = winapi.window(win.hwnd)
         same = bool(now) and now.exe.lower() == win.exe.lower()
     else:
         same = is_terminal(win) or _letters(winapi.title(win.hwnd)) == _letters(win.title)
     if not same:
-        raise ToolError(f"'{shown_as(win)}' isn't open there any more, so I typed nothing")  # e.g. another tab
+        raise ToolError(f"'{shown_as(win)}' isn't open there any more, so I {done}")  # e.g. another tab
     winapi.check_can_type(win.hwnd)
+    if winapi.front() != win.hwnd and winapi.window(winapi.front()):  # you're working in another app
+        driving.wait_for_pause(done)
     winapi.focus(win.hwnd)
     for _ in range(20):  # switching takes a moment, and so does letting go of the hotkey
         if winapi.front() == win.hwnd and not winapi.modifier_held():
             driving.arrive(win.hwnd)
             return
         time.sleep(0.05)
-    _still_in_front(win, "typed nothing")
-    raise ToolError("a Ctrl, Shift, Alt or Windows key is being held down, so I typed nothing")
+    _still_in_front(win, done)
+    raise ToolError(f"a Ctrl, Shift, Alt or Windows key is being held down, so I {done}")
 
 
 def your_window_first(win: winapi.Window, done: str) -> None:
@@ -584,6 +588,17 @@ def _still_in_front(win: winapi.Window, done: str) -> None:
     driving.check(done)
     if winapi.front() != win.hwnd:
         raise ToolError(f"'{shown_as(win)}' isn't the window in front, so I {done}")
+
+
+def _in_front_again(win: winapi.Window, done: str) -> bool:
+    """You may have gone to another window while Toby waited for you: then this one comes back. Returns whether it had to."""
+    held = getattr(driving.now(), "holds", 0)
+    driving.check(done)
+    away = winapi.front() != win.hwnd and getattr(driving.now(), "holds", 0) != held
+    if away:
+        bring_to_front(win, done)
+    _still_in_front(win, done)
+    return away
 
 
 def _check_box(win: winapi.Window) -> uia.Field | None:
@@ -679,8 +694,10 @@ def _type_and_send(win: winapi.Window, text: str, where: str, keys: tuple[str, .
 
 
 def _press_send(win: winapi.Window, text: str, keys: tuple[str, ...], same_box, held: list[str]) -> None:
-    _still_in_front(win, NOT_SENT)
+    back = _in_front_again(win, NOT_SENT)
     box = same_box(NOT_SENT)
+    if back and box and not _cursor_in_message_box(win, box):
+        raise ToolError(f"I couldn't put the cursor back in the message box, so I {NOT_SENT}")
     if _reads(box) != held:
         raise ToolError(f"the text in the message box changed, so I {NOT_SENT}")
     _still_in_front(win, NOT_SENT)
@@ -728,6 +745,7 @@ LETTER = (0.02, 0.05)  # seconds between two letters of a message
 WORD = 0.25  # seconds after a word; longer than driving.OWN, or Toby would never notice you using the PC meanwhile
 
 
+PASTE_FROM = 20  # letters: from here the whole text goes in at once. Fast typing loses letters: some apps read them too late
 BAR = 58  # characters that fit in the bar's row
 
 
@@ -740,13 +758,16 @@ def _typing_now(where: str, typed: str) -> str:
 @timing.part("typing")
 def type_text(win: winapi.Window, text: str, send: tuple[str, ...] = (), message: bool = False,
               where: str = "") -> bool | None:
-    """Type into `win` and nowhere else, then press the `send` keys. Checks the window again
-    before every few characters and before sending. Returns whether it's really there, or sent; None: can't tell.
+    """Type into `win` and nowhere else, then press the `send` keys: letter by letter, or a longer text at once with
+    Ctrl+V. Checks the window again before every part and before sending. Returns whether it's really there, or sent; None: can't tell.
     message: to a person, so letter by letter, if you want to watch that. where: for the bar, "WhatsApp, Mom"."""
-    slowly = message and driving.watch_typing and len(text) <= SHOWN_IN_FULL  # longer would take minutes
-    size = 1 if slowly else 20
     with driving.hands(f"typing into {_app_name(win)}") as drive:
         bring_to_front(win)
+        # longer would take minutes, and nobody watches while they work in another app
+        slowly = message and driving.watch_typing and len(text) <= SHOWN_IN_FULL and not drive.holds
+        terminal = is_terminal(win)
+        at_once = not slowly and not terminal and (len(text) > PASTE_FROM or "\n" in text)
+        size, so_far = 20 if terminal else 1, "typed nothing" if at_once else "stopped typing part-way"
         before = _check_box(win) if text else None  # a shortcut alone, like Ctrl+K, needs no box
         if before and driving.point(before.rect, f"typing into “{before.name[:40]}”" if before.name else ""):
             _still_in_front(win, "typed nothing")
@@ -757,14 +778,24 @@ def type_text(win: winapi.Window, text: str, send: tuple[str, ...] = (), message
 
         def same_box() -> None:
             nonlocal holds
-            _still_in_front(win, "stopped typing part-way")
+            _in_front_again(win, so_far)
             if drive.holds != holds:  # you did something meanwhile, maybe in another box
                 holds, box = drive.holds, uia.cursor()
                 if before and (not box or box.name != before.name):
-                    raise ToolError("you moved the cursor to another box, so I stopped typing part-way")
+                    raise ToolError(f"you moved the cursor to another box, so I {so_far}")
 
         where, typed = where or _app_name(win), ""
-        for i, line in enumerate(text.split("\n")):
+        if at_once:
+            drive.step = _typing_now(where, text)
+            with _borrowed_clipboard():
+                winapi.set_clipboard(text)
+                same_box()
+                if winapi.modifier_held():
+                    raise ToolError("a Ctrl, Shift, Alt or Windows key is being held down, so I typed nothing")
+                winapi.press("ctrl", "v")
+                if (seen := _arrived(before, text)) is None:
+                    time.sleep(0.5)  # apps read the clipboard a moment after the key press
+        for i, line in enumerate(text.split("\n") if not at_once else ()):
             if i:
                 same_box()
                 typed += "\n"
@@ -776,7 +807,8 @@ def type_text(win: winapi.Window, text: str, send: tuple[str, ...] = (), message
                 typed += part
                 drive.step = _typing_now(where, typed)
                 time.sleep(0.01 if not slowly else WORD if part == " " else random.uniform(*LETTER))
-        seen = _arrived(before, text)
+        if not at_once:
+            seen = _arrived(before, text)
         if send:
             if seen is False:
                 raise ToolError(NOT_SEEN)
@@ -809,10 +841,32 @@ def _search_box(win: winapi.Window) -> str:
     return box.name if SEARCH_BOX.search(box.name) else ""
 
 
+def _write_in(win: winapi.Window, box: int, text: str) -> None:
+    """Put text at the end of the app's own text box. No keyboard, no window in front: you go on working meanwhile."""
+    driving.check("wrote nothing")
+    before = winapi.box_text(box)
+    winapi.write_box(box, ("\n" if before and not before.endswith("\n") else "") + text)
+    after = winapi.box_text(box)
+    if _words_only(after) != _words_only(before + text):
+        raise LooksDifferent(f"I wrote it in {_app_name(win)}, but it doesn't look right there. Ask the user to look at it")
+
+    def back() -> None:
+        if winapi.box_text(box) != after:
+            raise ToolError("the text there has changed since, so I left it alone")
+        winapi.write_box(box, "", keep=before)
+
+    buddy.can_undo(back)
+    driving.note("while you work")
+    verify.later(lambda: True)
+
+
 def _prepare_typing(a: dict) -> dict:
     a = {**a, "text": _typable(a["text"]), "win": find_window(a["window"]), "search": ""}
+    a["box"] = 0 if _messenger(a["win"]) else winapi.text_box(a["win"].hwnd)
     if not a["text"]:
         raise ToolError("there is nothing to type")
+    if a["box"]:
+        return a
     if a.get("press_enter") and "\n" not in a["text"] and not is_terminal(a["win"]):
         with driving.hands(f"looking at {_app_name(a['win'])}"):  # only the window in front says where its cursor is
             before = winapi.front()
@@ -826,24 +880,31 @@ def _prepare_typing(a: dict) -> dict:
 
 
 def _typing_is_risky(a: dict) -> bool:
-    enter = a.get("press_enter") and not a.get("search")
-    return bool(not a.get("win") or enter or "\n" in a.get("text", "") or is_terminal(a["win"]))
+    if a.get("box"):  # it lands on a page, like Notepad's: nothing is sent, and undo takes it out again
+        return False
+    win, enter = a.get("win"), a.get("press_enter") and not a.get("search")
+    return bool(not win or enter or is_terminal(win) or "\n" in a.get("text", "") and win.exe.lower() in CODE_APPS)
 
 
 def _typing_line(a: dict) -> str:
     text, win = a.get("text", ""), a.get("win")
     shown = text if len(text) <= SHOWN_IN_FULL else f"{text[:SHOWN_IN_FULL]}… ({len(text)} characters)"
     return (f"typing “{shown}” into “{shown_as(win) if win else a.get('window', '')}”"
-            + (" to search" if a.get("search") else " and pressing Enter" if a.get("press_enter") else ""))
+            + (" to search" if a.get("search") else " and pressing Enter" if a.get("press_enter") and not a.get("box") else ""))
 
 
-@tool("Type text into an open app's window, where its cursor is. press_enter also sends/submits it.",
-      {"window": _str("App or part of the window title"), "text": _str("Exact text to type"),
+@tool("Type or write text into an open app's window, where its cursor is, of any length. press_enter also sends/submits it.",
+      {"window": _str("App or part of the window title"), "text": _str("Exactly what to type. To write about a topic: the whole article, 250+ words with line breaks"),
        "press_enter": {"type": "boolean"}}, ["window", "text"],
       confirm=_typing_is_risky, describe=_typing_line, risk="write", prepare=_prepare_typing)
-def type_into(window: str, text: str, press_enter: bool = False, win: winapi.Window | None = None, search: str = "") -> str:
-    """search: the search box it was in when this was allowed. Enter anywhere else could send something."""
+def type_into(window: str, text: str, press_enter: bool = False, win: winapi.Window | None = None, search: str = "",
+              box: int = 0) -> str:
+    """search: the search box it was in when this was allowed. Enter anywhere else could send something.
+    box: the app's own text box, which needs no keyboard."""
     win = win or find_window(window)
+    if box:
+        _write_in(win, box, text)
+        return f"Typed into {_app_name(win)}."
     app, held = _messenger(win), None
 
     def same_box(problem: str) -> uia.Box | None:
@@ -865,6 +926,7 @@ def type_into(window: str, text: str, press_enter: bool = False, win: winapi.Win
             _check_typed(type_text(win, text, ("enter",) if press_enter else (), message=bool(app)))
     if held is not None:
         _send_anyway(win, text, app, ("enter",), same_box, held)
+    driving.go_back(win)
     return f"{'Searched in' if search else 'Sent in' if press_enter else 'Typed into'} {_app_name(win)}."
 
 
@@ -1276,6 +1338,8 @@ def reply_here(text: str, chat: str = "", send: bool = True, win: winapi.Window 
             _check_typed(type_text(win, text, message=True, where=where))
     if held is not None:
         _send_anyway(win, text, where, MESSENGERS[app][1], same_chat, held)
+    if send:  # a draft stays in front: you want to read it
+        driving.go_back(win)
     return f"{'Sent to' if send else 'Drafted for'} {to or chat} in {app}{'' if send else ', not sent'}."
 
 
@@ -1442,7 +1506,7 @@ def _doc_path(name: str) -> Path:
       {"action": _str("create a new one, append to the end, or replace all its text",
                       enum=["create", "append", "replace"]),
        "name": _str("File name, e.g. 'ideas'; .md unless it ends in .txt"),
-       "text": _str("The text to write")}, ["action", "name", "text"],
+       "text": _str("The text to write; an article they asked for: all of it, 250+ words with line breaks")}, ["action", "name", "text"],
       confirm=lambda a: a.get("action") == "replace",  # overwriting loses the old text
       describe=lambda a: {"append": "adding to", "replace": "replacing everything in"}.get(
           a.get("action"), "creating") + f" '{a.get('name', '')}' on your Desktop", risk="write")

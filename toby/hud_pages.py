@@ -1041,7 +1041,7 @@ def steer_buttons(h, task, x1, y1, x2, y2, key: str, k: float = 1.0, size: int =
         left, right = x1 + n * width, x1 + (n + 1) * width - 8
         color, edge = (H.RED, H.blend(H.PANEL, H.RED, 0.45)) if label == "STOP" else (H.TEXT, H.BADGE_LINE)
         under = left <= h.mouse[0] <= right and y1 <= h.mouse[1] <= y2
-        h.c.create_rectangle(left, y1, right, y2, fill=H.blend(H.BG, H.HOVER if under else H.PANEL, k),
+        h.c.create_rectangle(left, y1, right, y2, fill=H.blend(H.BG, theme.HOVER if under else H.PANEL, k),
                              outline=H.blend(H.BG, color if under else edge, k), tags=("live", tag))
         h._text((left + right) / 2, (y1 + y2) / 2, H.spaced(label), size, H.blend(H.BG, color, k), "center", font=h.font, tag=("live", tag))
         h._bind_once(tag, lambda label=label: steer(h.ov.runner, task.id, label))

@@ -569,7 +569,7 @@ class Overlay:
             if handed:
                 Chip(self.drive_row, "GO ON", driving.go_on, fill=YES_FILL, hover=YES_HOVER, fg=OK, **chip).pack(
                     side="right", padx=(0, self._s(8)))
-            who, color = ("Recording steps", ERR) if not job else ("You're driving", WARN) if yours else ("Toby is driving", theme.ACCENT)
+            who, color = ("Recording steps", ERR) if not job else ("You're driving", WARN) if handed else ("Toby waits", WARN) if yours else ("Toby is driving", theme.ACCENT)
             tk.Label(self.drive_row, text=f"●  {who}", fg=color, bg=BG, font=(self.head, 10)).pack(side="left")
             self.drive_step = tk.Label(self.drive_row, text=step, fg=DIM, bg=BG, font=(self.font, 10), anchor="w")
             self.drive_step.pack(side="left", padx=(self._s(8), 0))

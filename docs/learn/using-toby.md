@@ -17,7 +17,7 @@ Every page, more examples, and how Toby's buddy side behaves. The short version 
   checks that it's the right one, counts down 3 seconds and sends. If two chats fit, it asks. "Click File > Save as in notepad"
   presses the app's own buttons.
 - **You stay in control.** While Toby types or clicks, the bar shows "Toby is driving". **Esc** or STOP
-  ends it at once. Toby holds still while you use the mouse or keyboard, and leaves logins to you.
+  ends it at once. You can go on working: Toby uses your next short pause, puts you back in your window, and leaves logins to you.
 - **You can trust "done".** Toby looks again after it makes a document, a mail or an event, and
   the task says CHECKED or NOT CONFIRMED.
 - **Change your mind halfway:** "also CC Sam", "actually skip the PDF", "undo that step".

@@ -32,11 +32,12 @@ def test_a_message_is_typed_letter_by_letter(toby, desk, chat, typed):  # noqa: 
 def test_other_text_and_very_long_text_go_quickly(toby, desk, typed, monkeypatch):  # noqa: F811
     toby.run_tool("type_into", {"window": "notepad", "text": "good morning"})
     toby.run_tool("type_into", {"window": "whatsapp", "text": "x" * 700})
-    assert [t for t, _ in typed] == ["good morning"] + ["x" * 20] * 35
+    assert [t for t, _ in typed] == [*"good morning"] and desk.got[CHAT] == "x" * 700  # the long one is pasted
+    assert desk.clip == [(8, b"a picture")]  # what you had copied is back
     typed.clear()
     monkeypatch.setattr(driving, "watch_typing", False)
     toby.run_tool("type_into", {"window": "whatsapp", "text": "good morning"})
-    assert [t for t, _ in typed] == ["good morning"]
+    assert [t for t, _ in typed] == [*"good morning"]
 
 
 def test_esc_stops_it_after_the_letter_it_was_at(toby, desk, chat, typed):  # noqa: F811

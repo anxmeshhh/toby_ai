@@ -111,6 +111,7 @@ def pc(monkeypatch):
     monkeypatch.setattr(tools, "ctypes", SimpleNamespace(windll=SimpleNamespace(
         user32=SimpleNamespace(LockWorkStation=lock))))
     monkeypatch.setattr(winapi, "user32", None)  # no test can reach the real windows or clipboard
+    monkeypatch.setattr(winapi, "text_box", lambda hwnd: 0)
     monkeypatch.setattr(winapi, "kernel32", None)
     monkeypatch.setattr(winapi, "dwmapi", None)
     monkeypatch.setattr(winapi, "gdi32", None)  # nor take a picture
@@ -132,6 +133,7 @@ def pc(monkeypatch):
     monkeypatch.setattr(winapi, "note_front", lambda: None)
     monkeypatch.setattr(winapi, "leave_keyboard", lambda hwnd, on=True: None)
     monkeypatch.setattr(winapi, "last_window", 0)
+    monkeypatch.setattr(winapi, "front", lambda: 0)
     monkeypatch.setattr(winapi, "front_window", lambda: None)  # nobody at the keyboard, nothing open
     monkeypatch.setattr(winapi, "idle_seconds", lambda: 999.0)
     monkeypatch.setattr(away, "_since", 0.0)

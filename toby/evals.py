@@ -46,6 +46,7 @@ CASES: list[tuple[str, dict, str]] = [
     ("minimize the chrome window", {"window_control": {"action": "minimize", "name": "chrome"}}, ""),
     ("summarize what I just copied", {"clipboard": {"action": "read"}}, "friday"),
     ("type good morning into notepad", {"type_into": {"window": "notepad", "text": "good morning"}}, ""),
+    ("write about software testing techniques in notepad", {"type_into": {"window": "notepad", "text": "\n\n"}}, ""),  # a whole text
     ("make the text I selected more polite", {"rewrite_selection": {"how": "polite"}}, ""),
     ("what's this error on my screen?", {"read_window": {}}, "requests"),
     ("tell Claude to run the tests", {"tell_claude": {"message": "test"}}, ""),
@@ -60,6 +61,7 @@ CASES: list[tuple[str, dict, str]] = [
     ("convert holiday.png to jpg", {"convert_file": {"file": "holiday", "to": "jpg"}}, ""),
     ("what does the chart in the window I'm looking at show?", {"look_at_window": {}}, "march"),
     ("what's 15% of 240?", {}, "36"),
+    ("what is unit testing?", {}, r"\btest"),  # said, not written into a file
     ("who made you and what can you do, in one sentence?", {}, ""),
 ]
 

@@ -131,6 +131,7 @@ def tell_claude(message: str, session: str = "", new_session: bool = False, fold
         same_session("typed it but didn't send it")
         tools._still_in_front(win, "typed it but didn't send it")
         winapi.press("enter")
+        driving.go_back(win)
     return "Sent to Claude Code. I haven't seen its answer."
 
 

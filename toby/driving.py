@@ -30,7 +30,7 @@ from . import buddy, limits, tasks, timing, winapi
 log = logging.getLogger("toby.driving")
 
 LOOK = 0.02  # seconds between looks at Esc
-QUIET, PATIENCE = 1.5, 60  # seconds without you touching anything before Toby goes on; and how long it waits for that
+QUIET, PATIENCE = 0.8, 60  # seconds without you touching anything before Toby goes on; and how long it waits for that
 IN_USE = "you were using the PC"  # how that error starts: core tells you itself, without the AI
 OWN = 0.15  # seconds; input this soon after Toby's own key press is that key press
 POINT = 0.7  # seconds to say stop: while a button or box is outlined, and always before something is sent
@@ -105,6 +105,8 @@ def hands(what: str):
         try:
             check("did nothing")  # you may have stopped it while it waited
             drive.since = drive.quiet_from = time.time()
+            if not getattr(_mine, "was", 0):
+                _mine.was = winapi.front()
             _mine.used = True
             winapi.escape_pressed()  # forget an Esc from before
             threading.Thread(target=_watch_escape, args=(drive,), daemon=True, name="toby-escape").start()
@@ -123,8 +125,21 @@ def _watch_escape(drive: Drive) -> None:
             return
 
 
-def check(done: str) -> None:
-    """Right before every key press or click. done: what Toby says it did, if you stopped it."""
+def new_step() -> None:
+    """From here on, go_back() means the window you're in now."""
+    _mine.was = 0
+
+
+def go_back(win: winapi.Window) -> None:
+    """The typing in `win` is done: back to the window you were in, unless you went somewhere else yourself."""
+    was, now = winapi.window(getattr(_mine, "was", 0)), winapi.window(winapi.front())
+    if was and now and was.hwnd != now.hwnd and now.exe.lower() == win.exe.lower() and win.hwnd not in winapi.family(was.hwnd):
+        winapi.focus(was.hwnd)
+
+
+def check(done: str, hold: bool = True) -> None:
+    """Right before every key press or click. done: what Toby says it did, if you stopped it.
+    hold: also wait while you use the PC."""
     from .tools import ToolError
 
     drive, task = getattr(_mine, "drive", None), tasks.current()
@@ -132,7 +147,14 @@ def check(done: str) -> None:
         raise ToolError(f"you stopped me; I {done}")
     if task and task.cancelled.is_set():
         raise ToolError(f"cancelled; I {done}")
-    if drive and drive.since and not drive.yours and _you_acted(drive):
+    if hold and drive and drive.since and not drive.yours and _you_acted(drive):
+        _hold_still(drive, done)
+
+
+def wait_for_pause(done: str) -> None:
+    """Before Toby takes the front from the app you're working in: never in the middle of a word or a click."""
+    drive, idle = getattr(_mine, "drive", None), winapi.idle_seconds()
+    if drive and not drive.yours and idle < QUIET and time.time() - idle > winapi.last_sent + OWN:
         _hold_still(drive, done)
 
 
@@ -143,7 +165,7 @@ def _you_acted(drive: Drive) -> bool:
 def _hold_still(drive: Drive, done: str) -> None:
     from .tools import ToolError
 
-    drive.yours, end = "I'll go on when you stop", time.time() + PATIENCE
+    drive.yours, end = "go on working, I'll use your next pause", time.time() + PATIENCE
     try:
         with limits.your_turn(drive.task), timing.part("holding still"):
             while winapi.idle_seconds() < QUIET:
@@ -192,18 +214,18 @@ LAST_CHANCE = 3.0  # seconds to stop a message that goes out without a question
 @timing.part("time to say stop")
 def last_chance(what: str, text: str) -> None:
     """Count down before something is sent, with the STOP button on screen. Raises when you stopped it.
-    Any key or mouse move of yours holds it, and then it counts from the start again. what: "sending to Mom"."""
+    It counts on while you work in another app. what: "sending to Mom"."""
     from .tools import ToolError
 
     with hands(what) as drive:
-        left, holds = LAST_CHANCE, drive.holds
+        left = LAST_CHANCE
         while left > 0:
             drive.step = f"{what} in {int(left + 0.99)}: “{text}”"
             drive.stopped.wait(0.1)
-            check("sent nothing")
+            check("sent nothing", hold=False)
             if drive.task and drive.task.inbox:
                 raise ToolError("the user changed the task meanwhile, so I sent nothing")
-            left, holds = (left - 0.1 if drive.holds == holds else LAST_CHANCE), drive.holds
+            left -= 0.1
 
 
 def go_on(said: str = "") -> bool:
@@ -256,12 +278,12 @@ def last_moment() -> None:
 
 
 def note(how: str) -> None:
-    """For a tool: a few words to show behind its step, like "with the keyboard"."""
-    _mine.note = how
+    """For a tool that works in an app: a few words to show behind its step, like "with the keyboard"."""
+    _mine.note, _mine.used = how, True
 
 
 def used() -> bool:
-    """Whether this thread had the keyboard since the last time you asked."""
+    """Whether this thread worked in an app since the last time you asked."""
     was, _mine.used = getattr(_mine, "used", False), False
     return was
 
