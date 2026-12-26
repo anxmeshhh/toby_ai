@@ -389,7 +389,7 @@ class Hud:
         self.card_slots: dict[int, int] = {}  # task → its place beside the core (card_places)
         self.card_y: dict[int, float] = {}
         self.carded = False  # are there cards beside the core right now?
-        self.row_y: dict[int, float] = {}  # where each approval row is, so they glide
+        self.ask_seen: tuple = (None, 0.0)  # the question on the main screen, and since when
         self.mini = False
         self.beetle = None  # where it is on the canvas, and its picture
         self.calm = 0  # the window that was told to leave you the keyboard; Tk makes a new one when it changes shape
@@ -960,8 +960,8 @@ class Hud:
                 dx, fade = 80 * p * p, 1 - p
                 self.c.create_rectangle(x1 + dx, y1, x2 + dx, y2, fill=blend(PANEL, SURFACE, fade), width=0,
                                         tags="live")
-                self._text(x1 + 24 + dx, (y1 + y2) / 2, text, 10, blend(PANEL, TEXT, fade), "w")
-                self._text(x2 - 20 + dx, (y1 + y2) / 2, spaced("APPROVED" if ok else "DENIED"), 8,
+                self._text(x1 + 24 + dx, (y1 + y2) / 2, text, self.px(1), blend(PANEL, TEXT, fade), "w")
+                self._text(x2 - 20 + dx, (y1 + y2) / 2, spaced("APPROVED" if ok else "DENIED"), self.px(0.76),
                            blend(PANEL, MINT if ok else RED, fade), "e", font=self.font)
         self.fx = keep
 
@@ -1772,51 +1772,72 @@ class Hud:
         if ov and ov.pending_confirm and not any(e.get("shown") for e in waiting):  # asked outside confirm()
             waiting.insert(0, {"question": getattr(ov, "confirm_question", ""), "shown": True, "asked": time.time()})
         if waiting:
-            from .hud_pages import plan_list, plan_of, question_text, risk
-
-            self.c.create_rectangle(x1 + 2, y1 + 6, x1 + 200, y1 + 36, fill=PANEL, width=0, tags="live")
-            self._text(x1 + 16, y1 + 21, spaced("WAITING ON YOU"), 9, AMBER, "w", font=self.font)
-            self._badge(box, f"{len(waiting)} PENDING", AMBER)
-            waiting.sort(key=lambda e: not e.get("shown"))  # the one Enter/Esc answers goes first
-            plan = plan_of(ov, waiting[0])
-            rows = waiting[:1 if plan else max(1, int((y2 - y1 - 140) // 44))]
-            now = time.time()
-            for i, e in enumerate(rows):
-                key = id(e)
-                target = y1 + 48 + i * 44
-                ry = self.row_y.get(key, target + 20)
-                ry = self.row_y[key] = ry + (target - ry) * 0.25  # rows ease up into place
-                self.c.create_rectangle(x1 + 12, ry, x2 - 18, ry + 38, fill=SURFACE, width=0, tags="live")
-                self._text(x1 + 24, ry + 19, spaced((e.get("tool") or "toby").split("_")[0].upper()), 8, theme.TITLE,
-                           "w", font=self.font)
-                text = question_text(e)
-                self._text(x1 + 100, ry + 12, self.fit(text, 10, x2 - x1 - 360), 10, TEXT, "w")
-                level, color = risk(e.get("tool", ""))
-                self._text(x1 + 100, ry + 28, f"{level}   {(e.get('tool') or 'ask').replace('_', ' ').upper()}   "
-                           f"waited {ago(now - e['asked'])}", 7, color, "w", font=self.mono)
-                for label, ok, fill, fg, right in (("APPROVE", True, theme.ACCENT, BG, x2 - 28),
-                                                   ("DENY", False, PANEL, TEXT, x2 - 128)):
-                    tag = f"ask_{i}_{label}"
-                    self.c.create_polygon(right - 90, ry + 7, right - 6, ry + 7, right, ry + 13, right, ry + 31,
-                                          right - 90, ry + 31, fill=fill, outline=theme.ACCENT if ok else LINE,
-                                          tags=("live", tag))
-                    self._text(right - 45, ry + 19, spaced("REVIEW" if ok and self.unread(e) else label), 8, fg, "center", font=self.font,
-                               tag=("live", tag))
-                    self._bind_once(tag, lambda i=i, ok=ok: self._answer_row(i, ok))
-            if plan:
-                plan_list(self, plan, x1 + 24, y1 + 94, x2 - 28, y2 - 92, size=9, asking=True)
-            self.ask_rows = [(e, self.row_y[id(e)], text) for e, text in
-                             ((e, question_text(e)) for e in rows)]
-            more = len(waiting) - len(rows)
-            self._text(x1 + 16, y2 - 76, f"{more} more in the queue" if more else "Toby asks, you decide. "
-                       "Enter approves the first, Esc denies it.", 8, DIM, "w", font=self.mono)
-            self._text(x2 - 24, y2 - 76, spaced("OPEN QUEUE"), 8, theme.ACCENT, "e", font=self.font,
-                       tag=("live", "open_queue"))
-            self._bind_once("open_queue", lambda: self.set_page("approvals"))
+            self._question(box, waiting)
         elif ov:
             self._queue(box, t_now=time.time())
         else:
             self._text(x1 + 16, y1 + 56, "I'm asleep. Run  toby start  to talk to me.", 10, DIM)
+
+    def _question(self, box, waiting: list) -> None:
+        """What waits for your OK, in the Ask Toby panel: the first one with everything it will do, then the others."""
+        from . import hud_pages
+
+        L = self._layout(*self.size[:2])
+        (x1, y1, x2, y2), rem, k = box, L["rem"], 16
+        self.c.create_polygon(x1, y1, x2 - k, y1, x2, y1 + k, x2, y2, x1 + k, y2, x1, y2 - k, fill="", outline=AMBER, tags="live")
+        x1, y, x2, bottom = x1 + rem * 0.95, y1 + rem * 2.45, x2 - rem * 0.95, y2 - rem * 1.15 - 40  # 40: the input
+        self.c.create_rectangle(x1, y1 + rem * 0.7, x1 + rem * 12, y1 + rem * 2, fill=PANEL, width=0, tags="live")
+        self._text(x1, y1 + rem * 1.32, spaced("WAITING ON YOU"), self.px(0.84), theme.TITLE, "w", font=self.font)
+        waiting.sort(key=lambda e: not e.get("shown"))  # the one Enter/Esc answers goes first
+        first, now, self.ask_rows = waiting[0], time.time(), []
+        level = hud_pages.risk(first.get("tool", ""))[0]
+        self._badge(box, f"HIGH RISK  ·  {len(waiting)} PENDING" if level == "HIGH" else f"{len(waiting)} PENDING", RED if level == "HIGH" else AMBER)
+        if self.ask_seen[0] is not first:
+            self.ask_seen = (first, now)
+        plan, row = hud_pages.plan_of(self.ov, first), rem * 1.95
+        for i, e in enumerate(waiting):
+            if i and (plan or y + row > bottom):
+                break
+            text, top, left = hud_pages.question_text(e), y, x2
+            if i:
+                self.c.create_rectangle(x1, y, x2, y + row, fill=SURFACE, width=0, tags="live")
+            else:  # first, because reading them to the end is what makes the yes possible
+                under = y + self._ask_text(e, text, x1, y, x2 - rem * 13)
+                if plan:
+                    hud_pages.plan_list(self, plan, x1, under, x2, bottom, asking=True)
+                else:
+                    read, y = self.read, hud_pages._exactly(self, e, x1, under, x2, bottom)
+                    if now - self.ask_seen[1] < 1:  # an Enter that was already on its way is no yes to this
+                        self.read = read
+            for label, ok in (("DENY", False), ("APPROVE", True)):
+                tag, word = f"ask_{i}_{label}", spaced("REVIEW" if ok and self.unread(e) else label)
+                right, left = left, left - self.measure(word, self.px(0.76), self.font) - rem * 1.7
+                self.c.create_rectangle(left, top + 1, right, top + rem * 1.55, fill=theme.ACCENT if ok else PANEL,
+                                        outline=theme.ACCENT if ok else BADGE_LINE, tags=("live", tag))
+                self._text((left + right) / 2, top + rem * 0.8, word, self.px(0.76), BG if ok else TEXT, "center", font=self.font,
+                           tag=("live", tag))
+                self._bind_once(tag, lambda i=i, ok=ok: self._answer_row(i, ok))
+                left -= rem * 0.4
+            if i:
+                self._text(x1 + rem * 0.5, y + row / 2, self.fit(text, self.px(1), left - x1 - rem), self.px(1), TEXT, "w")
+                y += row + 3
+            self.ask_rows.append((e, top, text))
+        more = len(waiting) - len(self.ask_rows)
+        if more:
+            self._bind_once("open_queue", lambda: self.set_page("approvals"))
+        if y + rem * 1.3 < bottom and not plan:
+            hint = f"Waited {ago(now - first['asked'])}. Enter approves the first, Esc denies it."
+            self._text(x1, bottom - rem * 0.6, hint, self.px(0.9), DIM, "w")
+            if more:
+                self._text(x2, bottom - rem * 0.6, f"{more} more in the queue", self.px(0.9), theme.ACCENT, "e", tag=("live", "open_queue"))
+
+    def _ask_text(self, entry: dict, text: str, x: float, y: float, right: float) -> float:
+        """The question itself, on two lines at most when its details follow. Returns its height."""
+        from .hud_pages import lines
+
+        if details.of(entry):
+            text = self.fit(text, self.px(1.1), (right - x) * 1.7)
+        return max(self._layout(*self.size[:2])["rem"] * 1.95, lines(self, x, y, text, self.px(1.1), theme.TITLE, right - x) - y)
 
     def scramble(self, key: str, text: str) -> str:
         """New text decodes into place: letters settle left to right over half a second."""
@@ -1839,7 +1860,8 @@ class Hud:
             self.review()
             return
         x1, _, x2, _ = self._layout(*self.size[:2])["bottom"]
-        self.fx.append(("gone", text, (x1 + 12, ry, x2 - 18, ry + 38), ok, time.time()))
+        rem = -self.px(1)
+        self.fx.append(("gone", text, (x1 + rem, ry, x2 - rem, ry + 2 * rem), ok, time.time()))
         self.ov.answer_entry(entry, ok)
 
     def _queue(self, box, t_now: float) -> None:

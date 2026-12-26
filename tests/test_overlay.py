@@ -829,6 +829,30 @@ def test_the_ask_box_says_what_it_is_for_and_asks_only_what_you_typed(hud_ov, mo
     assert sent == ["open spotify"]
 
 
+@pytest.mark.parametrize("size", SCREENS)
+def test_a_question_shows_all_of_it_and_a_yes_takes_a_second(hud_ov, monkeypatch, size):
+    from toby import tools
+    from toby.connectors import gmail
+
+    monkeypatch.setitem(tools.TOOLS, "gmail_send", gmail.CONNECTOR.tools["gmail_send"])
+    h, now = hud_ov.hud, time.time()
+    entry = {"question": "Toby wants to: send a mail to Sam. Allow?", "asked": now, "shown": True, "tool": "gmail_send",
+             "args": {"to": "sam@example.com", "subject": "Friday?", "body": "Hi Sam, does 14:00 work for you?"}}
+    hud_ov.confirm_waiting = [entry]
+    shown = drawn(h, *size)
+    assert {"sam@example.com", "Friday?", "Hi Sam, does 14:00 work for you?", "REVIEW"} <= set(shown) and "APPROVE" not in shown
+    h.c.delete("open_approvals")  # the panel's usual title, which is painted over
+    assert not crowded(h, h._layout(*size)["bottom"])
+    h.ask_seen = (entry, now - 1.1)
+    assert "APPROVE" in drawn(h, *size)
+    entry = {**entry, "args": {**entry["args"], "body": "One more line. " * 200}}  # too long to read here
+    hud_ov.confirm_waiting, h.ask_seen = [entry], (entry, now - 5)
+    assert "APPROVE" not in drawn(h, *size)
+    h.c.delete("open_approvals")
+    assert not crowded(h, h._layout(*size)["bottom"])
+    hud_ov.confirm_waiting = []
+
+
 def test_the_header_is_one_row(hud_ov):
     h, now = hud_ov.hud, core.tasks.Task
     shown = drawn(h)

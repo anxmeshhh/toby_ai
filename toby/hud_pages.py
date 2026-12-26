@@ -494,27 +494,28 @@ def plan_of(ov, entry):
         if ov and entry.get("tool") == "plan" else None
 
 
-def plan_list(h, plan, x1, y, x2, bottom, size=10, asking=False) -> None:
+def plan_list(h, plan, x1, y, x2, bottom, rem=0.95, asking=False) -> None:
     """A plan's steps with their progress. SKIP / KEEP works until a step has started.
     asking: your OK is being asked here, so a sensitive step that doesn't fit won't be covered by it."""
     colors = {"next": H.TEXT, "running": theme.ACCENT, "done": H.MINT, "failed": H.RED, "skipped": H.DIM}
-    room = (bottom - y) / len(plan.steps)
+    room, size = (bottom - y) / len(plan.steps), h.px(rem)
+    high = -size * 1.6  # one line
     for i, s in enumerate(plan.steps):
         color = colors[s.status]
         h._text(x1, y, MARKS[s.status], size, color)
-        text, width = f"{i + 1}. {s.what}", x2 - x1 - 74
-        rows = max(1, int(room // (2.5 * size)))
+        text, width = f"{i + 1}. {s.what}", x2 - x1 + size * 4.5
+        rows = max(1, int(room // high))
         space = width if rows == 1 else width * rows * 0.85  # wrapping wastes some of each line
         if asking and h.measure(text, size) > space and tools.risk_of(s.tool, s.args) == "sensitive":
             s.cut, note = True, " (asks again)"
             text = h.fit(text, size, space - h.measure(note, size)) + note
-        low = lines(h, x1 + 18, y, h.fit(text, size, space), size, color, width + (20 if rows == 1 else 0))
+        low = lines(h, x1 - size * 1.2, y, h.fit(text, size, space), size, color, width + (20 if rows == 1 else 0))
         if s.status in ("next", "skipped"):
             tag = f"skip_{plan.id}_{i}"
-            h._text(x2, y + 2, H.spaced("KEEP" if s.status == "skipped" else "SKIP"), 7, theme.ACCENT, "ne", font=h.font,
+            h._text(x2, y + 2, H.spaced("KEEP" if s.status == "skipped" else "SKIP"), h.px(0.66), theme.ACCENT, "ne", font=h.font,
                     tag=("live", tag))
             h._bind_once(tag, lambda s=s: plan.toggle_skip(s))
-        y += min(room, max(low + 4 - y, size + 8))
+        y += min(room, max(low - y, high))
 
 
 def cost(task) -> str:
@@ -658,27 +659,29 @@ NOTE = 56  # the height of "Toby says" under the details
 
 def _exactly(h, entry, x1, y, x2, bottom) -> float:
     """The details of a question, all of them; long ones come in parts. Returns where it ends."""
+    row, names = -h.px(1.37), -h.px(5)
     if h.ask_lines[0] is not entry or h.ask_lines[1] != x2 - x1:  # measuring is slow, so once per question
         found = [(label if not n else "", line, H.AMBER if label == "Amount" else H.TEXT)
                  for label, value in details.of(entry) for n, line in enumerate(
-                     piece for part in value.split("\n") for piece in wrapped(h, part, 10, x2 - x1 - 116))]
+                     piece for part in value.split("\n") for piece in wrapped(h, part, h.px(1), x2 - x1 - names))]
         h.ask_lines, h.ask_part = (entry, x2 - x1, found), 0
     found = h.ask_lines[2]
     if not found:
         return y
-    fits = int((bottom - y - 34) // 18)
-    if len(found) > fits:  # Toby's own note makes room
-        fits = max(3, int((bottom + NOTE - y - 34) // 18))
+    fits = int((bottom - y) // row)
+    if len(found) > fits and h.page == "approvals":  # Toby's own note makes room
+        fits = int((bottom + NOTE - y) // row)
+    if len(found) > fits:
+        fits = max(1, fits - 1)  # "part 1 of 3"
     parts = (len(found) + fits - 1) // fits
     h.ask_part %= parts
     here = found[h.ask_part * fits:(h.ask_part + 1) * fits]
-    end = y + 18 * len(here) + 16 + 16 * (parts > 1)
-    h.c.create_rectangle(x1, y, x2, end, fill=H.BG, outline=H.LINE, tags="live")
+    end = y + row * (len(here) + (parts > 1))
     for n, (label, line, color) in enumerate(here):
-        h._text(x1 + 10, y + 8 + 18 * n, h.fit(label, 8, 80), 8, H.DIM)
-        h._text(x1 + 96, y + 8 + 18 * n, line, 10, color)
+        h._text(x1, y + row * (n + 0.5), h.fit(label, h.px(1), names * 0.95), h.px(1), H.DIM, "w")
+        h._text(x1 + names, y + row * (n + 0.5), line, h.px(1), color, "w")
     if parts > 1:
-        h._text(x2 - 10, end - 6, f"part {h.ask_part + 1} of {parts}", 8, H.AMBER, "se", font=h.mono)
+        h._text(x1 + names, end - row / 2, f"Part {h.ask_part + 1} of {parts}", h.px(0.9), H.AMBER, "w")
     if h.ask_part == parts - 1 and not shield.on(h.cfg):
         h.read = entry
     return end + 14
@@ -954,7 +957,7 @@ def live_tasks(h, t) -> None:
                 h._text(c0 + 12, y + 58, h.fit("Needs your OK", 9, c1 - c0 - 140), 9, H.AMBER, font=h.mono)
                 button(h, c1 - 12, y + 64, "REVIEW", lambda: h.set_page("approvals"), primary=False, width=80)
             if plan:
-                plan_list(h, plan, c0 + 12, y + (88 if needs else 58), c1 - 12, y + ch - extra - th - sh - 6, size=8)
+                plan_list(h, plan, c0 + 12, y + (88 if needs else 58), c1 - 12, y + ch - extra - th - sh - 6, 0.75)
             step_list(h, task, c0 + 12, y + (88 if needs else 58) + ph, c1 - 12)
             for n_line, line in enumerate(took):
                 h._text(c0 + 12, y + (88 if needs else 58) + ph + sh + 16 * n_line, line, 8, H.DIM)
