@@ -6,7 +6,7 @@ Every page, more examples, and how Toby's buddy side behaves. The short version 
 ## What's new
 
 - **Fewer questions.** Everyday changes just run, and a message in your own words goes out after 3 seconds, with
-  STOP on screen. What can't be taken back still asks: deleting, paying, posting, mail, shutting down, PowerShell.
+  STOP on screen. What can't be taken back still asks: deleting, paying, posting, mail, shutting down, and a new PowerShell command.
   **Updated from an older version?** Toby keeps your old choice, so set **Changes** to "Auto" in `/settings`.
   **Want the questions back?** Set **Changes** or **Messages** to "Ask" there.
 - **Say a song and it plays.** "Play Starboy" starts right away in Spotify's app, and Toby never asks which one you

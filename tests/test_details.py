@@ -110,12 +110,39 @@ def test_the_same_command_asks_once_but_another_one_asks(task, assistant, events
     assert ran.count("del y") == 1 and events.kinds().count("confirm") == len(asked) + 2
 
 
+def test_one_yes_is_for_good_until_you_forget_it(assistant, events, monkeypatch):
+    from toby import config
+
+    monkeypatch.setitem(tools.TOOLS["run_command"], "fn", lambda command: "exit code 0")
+    count = lambda: events.kinds().count("confirm")  # noqa: E731
+    for _ in range(2):  # no task: the yes isn't only for the rest of one
+        assistant.run_tool("run_command", {"command": "ipconfig"})
+    assert count() == 1 and "I'll ask only this once" in str(events.log)
+    assert config.load()["allowed"] == ["run_command: ipconfig"]
+    assistant.run_tool("run_command", {"command": "ipconfig /release"})  # one word more is another command
+    assert count() == 2
+    assistant.cfg["allowed"] = []
+    assistant.run_tool("run_command", {"command": "ipconfig"})
+    assert count() == 3
+    events.allow, assistant.cfg["allowed"] = False, []
+    assistant.run_tool("run_command", {"command": "ipconfig"})
+    assert assistant.cfg["allowed"] == []  # a no is never remembered as a yes
+
+
+@pytest.mark.parametrize("command", [
+    "Remove-Item a.txt", "del a.txt", "Stop-Process -Name x", "shutdown /s", "winget install x", "echo a > b.txt", "a; b", "(gps x).Kill()",
+    "[IO.File]::Delete('a')", "powershell -enc AAAA", "git push", "Invoke-WebRequest x", "Set-Date 1", "reg add x", "Start-Process x",
+])
+def test_a_command_that_changes_something_asks_every_time(command):
+    assert details.for_good("run_command", {"command": command}) == ""
+
+
 def test_what_can_not_be_taken_back_asks_each_time():
     win = NS(hwnd=1, title="Shop", exe="x.exe")
     for name, args in (("click_button", {"button": "Pay", "win": win}), ("power", {"action": "shutdown"}),
                        ("gmail_send", {"to": "a@b.c"}), ("message_contact", {"to": "Mom", "text": "hi", "win": win}),
                        ("type_into", {"window": "x", "text": "hi", "press_enter": True, "win": win})):
-        assert details.repeat(name, args) is None
+        assert details.repeat(name, args) is None and details.for_good(name, args) == ""
 
 
 def test_changing_the_task_takes_the_ok_back(task, assistant, events):

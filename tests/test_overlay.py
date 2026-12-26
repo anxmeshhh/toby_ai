@@ -1105,6 +1105,9 @@ def test_the_switch_that_brings_the_question_before_a_message_back(hud_ov):
 
     hud_ov.cfg["write_actions"] = "auto"
     assert tools.may_send_yours(hud_ov.cfg)
+    hud_ov.cfg["allowed"] = ["run_command: ipconfig"]
+    hud_ov._forget_allowed()
+    assert config.load()["allowed"] == []
     hud_ov._toggle_ask_messages()
     assert config.load()["ask_messages"] and not tools.may_send_yours(hud_ov.cfg)
     hud_ov._toggle_ask_messages()

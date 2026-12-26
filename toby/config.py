@@ -68,6 +68,7 @@ DEFAULTS = {
     "write_actions": "auto",  # steps that change something (close an app, edit a file): "auto", or "ask" first
     "ask_messages": False,  # True: "Allow?" before every message, also when name and text are your own words
     "permissions": {},  # per skill, over the defaults: {"close_app": "auto"}; "ask", "auto" or "off"
+    "allowed": [],  # what you said yes to once and for good (details.for_good)
     "pro_mode": False,  # skills for developers, like starting a team of coding agents
     "nudge_budget": 3,  # suggestions you didn't ask for, per day; 0 = none
     "chattiness": "sometimes",  # Toby starting a casual chat: "off", "sometimes" or "chatty" (chat.py)

@@ -447,7 +447,7 @@ def test_who_allowed_it(assistant, events):
 def test_toby_says_what_it_cannot_undo_before_doing_it(assistant, events, tmp_path, monkeypatch):
     monkeypatch.setattr(tools, "known_folder", lambda name: tmp_path)
     (tmp_path / "a.md").write_text("x")
-    assistant.run_tool("run_command", {"command": "dir"})
+    assistant.run_tool("run_command", {"command": "del x"})
     assistant.run_tool("desktop_doc", {"action": "replace", "name": "a", "text": "y"})
     first, second = [e[1] for e in events.log if e[0] == "confirm"]
     assert first.endswith("I can't undo this. Allow?") and "can't undo" not in second

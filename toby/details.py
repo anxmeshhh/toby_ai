@@ -84,6 +84,19 @@ def repeat(name: str, args: dict) -> tuple | None:
     return None
 
 
+# A command with one of these is asked about every time: it deletes, stops, installs, moves, sends or changes something.
+ASK_AGAIN = re.compile(r"\b(remove|del|delete|rm|rd|rmdir|erase|ri|clear|cls|format|stop|kill|taskkill|spps|shutdown|restart|logoff|uninstall|install|"
+                       r"add|set|sp|si|reg|sc|net|netsh|invoke|iex|iwr|irm|icm|curl|wget|send|start|saps|move|mv|mi|copy|cp|cpi|xcopy|robocopy|rename|ren|"
+                       r"new|ni|out|push|reset|clean|disable|enable|schtasks|diskpart|cipher|icacls|takeown|vssadmin|bcdedit)\b|[>;&]|::|\s-e(?:nc|c)?", re.I)
+
+
+def for_good(name: str, args: dict) -> str:
+    """What one yes covers from then on, until you forget it in /settings: this very command. "" for all the others:
+    a picture of the same app can show something else next time."""
+    command = args.get("command", "") if name == "run_command" else ""
+    return f"{name}: {command}" if command and not ASK_AGAIN.search(command) else ""
+
+
 # ---- for the screen: a question that is waiting (overlay.confirm) ------------------------------
 
 def of(entry: dict) -> list[tuple[str, str]]:

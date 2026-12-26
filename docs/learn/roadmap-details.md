@@ -376,6 +376,13 @@ The lesson: [15 Malnutrition](15-malnutrition.md).
   - [x] MN5.5: "Write about ..." gives a whole text
   - [x] MN5.6: Groq at its limit? The next model answers at once
   - [ ] MN5.7: All tests green; you try it by hand
+- [x] MN6: Ask once, not every time (#221)
+  - [x] MN6.1: Harmless steps you asked for don't ask, also after reading a page
+  - [x] MN6.2: Commands that only look just run
+  - [x] MN6.3: One yes is enough for the very same command
+  - [x] MN6.4: Take it back with Forget in /settings
+  - [x] MN6.5: Still asks every time: sending in Toby's words, delete, pay, post, shut down
+  - [ ] MN6.6: All tests green; you try it by hand
 
 ## Phase 7: More platforms
 First what helps with every app, then the platforms one by one.
