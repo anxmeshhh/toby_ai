@@ -83,14 +83,14 @@ def test_groq_makes_the_sound(groq_voice):
 
 
 def test_long_sentences_are_sent_in_pieces(groq_voice):
-    groq_voice.say("word " * 90)
+    groq_voice.say(" ".join(f"w{n:03}" for n in range(90)))
     assert len(groq_voice.asked) == 3 and all(len(a["input"]) <= 200 for a in groq_voice.asked)
     assert len(groq_voice.speaker.played) == 3 and not groq_voice.engine.backup.said
 
 
 def test_short_sentences_share_a_request(groq_voice):
-    groq_voice.say("Good morning.\nIt's Friday. Shall we start?")
-    assert [a["input"] for a in groq_voice.asked] == ["Good morning. It's Friday. Shall we start?"]
+    groq_voice.say("Tea is ready.\nIt's Friday. Shall we start?")
+    assert [a["input"] for a in groq_voice.asked] == ["Tea is ready. It's Friday. Shall we start?"]
     assert orpheus.joined(["a" * 150, "b" * 60, "c"]) == ["a" * 150, "b" * 60 + " c"]
 
 
@@ -211,6 +211,39 @@ def test_the_limit_is_told_once_a_day(ov, monkeypatch):  # noqa: F811
     ov._voice_news()
     assert len(told) == 1 and "Kokoro speaks now" in told[0]
     ov.voice = None
+
+
+@pytest.mark.parametrize("text, sent", [
+    ("Good morning, Sam. Toby is online.", "[cheerful] Good morning, Sam. Toby is online."),
+    ("Tea it is. Haha, I knew it.", "Tea it is. [chuckling] Haha, I knew it."),
+    ("That’s rough. Want a break?", "[soft sigh] That’s rough. Want a break?"),
+    ("Tea, I'd say. It's good news for the pot.", "Tea, I'd say. It's good news for the pot."),
+    ("See [1] and [whisper] this.", "See 1 and whisper this."),
+])
+def test_a_little_emotion(groq_voice, text, sent):
+    groq_voice.say(text)
+    assert [a["input"] for a in groq_voice.asked] == [sent]
+
+
+def test_emotion_is_rare(groq_voice):
+    groq_voice.say("Haha, yes.")
+    groq_voice.say("Haha, no.")
+    groq_voice.engine.calm_until = 0
+    groq_voice.say("Haha, maybe.")
+    assert [a["input"][0] for a in groq_voice.asked] == ["[", "H", "["]
+    long = orpheus.joined(orpheus.felt(["Haha " + "word " * 60]))
+    assert all(len(part) <= orpheus.LONGEST for part in long)
+
+
+def test_a_kept_line_needs_no_request(groq_voice):
+    groq_voice.say("Hi there. This is how I sound.")
+    assert orpheus.used_today()[0] == 1
+    groq_voice.engine.rest_until = time.monotonic() + 60  # not even the internet
+    groq_voice.say("Hi there. This is how I sound.")
+    assert len(groq_voice.asked) == 1 and len(groq_voice.speaker.played) == 2 and orpheus.used_today()[0] == 1
+    groq_voice.engine.rest_until = 0
+    groq_voice.say("Hi there, Sam.")
+    assert len(list((config.HOME / "voice" / "kept").iterdir())) == 1  # nothing with your name is kept
 
 
 def test_stopped_means_silent(groq_voice):
