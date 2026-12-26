@@ -839,6 +839,15 @@ class Hud:
     def _frame(self) -> None:
         if not self.alive:
             return
+        wait = 1000  # a frame that couldn't be drawn: the error is in the log, and the screen goes on
+        try:
+            self._draw()
+            wait = FPS_MS
+        finally:
+            if self.alive:
+                self.win.after(wait, self._frame)
+
+    def _draw(self) -> None:
         w, h = self.c.winfo_width(), self.c.winfo_height()
         if w < 50:
             w, h = self.win.winfo_screenwidth(), self.win.winfo_screenheight()
@@ -876,7 +885,6 @@ class Hud:
             self.finder.draw(w, h)
         if not self.mini and not shield.on(self.cfg):
             self._effects(now)
-        self.win.after(FPS_MS, self._frame)
 
     # ------------------------------------------------------------------ drawing ----
 

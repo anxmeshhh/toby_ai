@@ -1214,3 +1214,21 @@ def test_permissions_panel_changes_the_settings(hud_ov, monkeypatch):
     hud_ov.cfg["write_actions"] = "ask"
     next(a for t, a in clicks.items() if t.startswith("btn_RESET"))()
     assert config.load()["permissions"] == {} and config.load()["write_actions"] == "auto"
+
+
+def test_the_mouse_on_a_cards_button(hud_ov, monkeypatch):
+    h = hud_ov.hud
+    monkeypatch.setattr(hud_ov.runner, "tasks", [task(1, "Write it down")])
+    drawn(h)
+    x1, y1, x2, y2 = next(h.c.bbox(i) for i in h.c.find_all() if any(t.startswith("card_PAUSE") for t in h.c.gettags(i)))
+    h.mouse = ((x1 + x2) // 2, (y1 + y2) // 2)
+    assert "PAUSE" in drawn(h)
+
+
+def test_one_bad_frame_does_not_stop_the_screen(hud_ov, monkeypatch):
+    h, planned = hud_ov.hud, []
+    monkeypatch.setattr(h.win, "after", lambda ms, call: planned.append((ms, call)))
+    monkeypatch.setattr(h, "_take_results", lambda: 1 / 0)
+    with pytest.raises(ZeroDivisionError):
+        h._frame()
+    assert planned == [(1000, h._frame)]
