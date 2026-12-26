@@ -210,6 +210,7 @@ def test_a_sentence_becomes_sound(model):
     engine.say("hi, tom", rate=1, volume=60, going=lambda: True)
     feed = model.runs[0]
     assert feed["tokens"].tolist() == [[0, *(kokoro.SOUNDS[c] for c in "hi, tom"), 0]]
+    assert feed["tokens"].dtype == "i8"  # the real model refuses anything else
     assert feed["style"][0, 0] == 6 and feed["speed"][0] == 1  # the style for 7 sounds
     lead, rest = kokoro.RATE // 20, int(kokoro.RATE * kokoro.PAUSE)
     assert model.speaker.played == [(lead + 2400 * 7 + rest, 0.6)]  # without the silence in front
