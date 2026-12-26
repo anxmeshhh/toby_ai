@@ -189,9 +189,26 @@ def test_power_confirms_everything_except_lock(pc):
     assert pc.popen[-1][:3] == ["shutdown", "/s", "/t"]
 
 
-def test_run_command_always_confirms(pc):
-    assert tools.TOOLS["run_command"]["confirm"] is True
+def test_run_command_asks_unless_it_only_looks(pc):
     assert "fake output" in tools.run_command("Get-Date")
+    with pytest.raises(ValueError):
+        tools.set_permission("run_command", "auto", {})
+    for fine in ("tasklist", "Get-Process", "get-process -Name chrome", "Get-Date -Format 'yyyy-MM-dd HH:mm'", "Get-Service | where Status -eq Running",
+                 "Get-Process | Sort-Object CPU -Descending | Select-Object -First 10 Name, Id, CPU",
+                 "Get-Process | Where-Object {$_.WS -gt 100} | ft Name,WS -AutoSize"):
+        assert tools.risk_of("run_command", {"command": fine}) == "read", fine
+
+
+@pytest.mark.parametrize("command", [
+    "dir", "", "Get-Process; del x", "Get-Process\ndel x", "Get-Process & calc", "Get-Process | Stop-Process", "Get-Process > a.txt",
+    "Get-Process $(del x)", "Get-Process (del x)", "Get-Process `n del", "Get-Process -ComputerName evil", "Get-Process -Name a -Comp evil",
+    "tasklist /S evil", "tasklist /v", "Get-Process | select MainWindowTitle", "Get-Process | select *", "Get-Process | select main*",
+    "Get-Process | select -ExpandProperty StartInfo", "Get-Process | where {$_.Kill()}", "Get-Process | where {$_.CPU -gt $(del x)}",
+    "Get-Process | where {del x}", "Get-Process | % {$_.Kill()}", "Get-Content a.txt", "Get-Process \u2013ComputerName evil",
+    "Get-Process \u201c$(del x)\u201d", "Get-Date -Date x", "Set-Date 1", "Get-Process #x", "Get-Process -Name \\\\evil\\x", "gsv", "Get-Service env:",
+])
+def test_anything_more_than_looking_asks(command):
+    assert tools.risk_of("run_command", {"command": command}) == "sensitive"
 
 
 def test_close_app_never_touches_system_processes(monkeypatch, pc):

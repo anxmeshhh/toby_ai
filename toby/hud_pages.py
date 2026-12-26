@@ -405,7 +405,7 @@ WHY = {"automation": "This runs by itself from now on. You can pause or delete i
        "run_command": "PowerShell can change anything on your PC. Read the command before you approve.",
        "open_path": "This file can run a program. Only approve it if you trust where it came from."}
 # These hold whatever Permissions says; everything else is set there.
-RULES = [("Shut down, restart, sleep, sign out", "ASK"), ("Run a PowerShell command", "ASK"),
+RULES = [("Shut down, restart, sleep, sign out", "ASK"), ("Run a command that changes something", "ASK"),
          ("Press Delete, Pay, Post, Send …", "ASK"), ("Send a picture of a window to the AI", "ASK"),
          ("Open a program or script (.exe, .bat, .ps1 …)", "ASK"), ("Replace a whole document", "ASK"),
          ("Close system processes (explorer, csrss …)", "NEVER")]

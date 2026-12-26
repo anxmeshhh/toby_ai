@@ -635,3 +635,15 @@ def test_the_next_song_does_not_stop_the_typing(toby, spotify, events):
 
     events.confirm = another_app
     assert "isn't open there any more" in toby.run_tool("type_into", SEARCH)
+
+
+@pytest.mark.parametrize("kind, risk", [("#32770", "write"), ("SomeApp", "sensitive")])
+def test_a_file_name_needs_no_question(toby, desk, events, monkeypatch, kind, risk):
+    """MN6.1: Enter in Windows' own Save as box; an app's own box of that name is any box."""
+    desk.titles[NOTES] = "Save as"
+    monkeypatch.setattr(winapi, "window_class", lambda hwnd: kind)
+    monkeypatch.setattr(tools.uia, "cursor", lambda: tools.uia.Field("File name:", None, False, False))
+    toby.cfg["write_actions"] = "auto"
+    out = toby.run_tool("type_into", {"window": "save as", "text": "testing.txt", "press_enter": True})
+    assert out == ("Entered in Save as." if risk == "write" else "Sent in Save as.")
+    assert desk.got[NOTES] == "testing.txt<enter>" and len(asked(events)) == (risk == "sensitive")

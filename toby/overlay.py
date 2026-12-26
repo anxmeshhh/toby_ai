@@ -926,6 +926,13 @@ class Overlay:
               "in your own words: 3 seconds to stop it, then it's sent" if tools.may_send_yours(self.cfg) else
               "Toby still asks, because of Changes or Permissions", FAINT)
 
+        r = row("Allowed")
+        many = len(cfg.get("allowed", []))
+        if many:
+            button(r, "Forget", self._forget_allowed)
+        value(r, f"{many} command{'s' if many > 1 else ''} you said yes to, for good" if many else
+              "nothing yet; after one yes, Toby runs that command again without asking", FAINT)
+
         r = row("Pro mode")
         pro = cfg.get("pro_mode")
         button(r, "on" if pro else "off", self._toggle_pro, OK if pro else DIM)
@@ -1296,6 +1303,10 @@ class Overlay:
 
     def _toggle_ask_messages(self) -> None:
         self.cfg["ask_messages"] = not self.cfg.get("ask_messages")
+        self._save_settings()
+
+    def _forget_allowed(self) -> None:
+        self.cfg["allowed"] = []
         self._save_settings()
 
     def _toggle_pro(self) -> None:

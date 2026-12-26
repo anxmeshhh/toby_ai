@@ -492,17 +492,20 @@ class Assistant:
 
     def _blocked(self, name: str, args: dict, approved: bool = False, foreign: bool = False, what: str = "") -> str | None:
         """Why this step may not run (turned off, steered away, or you said no), or None. Asks if it has to.
-        approved: you already said yes to exactly this, in a plan. (Or earlier in this task: details.repeat().)
+        approved: you already said yes to exactly this, in a plan. (Or earlier in this task: details.repeat(), or once and
+        for good: details.for_good().)
         foreign: it may come from text the AI read (trust.py), so no setting makes it run by itself.
         what: the question's words for it, if not the step's own."""
         if self._off(name):
             return self._off(name)
         task, same = tasks.current(), None if what else details.repeat(name, args)
-        approved = approved or bool(task and same and same in task.allowed)
+        for_good = "" if what else details.for_good(name, args)
+        approved = approved or bool(task and same and same in task.allowed) or bool(for_good) and for_good in self.cfg.get("allowed", [])
         if not approved and (foreign or tools.needs_ok(name, args, self.cfg) and not details.covered(task, name, args)):
             if task:
                 task.asking = (name, args)
-            warning = (trust.ASKING if foreign else "") + (" I can't undo this." if plans.final(name, args) else "")
+            warning = ((trust.ASKING if foreign else "") + (" I can't undo this." if plans.final(name, args) else "")
+                       + (" I'll ask only this once." if for_good else ""))
             with limits.your_turn(task):
                 allowed = self.events.confirm(f"Toby wants to: {what or tools.TOOLS[name]['describe'](args)}.{warning} "
                                               f"{self._before_you_go(name, args) or 'Allow?'}")
@@ -511,6 +514,9 @@ class Assistant:
                 return steered
             if not allowed:
                 return "error: the user declined. Do not try again unless they ask."
+            if for_good:
+                self.cfg["allowed"] = [*self.cfg.get("allowed", []), for_good]
+                config.save(self.cfg)
         if task and same:
             task.allowed.add(same)
         return self._off(name)  # it may have been turned off while the question was open
@@ -651,6 +657,7 @@ class Assistant:
             except Exception as exc:  # e.g. no such window: nothing was asked or done yet
                 steps.never_ran(task, spec["describe"](args), friendly(exc))
                 return f"error: {friendly(exc)}"
+        foreign = foreign and not trust.harmless(name, args, said)
         desc = spec["describe"](args)
         changes, asks = tools.risk_of(name, args) != "read", foreign or tools.needs_ok(name, args, self.cfg)
         if yours and args["alone"] and args["to"] and not args["draft"]:
