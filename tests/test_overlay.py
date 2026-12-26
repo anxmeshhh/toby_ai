@@ -763,8 +763,7 @@ def test_connecting_without_a_google_app_says_what_to_do(hud_ov):
 @pytest.mark.parametrize("width, height", [(1920, 1080), (1536, 864)])
 def test_hud_tabs_fit_in_the_header(hud_ov, width, height):
     h = hud_ov.hud
-    h.c.delete("all")
-    h._static(width, height)
+    drawn(h, width, height)
     boxes = [h.c.bbox(f"tab_{page}") for page in hud.PAGE_KEYS]
     assert all(a[2] <= b[0] + 1 for a, b in zip(boxes, boxes[1:])), boxes
 
@@ -808,7 +807,7 @@ def test_the_fullest_header_still_fits_on_one_row(hud_ov, monkeypatch, size):
                  if h.c.type(i) == "text" and (box := h.c.bbox(i)) and y1 < (box[1] + box[3]) / 2 < head)
     words = [t for _, t in row]
     assert words[0] == "TOBY" and words[1].startswith("3 running · 2") and words[2:11] == [t for _, t in hud.PAGE_TITLES]
-    assert words[11] == "1 NEEDS YOU" and words[12].startswith("● LISTENING") and len(words) == 14
+    assert words[11] == "1 needs you" and words[12].startswith("Mic on") and len(words) == 14
     assert all(a[2] < b[0] for (a, _), (b, _) in zip(row, row[1:])), row
     assert x1 < row[0][0][0] and row[-1][0][2] < x2
     hud_ov.wake, hud_ov.confirm_waiting = None, []
@@ -819,15 +818,15 @@ def test_the_chips_in_the_header(hud_ov, monkeypatch):
     monkeypatch.setattr(h, "_clickable", lambda tag, action: clicks.__setitem__(tag, action))
     h.bound.clear()  # the first frame has connected them already
     shown = drawn(h)
-    assert "MIC READY" in shown and not any("NEED" in t for t in shown)
+    assert "Mic ready" in shown and not any("need" in t for t in shown)
     clicks["chip_mic"]()
-    assert "MIC OFF" in drawn(h) and not hud_ov.settings_open
+    assert "Mic off" in drawn(h) and not hud_ov.settings_open
     clicks["chip_mic"]()
     with monkeypatch.context() as m:
         m.setattr(hud_ov, "recorder", type("Open", (), {"recording": True, "level": 0.0})())
-        assert "● LISTENING" in drawn(h)
+        assert "Mic on" in drawn(h)
     hud_ov.confirm_waiting = [{"question": "Run X?", "asked": time.time()}]
-    assert "1 NEEDS YOU" in drawn(h)
+    assert "1 needs you" in drawn(h)
     clicks["chip_need"]()
     assert h.page == "approvals"
     hud_ov.confirm_waiting = []

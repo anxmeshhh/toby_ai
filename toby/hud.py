@@ -54,7 +54,6 @@ from . import (
     theme,
     tools,
     voice,
-    wake,
     web,
     winapi,
 )
@@ -1040,15 +1039,7 @@ class Hud:
         name = self._text(fx1 + pad, mid, spaced("TOBY"), self.px(1.45), theme.TITLE, "w", font=self.font, tag=S)
         self.status_x = self.c.bbox(name)[2] + int(L["rem"])
         self.chips_x = fx2 - pad - self.measure("00:00", self.px(1.3), self.mono) - int(L["rem"])
-        words = sum(self.measure(title, 8, self.font) for _, title in PAGE_TITLES) + 26 * len(PAGE_TITLES)
-        for self.wide in (True, False):  # small screens: a shorter status and chips, so the tabs keep their room
-            self.status_w = self.measure("3 running · 2 queued" + " · 1 paused" * self.wide, 10)
-            left = self.status_x + self.status_w + 20
-            mic = self._mic_words(True)
-            right = self.chips_x - self._chip_w(mic) - self._chip_w("10 NEED YOU") - 28
-            if right - left >= words:
-                break
-        self._tabs(left, right, fy1, L["head"])
+        self.header = None  # the chips and tabs draw themselves with the next frame
         fy, small = fy2 - 14, self.px(0.68)
         self._text(fx1 + pad, fy, spaced(dict(PAGE_TITLES)[self.page]), small, DIM, "w", font=self.font, tag=S)
         self._text(fx2 - pad, fy, spaced("SHRINK CTRL+M"), small, DIM, "e", font=self.font, tag=(S, "shrink"))
@@ -1073,27 +1064,21 @@ class Hud:
             self._text(b[0] + 30, ey + 19, "›", 15, theme.ACCENT, "w", tag=S)
             self.c.create_window(b[0] + 50, ey + 19, window=self.entry, anchor="w", width=b[2] - b[0] - 90, tags=S)
 
-    def _tabs(self, x1: float, x2: float, y1: float, y2: float) -> None:
-        """The header's page tabs, words only; the open one is lit and underlined."""
-        S, x = "static", x1
-        for write in (spaced, str):  # small screens: without the wide letter-spacing
-            words = [self.measure(write(title), 8, self.font) for _, title in PAGE_TITLES]
-            room = (x2 - x1 - sum(words)) / len(words)  # tabs are as wide as their word, plus this
-            if room >= 16:
-                break
-        pad = min(44, room)
-        self.tab_x: dict[str, float] = {}
-        for (page, title), word in zip(PAGE_TITLES, words):
-            width, on, tag = word + pad, page == self.page, f"tab_{page}"
-            self.c.create_rectangle(x, y1 + 1, x + width - 4, y2 - 1, fill=blend(BG, theme.ACCENT, 0.1) if on else BG,
-                                    width=0, tags=(S, tag))
+    def _tabs(self, x2: float, y1: float, y2: float, write, pad: float) -> None:
+        """The header's page tabs, words only, ending at x2; the open one is lit and underlined."""
+        self.c.delete("tabs")
+        x2 = round(x2)
+        for page, title in reversed(PAGE_TITLES):
+            on, tag = page == self.page, f"tab_{page}"
+            x1 = round(x2 - self.measure(write(title), self.px(0.74), self.font) - pad)
+            self.c.create_rectangle(x1, y1 + 1, x2, y2 - 1, fill=blend(BG, theme.ACCENT, 0.1) if on else BG, width=0,
+                                    tags=("static", "tabs", tag))
             if on:
-                self.c.create_line(x, y2 - 1, x + width - 4, y2 - 1, fill=theme.ACCENT, width=2, tags=S)
-            item = self._text(x + pad / 2 - 2, (y1 + y2) / 2, write(title), 8, theme.TITLE if on else DIM, "w", font=self.font,
-                              tag=(S, tag))
-            self.tab_x[page] = self.c.bbox(item)[2]
+                self.c.create_line(x1, y2 - 1, x2, y2 - 1, fill=theme.ACCENT, width=2, tags=("static", "tabs"))
+            self._text((x1 + x2) / 2, (y1 + y2) / 2, write(title), self.px(0.74), theme.TITLE if on else DIM, "center",
+                       font=self.font, tag=("static", "tabs", tag))
             self._clickable(tag, lambda p=page: self.set_page(p))
-            x += width
+            x2 = x1
 
     def _core_static(self, L: dict) -> None:
         """The parts of the core that don't move: the ring of text, thin rings, connectors."""
@@ -1321,34 +1306,46 @@ class Hud:
             self._text(x, y, text, size, color, "w", font=font)
             x += self.measure(text, size, font)
 
-    def _mic_words(self, listening: bool) -> str:
-        phrase = self.ov.wake.phrase if self.ov and self.ov.wake else wake.phrase()
-        return f"● LISTENING FOR “{phrase.upper()}”" if listening and self.wide else "● LISTENING"
+    def _chips(self, L: dict, status: str) -> None:
+        """The header: what Toby does, the tabs, and next to the time: is the mic open, does anything wait for your OK?"""
+        ov, rem, pad = self.ov, L["rem"], L["rem"] * 0.7
+        size, y = self.px(1), (L["frame"][1] + L["head"]) / 2
+        mic, need, listening = "", 0, bool(ov and (ov.wake or ov.recorder.recording))  # the mic is open: always say so
+        if ov:
+            mic = "Mic on" if listening else "Mic ready" if self.cfg.get("voice_input", True) else "Mic off"
+            need = sum("early" not in e for e in ov.confirm_waiting) or int(bool(ov.pending_confirm))
+        phrase = f": “{ov.wake.phrase}”" if ov and ov.wake else ""
+        needs = f"{need} need{'s' * (need == 1)} you" if need else ""
 
-    def _chip_w(self, words: str) -> int:
-        return self.measure(spaced(words) if self.wide else words, 7, self.font) + 24
+        def wide(words: str, dot: float = 0) -> float:
+            return self.measure(words, size) + 2 * pad + dot if words else 0
 
-    def _chips(self, y: float) -> None:
-        """Left of the time: is the mic open, and is anything waiting for your OK?"""
-        ov, x2 = self.ov, self.chips_x
-        if not ov:
-            return
-        if ov.wake or ov.recorder.recording:  # the mic is open: always say so
-            chips = [(self._mic_words(bool(ov.wake)), theme.ACCENT, "chip_mic")]
-        else:
-            chips = [("MIC READY" if self.cfg.get("voice_input", True) else "MIC OFF", DIM, "chip_mic")]
-        waiting = sum("early" not in e for e in ov.confirm_waiting) or int(bool(ov.pending_confirm))
-        if waiting:
-            chips.append((f"{waiting} NEED{'S' * (waiting == 1)} YOU", AMBER, "chip_need"))
-        for words, color, tag in chips:
-            x1 = x2 - self._chip_w(words)
-            self.c.create_rectangle(x1, y - 12, x2, y + 12, fill=BG, outline=LINE if color == DIM else color,
-                                    tags=("live", tag))
-            self._text((x1 + x2) / 2, y, spaced(words) if self.wide else words, 7, color, "center", font=self.font,
-                       tag=("live", tag))
-            x2 = x1 - 8
-        self._bind_once("chip_mic", lambda: ov._toggle_voice_input(redraw=False))
-        self._bind_once("chip_need", lambda: self.set_page("approvals"))
+        dot = 8 + rem * 0.45
+        if self.header is None or self.header[0] != (status, mic, phrase, needs):  # only when the words change
+            left = self.status_x + self.measure(status, size) + rem
+            for extra, write, room in ((phrase, spaced, 1.36), ("", spaced, 1.36), ("", str, 0.84), ("", str, 0.4)):
+                right = self.chips_x - wide(mic + extra, dot) - wide(needs) - rem * (0.6 if needs else 0) - rem
+                tabs = sum(self.measure(write(t), self.px(0.74), self.font) for _, t in PAGE_TITLES) + rem * room * len(PAGE_TITLES)
+                if right - tabs >= left:
+                    break
+            self.header = (status, mic, phrase, needs), mic + extra, right - tabs
+            self._tabs(right, L["frame"][1], L["head"], write, rem * room)
+        _, words, end = self.header
+        self._text(self.status_x, y, self.fit(status, size, end - self.status_x - rem / 2), size, TEXT, "w")
+        x2 = self.chips_x
+        for text, color, tag in ((words, theme.ACCENT if listening else LINE, "chip_mic"), (needs, AMBER, "chip_need")):
+            if not text:
+                continue
+            x1 = x2 - wide(text, dot if tag == "chip_mic" else 0)
+            self.c.create_rectangle(x1, y - 15, x2, y + 15, fill=BG, outline=color, tags=("live", tag))
+            self._text(x2 - pad, y, text, size, AMBER if tag == "chip_need" else TEXT, "e", tag=("live", tag))
+            if tag == "chip_mic":  # a full dot: the mic is open
+                self.c.create_oval(x1 + pad, y - 4, x1 + pad + 8, y + 4, fill=MINT if listening else BG,
+                                   outline=MINT if listening else DIM, tags=("live", tag))
+            x2 = x1 - rem * 0.6
+        if ov:
+            self._bind_once("chip_mic", lambda: ov._toggle_voice_input(redraw=False))
+            self._bind_once("chip_need", lambda: self.set_page("approvals"))
 
     def status(self, all_tasks: list) -> str:
         """The one line next to Toby's name."""
@@ -1366,14 +1363,13 @@ class Hud:
         rem = L["rem"]
         self._text(fx2 - int(rem * 1.5), mid, now.strftime("%H:%M"), self.px(1.3), theme.TITLE, "e", font=self.mono)
         self._text(w * 0.41, fy2 - 14, spaced(now.strftime("%a %d %b %Y").upper()), self.px(0.68), DIM, "center", font=self.font)
-        self._chips(mid)
         all_tasks = list(self.ov.runner.tasks) if self.ov else []
         running = [x for x in all_tasks if x.status == "running"]
         waiting = [x for x in all_tasks if x.status == "waiting"]
         queued = [x for x in all_tasks if x.status in ("queued", "paused") and not x.holds_slot]
         done = [x for x in all_tasks if x.status == "done"]
         busy = len(running) + len(waiting)
-        self._text(self.status_x, mid, self.fit(self.status(all_tasks), 10, self.status_w), 10, TEXT, "w")
+        self._chips(L, self.status(all_tasks))
         self._draw_strip(L, w)
         if self.cfg.get("rewind"):  # always in sight while it's recording
             y, x = L["frame"][3] - 14, w * 0.46

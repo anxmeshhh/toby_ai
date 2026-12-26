@@ -221,7 +221,7 @@ def test_the_hud_shows_it_too(hud_ov):  # noqa: F811
         c = hud_ov.hud.c
         return " ".join(c.itemcget(i, "text") for i in c.find_all() if c.type(i) == "text").replace("\u200a", "")
 
-    assert "LISTENING FOR" not in drawn()
+    assert "Mic on" not in drawn()
     hud_ov.wake = NS(close=lambda: None, phrase="Hey Jarvis")
-    assert "LISTENING FOR “HEY JARVIS”" in drawn()
+    assert "Mic on: “Hey Jarvis”" in drawn()
     hud_ov.wake = None
