@@ -693,10 +693,10 @@ class Hud:
         return [t for t in self.ov.runner.tasks if t.active or now - t.finished < TASK_SECONDS]
 
     def _mini_tasks(self) -> list:
-        """The ones there is room for: first what needs you, then what runs, then the newest."""
+        """The ones there is room for: first what needs you, then what runs, then who is next in line."""
         need = {"waiting": 0, "failed": 1, "running": 2, "paused": 3, "queued": 4}
         recent = self._recent_tasks()
-        keep = sorted(range(len(recent)), key=lambda i: (need.get(recent[i].status, 5), -i))[:MINI_ROWS]
+        keep = sorted(range(len(recent)), key=lambda i: (need.get(recent[i].status, 5), tasks.place(recent[i]) if recent[i].status == "queued" else (-i,)))[:MINI_ROWS]
         return [recent[i] for i in sorted(keep)]
 
     def upsert(self, card: Card) -> None:

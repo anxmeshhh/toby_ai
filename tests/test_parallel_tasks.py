@@ -86,7 +86,7 @@ def test_a_card_has_a_bar_piece_for_each_step_and_real_buttons(hud_ov, monkeypat
 
     assert len(pieces(1)) == 3 and pieces(1)[0] == theme.MINT and pieces(1)[2] == theme.LINE
     assert pieces(2) == pieces(3) == []  # no plan: nobody knows how many steps there will be
-    assert "#2 NEEDS YOU" in texts_in(h, places[2]) and "#3 WORKING 1 done" in texts_in(h, places[3])
+    assert "#2 NEEDS YOU" in texts_in(h, places[2]) and "#3 WORKING 1 DONE" in texts_in(h, places[3])
     pause, stop, only = (h.c.bbox(f"card_{t}") for t in ("PAUSE:1", "STOP:1", "STOP:2"))
     assert pause[3] - pause[1] >= 24 and pause[2] < stop[0] and pause[2] - pause[0] == pytest.approx(stop[2] - stop[0], abs=2)
     assert only[2] - only[0] > 1.8 * (stop[2] - stop[0])  # by itself it's as wide as the card

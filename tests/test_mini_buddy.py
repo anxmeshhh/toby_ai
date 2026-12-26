@@ -148,7 +148,7 @@ def test_no_task_is_left_out_of_the_count_or_hidden_when_it_needs_you(mini):
     mini._pointer(True)
     texts = mini.draw()
     assert "1 running, 1 waiting for you, 5 queued" in texts
-    assert {"job 0", "job 1", "job 5", "job 6", "and 4 more"} <= set(texts) and "job 7" not in texts
+    assert {"job 0", "job 1", "job 2", "job 3", "and 4 more"} <= set(texts) and "job 7" not in texts  # next in line first
     end = mini.c.bbox("more_tasks")[3]
     assert end <= mini._mini_top("ask") + 3
     assert mini.c.tag_bind("more_tasks", "<Button-1>")
