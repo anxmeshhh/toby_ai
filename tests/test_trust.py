@@ -208,6 +208,7 @@ def test_it_asks_before_the_file_is_even_looked_for(toby, monkeypatch):
 
 @pytest.mark.parametrize("request_, yours", [
     ("message pratik hi", True), ("Hey Toby, open WhatsApp and send hi to Pratik, please!", True),
+    ("go to whatsapp and message pratik Hi", True), ("go to WhatsApp and message Sam hi", False),
     ("say hi to Pratik", True), ("send Pratik a message saying hi", True), ("open whatsapp, go to pratik and type hi", True),
     ("tell Pratik on Telegram: Hi!", False), ("message Pratik can you hi", False), ("tell Pratik to hi", False),
     ("don't message Pratik hi", False), ("message Pratik hi later", False), ("message Pratik hi and tell Sam too", False),

@@ -84,7 +84,7 @@ def your_message(to: str, text: str, app: str, request: str) -> bool:
                rf"(?: a (?:message|text))?(?: that| saying)? {said}{where}")
     it_to_them = rf"(?:send|say|write|type|text|message) {said}{where} to {name}{where}"
     in_the_chat = rf"(?:go to|open|find|search for) {name}{where}(?: and| then)+ (?:type|say|send|write) {said}"
-    return bool(re.fullmatch(rf"(?:(?:hey|ok) )?(?:toby )?(?:(?:please|can you|could you) )*(?:open {app} (?:(?:and|then) )*)?"
+    return bool(re.fullmatch(rf"(?:(?:hey|ok) )?(?:toby )?(?:(?:please|can you|could you) )*(?:(?:open|go to) {app} (?:(?:and|then) )*)?"
                              rf"(?:{to_them}|{it_to_them}|{in_the_chat})(?: please)?", words))
 
 
