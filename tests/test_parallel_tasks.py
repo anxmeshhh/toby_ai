@@ -131,3 +131,44 @@ def test_the_numbers_circle_the_core(hud_ov, monkeypatch):
     first = where(1.0)
     assert all(first[n] != there for n, there in where(4.0).items())
     assert not h.c.find_withtag("mark:4")  # it hasn't started
+
+
+@pytest.mark.parametrize("size", SIZES)
+def test_what_waits_is_in_line_and_the_rest_is_counted(hud_ov, monkeypatch, size):
+    h = hud_ov.hud
+    waiting = [task(n, f"job {n}", "queued") for n in range(4, 24)]
+    for t in waiting:
+        t.started = 0.0
+    three(monkeypatch, hud_ov, *waiting)
+    drawn(h, *size)
+    L = h._layout(*size)
+    rem, box = L["rem"], L["bottom"]
+    third = (box[2] - box[0]) // 3
+    lane = texts_in(h, (box[0] + third + 5, box[1] + 3 * rem, box[0] + 2 * third - 5, box[3] - 0.75 * rem - 45))
+    for shown, total, right, bottom in ((lane, 20, box[0] + 2 * third + rem, box[3] - 0.75 * rem - 40),
+                                        (texts_in(h, L["right"][1]), 23, L["right"][1][2], L["right"][1][3])):
+        more = next(t for t in shown if t.startswith("and "))
+        rows = [t for t in shown if t.startswith("job ")] if shown is lane else [t for t in shown if t.startswith("#")]
+        assert len(rows) >= 2 and int(more.split()[1]) == total - len(rows)  # nobody is forgotten
+        assert shown[more][2] < right and shown[more][3] <= bottom + 2
+    assert {"1", "2", "job 4", "job 5", "NEXT"} <= lane.keys()
+    assert h.c.tag_bind("more_IN QUEUE") and h.c.tag_bind("more_roster")
+
+
+def test_nothing_more_when_everything_fits(hud_ov, monkeypatch):
+    three(monkeypatch, hud_ov, task(4, "tidy", "queued"), task(5, "look up a train", "queued"))
+    assert not [t for t in drawn(hud_ov.hud) if t.startswith("and ")]
+
+
+def test_cards_are_in_place_at_once_on_another_screen_size(hud_ov, monkeypatch):
+    h = hud_ov.hud
+    three(monkeypatch, hud_ov)
+    drawn(h, 1920, 1080)
+    drawn(h, 1280, 720)
+    places = h.card_places(h._layout(1280, 720), h.card_slots.values())
+    there = {n: places[slot][1] for n, slot in h.card_slots.items()}
+    assert h.card_y == there  # none slides across Ask Toby
+    h.card_y[1] += 100
+    h.card_time -= 1  # a slow frame: a second went by
+    drawn(h, 1280, 720)
+    assert h.card_y == pytest.approx(there, abs=1)

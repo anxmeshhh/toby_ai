@@ -390,6 +390,8 @@ class Hud:
         self.hushed: set[str] = set()  # alerts you said Not now to
         self.card_slots: dict[int, int] = {}  # task → its place beside the core (card_places)
         self.card_y: dict[int, float] = {}
+        self.card_time = 0.0  # when they last moved
+        self.card_screen = (0, 0)  # the core's middle when they got their place
         self.carded = False  # are there cards beside the core right now?
         self.row_y: dict[int, float] = {}  # where each approval row is, so they glide
         self.mini = False
@@ -1522,14 +1524,17 @@ class Hud:
                     slots[task.id] = min(free) if free else slots.pop(spare[0])
         places = self.card_places(L, slots.values())
         self.carded = bool(places)
+        if self.card_screen != (L["cx"], L["cy"]):  # another screen size: they're in place at once
+            self.card_screen, self.card_y = (L["cx"], L["cy"]), {}
         for side, n in (("left", 0), ("right", 1)):  # the card's own line takes over from the panels' lines
             self.c.itemconfigure(f"wires_{side}", state="hidden" if any(s % 2 == n for s in places) else "normal")
         for key in self.card_y.keys() - slots.keys():
             del self.card_y[key]
+        step, self.card_time = 1 - 0.75 ** ((now - self.card_time) / 0.033), now  # by the clock: just as fast on a busy PC
         for key, slot in slots.items() if places else ():
             x1, y1, x2, y2 = places[slot]
             y = self.card_y.get(key, y1)
-            y = self.card_y[key] = y + (y1 - y) * 0.25  # glides when another card comes or goes
+            y = self.card_y[key] = y + (y1 - y) * step  # glides when another card comes or goes
             task = show[key]
             left = TASK_SECONDS - (now - task.finished) if not task.active else 1
             self._task_card(L, task, (x1, y, x2, y + y2 - y1), min(1.0, (now - task.started) / 0.35, left / 0.6))
@@ -1707,9 +1712,8 @@ class Hud:
             self.c.itemconfigure(note, width=right - left)
             return
         name = left + self.measure("#00", self.px(0.95), self.mono) + 0.5 * rem  # all names start at the same place
-        for task in order:
-            if y + row > y2 - 0.4 * rem:
-                break
+        room = int((y2 - 0.4 * rem - y) // row)
+        for task in self._fitting(order, room):
             mid, edge = y + row / 2, right
             if task.active and x1 < self.mouse[0] < x2 and y <= self.mouse[1] < y + row:  # the row under the mouse: × stops it
                 tag, edge = f"x_task:{task.id}", right - 1.2 * rem
@@ -1720,9 +1724,22 @@ class Hud:
             self._text(left, mid, f"#{task.id}", self.px(0.95), DIM, "w", font=self.mono)
             state = self._text(edge, mid, spaced(task_word(task)), self.px(0.68), STATUS_COLOR.get(task.status, theme.ACCENT), "e",
                                font=self.font)
-            room = self.c.bbox(state)[0] - 0.6 * rem - name
-            self._text(name, mid, self.fit(task.text, self.px(1), room), self.px(1), TEXT if task.active else DIM, "w")
+            wide = self.c.bbox(state)[0] - 0.6 * rem - name
+            self._text(name, mid, self.fit(task.text, self.px(1), wide), self.px(1), TEXT if task.active else DIM, "w")
             y += row
+        self._and_more("roster", len(order), room, name, y + row / 2)
+
+    @staticmethod
+    def _fitting(items: list, room: int) -> list:
+        """The first ones there are rows for. If they don't all fit, the last row is for _and_more."""
+        return items if len(items) <= room else items[:max(0, room - 1)]
+
+    def _and_more(self, where: str, count: int, room: int, x: float, y: float) -> None:
+        """"and 3 more" in the last row, when a list doesn't fit; it opens the Tasks page."""
+        if count > room:
+            tag = f"more_{where}"
+            self._text(x, y, f"and {count - max(0, room - 1)} more", self.px(0.92), theme.ACCENT, "w", tag=("live", tag))
+            self._bind_once(tag, lambda: self.set_page("tasks"))
 
     def _activity(self, box) -> None:
         x1, y1, x2, y2 = box
@@ -1869,9 +1886,8 @@ class Hud:
             if not items:
                 self._text(lx, y, {"EXECUTING": "Nothing running.", "IN QUEUE": "No one waiting.",
                                    "READY": "Nothing finished yet."}[label], self.px(1), DIM)
-            for i, task in enumerate(items):
-                if y + row > bottom:  # the lane's count above says how many there are in all
-                    break
+            fit = int((bottom + 3 - y) // (row + 3))
+            for i, task in enumerate(self._fitting(items, fit)):
                 self.c.create_rectangle(lx, y, lx + width, y + row, fill=SURFACE, width=0, tags="live")
                 self.c.create_rectangle(lx, y, lx + 2, y + row, fill=STATUS_COLOR.get(task.status, color), width=0,
                                         tags="live")
@@ -1898,6 +1914,7 @@ class Hud:
                 text = task.text if task.active else f"{task.text}: {task_detail(task)}"
                 self._text(lx + 1.5 * rem, my, self.fit(text, self.px(1), room), self.px(1), TEXT if task.active else DIM, "w")
                 y += row + 3
+            self._and_more(label, len(items), fit, lx + 1.5 * rem, y + row / 2)
         if not roomy:
             return
         last = next((r for r in reversed(self.feed_rows())  # Toby's latest line, not what you said
