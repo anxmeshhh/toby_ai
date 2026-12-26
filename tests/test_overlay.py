@@ -871,9 +871,14 @@ def test_nothing_touches_on_the_other_pages(hud_ov, monkeypatch, page):
         memory.remember(f"fact number {n} about the kitchen")
     h.page = page
     for size in ((1280, 720), (1536, 864), (1920, 1080)):
-        drawn(h, *size)
+        shown = drawn(h, *size)
         for name, box in h.pbox.items():
             assert not crowded(h, box), (size, name)
+        L, middles = h._layout(*size), {t: ((b[0] + b[2]) / 2, (b[1] + b[3]) / 2) for t, b in shown.items()}
+        end = max(b[3] for b in h.pbox.values())
+        assert not crowded(h, (0, 0, *size))
+        assert not [t for t, (x, y) in middles.items() if t.strip() and L["y0"] < y < end and not any(
+            a < x < c and b < y < d for a, b, c, d in h.pbox.values())], size  # nothing between the panels
     hud_ov.confirm_waiting = []
 
 

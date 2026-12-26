@@ -211,7 +211,7 @@ def live_skills(h, t) -> None:
         y += 30
     if sel in last and y + 46 < y2:
         h._text(x1 + 18, y, H.spaced("LAST RESULT"), 7, H.DIM, font=h.font)
-        h._text(x1 + 18, y + 16, h.fit(last[sel][1].replace("\n", "  "), 9, x2 - x1 - 36), 9, H.TEXT, font=h.mono)
+        h._text(x1 + 18, y + 16, h.fit(last[sel][1].replace("\n", "  "), 9, x2 - x1 - 36, h.mono), 9, H.TEXT, font=h.mono)
 
     x1, y1, x2, y2 = B["transcript"]
     h._badge(B["transcript"], "STREAMING", theme.ACCENT)
@@ -220,7 +220,7 @@ def live_skills(h, t) -> None:
     for when, tag, text, _color, _link in rows:
         h._text(x1 + 18, y, time.strftime("%H:%M:%S", time.localtime(when)), 9, H.DIM, font=h.mono)
         h._text(x1 + 104, y, ">", 9, theme.ACCENT, font=h.mono)
-        h._text(x1 + 124, y, h.fit(f"{tag.title()}: {text}", 9, x2 - x1 - 142), 9, H.TEXT, font=h.mono)
+        h._text(x1 + 124, y, h.fit(f"{tag.title()}: {text}", 9, x2 - x1 - 142, h.mono), 9, H.TEXT, font=h.mono)
         y += 22
     h._text(x1 + 104, y, ">  " + ("_" if int(t * 2) % 2 else " "), 9, theme.ACCENT, font=h.mono)
 
@@ -853,7 +853,7 @@ def _agents(h, box) -> None:
             break
         word = coding.state_word(s)
         color = {"busy": theme.ACCENT, "folder gone": H.RED}.get(word, H.DIM)
-        h._text(x1 + 18, y, h.fit(s["branch"], 10, w * 0.24), 10, H.TEXT, font=h.mono)
+        h._text(x1 + 18, y, h.fit(s["branch"], 10, w * 0.24, h.mono), 10, H.TEXT, font=h.mono)
         when = f" {H.ago(time.time() - s['active'])}" if word == "idle" else ""
         h._text(x1 + w * 0.27, y + 1, H.spaced((word + when).upper()), 7, color, font=h.font)
         commit = f"{s['commits']} commit{'s' * (s['commits'] != 1)}, last: {s['commit']}" if s["commits"] else s["brief"]
@@ -964,7 +964,7 @@ def live_tasks(h, t) -> None:
                 h.fit(H.task_detail(task), 8, max(0, c1 - 60 - h.c.bbox(left)[2]), h.mono) if task.status != "waiting" else ""
             h._text(c1 - 12, y + 34, f"{meta}  {age}".strip(), 8, H.DIM, "ne", font=h.mono)
             if needs:
-                h._text(c0 + 12, y + 58, h.fit("Needs your OK", 9, c1 - c0 - 140), 9, H.AMBER, font=h.mono)
+                h._text(c0 + 12, y + 58, h.fit("Needs your OK", 9, c1 - c0 - 106, h.mono), 9, H.AMBER, font=h.mono)
                 button(h, c1 - 12, y + 64, "REVIEW", lambda: h.set_page("approvals"), primary=False, width=80)
             if plan:
                 plan_list(h, plan, c0 + 12, y + (88 if needs else 58), c1 - 12, y + ch - extra - th - sh - 6, 0.75)
@@ -1358,6 +1358,8 @@ def live_usage(h, t) -> None:
     h.c.create_line(px, by - 6, px, by + 14, fill=H.AMBER, width=2, tags="live")
     h._text(x1 + 18, by + 22, H.spaced(f"USED {month / cap * 100 if cap else 0:.0f}%"), 7, H.DIM, font=h.font)
     h._text(x2 - 18, by + 22, H.spaced(f"PACE {k(pace)}"), 7, H.AMBER, "ne", font=h.font)
+    if by + 90 > y2:  # a small screen: the bar and its two numbers say it
+        return
     low = lines(h, x1 + 18, by + 50, f"> At this pace the month ends at {k(pace)} tokens, {pace / cap * 100 if cap else 0:.0f}%"
           " of the budget.", 9, H.TEXT, x2 - x1 - 36)
     if low + 45 < y2:
