@@ -95,7 +95,17 @@ def your_message(to: str, text: str, app: str, request: str) -> bool:
 def has_read(convo: list[dict]) -> bool:
     """Whether the AI can see text from others here: a skill read it, a click listed what's on a web page, or an earlier
     chat (brain.py) or the notes brought it back."""
-    return any(m.get("others") or any(mark in (m.get("content") or "") for mark in (tools.ON_A_PAGE, tools.FROM_OTHERS)) or any(c["function"]["name"] in READS_OTHERS for c in m.get("tool_calls") or []) for m in convo)
+    return any(m.get("others") or any(mark in (m.get("content") or "") for mark in (tools.ON_A_PAGE, tools.FROM_OTHERS))
+               or any(_reads_others(c["function"]) for c in m.get("tool_calls") or []) for m in convo)
+
+
+def _reads_others(call: dict) -> bool:
+    if call["name"] == "run_command":  # a list of programs is nobody's text
+        try:
+            return not tools.only_looks(json.loads(call["arguments"])["command"])
+        except (ValueError, KeyError, TypeError, AttributeError):
+            return True
+    return call["name"] in READS_OTHERS
 
 
 def marked(action: str, text: str, request: str, convo: list[dict]) -> bool:

@@ -171,6 +171,12 @@ def test_buttons_on_a_web_page_are_text_from_others(toby, monkeypatch, exe, asks
     assert len(toby.asked()) == asks and toby.done == ["close_app"] * (not asks)
 
 
+@pytest.mark.parametrize("command, others", [("tasklist", False), ("Get-Content a.txt", True), ("tasklist /v", True)])
+def test_a_list_of_programs_is_nobodys_text(command, others):
+    call = {"name": "run_command", "arguments": json.dumps({"command": command})}
+    assert trust.has_read([{"role": "assistant", "content": "", "tool_calls": [{"function": call}]}]) is others
+
+
 def test_every_skill_named_here_exists():
     from toby.connectors import calendar, gmail
 
