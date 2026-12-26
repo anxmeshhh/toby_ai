@@ -88,7 +88,7 @@ class Brain:
         self.events = events
         self.preview = None  # assistant's function: sees all calls of one answer before the first one runs
         key = config.api_key(cfg)
-        self.client = groq.Groq(api_key=key, timeout=40, max_retries=1) if key else None
+        self.client = groq.Groq(api_key=key, timeout=40, max_retries=0) if key else None  # retries: _send, without silent waits
         self.history: list[dict] = []
         self.lock = threading.Lock()
         self._mine = threading.local()  # .convo: what the request on this thread works from
@@ -234,17 +234,17 @@ class Brain:
         only: the one model that can do this, so there is no backup."""
         limits.check(tasks.current())
         model = only or self.current_model()
-        switched, waited, retried = bool(only), False, False
+        tried, waited, retried, dropped = {model}, False, False, False
         while True:
             try:
                 resp = self._call(model, messages, **options)
                 break
             except (groq.RateLimitError, groq.InternalServerError) as exc:
                 limited = isinstance(exc, groq.RateLimitError)
-                if not switched:  # each model has its own limits: try the backup first
-                    switched = True
+                if not only and BACKUP.get(model) not in tried:  # each model has its own limits: the next one answers now
                     backup = self._use_backup(model, "rate-limited" if limited else "overloaded")
                     if backup:
+                        tried.add(backup)
                         model = backup
                         continue
                 wait = _retry_after(exc) if limited else 3.0
@@ -262,7 +262,10 @@ class Brain:
             except groq.APITimeoutError:  # (a kind of connection error, so it comes first)
                 raise BrainError("Groq took too long to answer. Try again in a moment.") from None
             except groq.APIConnectionError:
-                raise BrainError("I can't reach Groq. Check the internet connection.") from None
+                if dropped:
+                    raise BrainError("I can't reach Groq. Check the internet connection.") from None
+                dropped = True  # one lost connection is no reason to give up
+                time.sleep(0.5)
             except groq.BadRequestError as exc:
                 log.warning("Groq refused the request: %s", str(exc)[:600])
                 if not retried and "tool_use_failed" in str(exc):

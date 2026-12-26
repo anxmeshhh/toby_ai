@@ -120,7 +120,7 @@ def test_budget_stops_ai_calls(make, cfg):
 
 def test_failure_rolls_back_history(make):
     b = make(answer("first"), answer(calls=[tool_call("x")]),
-             groq.APIConnectionError(request=httpx.Request("POST", "https://x")))
+             *[groq.APIConnectionError(request=httpx.Request("POST", "https://x"))] * 2)
     b.ask("one")
     with pytest.raises(brain.BrainError, match="reach Groq"):
         b.ask("two")
@@ -155,14 +155,30 @@ def test_overloaded_switches_to_backup(make):
 
 def test_backup_also_limited_then_waits_and_retries(make, events, monkeypatch):
     monkeypatch.setattr(brain.time, "sleep", lambda s: None)
-    b = make(limited(), limited("3"), answer("done"))
+    b = make(limited(), limited(), limited("3"), answer("done"))
     assert b.ask("x") == "done"
     assert ("waiting", 3.0, "Groq rate limit, retrying") in events.log
 
 
+def test_the_third_model_answers_when_two_are_limited(make, events):
+    b = make(limited("14"), limited("14"), answer("done"))
+    assert b.ask("x") == "done" and b.last_model == "qwen/qwen3.8-27b"
+    assert not [e for e in events.log if e[0] == "waiting"]
+
+
+def test_groqs_own_client_never_waits_silently(cfg, events, monkeypatch):
+    monkeypatch.setattr(config, "api_key", lambda cfg: "gsk_test")
+    assert brain.Brain(cfg, None, events).client.max_retries == 0
+
+
+def test_one_lost_connection_is_tried_again(make):
+    b = make(groq.APIConnectionError(request=httpx.Request("POST", "https://x")), answer("done"))
+    assert b.ask("x") == "done"
+
+
 def test_long_rate_limit_gives_up(make, monkeypatch):
     monkeypatch.setattr(brain.time, "sleep", lambda s: None)
-    b = make(limited("120"), limited("120"))
+    b = make(*[limited("120")] * 3)
     with pytest.raises(brain.BrainError, match="rate limit"):
         b.ask("x")
 
@@ -253,7 +269,7 @@ def test_no_key(cfg, events):
 ])
 def test_clear_error_messages(make, error, words, monkeypatch):
     monkeypatch.setattr(brain.time, "sleep", lambda s: None)
-    b = make(answer("earlier"), error(), error(), error())  # (503 also tries the backup, then once more)
+    b = make(answer("earlier"), *[error() for _ in range(4)])  # (503 also tries both backups, then once more)
     b.ask("first")
     with pytest.raises(brain.BrainError, match=words):
         b.ask("second")
