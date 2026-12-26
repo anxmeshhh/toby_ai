@@ -10,7 +10,7 @@ import pytest
 from test_kokoro import FakeVoice, Speaker, picker  # noqa: F401  (fixture)
 from test_overlay import ov, texts  # noqa: F401  (fixtures)
 
-from toby import config, ears, orpheus, overlay
+from toby import config, doctor, ears, orpheus, overlay
 
 ALWAYS = lambda: True  # noqa: E731
 
@@ -93,6 +93,22 @@ def test_it_rests_as_long_as_groq_asks(groq_voice, no, why, rest):
     groq_voice.no, engine.rest_until = None, 0
     engine.say("Two.", 1, 100, ALWAYS)
     assert engine.why == "" and len(groq_voice.speaker.played) == 1
+
+
+def test_an_old_groq_package_is_named(groq_voice, ov, cfg, monkeypatch):  # noqa: F811
+    told = []
+    monkeypatch.setattr(overlay.buddy, "notify", lambda text, *a, **k: told.append(text))
+    ov.cfg["voice_engine"] = cfg["voice_engine"] = "groq"
+    voice = NS(label="Orpheus", wanted=ov._wanted_voice(), close=lambda: None)
+    ov._on_voice_ready(voice)
+    assert told == []
+    monkeypatch.delattr(groq.resources.audio, "Speech")
+    ov._on_voice_ready(voice)
+    assert len(told) == 1 and "pip install -e ." in told[0]
+    assert "too old" in doctor.check_voice(cfg).detail and "pip install -e ." in doctor.check_voice(cfg).fix
+    groq_voice.no = AttributeError("'Audio' object has no attribute 'speech'")
+    groq_voice.engine.say("One.", 1, 100, ALWAYS)
+    assert groq_voice.engine.why == "old" and groq_voice.engine.backup.said == ["One."]
 
 
 def test_stopped_means_silent(groq_voice):

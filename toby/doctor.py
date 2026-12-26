@@ -17,7 +17,7 @@ from dataclasses import dataclass
 from importlib import metadata
 from pathlib import Path
 
-from . import config, kokoro
+from . import config, kokoro, orpheus
 
 PACKAGES = ("rich", "groq", "psutil", "comtypes", "sounddevice", "keyring")
 
@@ -116,6 +116,9 @@ def check_voice(cfg) -> Result:
         return Result("ok", "natural voice (Kokoro)" + ("" if kokoro.downloaded() else ", downloads at the next start"))
     if cfg["voice_engine"] == "natural":
         return Result("warn", "the natural voice isn't installed, so Toby uses a Windows voice",
+                      "In the toby_ai folder run:  pip install -e .")
+    if cfg["voice_engine"] == "groq" and orpheus.too_old():
+        return Result("warn", "the groq package is too old for the Orpheus voice, so another voice speaks",
                       "In the toby_ai folder run:  pip install -e .")
     try:
         import comtypes

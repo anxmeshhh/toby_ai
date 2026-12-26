@@ -1894,6 +1894,8 @@ class Overlay:
         if self.cfg["voice_engine"] == "natural" and not kokoro.available():
             buddy.notify("This is a Windows voice: my natural one isn't installed on this PC. It's free, and works "
                          "offline. Shall I get it?", "voice", button=("Install it", self._install_voice))
+        if self.cfg["voice_engine"] == "groq" and orpheus.too_old():
+            buddy.notify(orpheus.WHY["old"], "voice", asked=True, quiet=True)
 
     def _on_voice_kept(self) -> None:
         self._update_voice_status()

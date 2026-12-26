@@ -25,16 +25,34 @@ LONGEST = 200  # letters per request; shortcut: one request a sentence, join sho
 REST = 600  # seconds before trying Groq again after a no that doesn't say how long
 OFFLINE_REST = 60
 PATIENCE = 5  # seconds to wait for Groq's answer: longer would be a silence
+# why the backup is talking (Orpheus.why), in words for you
+WHY = {
+    "terms": "Orpheus needs you to accept its terms once, on Groq's page",
+    "limit": "Orpheus has reached Groq's free limit for now",
+    "offline": "Orpheus needs the internet",
+    "key": "Groq doesn't accept your key",
+    "old": "Orpheus needs a newer groq package. In the toby_ai folder, run: pip install -e .",
+    "problem": "Orpheus isn't working right now",
+}
 
 
 def kind(voice: str) -> str:
     return "male" if voice in ("daniel", "austin", "troy") else "female"
 
 
+def too_old() -> bool:
+    """The groq package on this PC can't speak yet: that came with 0.20."""
+    from groq.resources import audio
+
+    return not hasattr(audio, "Speech")
+
+
 def reason(exc: Exception) -> tuple[str, float]:
     """Why Groq said no, and how many seconds to leave it alone."""
     import groq
 
+    if too_old():
+        return "old", float("inf")
     if "terms" in str(exc).lower():
         return "terms", REST
     if isinstance(exc, groq.RateLimitError):  # a minute's limit is over in seconds, a day's isn't
@@ -59,7 +77,7 @@ class Orpheus:
         self.client = groq.Groq(api_key=config.api_key(cfg), timeout=PATIENCE, max_retries=0)
         self.speaker = kokoro.Speaker()
         self.rest_until = 0.0
-        self.why = ""  # why the backup is talking: "terms", "limit", "key", "offline" or "problem"
+        self.why = ""  # why the backup is talking: see WHY
         on_this_pc = kokoro.available() and kokoro.downloaded()
         self.backup = kokoro.Natural(cfg["natural_voice"]) if on_this_pc else Sapi(cfg["voice_name"])
 
