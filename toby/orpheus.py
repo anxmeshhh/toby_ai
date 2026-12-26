@@ -12,12 +12,13 @@ from __future__ import annotations
 
 import io
 import logging
+import re
 import textwrap
 import time
 import wave
 from concurrent import futures
 
-from . import config, kokoro
+from . import config, kept, kokoro
 from .voice import Sapi
 
 log = logging.getLogger("toby.orpheus")
@@ -32,6 +33,14 @@ A_MOMENT = 120  # seconds: a longer rest is the day's limit, a shorter one the m
 REST = 600  # seconds before trying Groq again after a no that doesn't say how long
 OFFLINE_REST = 60
 PATIENCE = 5  # seconds to wait for a whole reply: longer would be a silence
+# A little emotion, written the way Groq's page says: one or two words in brackets, before the sentence
+FEELINGS = [
+    (re.compile(r"\b(?:ha(?:ha)+|hehe|(?:just|only) (?:kidding|joking))\b", re.I), "[chuckling]"),
+    (re.compile(r"\b(?:sorry to hear|that's (?:tough|rough|a shame)|(?:long|rough|tough) (?:day|week))\b", re.I), "[soft sigh]"),
+    (re.compile(r"^(?:good (?:morning|afternoon|evening)|that's done|well done|nice work|congrat\w*|(?:great|good) news)\b", re.I),
+     "[cheerful]"),
+]
+CALM = 600  # seconds without another one: rare is what makes it real
 # why the backup is talking (Orpheus.why), in words for you
 WHY = {
     "terms": "Orpheus needs you to accept its terms once, on Groq's page",
@@ -59,6 +68,15 @@ def too_old() -> bool:
     from groq.resources import audio
 
     return not hasattr(audio, "Speech")
+
+
+def felt(pieces: list[str]) -> list[str]:
+    """The same, with a direction before the first sentence that asks for one."""
+    for n, piece in enumerate(pieces):
+        for words, direction in FEELINGS:
+            if words.search(piece.replace("’", "'")):
+                return [*pieces[:n], f"{direction} {piece}", *pieces[n + 1:]]
+    return pieces
 
 
 def joined(pieces: list[str]) -> list[str]:
@@ -108,6 +126,7 @@ class Orpheus:
         self.client = groq.Groq(api_key=config.api_key(cfg), timeout=PATIENCE, max_retries=0)
         self.speaker = kokoro.Speaker()
         self.rest_until = 0.0
+        self.calm_until = 0.0
         self.why = ""  # why the backup is talking: see WHY
         self.backup = None
         if kokoro.available() and kokoro.downloaded():
@@ -127,23 +146,35 @@ class Orpheus:
     def reply(self, pieces: list[str], volume: int, going) -> bool:
         """A whole reply in this voice. It starts once all of it is there, so the voice never changes halfway.
         False: Groq said no or took too long, and nothing was said."""
-        parts = joined(pieces)
-        if len(parts) > MOST or time.monotonic() < self.rest_until:
+        pieces = [re.sub(r"[\[\]]", "", piece) for piece in pieces]  # brackets in the text aren't directions
+        moved = felt(pieces) if time.monotonic() >= self.calm_until else pieces
+        parts, voice = joined(moved), f"orpheus {self.voices[0]}"
+        sounds = {part: known for part in parts if (known := kept.get(voice, part))}
+        missing = [part for part in dict.fromkeys(parts) if part not in sounds]
+        if missing and (len(parts) > MOST or time.monotonic() < self.rest_until):
             return False
-        if used_today()[0] + len(parts) > ENOUGH:
+        if missing and used_today()[0] + len(missing) > ENOUGH:
             self.why = "limit"
             return False
         try:
-            sounds, self.why = self._make_all(parts, going), ""
+            made = self._make_all(missing, going)
         except Exception as exc:  # limit reached, terms not accepted, offline: always say it some other way
             self.why, rest = reason(exc)
             log.warning("the expressive voice said no (%s), resting %.0f s: %s", self.why, rest, str(exc)[:200])
             self.rest_until = time.monotonic() + rest
             return False
-        if sounds:
-            config.add_speech(len(sounds))
-        for sound in sounds:
-            self.speaker.play(*sound, volume, going)
+        if len(made) < len(missing):
+            return True  # you stopped Toby
+        if made:
+            self.why = ""
+            config.add_speech(len(made))
+        for part, sound in zip(missing, made):
+            sounds[part] = sound
+            kept.keep(voice, part, *sound)
+        if moved is not pieces:
+            self.calm_until = time.monotonic() + CALM
+        for part in parts:
+            self.speaker.play(*sounds[part], volume, going)
         return True
 
     def _make_all(self, parts: list[str], going) -> list[tuple]:

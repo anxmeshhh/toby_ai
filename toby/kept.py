@@ -22,7 +22,10 @@ LINES = frozenset({
     "okay, i won't", "okay, not today", "okay, focus is over", "got it, i'll remember that", "i'll keep quiet until your break",
     "nothing else is running", "there's nothing to repeat yet", "i need your go-ahead for that", "going to sleep",
     "see you soon", "turning it down", "turning it up", "muted", "pressed play/pause", "skipping", "going back", "sorry",
-    "what can i do for you?", "toby is online"})
+    "what can i do for you?", "toby is online",
+    # what Orpheus says as a whole: "Hear it", a greeting without your name, the end-of-day chat
+    "hi there. this is how i sound", "good morning. toby is online", "good afternoon. toby is online",
+    "good evening. toby is online", "good night. toby is online", "how did it go today? and what's first tomorrow?"})
 
 
 def _path(voice: str, text: str) -> Path | None:
