@@ -1,6 +1,6 @@
 """Play one song in Spotify's app: search it, press that song's own Play button, and look what really plays.
 
-    "play Halo by Beyonce"  →  its search page  →  the button "Play Halo by Beyoncé"  →  the title "Beyoncé - Halo"
+    "play Halo by Beyonce"  →  its search page  →  the row "Halo", "Song • Beyoncé"  →  the title "Beyoncé - Halo"
 
 No mouse, no keys and no sign-in: the button is asked to press itself, and the window's title is the proof. A song
 that isn't clearly the one you asked for is never pressed.
@@ -21,10 +21,9 @@ log = logging.getLogger("toby.apps")
 
 OPENS, FINDS, STARTS, KEY = 20, 8, 5, 2  # seconds for: the app's window, the song in the results, the music, a media key
 # shortcut: Spotify in English; in another language nothing is found, and Toby leaves the search open
-_PLAY = re.compile(r"Play (.+)", re.I)
-_LIBRARY = re.compile(r"(?:your |main )*library", re.I)
-_A_SONG = re.compile(r"\b\d{1,2}:\d\d\b|^song\b", re.I)  # how long it is, or what the "Top result" calls it
-_NOT_A_SONG = re.compile(r"(?:playlist|album|podcast|episode|artist)\b", re.I)
+_PLAY = re.compile(r"Play(?: (.+))?", re.I)  # the top result's button is only called "Play"
+_RESULTS = "Search results"
+_A_SONG = re.compile(r"[^•]*\bsong\s*•\s*(.+)", re.I)  # "Explicit Song • The Weeknd, Daft Punk", not "Album • The Weeknd"
 _BY = re.compile(r"\s+by\s+", re.I)
 # the same recording under a longer name. Not "- Live" or "(Remix)": those are other songs
 _EXTRA = re.compile(r"\s*[(\[](?:feat|ft|featuring|with|from)\b[^)\]]*[)\]]|\s+(?:feat|ft|featuring)\b\.?.*$"
@@ -106,53 +105,39 @@ def after_key(action: str, press) -> str:
     return f"I pressed {key}. Spotify isn't playing anything, and I can't see what other players play."
 
 
-def _row(button: uia.Control) -> list[str]:
-    """The words around the button: the biggest part of the page with no other Play button. [] in your library, where
-    a playlist can have a song's name."""
+def _result(button: uia.Control) -> Song | None:
+    """The song this button plays, as its row in the search results says. None for an album or a playlist, and for a
+    button that isn't in the results: your library's, or the player's own Play."""
     names, auto = uia._automation()
-    everything, walker, row, growing = auto.CreateTrueCondition(), auto.ControlViewWalker, [], True
-    part = button.element
-    for _ in range(60):  # a web page is deep, and the library is far up
-        part = walker.GetParentElement(part)
+    part, walker = button.element, auto.ControlViewWalker
+    for _ in range(10):  # the list is four steps up
+        row, part = part, walker.GetParentElement(part)
         if not part:
+            return None
+        if part.CurrentControlType == names.UIA_DataGridControlTypeId:
             break
-        if _LIBRARY.fullmatch((part.CurrentName or "").strip()):
-            return []
-        if not growing:
-            continue
-        found = part.FindAll(names.TreeScope_Subtree, everything)
-        inside = [found.GetElement(i) for i in range(min(found.Length, 200))]
-        if sum(e.CurrentControlType == names.UIA_ButtonControlTypeId and bool(_PLAY.match(e.CurrentName or ""))
-               for e in inside) != 1:
-            growing = False
-        else:
-            row = [e.CurrentName.strip() for e in inside
-                   if e.CurrentControlType != names.UIA_ButtonControlTypeId and (e.CurrentName or "").strip()]
-    return row
+    else:
+        return None
+    if part.CurrentName != _RESULTS:
+        return None
+    cells = row.FindAll(names.TreeScope_Subtree, auto.CreatePropertyCondition(
+        names.UIA_ControlTypePropertyId, names.UIA_DataItemControlTypeId))
+    says = (_A_SONG.fullmatch(cells.GetElement(i).CurrentName or "") for i in range(cells.Length))
+    return next((Song(row.CurrentName or "", m[1]) for m in says if m), None)
 
 
 def _button(win: winapi.Window, asked: str) -> uia.Control | None:
-    """The Play button of the song you asked for: one that says by whom, else one whose row does."""
-    fitting = []
-    for button in uia.controls([win.hwnd], "Play "):
-        label = _PLAY.match(button.name)
-        if button.kind != "Button" or not label:
+    """The Play button of the first result that is the song you asked for."""
+    for button in uia.controls([win.hwnd], "Play"):
+        label = _PLAY.fullmatch(button.name)
+        if button.kind != "Button" or not label or label[1] and fits(asked, Song(label[1], "")) is False:
             continue
-        song = _ways(label[1])[-1]  # "Stand by Me by Ben E. King" is by the last one
-        if song.artist and fits(asked, song):
-            fitting.append((0, button, song))
-        if fits(asked, Song(label[1], "")) is not False:
-            fitting.append((1, button, Song(label[1], "")))
-    for _, button, song in sorted(fitting, key=lambda f: f[0])[:10]:
         try:
-            row = _row(button)
+            song = _result(button)
         except Exception:  # COMError: the page just changed; the next look sees the new one
             log.info("couldn't read the row of %r", button.name, exc_info=True)
             continue
-        # the row has the song's own name, so "Stand by Me" is not "Stand" by Me, and it is a song's row
-        if (any(_plain(words) == _plain(song.name) for words in row) and any(_A_SONG.search(words) for words in row)
-                and not any(_NOT_A_SONG.match(words) for words in row)
-                and fits(asked, Song(song.name, song.artist or " ".join(row)))):
+        if song and fits(asked, song):
             return button
     return None
 
