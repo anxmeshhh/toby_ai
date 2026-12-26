@@ -1982,7 +1982,7 @@ class Overlay:
             self._set_status(self.voice_status, OK, f"Getting my natural voice, {percent}%")
 
     def _voice_news(self) -> None:
-        """Show which voice speaks now, and say once that one stopped working or is used up for today."""
+        """Show which voice speaks now, and say once why one doesn't: broken, used up for today, or its terms."""
         if not self.voice or (news := (self.voice.now, self.voice.broken, self.voice.why)) == self.voice_news:
             return
         if news[1] and (not self.voice_news or not self.voice_news[1]):
@@ -1991,6 +1991,9 @@ class Overlay:
         if news[2] == "limit" and config.once_today("orpheus limit"):
             buddy.notify(f"The Orpheus voice has reached its free limit for today, so {news[0]} speaks now.", "voice",
                          asked=True, quiet=True)
+        if news[2] == "terms" and config.once_today("orpheus terms"):
+            buddy.notify("To hear the Orpheus voice, accept its terms once, in the Groq account and organisation your key "
+                         f"belongs to: {orpheus.TERMS}", "voice", asked=True, quiet=True)
         self.voice_news = news
         self._update_voice_status()
 

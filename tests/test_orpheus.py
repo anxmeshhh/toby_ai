@@ -199,7 +199,7 @@ def test_todays_use_is_counted_and_stops_before_the_limit(groq_voice, cfg):
     assert orpheus.used_today() == (0, 100)  # a no doesn't count
 
 
-def test_the_limit_is_told_once_a_day(ov, monkeypatch):  # noqa: F811
+def test_the_limit_and_the_terms_are_told_once_a_day(ov, monkeypatch):  # noqa: F811
     told = []
     monkeypatch.setattr(overlay.buddy, "notify", lambda text, *a, **k: told.append(text))
     ov.voice = NS(label="Orpheus", now="Kokoro", broken="", why="busy")
@@ -210,6 +210,9 @@ def test_the_limit_is_told_once_a_day(ov, monkeypatch):  # noqa: F811
     ov.voice_news = ()  # a restart
     ov._voice_news()
     assert len(told) == 1 and "Kokoro speaks now" in told[0]
+    for ov.voice.why in ("terms", "", "terms"):
+        ov._voice_news()
+    assert len(told) == 2 and "organisation your key belongs to" in told[1] and orpheus.TERMS in told[1]
     ov.voice = None
 
 

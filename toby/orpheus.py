@@ -43,7 +43,7 @@ FEELINGS = [
 CALM = 600  # seconds without another one: rare is what makes it real
 # why the backup is talking (Orpheus.why), in words for you
 WHY = {
-    "terms": "Orpheus needs you to accept its terms once, on Groq's page",
+    "terms": "Accept the terms in the Groq organisation your key is from",
     "limit": "Orpheus has reached Groq's free limit for today",
     "busy": "Orpheus needs a minute's rest",
     "offline": "Orpheus needs the internet",
