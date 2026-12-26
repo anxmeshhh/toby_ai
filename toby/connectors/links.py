@@ -40,6 +40,9 @@ def _url(base: str, **params: str) -> str:
     return base + urlencode(filled, quote_via=quote)  # %20 for spaces: "+" would show up in some apps
 
 
+NOT_PLAYING = ". Nothing is playing yet: the user must press play on the one they want"
+
+
 def compose(target: str, to: str = "", subject: str = "", body: str = "", cc: str = "", bcc: str = "",
             start: str = "", end: str = "", location: str = "") -> str:
     if target in ("spotify", "maps") and not subject.strip():
@@ -63,7 +66,7 @@ def compose(target: str, to: str = "", subject: str = "", body: str = "", cc: st
     elif target == "spotify":
         try:
             tools.launch("uri", "spotify:search:" + quote(subject, safe=""))
-            return f"opened Spotify searching for {subject}"
+            return f"opened Spotify searching for {subject}{NOT_PLAYING}"
         except OSError:  # the app isn't installed
             link = "https://open.spotify.com/search/" + quote(subject, safe="")
     else:
@@ -72,7 +75,7 @@ def compose(target: str, to: str = "", subject: str = "", body: str = "", cc: st
         raise tools.ToolError("the browser didn't open the page (the text may be too long)")
     done = f"opened {NAMES[target]}, filled in"
     if target in ("spotify", "maps"):
-        return f"opened {NAMES[target]} searching for {subject}"
+        return f"opened {NAMES[target]} searching for {subject}" + (NOT_PLAYING if target == "spotify" else "")
     return f"{done}. Nothing is saved yet: the user must press Save" if target == "calendar" else \
         f"{done}. Nothing is sent yet: the user must press Send"
 

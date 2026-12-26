@@ -305,6 +305,8 @@ PROCESS_NAMES = {
 NEVER_CLOSE = {"explorer.exe", "csrss.exe", "winlogon.exe", "lsass.exe", "svchost.exe", "dwm.exe", "python.exe",
                "pythonw.exe", "toby.exe", "system", "services.exe", "wininit.exe", "smss.exe"}
 
+MAY_STAY = "it may still be open, for example to ask about saving"
+
 _apps: list[tuple[str, str]] | None = None
 _apps_lock = threading.Lock()
 
@@ -396,7 +398,7 @@ def open_app(name: str) -> str:
         raise ToolError(f"no app called '{name}' found. Closest: {', '.join(close) or 'none'}")
     label, kind, target = found
     launch(kind, target)
-    return f"opened {label}"
+    return f"asked Windows to open {label}; I haven't looked whether it's there yet"
 
 
 @tool("Close a running app gracefully (it may ask to save).",
@@ -414,7 +416,7 @@ def close_app(name: str) -> str:
         raise ToolError(f"'{name}' doesn't seem to be running")
     for exe in matches:
         subprocess.run(["taskkill", "/IM", exe], capture_output=True, creationflags=NO_WINDOW)  # no /F: graceful
-    return f"asked {', '.join(matches)} to close"
+    return f"asked {', '.join(matches)} to close; {MAY_STAY}"
 
 
 # ==== windows =======================================================================
@@ -442,21 +444,21 @@ def window_control(action: str, name: str) -> str:
     win = find_window(name)
     if action == "focus":
         if not winapi.focus(win.hwnd):
-            raise ToolError(f"Windows wouldn't let me bring '{win.title}' to the front")
-        return f"switched to '{win.title}'"
+            raise ToolError(f"Windows wouldn't let me bring '{shown_as(win)}' to the front")
+        return f"switched to '{shown_as(win)}'"
     if action == "close":
         if win.exe.lower() in NEVER_CLOSE:
             raise ToolError(f"I don't close {win.exe} windows")
         winapi.close(win.hwnd)
-        return f"asked '{win.title}' to close"
+        return f"asked '{shown_as(win)}' to close; {MAY_STAY}"
     before = winapi.placement(win.hwnd)
     buddy.can_undo(lambda: winapi.put_back(win.hwnd, before))
     if action.startswith("snap_"):
         side = action.removeprefix("snap_")
         winapi.snap(win.hwnd, side)
-        return f"snapped '{win.title}' to the {side}"
+        return f"snapped '{shown_as(win)}' to the {side}"
     winapi.show(win.hwnd, action)
-    return f"{action.removesuffix('e')}ed '{win.title}'"
+    return f"{action.removesuffix('e')}ed '{shown_as(win)}'"
 
 
 # ==== typing into apps ==============================================================
@@ -474,8 +476,16 @@ def is_terminal(win: winapi.Window) -> bool:
             or bool(re.search(r"claude|powershell|command prompt|\bcmd\b|\bterminal\b", win.title, re.I)))
 
 
+SHOWS_THE_SONG = {"spotify.exe": "Spotify"}  # its title is only what's playing: "AP Dhillon - TERE TE"
+
+
+def shown_as(win: winapi.Window) -> str:
+    """The window as the user knows it: its title, which names the document or chat, or else the app."""
+    return SHOWS_THE_SONG.get(win.exe.lower(), win.title)
+
+
 def _app_name(win: winapi.Window) -> str:
-    return re.split(r" [-–—|] ", win.title)[-1][:40]
+    return re.split(r" [-–—|] ", shown_as(win))[-1][:40]
 
 
 def _typable(text: str) -> str:
@@ -493,7 +503,7 @@ def bring_to_front(win: winapi.Window) -> None:
     """Make `win` the window that gets the typing, or stop."""
     driving.check("typed nothing")
     if not is_terminal(win) and _letters(winapi.title(win.hwnd)) != _letters(win.title):
-        raise ToolError(f"'{win.title}' isn't open there any more, so I typed nothing")  # e.g. another tab
+        raise ToolError(f"'{shown_as(win)}' isn't open there any more, so I typed nothing")  # e.g. another tab
     winapi.check_can_type(win.hwnd)
     winapi.focus(win.hwnd)
     for _ in range(20):  # switching takes a moment, and so does letting go of the hotkey
@@ -518,7 +528,7 @@ def your_window_first(win: winapi.Window, done: str) -> None:
 def _still_in_front(win: winapi.Window, done: str) -> None:
     driving.check(done)
     if winapi.front() != win.hwnd:
-        raise ToolError(f"'{win.title}' isn't the window in front, so I {done}")
+        raise ToolError(f"'{shown_as(win)}' isn't the window in front, so I {done}")
 
 
 def _check_box(win: winapi.Window) -> uia.Field | None:
@@ -623,7 +633,8 @@ def _press_send(win: winapi.Window, text: str, keys: tuple[str, ...], same_box, 
     winapi.press(*keys)
     buddy.take_undo()  # sent: taking it out of the box is no undo any more
     now = uia.cursor()
-    _sent(box.name if box else now.name if now else "", text)
+    gone = _sent(box.name if box else now.name if now else "", text)
+    verify.later(lambda: gone)
 
 
 def _send_anyway(win: winapi.Window, text: str, where: str, keys: tuple[str, ...], same_box, held: list[str]) -> None:
@@ -723,6 +734,12 @@ def type_text(win: winapi.Window, text: str, send: tuple[str, ...] = (), message
         return seen
 
 
+def _check_typed(seen: bool | None) -> None:
+    """type_text() looked already. None: the app doesn't share its text, so there was nothing to look at."""
+    if seen is not None:
+        verify.later(lambda: seen)
+
+
 def _prepare_typing(a: dict) -> dict:
     a = {**a, "text": _typable(a["text"]), "win": find_window(a["window"])}
     if not a["text"]:
@@ -739,7 +756,7 @@ def _typing_is_risky(a: dict) -> bool:
 def _typing_line(a: dict) -> str:
     text, win = a.get("text", ""), a.get("win")
     shown = text if len(text) <= SHOWN_IN_FULL else f"{text[:SHOWN_IN_FULL]}… ({len(text)} characters)"
-    return (f"typing “{shown}” into “{win.title if win else a.get('window', '')}”"
+    return (f"typing “{shown}” into “{shown_as(win) if win else a.get('window', '')}”"
             + (" and pressing Enter" if a.get("press_enter") else ""))
 
 
@@ -765,7 +782,7 @@ def type_into(window: str, text: str, press_enter: bool = False, win: winapi.Win
             name = boxes[0].name if len(boxes) == 1 else None
             held = _type_and_send(win, text, app, ("enter",), same_box)
         else:
-            type_text(win, text, ("enter",) if press_enter else (), message=bool(app))
+            _check_typed(type_text(win, text, ("enter",) if press_enter else (), message=bool(app)))
     if held is not None:
         _send_anyway(win, text, app, ("enter",), same_box, held)
     return f"{'Sent in' if press_enter else 'Typed into'} {_app_name(win)}."
@@ -827,7 +844,7 @@ def _prepare_click(a: dict) -> dict:
        "window": _str("App or title; empty: the window they're in")}, ["button"],
       confirm=_button_risk, risk="write", prepare=_prepare_click,
       describe=lambda a: f"clicking “{' › '.join(a.get('path') or _button_path(a.get('button', '')))}” in "
-      f"“{a['win'].title if a.get('win') else a.get('window') or 'this app'}”")
+      f"“{shown_as(a['win']) if a.get('win') else a.get('window') or 'this app'}”")
 def click_button(button: str, window: str = "", win: winapi.Window | None = None, path: list | None = None,
                  shown: bool = False) -> str:  # shown: a step of showme.py, so exactly that button; it may take a moment
     if not win:
@@ -843,10 +860,10 @@ def click_button(button: str, window: str = "", win: winapi.Window | None = None
                 raise ToolError(f"there is “{control.name}”, not “{name}”, so I {so_far}")
             driving.check(so_far)
             if winapi.front() not in winapi.family(win.hwnd):
-                raise ToolError(f"'{win.title}' isn't the window in front, so I {so_far}")
+                raise ToolError(f"'{shown_as(win)}' isn't the window in front, so I {so_far}")
             press_button(win, control, undo=len(path) == 1)  # an item in a menu is gone when the menu closes
             done.append(control.name)
-    return f"Clicked “{' › '.join(done)}” in {_app_name(win)}."
+    return f"Clicked “{' › '.join(done)}” in {_app_name(win)}. I can't see what that did."
 
 
 def _offer_unpress(win: winapi.Window, did: str, before: tuple | None, control: uia.Control) -> None:
@@ -874,7 +891,7 @@ def press_button(win: winapi.Window, control: uia.Control, undo: bool = False) -
     if driving.point(control.rect, f"pressing “{control.name[:40]}”"):
         driving.check(f"didn't press “{control.name}”")
         if winapi.front() not in winapi.family(win.hwnd):
-            raise ToolError(f"'{win.title}' isn't the window in front any more, so I didn't press “{control.name}”")
+            raise ToolError(f"'{shown_as(win)}' isn't the window in front any more, so I didn't press “{control.name}”")
     try:
         before = uia.state(control, uia.kind_of_press(control), winapi.family(win.hwnd)) if undo else None
         did = uia.press(control)
@@ -967,7 +984,7 @@ def _prepare_rewrite(a: dict) -> dict:
 
 @tool("Rewrite the text the user has selected in the app they're in, in place: 'make this polite', 'translate it "
       "to Hindi', 'shorter', 'fix the grammar'.", {"how": _str("The change they asked for")}, ["how"],
-      describe=lambda a: f"rewriting the text you selected in “{a['win'].title if a.get('win') else 'this app'}” "
+      describe=lambda a: f"rewriting the text you selected in “{shown_as(a['win']) if a.get('win') else 'this app'}” "
       f"({a.get('how', '')})", risk="write", prepare=_prepare_rewrite)
 def rewrite_selection(how: str, win: winapi.Window | None = None) -> str:
     win = win or current_window()
@@ -986,6 +1003,7 @@ def rewrite_selection(how: str, win: winapi.Window | None = None) -> str:
         winapi.press("ctrl", "v")
         buddy.can_undo(lambda: _undo_rewrite(win, text, new))
         time.sleep(0.5)  # apps read the clipboard a moment after the key press
+    verify.later(lambda: " ".join(new.split()) in " ".join(uia.read(win.hwnd).split()) or None)  # it may be out of view
     return f"Rewrote it in {_app_name(win)}. Say \"undo that\" to get the old text back."
 
 
@@ -994,7 +1012,7 @@ WINDOW_CHARS = 4000
 
 @tool("Read the text in the window the user is in, for 'what's this error?', 'fix this', 'what does this say?'. "
       "Explain it simply; suggest a fix and wait for their yes before changing anything.",
-      describe=lambda a: f"reading the text in “{a['win'].title if a.get('win') else 'the window you are in'}”",
+      describe=lambda a: f"reading the text in “{shown_as(a['win']) if a.get('win') else 'the window you are in'}”",
       risk="read", prepare=lambda a: {**a, "win": current_window()})
 def read_window(win: winapi.Window | None = None) -> str:
     win = win or current_window()
@@ -1072,7 +1090,7 @@ def prepare_reply(a: dict, win: winapi.Window | None = None) -> dict:
     win = win or current_window()
     app = _messenger(win)
     if not app:
-        raise ToolError(f"'{win.title}' isn't WhatsApp, Gmail, Outlook, Teams, Telegram, Discord or Signal")
+        raise ToolError(f"'{shown_as(win)}' isn't WhatsApp, Gmail, Outlook, Teams, Telegram, Discord or Signal")
     text, said = sendable(a["text"]), a.get("chat", "").strip()
     box = _message_box(win)
     to = _open_chat(app, win, box)
@@ -1120,7 +1138,7 @@ def reply_here(text: str, chat: str = "", send: bool = True, win: winapi.Window 
         if send:
             held = _type_and_send(win, text, where, MESSENGERS[app][1], same_chat, draft)
         else:
-            type_text(win, text, message=True, where=where)
+            _check_typed(type_text(win, text, message=True, where=where))
     if held is not None:
         _send_anyway(win, text, where, MESSENGERS[app][1], same_chat, held)
     return f"{'Sent to' if send else 'Drafted for'} {to or chat} in {app}{'' if send else ', not sent'}."
@@ -1149,7 +1167,7 @@ def _web_desc(a: dict) -> str:
     return f"opening {a.get('url', 'website')}"
 
 
-@tool("Open a website, or search a site in the browser (use site='youtube' to find/play videos).",
+@tool("Open a website, or search a site in the browser (site='youtube' finds videos, doesn't play them).",
       {"url": _str("Site name or URL to open, e.g. 'youtube', 'github.com'"),
        "query": _str("Search text, if searching"),
        "site": _str("Where to search", enum=list(SEARCH))},
@@ -1162,8 +1180,9 @@ def open_web(url: str = "", query: str = "", site: str = "google") -> str:
         link = SITES.get(key) or (url if re.match(r"https?://", url) else "https://" + url.strip())
     else:
         raise ToolError("need a url or a query")
-    webbrowser.open(link)
-    return f"opened {link}"
+    if webbrowser.open(link) is False:
+        raise ToolError("the browser didn't open the page")
+    return f"opened {link} in the browser. I can't see the page, and nothing on it was clicked or played"
 
 
 # ==== files =========================================================================
@@ -1208,7 +1227,7 @@ def open_path(path: str) -> str:
     if not target.exists():
         raise ToolError(f"{target} doesn't exist")
     os.startfile(target)
-    return f"opened {target}"
+    return f"asked Windows to open {target}"
 
 
 @tool("Find files by name in the user's folders (Desktop, Documents, Downloads, ...).",
@@ -1435,14 +1454,14 @@ def vscode_open(target: str, project: str = "") -> str:
     if path.is_dir():
         _project = path
         subprocess.Popen([str(code), str(path)])
-        return f"opened {path} in VS Code"
+        return f"asked VS Code to open {path}"
     if root and path.is_relative_to(root):
         _project = root
         where = [str(root)]  # its project's window, not whichever was used last
     else:
         where = []
     subprocess.Popen([str(code), *where, "-g", f"{path}:{line}" if line else str(path)])
-    return f"opened {path}" + (f" at line {line}" if line else "") + " in VS Code"
+    return f"asked VS Code to open {path}" + (f" at line {line}" if line else "")
 
 
 # ==== system ========================================================================
@@ -1494,7 +1513,7 @@ def _press(vk: int, times: int = 1) -> None:
         time.sleep(0.008)
 
 
-@tool("Control volume and media playback.",
+@tool("Press a volume or media key. Can't pick what plays.",
       {"action": _str("What to do", enum=["set_volume", *_VK]),
        "level": {"type": "integer", "description": "0-100, for set_volume"}}, ["action"],
       describe=lambda a: (f"setting volume to {a.get('level')}%" if a.get("action") == "set_volume"
@@ -1504,11 +1523,13 @@ def media_keys(action: str, level: int = 50) -> str:
         level = max(0, min(100, int(level)))
         _press(_VK["volume_down"], 50)  # each key press moves the volume 2%
         _press(_VK["volume_up"], round(level / 2))
-        return f"volume set to {level}%"
+        return f"pressed the volume keys, to about {level}%; I can't read the volume back"
     if action not in _VK:
         raise ToolError(f"unknown action {action}")
     _press(_VK[action], 5 if action.startswith("volume") else 1)
-    return f"{action} done"
+    pressed = f"pressed {'play/pause' if action == 'play_pause' else action.replace('_', ' ')}"
+    return pressed + ("" if action.startswith("volume") or action == "mute" else
+                      "; I can't see what's playing, or whether anything is. This key can't pick a song")
 
 
 @tool("Lock, sleep, restart, shut down or sign out of the PC.",
@@ -1528,7 +1549,7 @@ def power(action: str) -> str:
     if action not in commands:
         raise ToolError(f"unknown action {action}")
     subprocess.Popen(commands[action], creationflags=NO_WINDOW)
-    return f"{action} started" + (" in 15 seconds; `shutdown /a` cancels it" if action in ("shutdown", "restart") else "")
+    return f"asked Windows to {action.replace('_', ' ')}" + (" in 15 seconds; `shutdown /a` cancels it" if action in ("shutdown", "restart") else "")
 
 
 @tool("Run a PowerShell command and return its output. Only when nothing else fits; the user must approve.",

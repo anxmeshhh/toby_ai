@@ -31,6 +31,7 @@ log = logging.getLogger("toby.driving")
 
 LOOK = 0.02  # seconds between looks at Esc
 QUIET, PATIENCE = 1.5, 60  # seconds without you touching anything before Toby goes on; and how long it waits for that
+IN_USE = "you were using the PC"  # how that error starts: core tells you itself, without the AI
 OWN = 0.15  # seconds; input this soon after Toby's own key press is that key press
 POINT = 0.7  # seconds a button or box is outlined before Toby uses it: time to say stop
 SHOW_AFTER = 0.3  # seconds; quicker jobs would only make the sign on screen flicker
@@ -142,7 +143,7 @@ def _hold_still(drive: Drive, done: str) -> None:
             while winapi.idle_seconds() < QUIET:
                 check(done)
                 if time.time() > end:
-                    raise ToolError(f"you were using the PC yourself, so I {done}. Ask the user when it suits them")
+                    raise ToolError(f"{IN_USE}, so I gave up {drive.what}: I {done}")
                 time.sleep(0.05)
     finally:
         drive.yours = ""

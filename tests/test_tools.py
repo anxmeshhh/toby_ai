@@ -3,6 +3,7 @@
 import pytest
 
 from toby import config, tools
+from toby.connectors import links
 
 
 def test_every_tool_has_a_valid_schema():
@@ -77,7 +78,7 @@ def test_find_app_rejects_nonsense():
 
 
 def test_open_app_launches_and_reports(pc):
-    assert tools.open_app("spotify") == "opened Spotify"
+    assert tools.open_app("spotify").startswith("asked Windows to open Spotify")
     assert pc.launched == [("appsfolder", "SpotifyAB.SpotifyMusic!Spotify")]
 
 
@@ -126,7 +127,7 @@ def test_find_files(tmp_path):
 
 
 def test_set_volume_presses_the_right_keys(pc):
-    assert tools.media_keys("set_volume", 30) == "volume set to 30%"
+    assert "to about 30%; I can't read the volume back" in tools.media_keys("set_volume", 30)
     assert pc.keys == [(0xAE, 50), (0xAF, 15)]  # all the way down, then up 15 × 2%
 
 
@@ -491,3 +492,10 @@ def test_clipboard_read_and_write(monkeypatch):
 def test_clipboard_risk():
     assert tools.risk_of("clipboard", {"action": "read"}) == "read"
     assert tools.risk_of("clipboard", {"action": "write", "text": "x"}) == "write"
+
+
+def test_a_result_never_says_more_than_what_was_done(pc):
+    pressed = tools.media_keys("play_pause")  # it was once told as "Song should be playing now"
+    assert pressed.startswith("pressed play/pause") and "can't see what's playing" in pressed and "done" not in pressed
+    assert "clicked or played" in tools.open_web(query="straight up", site="youtube")
+    assert "Nothing is playing yet" in links.compose("spotify", subject="straight up")

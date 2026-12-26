@@ -101,7 +101,7 @@ class Assistant:
         self.brain.preview = self.preview
         self.last_request = ""
         self._asked = ("", 0.0)  # Toby's last question or offer, if that was the last thing it said, and when
-        self._did = threading.local()  # .steps: what the AI did for this thread's request, to learn from
+        self._did = threading.local()  # .steps: what the AI did for this thread's request, to learn from; .note: about the last one
         tools.rewrite_text = self.brain.rewrite
         tools.look_up = self.brain.look_up
         tools.see = self.brain.see
@@ -147,8 +147,7 @@ class Assistant:
             learned, left = self._from_recipe(text, repeat)
             if learned:
                 return learned, True
-            self._did.steps = []
-            reply = self.brain.ask(left or text)
+            reply = self._ask_ai(left or text)
         except (BrainError, limits.GaveUp) as exc:
             return str(exc), False
         if not left:
@@ -168,8 +167,7 @@ class Assistant:
             return ("Okay. I wasn't waiting for an answer, so I did nothing. "
                     "If there's a question on the screen, use its buttons."), True
         try:
-            self._did.steps = []
-            reply = self.brain.ask(f"{text}\n(That's my answer to your last question: \"{question[-300:]}\")")
+            reply = self._ask_ai(f"{text}\n(That's my answer to your last question: \"{question[-300:]}\")")
         except (BrainError, limits.GaveUp) as exc:
             return str(exc), False  # the question stays open, so you can say it again
         chat.answered(text, reply)
@@ -189,8 +187,7 @@ class Assistant:
         """More of a request that was just answered. Straight to the AI: these aren't your words, so they are
         never a command, a recipe or a memory."""
         try:
-            self._did.steps = []
-            reply = self.brain.ask(text)
+            reply = self._ask_ai(text)
             self._note_question(reply)
             return reply, True
         except (BrainError, limits.GaveUp) as exc:
@@ -198,9 +195,28 @@ class Assistant:
 
     # ---- recipes: jobs that worked before ------------------------------------------
 
+    def _ask_ai(self, text: str) -> str:
+        self._did.steps, self._did.unseen = [], False
+        reply = self.brain.ask(text)
+        return verify.guard(reply, self._did.steps, self._did.unseen)
+
     def _ai_step(self, name: str, args: dict) -> str:
-        result = self.run_tool(name, args)
+        self._did.note = ""
+        result = self._unless_in_use(self.run_tool(name, args))
         getattr(self._did, "steps", []).append((name, args, result))
+        if self._did.note == verify.UNSEEN:
+            self._did.unseen = True
+        return result + self._did.note
+
+    def _unless_in_use(self, result: str) -> str:
+        """Toby gave up because you were using the PC: say just that. The AI once asked an old question instead."""
+        why = result.removeprefix("error: ")
+        if why != result and why.startswith(driving.IN_USE):
+            task = tasks.current()
+            done = [s[0] for s in task.steps if s[1]] if task else []  # doing those again could send something twice
+            raise BrainError(f"{why[:1].upper()}{why[1:]}. " + (
+                f"Already done: {'; '.join(done)}. Ask me for the rest when you're ready." if done else
+                "Say \"do that again\" when you're ready."))
         return result
 
     def _from_recipe(self, text: str, repeat: bool) -> tuple[str, str]:
@@ -212,7 +228,7 @@ class Assistant:
         done = []
         for name, args in recipe["steps"]:
             what = tools.TOOLS[name]["describe"](args)
-            result = self.run_tool(name, dict(args))
+            result = self._unless_in_use(self.run_tool(name, dict(args)))
             if result.startswith(("error: You turned off", "error: the user declined")):
                 return self._said(result), ""
             if result.startswith("error: the user cancelled"):
@@ -614,4 +630,5 @@ class Assistant:
         report = getattr(self.events, "result", None)  # the HUD turns results into cards
         if report:
             report(name, args, result)
-        return result + (verify.NOT_SURE if checked and checked[0] is not True else "")
+        self._did.note = verify.note(name, changes, checked)
+        return result

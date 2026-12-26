@@ -2,7 +2,7 @@
 
 import pytest
 
-from toby import core, tools
+from toby import core, tasks, tools
 
 
 @pytest.mark.parametrize("text", ["what time is it", "Hey Toby, what's the time?", "time"])
@@ -92,7 +92,7 @@ def test_risky_tool_declined(cfg, pc):
 
 def test_risky_tool_allowed(cfg, pc, events):
     a = core.Assistant(cfg, events)
-    assert "started" in a.run_tool("power", {"action": "shutdown"})
+    assert "asked Windows to shutdown" in a.run_tool("power", {"action": "shutdown"})
     assert events.kinds() == ["confirm", "start", "end"]
 
 
@@ -233,7 +233,7 @@ def test_changes_are_never_retried_even_on_auto(cfg, events, monkeypatch):
 
 def test_off_skill_is_refused_right_away(cfg, events, pc):
     a = core.Assistant(cfg, events)
-    assert "opened" in a.run_tool("open_app", {"name": "spotify"})
+    assert "asked Windows to open" in a.run_tool("open_app", {"name": "spotify"})
     tools.set_permission("open_app", "off", cfg)  # the same assistant, mid-session
     assert a.run_tool("open_app", {"name": "spotify"}) == "error: You turned off open app in Permissions."
     assert len(pc.launched) == 1
@@ -267,6 +267,34 @@ def test_ask_covers_commands_that_skip_the_ai(assistant, events):
     events.allow = False
     assert assistant.handle("remember that I like tea")[0] == "Okay, I won't."
     assert "confirm" in events.kinds() and not memory.facts()
+
+
+IN_USE = "error: you were using the PC, so I gave up finding Mom in WhatsApp: I wrote nothing"
+
+
+@pytest.mark.parametrize("ready_made", [True, False])
+def test_it_says_itself_that_you_were_using_the_pc(cfg, events, monkeypatch, ready_made):
+    a = core.Assistant(cfg, events)
+    monkeypatch.setattr(a, "run_tool", lambda name, args: IN_USE)
+
+    def ask(text):
+        assert not ready_made, "the AI isn't needed for this"
+        a.brain.run_tool("message_contact", {"to": "Mom", "text": "hi"})
+        return "Which Gungun 1 do you mean?"  # what the owner got on 2026-12-26
+
+    a.brain.ask = ask
+    said, ok = a.handle("message Mom on WhatsApp that hi" if ready_made else "let my mother know I said hi")
+    assert said == "Y" + IN_USE.removeprefix("error: y") + ". Say \"do that again\" when you're ready." and not ok
+    assert a.last_request  # so "do that again" works
+
+
+def test_what_was_done_before_it_gave_up_is_not_done_again(assistant, monkeypatch):
+    task = tasks.Task(1, "x", steps=[["sending “hi” to “Mom”", True, ""], ["finding Dad", False, "in use"]])
+    monkeypatch.setattr(tasks._local, "task", task, raising=False)
+    with pytest.raises(core.BrainError) as told:
+        assistant._unless_in_use(IN_USE)
+    assert "Already done: sending “hi” to “Mom”. Ask me for the rest" in str(told.value)
+    assert "again" not in str(told.value)
 
 
 # ---- a bare "yes" or "no" -------------------------------------------------------------------------
@@ -326,3 +354,17 @@ def test_the_question_stays_open_when_the_ai_was_out_of_reach(asking):
     assert asking.handle("yes") == ("I can't reach Groq.", False)
     asking.brain.ask, asking.reply = works, "Deleted."
     assert asking.handle("yes") == ("Deleted.", True)
+
+
+def test_a_yes_does_not_get_past_the_guard(asking, monkeypatch):
+    asking.reply = "Shall I close Notepad?"
+    asking.handle("tidy my screen")
+    monkeypatch.setitem(tools.TOOLS["close_app"], "fn", lambda name: "asked it to close")
+
+    def ask(text):
+        asking.brain.run_tool("close_app", {"name": "notepad"})
+        return "Notepad is closed."
+
+    asking.brain.ask = ask
+    said, ok = asking.handle("yes")
+    assert ok and said.startswith("Notepad is closed.") and "couldn't check that it worked" in said
