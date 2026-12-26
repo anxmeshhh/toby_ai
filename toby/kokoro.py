@@ -1,6 +1,6 @@
 """Toby's natural voice: the Kokoro model, on this PC and offline.
 
-    model   Kokoro-82M (Apache-2.0), about 124 MB, downloaded once into ~/.toby/voice
+    model   Kokoro-82M (Apache-2.0), about 209 MB, downloaded once into ~/.toby/voice
     words   misaki (Apache-2.0) turns text into sounds; a tiny model spells out names it doesn't know
     sound   sounddevice, while the next sentence is already being made
 
@@ -10,6 +10,7 @@ Everything here is optional: without the packages or the files, Toby keeps the W
 
 from __future__ import annotations
 
+import contextlib
 import functools
 import hashlib
 import importlib.util
@@ -25,7 +26,7 @@ import time
 import unicodedata
 from urllib.request import urlopen
 
-from . import config
+from . import config, kept
 
 RATE = 24000
 PAUSE = 0.4  # seconds of quiet after a sentence, at normal speed
@@ -35,12 +36,14 @@ _KOKORO = "https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-f
 _WORDS = ("https://huggingface.co/KittenML/kitten-tts-2-mini/resolve/8e89ae2a718ee4bb893c67d67657e520e6112faf/"
           "g2p/g2p_bart_en_us/model.safetensors")
 FILES = {  # name: (address, size, sha256)
-    "kokoro.onnx": (_KOKORO + "kokoro-v1.0.int8.onnx", 92361271,
-                    "6e742170d309016e5891a994e1ce1559c702a2ccd0075e67ef7157974f6406cb"),
+    # not the int8 one: on a laptop it made speech no faster than it's spoken, this one 3 times faster
+    "kokoro-fp16.onnx": (_KOKORO + "kokoro-v1.0.fp16.onnx", 177464787,
+                         "c1610a859f3bdea01107e73e50100685af38fff88f5cd8e5c56df109ec880204"),
     "voices.npz": (_KOKORO + "voices-v1.0.bin", 28214398,
                    "bca610b8308e8d99f32e6fe4197e7ec01679264efed0cac9140fe9c29f1fbf7d"),
     "words.safetensors": (_WORDS, 3011692, "dc4a02e62d4fcb4bb4097ecf00db89b8e1a12a549a52ab6adfbba220b80a55c5"),
 }
+_OLD = "kokoro.onnx"  # the int8 model of earlier versions
 NEEDS = {  # module: what pip installs for it (the same as in pyproject.toml)
     "onnxruntime": "fastembed>=0.4",
     "misaki": "misaki>=0.9.4",
@@ -99,8 +102,20 @@ def install() -> None:
         raise OSError(f"pip couldn't install {', '.join(missing())}: {done.stderr.strip()[-500:]}")
 
 
+def _model_file():
+    """The model, or until that's here the one of an earlier version: slower, but the same voice."""
+    new, old = folder() / "kokoro-fp16.onnx", folder() / _OLD
+    return new if new.is_file() or not old.is_file() else old
+
+
 def downloaded(files: dict | None = None) -> bool:
-    return all((folder() / name).is_file() for name in files or FILES)
+    """Is there enough to work with? For the voice itself, an earlier version's model will do (see complete())."""
+    needed = files or {**FILES, "kokoro-fp16.onnx": ()}
+    return all((_model_file() if name == "kokoro-fp16.onnx" else folder() / name).is_file() for name in needed)
+
+
+def complete() -> bool:
+    return all((folder() / name).is_file() for name in FILES)
 
 
 def download(progress=lambda percent: None, files: dict | None = None) -> None:
@@ -227,19 +242,31 @@ class Speller:
 
 
 @functools.lru_cache(1)
-def _model():
+def _model(path: str):
     """Kept in memory, so trying another voice doesn't load it all again."""
     import onnxruntime
 
     options = onnxruntime.SessionOptions()
     options.intra_op_num_threads = 4  # as fast as it needs to be, without taking over the PC
-    return onnxruntime.InferenceSession(str(folder() / "kokoro.onnx"), options, providers=["CPUExecutionProvider"])
+    return onnxruntime.InferenceSession(path, options, providers=["CPUExecutionProvider"])
+
+
+@functools.lru_cache(1)
+def _misaki():
+    """spaCy, which misaki needs, also loads these when they are on the PC: gigabytes from the disk, for nothing."""
+    unneeded = [m for m in ("torch", "cupy") if m not in sys.modules]
+    sys.modules.update(dict.fromkeys(unneeded))  # None: "not installed"
+    try:
+        from misaki import en
+    finally:
+        for m in unneeded:
+            del sys.modules[m]
+    return en
 
 
 @functools.lru_cache(2)
 def _words(british: bool):
-    from misaki import en
-
+    en = _misaki()
     spell = Speller((folder() / "words.safetensors").read_bytes())
     return en.G2P(trf=False, british=british, unk="", fallback=lambda token: (spell(token.text) or None, 2))
 
@@ -316,13 +343,19 @@ class Natural:
 
         self.np, self.speaker = np, Speaker()
         self.playing, self.cut = self.speaker.playing, self.speaker.cut
-        self.words, self.model = _words(name.startswith("b")), _model()
+        model = _model_file()
+        self.words, self.model = _words(name.startswith("b")), _model(str(model))
         with np.load(folder() / "voices.npz") as styles:
             first, second, percent = mix(name)
             self.style = styles[first]
             if second:
                 self.style = self.style * (1 - percent / 100) + styles[second] * (percent / 100)
         self.voices = [name]
+        if self.make("Hello.", 1) is None:  # warms it up, and a voice that can't speak must fail here, not go silent
+            raise RuntimeError("the voice made no sound")
+        if model.name != _OLD:  # the new one is here and speaks
+            with contextlib.suppress(OSError):  # still in use: the next start gets it
+                (folder() / _OLD).unlink(missing_ok=True)
 
     def make(self, text: str, rate: int):
         """The sound of one sentence, or None if there's nothing in it Kokoro can say."""
@@ -331,7 +364,8 @@ class Natural:
         sounds = [SOUNDS[c] for c in self.words(words)[0] if c in SOUNDS]
         pieces = [sounds[i:i + 500] for i in range(0, len(sounds), 500)]  # shortcut: may cut a word, only in 500+ sounds
         speed = max(0.5, min(2.0, 1.08 ** (rate - 1)))
-        out = [self.model.run(None, {"tokens": np.array([[0, *p, 0]]), "style": self.style[len(p) - 1],
+        # i8: the model wants 64 bits, and numpy 1 on Windows makes 32
+        out = [self.model.run(None, {"tokens": np.array([[0, *p, 0]], "i8"), "style": self.style[len(p) - 1],
                                      "speed": np.array([speed], "f4")})[0].ravel()
                for p in pieces if any(s > 16 for s in p)]  # more than punctuation
         if not out:
@@ -344,7 +378,11 @@ class Natural:
 
     def say(self, text: str, rate: int, volume: int, going) -> None:
         """Makes the sentence while the one before still plays, then starts it and returns."""
+        voice = f"kokoro {self.voices[0]} {rate}"
         for part in parts(text):
-            audio = self.make(part, rate) if going() else None
+            known = kept.get(voice, part)
+            audio = known[0] if known else self.make(part, rate) if going() else None
+            if audio is not None and not known:
+                kept.keep(voice, part, audio, RATE)
             if audio is not None:
                 self.speaker.play(audio, RATE, volume, going)

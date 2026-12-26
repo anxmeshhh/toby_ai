@@ -154,6 +154,7 @@ def test_it_rests_as_long_as_groq_asks(groq_voice, no, why, rest):
 def test_an_old_groq_package_is_named(groq_voice, ov, cfg, monkeypatch):  # noqa: F811
     told = []
     monkeypatch.setattr(overlay.buddy, "notify", lambda text, *a, **k: told.append(text))
+    monkeypatch.setattr(overlay.kokoro, "available", lambda: True)  # else its backup is offered too
     ov.cfg["voice_engine"] = cfg["voice_engine"] = "groq"
     speaks = NS(label="Orpheus", now="Orpheus", broken="", why="", wanted=ov._wanted_voice(), close=lambda: None)
     ov._on_voice_ready(speaks)

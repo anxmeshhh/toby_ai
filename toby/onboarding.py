@@ -138,7 +138,7 @@ def step_voice(cfg: dict) -> None:
         pick = _ask("Voice, female or male", choices=["female", "male"], default=now)
         if pick != now:
             cfg["natural_voice"] = next(v for v in kokoro.VOICES if kokoro.kind(v) == pick)
-        _say("" if kokoro.downloaded() else "I'll download my voice once, about 124 MB, when I wake up. "
+        _say("" if kokoro.downloaded() else "I'll download my voice once, about 209 MB, when I wake up. "
              "Until then I use a Windows voice.", "Hear it, or pick another one, in /settings.", "")
         return
     if cfg["voice_engine"] == "natural":
