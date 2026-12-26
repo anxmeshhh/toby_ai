@@ -52,11 +52,10 @@ DEFAULTS = {
     "groq_api_key": "",
     "model": "openai/gpt-oss-120b",
     "voice": True,
-    "voice_engine": "natural",  # "natural" (Kokoro, see kokoro.py), "groq" (orpheus.py), "phonon" or "windows"
+    "voice_engine": "natural",  # "natural" (Kokoro, see kokoro.py), "phonon", "windows" or, only by hand in config.json, "groq" (orpheus.py)
     "natural_voice": "af_heart",  # which natural voice, or a mix: "af_heart+bf_emma@30" is 30% Emma
     "groq_voice": "hannah",  # which of Groq's expressive voices
     "phonon_voice": "zoey",  # which voice of Phonon, an extra one on this PC (phonon.py)
-    "orpheus_ready": False,  # you accepted its terms on Groq's page, and a test sentence worked
     "voice_name": "",  # part of an installed voice's name, e.g. "Zira"; empty = Windows default
     "voice_rate": 1,  # -10 (slow) .. 10 (fast)
     "quiet_hours": "22:00",  # from then until 7:00 Toby speaks quieter and slower; "" = off

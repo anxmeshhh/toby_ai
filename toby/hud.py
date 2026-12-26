@@ -109,7 +109,7 @@ MOODS = {"idle": 0.4, "thinking": 3.0, "working": 2.2, "talking": 1.4, "listenin
          "error": 0.4, "sleeping": 0.1}
 PAGE_TITLES = [("overview", "OVERVIEW"), ("skills", "SKILLS"), ("approvals", "APPROVALS"), ("tasks", "TASKS"),
                ("schedule", "SCHEDULE"), ("usage", "USAGE"), ("connections", "CONNECTIONS"), ("log", "LOG"),
-               ("memory", "MEMORY")]
+               ("memory", "MEMORY"), ("config", "CONFIG")]
 PAGE_KEYS = [p for p, _ in PAGE_TITLES]
 MOOD_WORD = {"idle": "READY", "happy": "DONE", "thinking": "THINKING", "working": "WORKING", "talking": "SPEAKING",
              "listening": "LISTENING", "error": "PROBLEM", "sleeping": "SLEEPING"}
@@ -338,8 +338,8 @@ class Hud:
         self.win.bind("<Escape>", self._on_escape)
         self.win.bind("<Control-m>", lambda e: self.toggle_mini())
         self.win.bind("<Return>", lambda e: self.approve())
-        for n in range(1, len(PAGE_KEYS) + 1):
-            self.win.bind(f"<Control-Key-{n}>", lambda e, n=n: self.set_page(PAGE_KEYS[n - 1]))
+        for n, page in enumerate(PAGE_KEYS, 1):  # the tenth is Ctrl+0, as on the keyboard
+            self.win.bind(f"<Control-Key-{n % 10}>", lambda e, page=page: self.set_page(page))
         for key in ("<Control-k>", "<Control-K>"):  # the second one: with Caps Lock on
             self.win.bind(key, self.find)
         self.finder = None  # the Ctrl+K search, while it's open
@@ -1075,7 +1075,7 @@ class Hud:
         fy, small = fy2 - 14, self.px(0.68)
         self._text(fx1 + pad, fy, spaced(dict(PAGE_TITLES)[self.page]), small, DIM, "w", font=self.font, tag=S)
         self._text(fx2 - pad, fy, spaced("SHRINK CTRL+M"), small, DIM, "e", font=self.font, tag=(S, "shrink"))
-        self._text(self.c.bbox("shrink")[0], fy, spaced(f"CTRL+K SEARCH  ·  CTRL+1…{len(PAGE_KEYS)} PAGES  ·  "),
+        self._text(self.c.bbox("shrink")[0], fy, spaced(f"CTRL+K SEARCH  ·  CTRL+1…{len(PAGE_KEYS) % 10} PAGES  ·  "),
                    small, DIM, "e", font=self.font, tag=S)
         self._clickable("shrink", self.toggle_mini)
         if self.page != "overview":

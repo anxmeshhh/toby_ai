@@ -1,6 +1,5 @@
 """The expressive voice, with a pretend Groq and speaker."""
 
-import re
 import sys
 import threading
 import time
@@ -254,61 +253,9 @@ def test_stopped_means_silent(groq_voice):
     assert not groq_voice.asked and not groq_voice.engine.backup.said and not groq_voice.speaker.played
 
 
-def test_choosing_it(picker, monkeypatch):  # noqa: F811
-    assert config.DEFAULTS["voice_engine"] != "groq"
-    picker.cfg["voice_engine"] = "groq"
-    picker._show_settings()
-    assert "Hannah" in texts(picker) and "sent to Groq" in texts(picker)
-    picker._toggle_kind()
-    picker._cycle_voice(1)
-    assert picker.cfg["groq_voice"] == "austin"
-    monkeypatch.setattr(config, "api_key", lambda cfg: "")
-    assert "groq" not in picker._engines()
-
-
-def test_setting_it_up_once(picker, monkeypatch):  # noqa: F811
-    opened, said, answers = [], [], [Exception("accept the terms first"), "sound"]
-
-    def make(self, text):
-        said.append(text)
-        if isinstance(answer := answers.pop(0), Exception):
-            raise answer
-        return answer
-
-    def click(label):
-        def find(w):
-            return w if "text" in w.keys() and w.cget("text") == label else next(filter(None, map(find, w.winfo_children())), None)
-        button = find(picker.root)  # hidden windows get no real clicks: call what a click calls
-        button.tk.call(re.search(r"\[(\S+)", button.bind("<Button-1>"))[1], *"0" * 19)
-
-    def tested():
-        end = time.time() + 5
-        while picker.inbox.empty() and time.time() < end:
-            time.sleep(0.01)
-        kind, why = picker.inbox.get_nowait()
-        assert kind == "orpheus_tested"
-        picker._on_orpheus_tested(why)
-
-    monkeypatch.setattr(overlay.webbrowser, "open", opened.append)
-    monkeypatch.setattr(orpheus.Orpheus, "__init__", lambda self, name, cfg: None)
-    monkeypatch.setattr(orpheus.Orpheus, "make", make)
-    monkeypatch.setattr(picker, "_apply_voice", lambda: said.append("new voice"))
-    picker.cfg["voice_engine"] = "groq"
-    picker._show_settings()
-    picker.root.update_idletasks()
-    wide = [texts(NS(feed=r)) for r in picker.feed.winfo_children() if r.winfo_reqwidth() > picker.width]
-    assert not wide  # nothing is cut off
-    click("1. Open its terms")
-    assert opened == [orpheus.TERMS]
-    click("2. I've accepted")
-    assert "trying it…" in texts(picker)
-    tested()
-    assert not picker.cfg["orpheus_ready"] and orpheus.WHY["terms"] in texts(picker)
-    click("2. I've accepted")
-    tested()
-    assert picker.cfg["orpheus_ready"] and "accepted" not in texts(picker)
-    assert orpheus.used_today()[0] == 1 and "1 of 100 today" in texts(picker)
-    assert said == ["This is how I sound."] * 2 + ["new voice"] and picker.spoken[-1].startswith("Hi there.")
+def test_nobody_is_offered_it(picker):  # noqa: F811
+    assert config.DEFAULTS["voice_engine"] != "groq" and "groq" not in picker._engines()
+    assert "orpheus" not in texts(picker).lower()
 
 
 def test_starting_it(ov, monkeypatch):  # noqa: F811

@@ -25,7 +25,7 @@ Every page, more examples, and how Toby's buddy side behaves. The short version 
   in `/settings` (you do it once, Toby repeats the clicks).
 - **A natural voice (Kokoro), on your PC.** Run `pip install -e .` once after updating. The voice
   is a 209 MB download at the first start; until it's there, Toby uses the Windows voice. Pick
-  another voice and hear it in `/settings`.
+  another voice and hear it on the **Config** page (Ctrl+0).
 - **Handy helpers:** answers from the web with links, tidy a folder, change PC settings in plain
   words, convert files, ask about one window. **Off until you turn them on:** dictation in any app
   (hold **Ctrl+Alt+D**) and clipboard history ("Copied text" in `/settings`).
@@ -107,14 +107,14 @@ speech-to-text and coding agents (pro mode). You'll find them in `/settings`.
 
 | Where | What it shows |
 | --- | --- |
-| Header | the nine tabs, the mic, what needs you, the clock |
+| Header | the ten tabs, the mic, what needs you, the clock |
 | Centre | a greeting, a one-line summary, and the **core**: a segmented ring that turns faster while Toby works, with the task load (running / 3) |
 | Beside the core | a **card** for each running task: its name, a bar with a piece for every step, "#1 WORKING 2/5", the step it's at, and PAUSE and STOP. A line ties it to the core, and its number circles the ring. Amber: it needs you. Red: something went wrong, and the card says what |
 | Left | **Usage limits** (AI tokens, voice minutes, memory), **Timers / now playing**, **PC pulse** (CPU line, memory, disk, battery, alerts) |
 | Right | **Tokens today** with a graph, the **Task roster** (a row for every task: working, queued, needs you, done; point at a row and × cancels it), **Activity** (a timestamped log of everything Toby does; found files are clickable) |
 | Bottom | **Ask Toby**: what's executing, who's next in the queue, what's ready, and the input. More tasks than rows? It says "and 4 more", and a click opens the Tasks page. When Toby needs permission it becomes **Waiting on you**, with Approve and Deny |
 
-**Pages:** the tabs in the header (or **Ctrl+1 … Ctrl+9**) switch between nine pages. Click a
+**Pages:** the tabs in the header (or **Ctrl+1 … Ctrl+9** and **Ctrl+0**) switch between ten pages. Click a
 panel's title on the overview to open the matching page.
 
 | Page | What's on it |
@@ -128,6 +128,7 @@ panel's title on the overview to open the matching page.
 | Connections | your accounts: connected or not, what Toby may do there, Connect / Disconnect |
 | Log | today in one paragraph, everything Toby did and who allowed it, **UNDO** where it's still possible, Export |
 | Memory | what Toby learned about you: when, what you said, work or personal, Fix and Delete; and the earlier conversations it can recall, with Delete and Forget all |
+| Config | every voice by group (Kokoro, Phonon, Windows): click one to hear it and use it; voice on or off, and speed |
 
 **Your colors:** pick Cyan, Blue, Amber or Mono in `/settings`, or **custom** for any color.
 Your choice is saved.

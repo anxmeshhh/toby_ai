@@ -182,6 +182,7 @@ def chip(ov):  # noqa: F811
 def test_off_by_default_and_the_chip_shows_while_it_listens(ov, mic, files):  # noqa: F811
     ov._apply_wake()
     assert not ov.wake and not mic.open and chip(ov) == ""
+    ov._show_settings()
     ov._toggle_wake()
     assert wait_until(ov, lambda: ov.wake) and mic.open and chip(ov) == "Listening for “Hey Jarvis”"
     assert "Hands-free" in texts(ov)

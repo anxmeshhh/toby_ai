@@ -7,24 +7,22 @@ ready, and wait for a second click before it sent what you said. Phase V changed
 |---|---|---|
 | V1 Samples | the same lines in several voices, to compare by ear | not in the app |
 | V2 Natural voice | Kokoro, made on your PC | `kokoro.py`, `voice.py` |
-| V3 Voice picker | female or male, seven voices, speed, **Hear it** | `/settings` |
+| V3 Voice picker | every voice by group: a click plays it and picks it; speed | the **Config** page, `/settings` |
 | V4 Talk sooner | the first sentence starts while the next is being made | `voice.sentences` |
 | V5 Stop Toby | the talk key or Esc silences it at once | `overlay.hush` |
 | V6 Calm voice | "Sorry." before a problem; quieter and slower late at night | `voice.gentle`, `voice.late` |
 | V7 Don't cut me off | one click on the mic, and it sends by itself | `turn.py` |
 | V8 "Hey Jarvis" | hands-free | `wake.py` |
-| V9 Extras | an expressive voice, and speech to text on your PC | `orpheus.py`, `moonshine.py` |
+| V9 Extras | speech to text on your PC, and an expressive voice (switched off now) | `moonshine.py`, `orpheus.py` |
 
-V1 has one part open: the samples of Groq's voice. They can be made once the owner of the
-Groq account has accepted that voice's terms.
-
-## One voice, three engines
+## One voice, four engines
 `voice.py` decides what to say and when to stop. An **engine** makes the sound, and every
 engine has the same few parts (`say`, `playing`, `cut`), so they can be swapped:
 
 - **natural**: Kokoro, a small AI model that runs on your PC. The default.
+- **phonon**: Phonon, smaller and quicker, on your PC too. Downloaded when you pick it.
 - **windows**: SAPI, the speech that comes with Windows. The backup.
-- **groq**: Orpheus, an expressive voice on Groq's computers. An option.
+- **groq**: Orpheus, on Groq's computers. Switched off: it needs an account's OK, and Kokoro sounds good without the internet.
 
 ```
 natural chosen ──► packages installed? ──no──► Windows voice
