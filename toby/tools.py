@@ -1823,23 +1823,87 @@ def search_knowledge(query: str, where: str = "documents") -> str:
     return "\n\n".join(f"{it['path']} (match {score:.2f}):\n{it['text'][:500]}" for score, it in hits)
 
 
-@tool("Save a note, or read back recent notes.",
-      {"action": _str("add or read", enum=["add", "read"]), "text": _str("Note text, for add")}, ["action"],
-      describe=lambda a: "saving a note" if a.get("action") == "add" else "reading notes", risk="read")
-def notes(action: str, text: str = "") -> str:
+FROM_OTHERS = "(with text from others)"  # on a note or draft made after reading a mail, a page … (trust.py)
+
+
+def _write_note(note: str, text: str) -> None:
+    """Add `note` to the notes file. text: the words in it that must be there afterwards."""
+    before = config.NOTES_FILE.read_bytes() if config.NOTES_FILE.exists() else None
+    with config.NOTES_FILE.open("a", encoding="utf-8") as f:
+        f.write(("\n" if before and not before.endswith(b"\n") else "")  # you may have edited the file yourself
+                + f"- {dt.datetime.now():%Y-%m-%d %H:%M} {note}\n")
+    _undo_file(config.NOTES_FILE, before)
+    verify.later(lambda: verify.file_has(config.NOTES_FILE, text))
+
+
+def _notes() -> list[str]:
+    """Every note, oldest first. Its further lines are indented, so they stay with it."""
+    found: list[str] = []
+    for line in config.NOTES_FILE.read_text("utf-8").splitlines() if config.NOTES_FILE.exists() else ():
+        if found and (not line.strip() or line[0] in " \t"):
+            found[-1] += f"\n{line}"
+        else:
+            found.append(line)
+    return found
+
+
+YOUR_DRAFT = "Your draft"  # how the answer starts when there is one
+_DRAFT = re.compile(rf"- (\d{{4}}-\d\d-\d\d \d\d:\d\d) Draft(?: for (.+?))?( {re.escape(FROM_OTHERS)})?:")
+
+
+def drafts(to: str = "", about: str = "") -> list[str]:
+    """The drafts for this person with these words in them, newest first, ready to show."""
+    def has(words: str, where: str) -> bool:
+        return all(re.search(rf"(?<!\w){re.escape(w)}", where, re.I) for w in re.findall(r"\w+", words)
+                   if w.lower() not in ("the", "my", "our", "a"))
+
+    found = []
+    for note in reversed(_notes()):
+        head, _, body = note.partition("\n")
+        m, text = _DRAFT.fullmatch(head.rstrip()), "\n".join(line.removeprefix("  ") for line in body.splitlines()).strip()
+        if m and text and has(to, m[2] or "") and has(about, f"{m[2]} {text}"):
+            found.append(f"{YOUR_DRAFT}{' for ' + m[2] if m[2] else ''}, from {m[1]}{m[3] or ''}:\n{text}")
+    return found
+
+
+def _find_draft(to: str, about: str) -> str:
+    found = drafts(to, about)
+    if found:
+        more = len(found) - 1
+        return found[0] + (f"\n\nThis is the newest. {more} more draft{'s fit' if more > 1 else ' fits'}." if more else "")
+    which = f"{' for ' + to if to else ''}{' about ' + about if about else ''}"
+    return f"There's no draft{which} in your notes."
+
+
+@tool("Save a note, read back recent notes, or save a message you wrote for the user to send later "
+      "('draft me a message to the team'; not a mail, not a reply in the chat they have open). Never sends anything.",
+      {"action": _str("add or read a note; draft: save a message; find: such a draft", enum=["add", "read", "draft", "find"]),
+       "text": _str("The note, the whole message you wrote, or for find: words in it"),
+       "to": _str("draft, find: who it's for, as the user said it")}, ["action"],
+      describe=lambda a: {"add": "saving a note", "read": "reading notes"}.get(a.get("action"))
+      or f"{'looking for your' if a.get('action') == 'find' else 'saving a'} draft{' for ' + a['to'] if a.get('to') else ''}",
+      risk="read")
+def notes(action: str, text: str = "", to: str = "", others: bool = False) -> str:
+    """others: the AI had read text from others when it wrote this (core.py says so, never the AI)."""
     config.ensure_home()
+    if action == "read":
+        kept: list[str] = []
+        for note in reversed(_notes()[-10:]):  # the newest ones that the AI gets to see whole
+            if kept and len("\n".join([note, *kept])) > 1400:
+                break
+            kept.insert(0, note.rstrip())
+        return "\n".join(kept) or "no notes yet"
+    if action == "find":
+        return _find_draft(to, text)
+    if not text.strip():
+        raise ToolError(f"{'note' if action == 'add' else 'draft'} is empty")
     if action == "add":
-        if not text.strip():
-            raise ToolError("note is empty")
-        before = config.NOTES_FILE.read_bytes() if config.NOTES_FILE.exists() else None
-        with config.NOTES_FILE.open("a", encoding="utf-8") as f:
-            f.write(f"- {dt.datetime.now():%Y-%m-%d %H:%M} {text.strip()}\n")
-        _undo_file(config.NOTES_FILE, before)
-        verify.later(lambda: verify.file_has(config.NOTES_FILE, text))
+        _write_note((f"{FROM_OTHERS} " if others else "") + "\n  ".join(text.strip().splitlines()), text)
         return "saved"
-    if not config.NOTES_FILE.exists():
-        return "no notes yet"
-    return "\n".join(config.NOTES_FILE.read_text("utf-8").splitlines()[-10:])
+    who = " ".join(to.split()).strip(" :.")[:60]
+    body = "\n".join(f"  {line}".rstrip() for line in text.strip().splitlines())
+    _write_note(f"Draft{' for ' + who if who else ''}{' ' + FROM_OTHERS if others else ''}:\n{body}", text)
+    return "saved in the notes. The user sees the text on the screen, so don't repeat it. Nothing was sent"
 
 
 # ==== setups (setups.py) =============================================================

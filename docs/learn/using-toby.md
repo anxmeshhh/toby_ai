@@ -50,6 +50,8 @@ Type in the box at the bottom of the screen, or **hold Ctrl+Space and say it**, 
   meaning, instantly, without the AI)
 - `find my resume` · `find my notes about neural networks` (searches inside your files)
 - `set a 10 minute timer for tea` · `note: call mom at 8`
+- `draft me a message to the team that the demo moves to Friday` (saved in your notes, never sent), later `locate it`
+  or `find my draft to the team`
 - `remember that my project folder is D:\work` · `what do you know about me?` · `forget my project folder`
 - `close notepad` · `lock my pc` · `shut down` (asks first)
 - `undo that` · `what did you do today?` (both instant, without the AI)

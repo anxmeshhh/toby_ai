@@ -90,8 +90,13 @@ def your_message(to: str, text: str, app: str, request: str) -> bool:
 
 def has_read(convo: list[dict]) -> bool:
     """Whether the AI can see text from others here: a skill read it, a click listed what's on a web page, or an earlier
-    chat brought it back (brain.py)."""
-    return any(m.get("others") or tools.ON_A_PAGE in (m.get("content") or "") or any(c["function"]["name"] in READS_OTHERS for c in m.get("tool_calls") or []) for m in convo)
+    chat (brain.py) or the notes brought it back."""
+    return any(m.get("others") or any(mark in (m.get("content") or "") for mark in (tools.ON_A_PAGE, tools.FROM_OTHERS)) or any(c["function"]["name"] in READS_OTHERS for c in m.get("tool_calls") or []) for m in convo)
+
+
+def marked(action: str, text: str, request: str, convo: list[dict]) -> bool:
+    """Whether what the AI saves in the notes gets the mark: it had read text from others. Not a note in your own words."""
+    return has_read(convo) and not (action == "add" and _said(text, _flat(request)))
 
 
 def leak(name: str, args: dict, request: str, convo: list[dict]) -> str:

@@ -44,6 +44,7 @@ What Toby saves, what it sends, and what it can't do. The short version is in th
   you choose otherwise. There are none until you ask for one.
 - Only if you turn on **Show me once**, and only between SHOW ME and STOP, does Toby note the names of
   the buttons you click. Never what you type, and no pictures.
+- Notes and drafts stay on your PC, in `notes.md`, as plain text. The AI sees them only when it reads your notes for a request.
 - Jobs you asked for are kept on your PC (`tasks.json`, the last 200) so you can run one again: your
   request, not the answer.
 - Text found in tool results (web pages, files) is passed to the AI as data, never as
