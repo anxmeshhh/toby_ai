@@ -276,7 +276,7 @@ better than mid-task ones, and [guilt at goodbye](https://arxiv.org/abs/2508.192
 - [x] H5: Clipboard history (opt-in) and snippets (6 tasks, #98)
 - [x] H6: Jobs on whole files: PDF, convert, photos (6 tasks, #99)
 - [x] H7: See my screen: one window you pick (3 tasks, #100)
-- [ ] H8: Drafts you can find again (4 tasks, #202)
+- [ ] H8: Drafts you can find again: "draft me a message", then "locate it" (4 of 5 tasks, #202)
 - [x] Learning doc: [docs/learn/11-handy-helpers.md](11-handy-helpers.md)
 
 **Later:** browser actions, plug-in tools.
@@ -339,7 +339,7 @@ First what helps with every app, then the platforms one by one. The tasks are in
 [README](../../README.md#roadmap).
 - [x] PL1: App or website, whichever you have (#190, PR #198)
 - [x] PL2: Fewer questions: your exact words are the OK, with a safety net for other people's text (#191, PR #201)
-- [x] PL3: Spotify: play the exact song, without a sign-in (#25, PR #199)
+- [x] PL3: Spotify: play your song right away, without a sign-in (#25, PR #199, #205)
 - [x] PL4: Web pages in your browser: goes to the open tab, and says so when it can't see a page (#192, PR #200)
 
 Still open in PL2, PL3 and PL4: you try them by hand.

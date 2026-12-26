@@ -113,9 +113,10 @@ installed, Toby opens its website: `way_to()` in `tools.py` decides that here an
 `apps/ready.py` holds a few clear requests that need no AI at all, like "play lofi on Spotify" or
 "open budget in Excel". Anything less clear goes to the AI.
 
-`apps/spotify.py` plays one exact song: it opens Spotify's search, finds the row with that song and artist, and
-asks its own Play button to press itself. The proof is the window's title, "Artist - Song" while it plays. If no
-row clearly fits, Toby presses nothing and leaves the search open.
+`apps/spotify.py` plays a song right away: it opens Spotify's search, finds the row with that song and artist, and
+asks its own Play button to press itself. If no row clearly fits, it takes Spotify's top result, without asking.
+The proof is the window's title, "Artist - Song" while it plays, and that's the song Toby names. If there are no
+results at all, it presses nothing and leaves the search open.
 
 ## Show me first
 This one is **off by default**. Turn on **Show me first** in `/settings`, and Toby shows its own small

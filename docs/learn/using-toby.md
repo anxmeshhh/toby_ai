@@ -9,8 +9,9 @@ Every page, more examples, and how Toby's buddy side behaves. The short version 
   STOP on screen. What can't be taken back still asks: deleting, paying, posting, mail, shutting down, PowerShell.
   **Updated from an older version?** Toby keeps your old choice, so set **Changes** to "Auto" in `/settings`.
   **Want the questions back?** Set **Changes** or **Messages** to "Ask" there.
-- **The exact song.** "Play Halo by Beyonce" presses that song's own Play button in Spotify's app. Toby says
-  "Playing …" only when Spotify shows it. "What's playing?" works too.
+- **Say a song and it plays.** "Play Starboy" starts right away in Spotify's app, and Toby never asks which one you
+  mean. Add the artist, like "play Halo by Beyonce", to get that one. Toby only says "Playing Halo by Beyoncé.", and
+  only when Spotify shows it. "What's playing?" works too.
 - **No second YouTube tab.** "Open youtube" goes to the tab that's open already.
 - **Toby works in your other apps.** "Message Mom on WhatsApp that I'll be late" finds the chat,
   checks that it's the right one, counts down 3 seconds and sends. If two chats fit, it asks. "Click File > Save as in notepad"
@@ -44,12 +45,14 @@ Type in the box at the bottom of the screen, or **hold Ctrl+Space and say it**, 
   even though you have the app, say `open slack.com`
 - `open youtube`: if it's open in a tab already, Toby goes to that tab
 - `play lofi beats on youtube` · `search wikipedia for black holes`
-- `play Halo by Beyonce` (that very song, in Spotify's app) · `what's playing?` · `next` · `pause`
+- `play Starboy` · `play Halo by Beyonce` · `open Spotify and play Halo` · `what's playing?` · `next` · `pause`
 - `how's my battery?` · `what's using my memory?`
 - `make it quieter` · `skip this song` · `open the thing I write code in` (understood by
   meaning, instantly, without the AI)
 - `find my resume` · `find my notes about neural networks` (searches inside your files)
 - `set a 10 minute timer for tea` · `note: call mom at 8`
+- `draft me a message to the team that the demo moves to Friday` (saved in your notes, never sent), later `locate it`
+  or `find my draft to the team`
 - `remember that my project folder is D:\work` · `what do you know about me?` · `forget my project folder`
 - `close notepad` · `lock my pc` · `shut down` (asks first)
 - `undo that` · `what did you do today?` (both instant, without the AI)

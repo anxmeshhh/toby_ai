@@ -1,6 +1,6 @@
-# 11 · Handy helpers: seven small jobs you do every day
+# 11 · Handy helpers: eight small jobs you do every day
 
-Phase H gives Toby seven everyday skills. None of them needs a new key.
+Phase H gives Toby eight everyday skills. None of them needs a new key.
 
 | Part | What you say or do | Where |
 |---|---|---|
@@ -11,6 +11,7 @@ Phase H gives Toby seven everyday skills. None of them needs a new key.
 | H5 Copied text and snippets | "find the address I copied" | `clips.py` |
 | H6 Jobs on one file | "what's the total in invoice.pdf?" | `filework.py` |
 | H7 See one window | "what does this chart show?" | `looking.py` |
+| H8 Drafts | "draft me a message to the team", then "locate it" | `notes` in `tools.py` |
 
 **Off until you turn them on in `/settings`:** dictation (**Dictate**) and clipboard history
 (**Copied text**). One listens for a key everywhere, the other keeps what you copy, so you
@@ -26,6 +27,7 @@ Toby's brain runs at Groq, so your request always goes there. This goes with it:
 | Copied text | the start of up to 5 copies that fit what you asked for, never the whole list |
 | Jobs on one file | the parts that fit your question, about 4,500 characters at most |
 | See one window | a picture of that window, after your yes |
+| Drafts | what you want to say, so the AI can write it; finding one by "locate it" sends nothing |
 
 ## H1 · Answers from the web
 Groq searches and reads the pages. Toby shows the answer with up to 4 links, so you can check
@@ -90,14 +92,38 @@ get a new file, and the original stays as it was.
 
 ## H7 · See one window
 Some things aren't text, like a chart. Toby names the window, says the picture goes to Groq,
-and waits for your yes, **every time**. It doesn't keep the picture. It refuses private browser
+and waits for your yes, **once per window in a task**. It doesn't keep the picture. It refuses private browser
 windows, password managers, and apps that forbid pictures. If the window shows something else
 by the time you say yes, it takes no picture.
 
 Only one Groq model Toby uses can look at pictures, and Groq calls it a preview. If Groq
 withdraws it, this part stops working until Toby gets another one.
 
-## One idea behind all seven
+## H8 · Drafts you can find again
+"Draft me a message to the team that the demo moves to Friday": the AI writes it, and Toby saves it in
+`notes.md`, next to your other notes. **Nothing is ever sent by this.** It looks like this, so you can read and
+change it by hand:
+
+```
+- 2026-12-26 16:20 Draft for the team:
+  Hi all,
+
+  the demo moves to Friday.
+```
+
+The two spaces matter: a line that starts with them belongs to the draft above it.
+
+"Locate it", "find my draft to the team" or "show my last draft" brings it back at once, without the AI. If
+several fit, you get the newest, and Toby says how many more there are. Add a word that's in it to get another
+one: "find my draft to Sam about the trip". "Find my resume" is still a file search.
+
+If Toby had read a mail or a page before it wrote the draft, the first line also says "(with text from
+others)". When the AI reads that draft later, `trust.py` treats it like the mail itself: a change you didn't ask
+for yourself needs your OK. Take those words out by hand, and you say that the text is yours.
+
+"Draft a reply" in an open chat is something else: that puts the text in the chat's own box.
+
+## One idea behind the rest
 **Work it out first, then ask, then do exactly that.** For tidying, converting and pictures,
 the question you see is made from the real plan: these files, this window. What you say yes to
 is what happens. Afterwards "undo that" takes back tidying, converting, settings and snippets,
@@ -114,3 +140,4 @@ The tests use fakes only, so your own try is the first real one.
 5. Turn on **Copied text**, copy an address, then say "find the address I copied".
 6. Say "convert <a picture> to jpg", and look for the new file next to the old one.
 7. Open a chart and ask "what does this window show?"
+8. Say "draft me a message to Sam that I'm late", then "locate it". Open `notes.md` and look for the two spaces.
