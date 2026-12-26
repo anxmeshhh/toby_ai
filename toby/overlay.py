@@ -1071,7 +1071,7 @@ class Overlay:
     def _save_settings(self, redraw: bool = True) -> None:
         config.save(self.cfg)
         self.activity += 1
-        if redraw:
+        if redraw and self.settings_open:
             self._show_settings()
 
     def _set_name(self, name: str, redraw: bool = True) -> None:
@@ -1166,6 +1166,21 @@ class Overlay:
         if self.cfg["voice_engine"] == "phonon":
             return "phonon_voice", phonon.VOICES, phonon.kind
         return ("groq_voice", orpheus.VOICES, orpheus.kind) if self.cfg["voice_engine"] == "groq" else None
+
+    def pick_voice(self, engine: str, voice: str) -> None:
+        """The CONFIG page: use this voice from now on, and hear it. One that isn't on this PC yet is fetched first."""
+        key = {"natural": "natural_voice", "phonon": "phonon_voice"}.get(engine, "voice_name")
+        here = kokoro.available() if engine == "natural" else engine == "windows" or phonon.ready()
+        if (self.cfg["voice"], self.cfg["voice_engine"], kokoro.mix(self.cfg[key])[0]) != (True, engine, voice):
+            self.cfg.update({"voice": True, "voice_engine": engine, key: voice})
+            self._save_settings()
+            if here:
+                self._apply_voice()
+        if here:
+            self._hear_it()
+        else:
+            self._install_voice()
+            self.sample_due = True  # you hear it when it's there
 
     def _toggle_engine(self) -> None:
         engines, now = self._engines(), self.cfg["voice_engine"]
