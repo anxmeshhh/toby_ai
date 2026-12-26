@@ -70,7 +70,7 @@ def note(name: str, changes: bool, checked: list) -> str:
 OPEN_ABOUT_IT = re.compile(r"n[o'’]t\b|\bcannot\b|\bunable\b|\bfailed\b|\bcancell?ed\b|\bstopped\b|\?\s*$", re.I)  # can't, didn't, not
 WHAT_IT_DID = re.compile(r"\b(asked|pressed|clicked|tried)\b", re.I)  # true, whatever came of it
 PLAYING = re.compile(r"\b(playing|plays|now play)\b", re.I)
-PLAYERS = {"media_keys", "open_web", "open_app", "compose"}  # what gets used for music, and none can see if it plays
+PLAYERS = {"media_keys", "open_web", "open_app", "compose"}  # what gets used for music, mostly without seeing if it plays
 
 
 def guard(reply: str, steps: list[tuple[str, dict, str]], unseen: bool) -> str:
@@ -80,7 +80,8 @@ def guard(reply: str, steps: list[tuple[str, dict, str]], unseen: bool) -> str:
         return reply
     if steps[-1][2].startswith("error"):
         return f"{reply} But the last step didn't work."
-    if PLAYING.search(reply) and any(name in PLAYERS for name, _, _ in steps):
+    seen = any(result.startswith(("Playing ", "That's ")) for _, _, result in steps)  # read from Spotify's title
+    if PLAYING.search(reply) and not seen and any(name in PLAYERS for name, _, _ in steps):
         return f"{reply} I can't tell if it's playing; if it isn't, press play on the one you want."
     if unseen and not WHAT_IT_DID.search(reply):
         return f"{reply} I couldn't check that it worked, so have a quick look."

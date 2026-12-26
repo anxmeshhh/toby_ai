@@ -82,6 +82,10 @@ ANSWER_WITHIN = 600  # seconds a "yes" can still be about Toby's last question
 REPEAT = re.compile(r"(do )?(that|it) again|again|repeat( that| it)?|one more time|same again")
 
 
+# "what song is this?" is no command, though its meaning is close to "previous song"
+WHATS_PLAYING = re.compile(r"(?:(?:what'?s|what is) (?:(?:this|that|the) (?:song|track|music)|(?:currently |now )?playing)"
+                           r"|(?:what|which) (?:song|track|music) is (?:this|that|it|playing|on))"
+                           r"(?: (?:called|playing|right now|now|(?:on|in) spotify))*")
 # "open whatsapp and message sam hi": two jobs; a shortcut would do only the first
 TWO_JOBS = re.compile(r"\b(and|then|also|after that)\b|,")
 SURE = 85  # how close a name must be to an app's before Toby opens it without the AI
@@ -246,7 +250,7 @@ class Assistant:
                 return "", f"{text}\n({'. '.join(note)})"
             done.append(what)
         if not key:
-            return recipe["done"], ""
+            return recipe["done"] or result.split("\nnote:")[0], ""
         recipes.count(key, True)
         return f"Done, the same way as last time: {', then '.join(done)}.", ""
 
@@ -309,6 +313,11 @@ class Assistant:
             nice = f"{amount} {'second' if unit.startswith('sec') else 'hour' if unit in ('hour', 'hr') else 'minute'}"
             return f"Timer set for {nice}{'' if amount == '1' else 's'}."
 
+        if WHATS_PLAYING.fullmatch(t.replace("’", "'")):
+            return self._music("whats_playing", "")
+        if t in ("play", "resume", "unpause", "press play"):  # by meaning, "play" is close to "play the next song"
+            return self._music("play_pause", "Pressed play/pause.")
+
         if re.fullmatch(r"(stop|end|cancel|quit) (the |my )?focus(ing)?( mode| time| session)?", t):
             return self._said(self.run_tool("focus", {"action": "stop"}), "Okay, focus is over.")
         m = re.fullmatch(r"(?:start )?focus(?: mode)? (?:for )?(\d+) ?(min|minute|hour|hr)s?", t)
@@ -363,7 +372,14 @@ class Assistant:
         tool, args, reply, _ = hit
         if tool == "open_app":
             return self._open(args["name"])
+        if tool == "media_keys":
+            return self._music(args["action"], reply)
         return self._said(self.run_tool(tool, args), reply)
+
+    def _music(self, action: str, reply: str) -> str | None:
+        """What Spotify showed after it, or `reply` if Spotify isn't open."""
+        result = self.run_tool("media_keys", {"action": action})
+        return self._said(result, result.split("\nnote:")[0] if "Spotify" in result else reply)
 
     def memory_intent(self, text: str) -> str | None:
         """"remember that…", "forget…", "what do you know about me": handled locally."""

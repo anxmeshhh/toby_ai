@@ -1618,10 +1618,11 @@ def _press(vk: int, times: int = 1) -> None:
         time.sleep(0.008)
 
 
-@tool("Press a volume or media key. Can't pick what plays.",
-      {"action": _str("What to do", enum=["set_volume", *_VK]),
+@tool("Press a volume or media key (can't pick what plays), or say what's playing in Spotify.",
+      {"action": _str("What to do", enum=["set_volume", "whats_playing", *_VK]),
        "level": {"type": "integer", "description": "0-100, for set_volume"}}, ["action"],
       describe=lambda a: (f"setting volume to {a.get('level')}%" if a.get("action") == "set_volume"
+                          else "looking what's playing" if a.get("action") == "whats_playing"
                           else str(a.get("action", "media")).replace("_", " ")), risk="read")
 def media_keys(action: str, level: int = 50) -> str:
     if action == "set_volume":
@@ -1629,9 +1630,16 @@ def media_keys(action: str, level: int = 50) -> str:
         _press(_VK["volume_down"], 50)  # each key press moves the volume 2%
         _press(_VK["volume_up"], round(level / 2))
         return f"pressed the volume keys, to about {level}%; I can't read the volume back"
+    if action == "whats_playing":
+        return apps.spotify.whats_playing()
     if action not in _VK:
         raise ToolError(f"unknown action {action}")
-    _press(_VK[action], 5 if action.startswith("volume") else 1)
+    if action in ("next", "previous", "play_pause"):
+        seen = apps.spotify.after_key(action, lambda: _press(_VK[action]))
+        if seen:
+            return seen
+    else:
+        _press(_VK[action], 5 if action.startswith("volume") else 1)
     pressed = f"pressed {'play/pause' if action == 'play_pause' else action.replace('_', ' ')}"
     return pressed + ("" if action.startswith("volume") or action == "mute" else
                       "; I can't see what's playing, or whether anything is. This key can't pick a song")
