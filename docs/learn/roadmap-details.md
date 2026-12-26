@@ -284,8 +284,8 @@ One calm look for every window.
 - [x] U2: A calm header: one clean row (#137, beta)
 - [x] U3: Dynamic layout: cards that fit the moment (#138, beta)
 - [x] U4: All 9 tabs restyled, plus Ctrl+K search (#139, alpha)
-- [x] U5: The main screen like the approved page (#208, beta, PR #216); U5.7, you try it, is open
-- [x] U6: Parallel tasks, side by side (#209, alpha, PR #214); U6.6, you try it, and U6.7, a lighter screen, are open
+- [x] U5: The main screen like the approved page (#208, beta, PR #216)
+- [x] U6: Parallel tasks, side by side (#209, alpha, PR #214); U6.7: a lighter screen; U6.6, you try it, is open
 - [x] U7: A Config tab with every voice (#217, PR #218); U7.5, you try it, is open
 
 **Phase M: Mini buddy** ✅ (merged, PR #167)  
@@ -403,7 +403,7 @@ First what helps with every app, then the platforms one by one.
   - [x] PL3.1: "play X by Y" presses that song's own Play button
   - [x] PL3.2: "Playing X" only if Spotify's title says so
   - [x] PL3.3: "next", "pause", "what's playing?" answer from the title
-  - [ ] PL3.4: All tests green; you try it by hand
+  - [x] PL3.4: All tests green; you try it by hand
   - [x] PL3.5: Finds the Play buttons on Spotify's real page too
   - [x] PL3.6: "open Spotify and play X" works like "play X"
   - [x] PL3.7: "play Starboy" starts a song right away, without asking back
