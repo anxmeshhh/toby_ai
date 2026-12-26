@@ -43,8 +43,12 @@ over in a blink doesn't show it.) `check()` is the important part:
 
 - **You pressed Esc, STOP or Toby's hotkey?** It stops there, says what it had done so far, and
   cancels the whole task. Otherwise the AI might try again another way.
-- **You're using the mouse or keyboard?** Toby holds still, and goes on when you've been quiet for
-  1.5 seconds. After a minute of waiting it gives up on that step.
+- **You're using the mouse or keyboard?** Toby waits for a pause of 0.8 seconds, does its part and puts
+  you back in the window you were in. After a minute without a pause it gives up on that step.
+- **An app with one of Windows' own text boxes, like Notepad?** Then no keyboard is needed at all: the text
+  goes straight into the box (`winapi.write_box`), also while the app is behind other windows.
+- **Anywhere else** a text of 20 letters or more is pasted in one go. Sending letters in fast bursts looked
+  fine in the tests, but the new Notepad read them too late and repeated the last one of each burst.
 
 Esc works in any app, but that app gets the key too, so it may also close a menu there.
 

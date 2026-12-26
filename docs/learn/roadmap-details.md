@@ -368,6 +368,14 @@ The lesson: [15 Malnutrition](15-malnutrition.md).
   - [x] MN4.3: A lesson: what it means, how to read the timings
   - [x] MN4.4: README ticks kept in step
   - [x] MN4.5: A read-only check of the real apps on this PC
+- [x] MN5: Toby writes for real, in the background (#220)
+  - [x] MN5.1: One drawing error no longer freezes the main screen
+  - [x] MN5.2: Text goes straight into an app's own text box, like Notepad's: no keyboard needed
+  - [x] MN5.3: Longer texts are pasted in one go, short ones typed letter by letter
+  - [x] MN5.4: Waits for a short pause only, then gives you your window back
+  - [x] MN5.5: "Write about ..." gives a whole text
+  - [x] MN5.6: Groq at its limit? The next model answers at once
+  - [ ] MN5.7: All tests green; you try it by hand
 
 ## Phase 7: More platforms
 First what helps with every app, then the platforms one by one.
