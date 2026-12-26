@@ -259,6 +259,9 @@ def test_setting_it_up_once(picker, monkeypatch):  # noqa: F811
     monkeypatch.setattr(picker, "_apply_voice", lambda: said.append("new voice"))
     picker.cfg["voice_engine"] = "groq"
     picker._show_settings()
+    picker.root.update_idletasks()
+    wide = [texts(NS(feed=r)) for r in picker.feed.winfo_children() if r.winfo_reqwidth() > picker.width]
+    assert not wide  # nothing is cut off
     click("1. Open its terms")
     assert opened == [orpheus.TERMS]
     click("2. I've accepted")
@@ -268,6 +271,7 @@ def test_setting_it_up_once(picker, monkeypatch):  # noqa: F811
     click("2. I've accepted")
     tested()
     assert picker.cfg["orpheus_ready"] and "accepted" not in texts(picker)
+    assert orpheus.used_today()[0] == 1 and "1 of 100 today" in texts(picker)
     assert said == ["This is how I sound."] * 2 + ["new voice"] and picker.spoken[-1].startswith("Hi there.")
 
 

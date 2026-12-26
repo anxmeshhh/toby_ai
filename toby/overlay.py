@@ -806,6 +806,10 @@ class Overlay:
         def value(parent, text, fg=FG):
             tk.Label(parent, text=text, fg=fg, bg=BG, font=(self.font, 11)).pack(side="left", padx=(0, self._s(6)))
 
+        def note(text):  # a line of its own, as long as it needs to be
+            tk.Label(self._row(), text=text, fg=FAINT, bg=BG, font=(self.font, 10), justify="left", anchor="w",
+                     wraplength=self.wrap).pack(side="left")
+
         r = row("Your name")
         name = tk.Entry(r, bg=SURFACE, fg=FG, insertbackground=theme.ACCENT, relief="flat", bd=0,
                         font=(self.font, 11), width=18, highlightthickness=0)
@@ -840,12 +844,15 @@ class Overlay:
                 else:
                     value(r, "blend in a second voice to make your own", FAINT)
             if cfg["voice_engine"] == "groq":
-                value(r, "the moments that matter, sent to Groq · this PC says the rest", FAINT)
+                used, limit = orpheus.used_today()
+                note(f"Orpheus says the moments that matter; they are sent to Groq ({used} of {limit} today). "
+                     "The voice on this PC says the rest.")
                 if not cfg["orpheus_ready"]:
                     r = row("Set it up")
                     button(r, "1. Open its terms", lambda: webbrowser.open(orpheus.TERMS))
                     button(r, "2. I've accepted", self._test_orpheus)
-                    value(r, self.orpheus_says or "first 1: sign in at Groq and accept · then 2: you hear a test", FAINT)
+                    note(self.orpheus_says or "Press 1, sign in on Groq's page and accept the terms there. Then come back and "
+                         "press 2: Orpheus says a test sentence.")
             if not kokoro.available():
                 r = row("Natural voice")
                 if self.voice_installing:
@@ -1095,6 +1102,7 @@ class Overlay:
     def _try_orpheus(self) -> None:
         try:
             orpheus.Orpheus(self.cfg["groq_voice"], dict(self.cfg)).make("This is how I sound.")
+            config.add_speech(1)
             why = ""
         except Exception as exc:
             log.warning("the test of the expressive voice failed: %s", str(exc)[:200])
