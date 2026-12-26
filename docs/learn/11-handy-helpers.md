@@ -120,6 +120,7 @@ one: "find my draft to Sam about the trip". "Find my resume" is still a file sea
 If Toby had read a mail or a page before it wrote the draft, the first line also says "(with text from
 others)". When the AI reads that draft later, `trust.py` treats it like the mail itself: a change you didn't ask
 for yourself needs your OK. Take those words out by hand, and you say that the text is yours.
+Any other note the AI writes after reading such text gets the same mark. A note in your own words doesn't.
 
 "Draft a reply" in an open chat is something else: that puts the text in the chat's own box.
 

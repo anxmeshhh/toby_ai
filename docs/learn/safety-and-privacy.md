@@ -69,7 +69,7 @@ What Toby saves, what it sends, and what it can't do. The short version is in th
 - Toby knows risky buttons (Send, Delete, Pay) and CAPTCHA pages by English words. A risky button in
   another language could be pressed without asking, unless **Changes** is on "Ask".
 - "Your own words" are English only too: a message you ask for in another language asks first.
-- Playing the exact song needs Spotify's app, in English. Otherwise Toby opens the search and you press
+- Playing a song right away needs Spotify's app, in English. Otherwise Toby opens the search and you press
   play. Toby can't see what other music apps play.
 - Toby can't read a web page that is covered or minimized. It says so, and what helps.
 - A sign-in page in another language is only noticed once it shows a password box.

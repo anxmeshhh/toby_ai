@@ -25,10 +25,10 @@ B1 Foundation ──► B2 Works where you are ──► B3 Has your back ──
 
 The order from here:
 
-V Toby's voice ✅ ──► C Toby starts the chat ✅ ──► 6e Hands on any app ✅ ──► 6d Watch & steer ✅ ──► next round ──► 7 ──► Later
+V Toby's voice ✅ ──► C Toby starts the chat ✅ ──► 6e Hands on any app ✅ ──► 6d Watch & steer ✅ ──► next round ✅ ──► 7 ──► Later
 H Handy helpers ✅
 
-The next round:
+The next round (done, except R4):
 
 U0 Mockup, your OK ──► U1 Theme ──► U2-U4, M, P, W2-W3 side by side
 T, R1-R3 and W1 don't wait for the new look · R4 is paused
@@ -252,7 +252,7 @@ account owner to accept the terms of its Orpheus voice.
 - [x] Learning doc: [docs/learn/10-toby-s-voice.md](10-toby-s-voice.md)
 
 ## Phase C: Toby starts the chat ✅ (merged, PR #105)
-Casual chat between work, with a memory you control. Toby starting one is off until you switch it on. Toby never
+Casual chat between work, with a memory you control. Toby starts one "sometimes" at first; you can turn it off. Toby never
 makes leaving hard, never aims for more chat time, and doesn't just agree with you.
 Why: in studies, messages at a [natural break](https://arxiv.org/abs/2601.10253) went down
 better than mid-task ones, and [guilt at goodbye](https://arxiv.org/abs/2508.19258) made people want to quit.
@@ -276,54 +276,52 @@ better than mid-task ones, and [guilt at goodbye](https://arxiv.org/abs/2508.192
 - [x] H5: Clipboard history (opt-in) and snippets (6 tasks, #98)
 - [x] H6: Jobs on whole files: PDF, convert, photos (6 tasks, #99)
 - [x] H7: See my screen: one window you pick (3 tasks, #100)
-- [x] H8: Drafts you can find again: "draft me a message", then "locate it" (4 tasks, #202)
+- [ ] H8: Drafts you can find again: "draft me a message", then "locate it" (4 of 5 tasks, #202)
 - [x] Learning doc: [docs/learn/11-handy-helpers.md](11-handy-helpers.md)
 
 **Later:** browser actions, plug-in tools.
 
-## Next: phases U, M, P, W, T and R
-This is the next work, before Phase 7. The mockup (U0) comes first, and no screen code starts until you
-approve it. Then the theme (U1), which everyone builds on, then the rest side by side. T, R1 to R3 and W1
-don't need the new look, so they don't wait for it.
+## Phases U, M, P, W, T and R ✅ (merged, except R4)
+The mockup (U0) came first, then the theme (U1), which everyone built on, then the rest side by side.
 
-**Phase U: The new look** ⬜ (alpha, beta)  
-One calm look for every window. No code before you OK the mockup (U0).
-- [ ] U0: A clickable mockup, for your OK first (#135, alpha)
-- [ ] U1: One theme file for every window (#136, alpha)
-- [ ] U2: A calm header: one clean row (#137, beta)
-- [ ] U3: Dynamic layout: cards that fit the moment (#138, beta)
-- [ ] U4: 4 pages instead of 9, plus Ctrl+K search (#139, alpha)
+**Phase U: The new look** ✅ (merged, PR #158, #162, #163, #169)  
+One calm look for every window.
+- [x] U0: A clickable mockup, for your OK first (#135, alpha)
+- [x] U1: One theme file for every window (#136, alpha)
+- [x] U2: A calm header: one clean row (#137, beta)
+- [x] U3: Dynamic layout: cards that fit the moment (#138, beta)
+- [x] U4: All 9 tabs restyled, plus Ctrl+K search (#139, alpha)
 
-**Phase M: Mini buddy** ⬜ (gamma)  
+**Phase M: Mini buddy** ✅ (merged, PR #167)  
 The beetle gets livelier and tells you more.
-- [ ] M1: Small new moves: blink, doze, happy, worried (#140, gamma)
-- [ ] M2: A tiny info strip under the buddy (#141, gamma)
-- [ ] M3: Hover for details, click to open (#142, gamma)
+- [x] M1: Small new moves: blink, doze, happy, worried (#140, gamma)
+- [x] M2: A tiny info strip under the buddy (#141, gamma)
+- [x] M3: Hover for details, click to open (#142, gamma)
 
-**Phase P: Parallel work you can see** ⬜ (alpha)  
+**Phase P: Parallel work you can see** ✅ (merged, PR #168, #170)  
 Several tasks at once, each one in view.
-- [ ] P1: Every running task as a live card (#143, alpha)
-- [ ] P2: A task stack in the mini buddy (#144, alpha)
-- [ ] P3: Pause or stop any task from either window (#145, alpha)
+- [x] P1: Every running task as a live card (#143, alpha)
+- [x] P2: A task stack in the mini buddy (#144, alpha)
+- [x] P3: Pause or stop any task from either window (#145, alpha)
 
-**Phase W: Watch Toby work** ⬜ (gamma)  
+**Phase W: Watch Toby work** ✅ (merged, PR #159, #166)  
 You see what Toby types, before it is sent.
-- [ ] W1: Natural letter-by-letter typing (#146, gamma)
-- [ ] W2: The bar shows app, contact and exact words (#147, gamma)
-- [ ] W3: Read it back before sending (#148, gamma)
+- [x] W1: Natural letter-by-letter typing (#146, gamma)
+- [x] W2: The bar shows app, contact and exact words (#147, gamma)
+- [x] W3: Read it back before sending (#148, gamma)
 
-**Phase T: Toby talks first** ⬜ (theta)  
+**Phase T: Toby talks first** ✅ (merged, PR #160)  
 Builds on Phase C, with the same easy outs.
-- [ ] T1: Tune the chats Toby already starts (#149, theta)
-- [ ] T2: A check-in after a long task (#150, theta)
-- [ ] T3: Follow up on what you told Toby (#151, theta)
-- [ ] T4: Small talk at natural breaks, else quiet (#152, theta)
+- [x] T1: Tune the chats Toby already starts (#149, theta)
+- [x] T2: A check-in after a long task (#150, theta)
+- [x] T3: Follow up on what you told Toby (#151, theta)
+- [x] T4: Small talk at natural breaks, else quiet (#152, theta)
 
-**Phase R: A real voice** ⬜ (beta)  
+**Phase R: A real voice** ✅ (merged, PR #161, except R4)  
 Builds on Phase V. R4 is paused.
-- [ ] R1: Notice when the natural voice is missing (#153, beta)
-- [ ] R2: Better pauses and emphasis (#154, beta)
-- [ ] R3: Mix two voices into your own sound (#155, beta)
+- [x] R1: Notice when the natural voice is missing (#153, beta)
+- [x] R2: Better pauses and emphasis (#154, beta)
+- [x] R3: Mix two voices into your own sound (#155, beta)
 - [ ] R4: The best free voice: Orpheus first, Kokoro backup (#156, beta)
   - [x] R4.1: Rest only as long as Groq asks (PR #175)
   - [ ] R4.2: Make the free limit last: join short sentences
@@ -341,7 +339,7 @@ First what helps with every app, then the platforms one by one. The tasks are in
 [README](../../README.md#roadmap).
 - [x] PL1: App or website, whichever you have (#190, PR #198)
 - [x] PL2: Fewer questions: your exact words are the OK, with a safety net for other people's text (#191, PR #201)
-- [x] PL3: Spotify: play the exact song, without a sign-in (#25, PR #199)
+- [x] PL3: Spotify: play your song right away, without a sign-in (#25, PR #199, #205)
 - [x] PL4: Web pages in your browser: goes to the open tab, and says so when it can't see a page (#192, PR #200)
 
 Still open in PL2, PL3 and PL4: you try them by hand.

@@ -14,7 +14,7 @@ and with a natural voice.
 
 ## Status
 
-- **Version 0.4.0**, 2303 automated tests.
+- **Version 0.4.0**, 2366 automated tests.
 - What is done and what comes next: [the tree](#roadmap).
 - The newest features have only been tested with stand-ins, not yet with a real microphone, real apps or
   real mail.
@@ -31,6 +31,7 @@ and with a natural voice.
 Needs Windows 10 or 11, Python 3.10+ and a free Groq key (the setup asks for it).
 
 ```powershell
+git clone https://github.com/anxmeshhh/toby_ai.git
 cd toby_ai
 pip install -e .        # puts the `toby` command on your PATH
 toby start              # the first time, a short guided setup runs first
@@ -51,7 +52,7 @@ toby autostart   on | off | status: wake Toby when you log in to Windows
 toby hud         open the control room (also works while Toby is asleep)
 toby index       make your documents and Toby's own code searchable by meaning
 toby doctor      check everything and say how to fix each problem
-toby eval        test the AI on 41 real requests and score it (uses tokens)
+toby eval        test the AI on 43 real requests and score it (uses tokens)
 toby logs        what Toby has been doing (-f to follow, -n 100 for more)
 ```
 
@@ -60,12 +61,13 @@ toby logs        what Toby has been doing (-f to follow, -n 100 for more)
 | | Try |
 | --- | --- |
 | Apps, sites, sound | `open chrome` · `open slack` (the app, else its website) · `open youtube` (goes to the tab that's open already) · `make it quieter` · `lock my pc` |
-| Music | `play Halo by Beyonce` (that very song, if you have Spotify's app) · `what's playing?` · `next` · `play lofi beats on youtube` |
+| Music | `play Starboy` · `play Halo by Beyonce` (starts right away in Spotify's app) · `what's playing?` · `next` · `play lofi beats on youtube` |
 | Files | `find my resume` · `what's the total in invoice.pdf?` · `tidy my downloads` · `convert photo.png to jpg` |
 | Your PC | `how's my battery?` · `what's using my memory?` · `turn on dark mode` |
 | Web | `what's the latest version of Python?` (answers with links) |
 | Mail and calendar | Gmail and Google Calendar, after you connect them on the Connections page |
 | Other apps | `message Mom on WhatsApp that I'll be late` (3 seconds to press STOP, then it's sent) · `click File > Save as in notepad` |
+| Drafts | `draft me a message to the team that the demo moves to Friday` (saved in your notes, never sent) · `locate it` |
 | Time | `set a 10 minute timer for tea` · `focus 45 minutes, block Discord` · `whenever I open VS Code, play lofi` |
 | Memory | `remember that my project folder is D:\work` · `what do you know about me?` |
 | Chat | `let's chat` · `just between us` (off the record) · `back to work` (ends it) |
@@ -135,7 +137,7 @@ What each option saves or sends: [Safety, privacy and limits](docs/learn/safety-
 - Toby knows risky buttons and CAPTCHAs by English words. A risky button in another language could be pressed
   without asking, unless **Changes** is on "Ask".
 - "Your own words" are English only too: a message you ask for in another language asks first.
-- Playing the exact song needs Spotify's app, in English. Otherwise Toby opens the search and you press play.
+- Playing a song right away needs Spotify's app, in English. Otherwise Toby opens the search and you press play.
 - Toby can't read a web page that is covered or minimized. It says so.
 - Undo works until Toby stops. Sent mail, closed apps and PowerShell can't be undone.
 - Timers end when Toby stops.
@@ -146,6 +148,7 @@ All of them: [Safety, privacy and limits](docs/learn/safety-and-privacy.md).
 ## Roadmap
 
 ✅ done (merged) · 👀 built, waiting for review · 🔨 being built · ⬜ to do. The codes (V4, E2) are in the issue titles.
+In the tree, "you" is the owner, who tries each part by hand.
 
 ```
 TOBY
@@ -245,7 +248,7 @@ TOBY
     │   ├── ✅ V8 "Hey Jarvis" (opt-in, offline) (3 tasks)                  #82
     │   └── ✅ V9 Extras: Groq voices, offline speech-to-text (2 tasks)     #83
     │
-    ├── Phase C  TOBY STARTS THE CHAT                ✅ merged, PR #105 (alpha), off by default
+    ├── Phase C  TOBY STARTS THE CHAT                ✅ merged, PR #105 (alpha), "sometimes" at first
     │   ├── ✅ C1 Chat only at a natural break (6 tasks)                    #84
     │   ├── ✅ C2 Have a reason or stay silent (3 tasks)                    #85
     │   ├── ✅ C3 Easy outs: "not now" ends it at once (2 tasks)            #86
@@ -257,14 +260,15 @@ TOBY
     │   ├── ✅ C9 Small talk with an opinion (3 tasks)                      #92
     │   └── ✅ C10 End-of-day chat (opt-in) (2 tasks)                       #93
     │
-    ├── Phase H  HANDY HELPERS                       ✅ merged, PR #103 (gamma)
+    ├── Phase H  HANDY HELPERS                       ✅ merged, PR #103 (gamma), PR #206 (alpha); H8 waits for you
     │   ├── ✅ H1 Answers from the web, with links (6 tasks)                #94
     │   ├── ✅ H2 Dictate anywhere (opt-in) (6 tasks)                       #95
     │   ├── ✅ H3 Tidy my folders, safely (6 tasks)                         #96
     │   ├── ✅ H4 PC settings in plain words, with undo (5 tasks)           #97
     │   ├── ✅ H5 Clipboard history (opt-in) and snippets (6 tasks)         #98
     │   ├── ✅ H6 Jobs on whole files: PDF, convert, photos (6 tasks)       #99
-    │   └── ✅ H7 See my screen: one window you pick (3 tasks)              #100
+    │   ├── ✅ H7 See my screen: one window you pick (3 tasks)              #100
+    │   └── ⬜ H8 Drafts you can find again (4 of 5 tasks)                  #202
     │
     ├── Phase U  THE NEW LOOK                        ✅ merged, PR #158, #162, #163 (alpha), PR #169 (beta)
     │   ├── ✅ U0 A clickable mockup, for your OK first          #135 alpha
@@ -312,7 +316,7 @@ TOBY
     │       ├── ⬜ R4.9 Try Phonon 31M on this PC
     │       └── ⬜ R4.10 A sample of every voice for the README
     │
-    ├── Phase MN  MALNUTRITION                       ✅ merged, PR #188, #189, #193-#196, #197; MN1.6 and MN3.5 wait for you
+    ├── Phase MN  MALNUTRITION                       ✅ merged, PR #188, #189, #193-#197, #203; MN1.6 and MN3.5 wait for you
     │   ├── ✅ MN1 Honest answers: "done" only when Toby checked    #184 beta
     │   │   ├── ✅ MN1.1 Tool results say exactly what happened, no more
     │   │   ├── ✅ MN1.2 The AI sees each step's check: worked, failed, unknown
@@ -329,7 +333,8 @@ TOBY
     │   │   ├── ✅ MN2.5 Fewer AI round trips for common requests
     │   │   ├── ✅ MN2.6 Before and after numbers; all tests green
     │   │   ├── ✅ MN2.7 Read WhatsApp through its fast window
-    │   │   └── ✅ MN2.8 Toby's cursor, outline and pause: off at first, one switch
+    │   │   ├── ✅ MN2.8 Toby's cursor, outline and pause: off at first, one switch
+    │   │   └── ✅ MN2.9 A request never waits while Toby reads its own files again
     │   ├── ✅ MN3 Accurate: the right thing, the first time        #186 theta
     │   │   ├── ✅ MN3.1 Old chats don't steer new requests
     │   │   ├── ✅ MN3.2 A bare "yes" or "no" only answers Toby's last question
@@ -343,7 +348,7 @@ TOBY
     │       ├── ✅ MN4.4 README ticks kept in step
     │       └── ✅ MN4.5 A read-only check of the real apps on this PC
     │
-    ├── Phase 7  MORE PLATFORMS                      🔨 PR #198-#201 done; PL2.7, PL3.4 and PL4.6 wait for you; #19-#24 to do
+    ├── Phase 7  MORE PLATFORMS                      🔨 PR #198-#201, #205 merged; PL2.7, PL3.4 and PL4.6 wait for you; #19-#24 to do
     │   ├── ✅ PL1 App or website, whichever you have               #190 alpha, PR #198
     │   │   ├── ✅ PL1.1 The missing websites: Slack, Notion, Zoom, Google Docs and more
     │   │   ├── ✅ PL1.2 One rule for "open X": the app, else its website
@@ -357,11 +362,14 @@ TOBY
     │   │   ├── ✅ PL2.5 Always asks: delete, pay, post, shut down, run commands
     │   │   ├── ✅ PL2.6 The AI asks back less
     │   │   └── ⬜ PL2.7 All tests green; you try it by hand
-    │   ├── ✅ PL3 Spotify: the exact song                          #25 theta, PR #199
+    │   ├── ✅ PL3 Spotify: the exact song                          #25 theta, PR #199, #205
     │   │   ├── ✅ PL3.1 "play X by Y" presses that song's own Play button
     │   │   ├── ✅ PL3.2 "Playing X" only if Spotify's title says so
     │   │   ├── ✅ PL3.3 "next", "pause", "what's playing?" answer from the title
-    │   │   └── ⬜ PL3.4 All tests green; you try it by hand
+    │   │   ├── ⬜ PL3.4 All tests green; you try it by hand
+    │   │   ├── ✅ PL3.5 Finds the Play buttons on Spotify's real page too
+    │   │   ├── ✅ PL3.6 "open Spotify and play X" works like "play X"
+    │   │   └── ✅ PL3.7 "play Starboy" starts a song right away, without asking back
     │   ├── ✅ PL4 Web pages in your browser                        #192 gamma, PR #200
     │   │   ├── ✅ PL4.1 Says so when the browser doesn't share its page
     │   │   ├── ✅ PL4.2 Dropped, not needed: a visible window shares its page anyway
