@@ -80,7 +80,7 @@ There is no ready-made "Hey Toby" model. If someone trains one, put `hey_toby.on
 ## What's on, and what's off
 | | At the start | Download, once |
 |---|---|---|
-| Natural voice | on | 124 MB, at the first start |
+| Natural voice | on | 209 MB, at the first start |
 | Quiet hours, 22:00 to 7:00 | on | none |
 | Mic button sends by itself | on | 9 MB, at first use |
 | Hands-free | **off** | 7 MB, when you turn it on (plus the 9 MB above, if missing) |

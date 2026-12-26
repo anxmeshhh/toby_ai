@@ -24,7 +24,7 @@ Every page, more examples, and how Toby's buddy side behaves. The short version 
 - **Off until you ask:** living summaries (a document Toby keeps up to date) and **Show me once**
   in `/settings` (you do it once, Toby repeats the clicks).
 - **A natural voice (Kokoro), on your PC.** Run `pip install -e .` once after updating. The voice
-  is a 124 MB download at the first start; until it's there, Toby uses the Windows voice. Pick
+  is a 209 MB download at the first start; until it's there, Toby uses the Windows voice. Pick
   another voice and hear it in `/settings`.
 - **Handy helpers:** answers from the web with links, tidy a folder, change PC settings in plain
   words, convert files, ask about one window. **Off until you turn them on:** dictation in any app
