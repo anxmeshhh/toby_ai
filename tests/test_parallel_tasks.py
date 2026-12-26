@@ -6,6 +6,8 @@ import pytest
 from test_live_cards import planned
 from test_overlay import drawn, hud_ov, ov, task  # noqa: F401  (hud_ov, ov: fixtures)
 
+from toby import theme
+
 SIZES = [(1280, 720), (1366, 768), (1920, 1080), (2560, 1440)]
 LONG = "find every invoice from the last three months and put the totals in one sheet"
 
@@ -64,3 +66,27 @@ def test_the_row_under_the_mouse_can_be_stopped(hud_ov, monkeypatch):
         h.mouse = (x + 5, y + 5)
         drawn(h)
         assert bool(h.c.find_withtag(f"x_task:{n}")) == there
+
+
+@pytest.mark.parametrize("size", SIZES)
+def test_a_card_has_a_bar_piece_for_each_step_and_real_buttons(hud_ov, monkeypatch, size):
+    h = hud_ov.hud
+    a, b, c = three(monkeypatch, hud_ov)
+    a.plan.steps[0].what = LONG
+    drawn(h, *size)
+    places = {n: h.card_places(h._layout(*size), h.card_slots.values())[slot] for n, slot in h.card_slots.items()}
+
+    def pieces(n):
+        """Colors of the bar on that card, left to right."""
+        x1, y1, x2, y2 = places[n]
+        found = [i for i in h.c.find_enclosed(x1, y1, x2, y2) if h.c.type(i) == "rectangle" and h.c.bbox(i)[3] - h.c.bbox(i)[1] <= 7]
+        return [h.c.itemcget(i, "fill") for i in sorted(found, key=lambda i: h.c.bbox(i)[0])]
+
+    assert len(pieces(1)) == 3 and pieces(1)[0] == theme.MINT and pieces(1)[2] == theme.LINE
+    assert pieces(2) == pieces(3) == []  # no plan: nobody knows how many steps there will be
+    assert "#2 NEEDS YOU" in texts_in(h, places[2]) and "#3 WORKING 1 done" in texts_in(h, places[3])
+    pause, stop, only = (h.c.bbox(f"card_{t}") for t in ("PAUSE:1", "STOP:1", "STOP:2"))
+    assert pause[3] - pause[1] >= 24 and pause[2] < stop[0] and pause[2] - pause[0] == pytest.approx(stop[2] - stop[0], abs=2)
+    assert only[2] - only[0] > 1.8 * (stop[2] - stop[0])  # by itself it's as wide as the card
+    x1, _, x2, y2 = places[1]
+    assert x1 < pause[0] and stop[2] < x2 and stop[3] < y2

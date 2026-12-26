@@ -145,7 +145,7 @@ def test_the_core_and_its_cards_have_room(width, height):
         places = hud.Hud.card_places(L, slots)
         assert set(places) == slots
         for x1, y1, x2, y2 in places.values():
-            assert x2 - x1 >= hud.CARD_MIN and L["top"] <= y1 and y2 <= L["bottom"][1]
+            assert x2 - x1 >= hud.CARD_MIN and L["top"] < y1 and y2 < L["bottom"][1] - 4  # clear of the greeting and of Ask Toby
             assert L["left"][0][2] < x1 and x2 < L["right"][0][0]
             assert x2 < L["cx"] - ring or x1 > L["cx"] + ring
         if 0 in slots and 2 in slots:
