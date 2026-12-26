@@ -826,7 +826,7 @@ def type_into(window: str, text: str, press_enter: bool = False, win: winapi.Win
 
 # Pressing one of these can't be taken back, or gives something away: it always asks, also on Auto.
 FINAL_BUTTONS = re.compile(r"\b(delete|remove|erase|clear|empty|discard|don'?t save|reset|format|uninstall|install|send|post|publish|"
-                           r"share|submit|reply|call|buy|pay|order|checkout|purchase|subscribe|transfer|donate|confirm|accept|"
+                           r"share|submit|reply|call|tweet|repost|retweet|comment|upload|go live|trash|bin|book|upgrade|buy|pay|order|checkout|purchase|subscribe|transfer|donate|confirm|accept|"
                            r"agree|allow|approve|yes|ok|overwrite|replace|merge|sign out|log ?out|shut ?down|restart|run)\b", re.I)
 
 

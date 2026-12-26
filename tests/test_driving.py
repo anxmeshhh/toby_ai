@@ -276,7 +276,9 @@ def test_follows_a_menu_that_opens(toby, desk, monkeypatch):  # noqa: F811
 
 @pytest.mark.parametrize("button, risk", [("Export", "write"), ("File > Save as", "write"), ("Delete", "sensitive"),
                                           ("File > Don't Save", "sensitive"), ("Send now", "sensitive"), ("×", "sensitive"),
-                                          ("удалить", "sensitive"), ("Resend later", "write")])
+                                          ("удалить", "sensitive"), ("Resend later", "write"),
+                                          ("Tweet", "sensitive"), ("Move to Trash", "sensitive"), ("Pay ₹500", "sensitive"),
+                                          ("Comment", "sensitive"), ("Comments", "write"), ("Bookmarks", "write")])
 def test_some_buttons_always_ask(button, risk):
     assert tools.risk_of("click_button", {"button": button}) == risk
 

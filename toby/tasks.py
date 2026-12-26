@@ -88,7 +88,7 @@ class Task:
     secret: str = ""  # off the record: your real words, then the answer until it's shown; text and reply don't say
     work: Callable | None = None  # does this instead of the runner's own work: a rule's steps (automations.py)
     # what beta's 6d features keep on a task
-    allowed: set[str] = field(default_factory=set)  # skills you OK'd for the rest of this task (details.py)
+    allowed: set = field(default_factory=set)  # skills, or exact steps, you OK'd for the rest of this task (details.py)
     tokens: int = 0  # AI usage so far
     waited: float = 0.0  # seconds spent paused or waiting for your OK: that's not Toby's time (limits.py)
     waiting_since: float = 0.0  # 0 = not waiting now

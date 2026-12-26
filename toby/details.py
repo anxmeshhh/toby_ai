@@ -74,6 +74,16 @@ def covered(task, name: str, args: dict) -> bool:
     return bool(task) and name in task.allowed and rest_ok(name, args)
 
 
+def repeat(name: str, args: dict) -> tuple | None:
+    """What one yes covers for the rest of the task, although it always asks: this very command, or a picture of this very
+    window. None for all the others: paying, posting or deleting twice is something you say yes to twice."""
+    if name == "run_command":
+        return name, args.get("command")
+    if name == "look_at_window" and args.get("win"):
+        return name, args["win"].hwnd, args["win"].title
+    return None
+
+
 # ---- for the screen: a question that is waiting (overlay.confirm) ------------------------------
 
 def of(entry: dict) -> list[tuple[str, str]]:
