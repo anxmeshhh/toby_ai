@@ -126,6 +126,16 @@ def test_the_newest_one_that_fits(assistant):
     assert "The trip is on" in tools.notes("find", "trip")  # the AI can look by words too
 
 
+def test_it_says_how_many_more_there_are(assistant):
+    draft("See you at six", "Sam")
+    assert "newest" not in assistant.handle("find my draft to Sam")[0]
+    draft("Bring the slides", "Sam")
+    draft("The trip is on", "Alex")
+    assert assistant.handle("find my draft to Sam")[0].endswith("Bring the slides\n\nThis is the newest. 1 more draft fits.")
+    assert assistant.handle("locate it")[0].endswith("The trip is on\n\nThis is the newest. 2 more drafts fit.")
+    assert "more" not in assistant.handle("find my draft about six")[0]
+
+
 def test_no_draft_is_said_plainly(assistant):
     tools.notes("add", "the draft is on the desk")
     assert assistant.handle("find my draft") == ("There's no draft in your notes.", True)

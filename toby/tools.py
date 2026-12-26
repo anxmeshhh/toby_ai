@@ -1869,7 +1869,8 @@ def drafts(to: str = "", about: str = "") -> list[str]:
 def _find_draft(to: str, about: str) -> str:
     found = drafts(to, about)
     if found:
-        return found[0]
+        more = len(found) - 1
+        return found[0] + (f"\n\nThis is the newest. {more} more draft{'s fit' if more > 1 else ' fits'}." if more else "")
     which = f"{' for ' + to if to else ''}{' about ' + about if about else ''}"
     return f"There's no draft{which} in your notes."
 
