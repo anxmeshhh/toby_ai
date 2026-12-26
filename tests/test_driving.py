@@ -518,9 +518,9 @@ def test_the_bar_and_hud_say_that_you_are_driving(hud_ov, quiet_bar):  # noqa: F
 def test_the_sign_changes_while_you_use_the_mouse(ov, quiet_bar):  # noqa: F811
     with driving.hands("typing into Notepad") as drive:
         ov._show_driving()
-        drive.yours = "I'll go on when you stop"
+        drive.yours = "go on working"
         ov._show_driving()
-        assert labels(ov.drive_row) == ["●  You're driving", "I'll go on when you stop"]
+        assert labels(ov.drive_row) == ["●  Toby waits", "go on working"]
         drive.yours = ""
         ov._show_driving()
         assert labels(ov.drive_row) == ["●  Toby is driving", "typing into Notepad"]
@@ -630,3 +630,59 @@ def test_your_turn_lets_the_next_task_start(monkeypatch):
         assert time.time() < end
         time.sleep(0.01)
     assert first.reply == "signed up"
+
+
+# ---- you work, Toby works (MN5.4) --------------------------------------------------
+
+def test_you_get_your_window_back(toby, desk, events):  # noqa: F811
+    desk.front = NOTES
+    assert toby.run_tool("type_into", {"window": "whatsapp", "text": "on my way", "press_enter": True}).startswith("Sent")
+    assert desk.got[CHAT] == "on my way<enter>" and desk.front == NOTES
+    desk.on_type = lambda: desk.got[CHAT].endswith("bye") and setattr(desk, "front", 99)  # you went to Toby's own window
+    toby.run_tool("type_into", {"window": "whatsapp", "text": "bye"})
+    assert desk.front == 99
+
+
+def test_a_dialog_of_your_window_stays_open(desk, monkeypatch):  # noqa: F811
+    desk.titles[7], desk.exes[7], desk.front = "Save as", "notepad.exe", NOTES
+    monkeypatch.setattr(winapi, "family", lambda hwnd: [7, hwnd])
+    driving.new_step()
+    with driving.hands("typing"):
+        desk.front = 7
+        driving.go_back(tools.find_window("save as"))
+    assert desk.front == 7
+
+
+def test_it_waits_for_a_pause_before_it_takes_the_front(toby, desk, monkeypatch):  # noqa: F811
+    looks, front = [0.1] * 4, []
+
+    def idle():
+        front.append(desk.front)
+        return looks.pop() if looks else 999.0
+
+    monkeypatch.setattr(winapi, "idle_seconds", idle)
+    monkeypatch.setattr(driving, "watch_typing", True)
+    monkeypatch.setattr(winapi, "last_sent", 0.0)
+    desk.front = NOTES
+    pasted = []
+    monkeypatch.setattr(winapi, "set_clipboard", lambda text: pasted.append(text) or desk.set_clipboard(text))
+    toby.run_tool("type_into", {"window": "whatsapp", "text": "see you at the station at six"})
+    assert front[:5] == [NOTES] * 5 and desk.front == NOTES
+    assert pasted and desk.got[CHAT] == "see you at the station at six"  # at once: you have something else to do
+
+
+def test_it_comes_back_and_finishes_after_you_clicked_elsewhere(toby, desk, you):  # noqa: F811
+    def click_elsewhere():
+        if desk.got[CHAT] == "on":
+            desk.front = NOTES
+            you.did()
+
+    desk.on_type = click_elsewhere
+    assert toby.run_tool("type_into", {"window": "whatsapp", "text": "on my way", "press_enter": True}) == "Sent in WhatsApp."
+    assert desk.got[CHAT] == "on my way<enter>" and not desk.got[NOTES]
+
+
+def test_the_countdown_goes_on_while_you_work(monkeypatch):
+    monkeypatch.setattr(winapi, "idle_seconds", lambda: 0.0)
+    monkeypatch.setattr(driving, "LAST_CHANCE", 0.2)
+    driving.last_chance("sending to Sam", "hi")

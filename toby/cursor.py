@@ -103,7 +103,7 @@ class Cursors:
                 # from where your mouse is, as a hand would come: it doesn't pop up at the button
                 cursor = self.all[key] = Cursor(self.root, self.scale, self.font, spot, winapi.mouse_at())
             cursor.gone = 0.0
-            state = " · waiting" if line else " · your turn" if drive.yours else ""
+            state = " · your turn" if drive.handed else " · waiting" if line or drive.yours else ""
             cursor.draw(name(drive.task, private) + state, theme.task_color(drive.task.id if drive.task else 1), arrow=not line)
             cursor.go((spot[0], spot[1] + line * cursor.row), now)
         for key, cursor in list(self.all.items()):

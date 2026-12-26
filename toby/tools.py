@@ -551,25 +551,27 @@ def _letters(title: str) -> str:
     return re.sub(r"[\W\d_]+", "", title)  # "(3) Chat" and "● notes" are still the same window
 
 
-def bring_to_front(win: winapi.Window) -> None:
-    """Make `win` the window that gets the typing, or stop."""
-    driving.check("typed nothing")
+def bring_to_front(win: winapi.Window, done: str = "typed nothing") -> None:
+    """Make `win` the window that gets the typing, or stop. done: what Toby did until now, for the error."""
+    driving.check(done)
     if win.exe.lower() in SHOWS_THE_SONG:  # the next song has another title: look whether it's still that app
         now = winapi.window(win.hwnd)
         same = bool(now) and now.exe.lower() == win.exe.lower()
     else:
         same = is_terminal(win) or _letters(winapi.title(win.hwnd)) == _letters(win.title)
     if not same:
-        raise ToolError(f"'{shown_as(win)}' isn't open there any more, so I typed nothing")  # e.g. another tab
+        raise ToolError(f"'{shown_as(win)}' isn't open there any more, so I {done}")  # e.g. another tab
     winapi.check_can_type(win.hwnd)
+    if winapi.front() != win.hwnd and winapi.window(winapi.front()):  # you're working in another app
+        driving.wait_for_pause(done)
     winapi.focus(win.hwnd)
     for _ in range(20):  # switching takes a moment, and so does letting go of the hotkey
         if winapi.front() == win.hwnd and not winapi.modifier_held():
             driving.arrive(win.hwnd)
             return
         time.sleep(0.05)
-    _still_in_front(win, "typed nothing")
-    raise ToolError("a Ctrl, Shift, Alt or Windows key is being held down, so I typed nothing")
+    _still_in_front(win, done)
+    raise ToolError(f"a Ctrl, Shift, Alt or Windows key is being held down, so I {done}")
 
 
 def your_window_first(win: winapi.Window, done: str) -> None:
@@ -586,6 +588,17 @@ def _still_in_front(win: winapi.Window, done: str) -> None:
     driving.check(done)
     if winapi.front() != win.hwnd:
         raise ToolError(f"'{shown_as(win)}' isn't the window in front, so I {done}")
+
+
+def _in_front_again(win: winapi.Window, done: str) -> bool:
+    """You may have gone to another window while Toby waited for you: then this one comes back. Returns whether it had to."""
+    held = getattr(driving.now(), "holds", 0)
+    driving.check(done)
+    away = winapi.front() != win.hwnd and getattr(driving.now(), "holds", 0) != held
+    if away:
+        bring_to_front(win, done)
+    _still_in_front(win, done)
+    return away
 
 
 def _check_box(win: winapi.Window) -> uia.Field | None:
@@ -681,8 +694,10 @@ def _type_and_send(win: winapi.Window, text: str, where: str, keys: tuple[str, .
 
 
 def _press_send(win: winapi.Window, text: str, keys: tuple[str, ...], same_box, held: list[str]) -> None:
-    _still_in_front(win, NOT_SENT)
+    back = _in_front_again(win, NOT_SENT)
     box = same_box(NOT_SENT)
+    if back and box and not _cursor_in_message_box(win, box):
+        raise ToolError(f"I couldn't put the cursor back in the message box, so I {NOT_SENT}")
     if _reads(box) != held:
         raise ToolError(f"the text in the message box changed, so I {NOT_SENT}")
     _still_in_front(win, NOT_SENT)
@@ -746,12 +761,13 @@ def type_text(win: winapi.Window, text: str, send: tuple[str, ...] = (), message
     """Type into `win` and nowhere else, then press the `send` keys: letter by letter, or a longer text at once with
     Ctrl+V. Checks the window again before every part and before sending. Returns whether it's really there, or sent; None: can't tell.
     message: to a person, so letter by letter, if you want to watch that. where: for the bar, "WhatsApp, Mom"."""
-    slowly = message and driving.watch_typing and len(text) <= SHOWN_IN_FULL  # longer would take minutes
-    terminal = is_terminal(win)
-    at_once = not slowly and not terminal and (len(text) > PASTE_FROM or "\n" in text)
-    size = 20 if terminal else 1
     with driving.hands(f"typing into {_app_name(win)}") as drive:
         bring_to_front(win)
+        # longer would take minutes, and nobody watches while they work in another app
+        slowly = message and driving.watch_typing and len(text) <= SHOWN_IN_FULL and not drive.holds
+        terminal = is_terminal(win)
+        at_once = not slowly and not terminal and (len(text) > PASTE_FROM or "\n" in text)
+        size, so_far = 20 if terminal else 1, "typed nothing" if at_once else "stopped typing part-way"
         before = _check_box(win) if text else None  # a shortcut alone, like Ctrl+K, needs no box
         if before and driving.point(before.rect, f"typing into “{before.name[:40]}”" if before.name else ""):
             _still_in_front(win, "typed nothing")
@@ -762,12 +778,11 @@ def type_text(win: winapi.Window, text: str, send: tuple[str, ...] = (), message
 
         def same_box() -> None:
             nonlocal holds
-            _still_in_front(win, "typed nothing" if at_once else "stopped typing part-way")
+            _in_front_again(win, so_far)
             if drive.holds != holds:  # you did something meanwhile, maybe in another box
                 holds, box = drive.holds, uia.cursor()
                 if before and (not box or box.name != before.name):
-                    raise ToolError("you moved the cursor to another box, so I "
-                                    + ("typed nothing" if at_once else "stopped typing part-way"))
+                    raise ToolError(f"you moved the cursor to another box, so I {so_far}")
 
         where, typed = where or _app_name(win), ""
         if at_once:
@@ -911,6 +926,7 @@ def type_into(window: str, text: str, press_enter: bool = False, win: winapi.Win
             _check_typed(type_text(win, text, ("enter",) if press_enter else (), message=bool(app)))
     if held is not None:
         _send_anyway(win, text, app, ("enter",), same_box, held)
+    driving.go_back(win)
     return f"{'Searched in' if search else 'Sent in' if press_enter else 'Typed into'} {_app_name(win)}."
 
 
@@ -1322,6 +1338,8 @@ def reply_here(text: str, chat: str = "", send: bool = True, win: winapi.Window 
             _check_typed(type_text(win, text, message=True, where=where))
     if held is not None:
         _send_anyway(win, text, where, MESSENGERS[app][1], same_chat, held)
+    if send:  # a draft stays in front: you want to read it
+        driving.go_back(win)
     return f"{'Sent to' if send else 'Drafted for'} {to or chat} in {app}{'' if send else ', not sent'}."
 
 

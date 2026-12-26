@@ -642,6 +642,7 @@ class Assistant:
                     if blocked.startswith("error: the user declined"):
                         steps.never_ran(task, f"contacting {address}", steps.SAID_NO)
                     return blocked
+        driving.new_step()
         yours = (name == "message_contact" and not foreign and tools.may_send_yours(self.cfg) and not (task and task.changes)
                  and trust.your_message(args["to"], args["text"], args.get("app") or "WhatsApp", getattr(self._did, "said", "")))
         if spec.get("prepare"):

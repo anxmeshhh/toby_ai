@@ -1303,7 +1303,7 @@ class Hud:
             if drive.handed:
                 return f"You're driving: {drive.yours}", [("GO ON", driving.go_on), ("STOP", driving.stop)]
             if drive.yours:
-                return f"You're driving: {drive.yours}", [("STOP", driving.stop)]
+                return f"Toby waits: {drive.yours}", [("STOP", driving.stop)]
             step = "" if shield.on(self.cfg) else f": {drive.step or drive.what}"  # it can name people and quote you
             return f"Toby is driving{step} (Esc stops it)", [("STOP", driving.stop)]
         rec = showme.recording()
