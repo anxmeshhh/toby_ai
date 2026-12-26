@@ -26,7 +26,7 @@ import time
 import unicodedata
 from urllib.request import urlopen
 
-from . import config
+from . import config, kept
 
 RATE = 24000
 PAUSE = 0.4  # seconds of quiet after a sentence, at normal speed
@@ -365,7 +365,11 @@ class Natural:
 
     def say(self, text: str, rate: int, volume: int, going) -> None:
         """Makes the sentence while the one before still plays, then starts it and returns."""
+        voice = f"kokoro {self.voices[0]} {rate}"
         for part in parts(text):
-            audio = self.make(part, rate) if going() else None
+            known = kept.get(voice, part)
+            audio = known[0] if known else self.make(part, rate) if going() else None
+            if audio is not None and not known:
+                kept.keep(voice, part, audio, RATE)
             if audio is not None:
                 self.speaker.play(audio, RATE, volume, going)

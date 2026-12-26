@@ -299,6 +299,17 @@ def test_the_pause_fits_what_comes_next(model):
     assert pause("hi.", rate=-3) > 0.5  # a slow voice also rests longer
 
 
+def test_a_line_said_often_is_made_once(model):
+    engine = ready(model)
+    for text, rate in (("Done.", 1), ("Done.", 1), ("Done.", 0), ("hi, tom", 1), ("hi, tom", 1)):
+        engine.say(text, rate, 100, lambda: True)
+        engine.cut()
+    assert len(model.runs) == 4 and len(model.speaker.played) == 5  # only the same line at the same speed is kept
+    assert model.speaker.played[0] == model.speaker.played[1]
+    engine.say("Done.", 1, 100, lambda: False)  # stopped: silent, kept or not
+    assert len(model.speaker.played) == 5
+
+
 def test_what_it_cannot_say_is_skipped(model):
     ready(model).say("काम!", 1, 100, lambda: True)
     assert model.runs == [] and model.speaker.played == []
