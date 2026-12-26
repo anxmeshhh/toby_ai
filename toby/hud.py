@@ -939,6 +939,10 @@ class Hud:
         """A text size of the page as Tk wants it; negative is in pixels, whatever Windows' scaling is."""
         return -round(self._layout(*self.size[:2])["rem"] * rem)
 
+    def _grown(self, size: int) -> int:
+        """The other pages give sizes in points (10 is normal text): they follow the screen like the page's sizes."""
+        return -round(max(size, 8) * max(1.25, self._layout(*self.size[:2])["rem"] * 0.08)) if size > 0 and not self.mini else size
+
     @staticmethod
     def card_places(L: dict, slots) -> dict[int, tuple]:
         """{slot: box} for the task cards beside the core: 0 and 2 on the left, 1 on the right.
@@ -962,17 +966,17 @@ class Hud:
 
     def _text(self, x, y, text, size, color=TEXT, anchor="nw", font=None, tag="live", angle=0):
         return self.c.create_text(x, y, text=text, fill=color, anchor=anchor, tags=tag, angle=angle,
-                                  font=(font or self.body, size))
+                                  font=(font or self.body, self._grown(size)))
 
     def measure(self, text: str, size: int, font: str | None = None) -> int:
         # No tkfont.Font objects kept: their cleanup calls Tk, and Tk aborts if that
         # happens on a background thread. Ask Tk to measure directly instead.
         # The same words come back every frame, and each question to Tk takes time, so the widths are kept.
-        key = text, size, font or self.body
+        key = text, self._grown(size), font or self.body
         if key not in self.widths:
             if len(self.widths) > 5000:
                 self.widths.clear()
-            self.widths[key] = int(self.win.tk.call("font", "measure", (key[2], size), text))
+            self.widths[key] = int(self.win.tk.call("font", "measure", (key[2], key[1]), text))
         return self.widths[key]
 
     def fit(self, text: str, size: int, width: float, font: str | None = None) -> str:
@@ -1359,15 +1363,25 @@ class Hud:
             x2 = x1 - 8
         return x2
 
-    def _draw_strip(self, L: dict, w: int) -> None:
-        """On every page: one line in the gap under the header."""
-        strip = self.strip()
-        if not strip:
-            return
-        x1, x2, y = w * 0.2, w * 0.8, (L["head"] + L["y0"]) / 2
-        self.c.create_rectangle(x1, y - 13, x2, y + 13, fill=SURFACE, outline=LINE, tags="live")
-        left = self._strip_buttons(strip[1], x2 - 8, y)
-        self._text(x1 + 14, y, self.fit(strip[0], 10, left - x1 - 24), 10, TEXT, "w")
+    def _draw_strip(self, L: dict, strip: tuple[str, list]) -> None:
+        """What Toby offers: in place of the greeting, or on the other pages in the gap under the header."""
+        from .hud_pages import button
+
+        rem, main = L["rem"], self.page == "overview"
+        size, side = self.px(1 if main else 0.8), rem * 0.9
+        words = [self.measure(spaced(label), self.px(0.76), self.font) + rem * 1.4 for label, _ in strip[1]]
+        room = L["bottom"][2] - L["bottom"][0] - sum(words) - len(words) * rem * 0.5 - side * 2
+        text = self.fit(strip[0], size, room * (1.8 if main else 1))  # two lines at most
+        half = min(room, self.measure(text, size) + 2) / 2 + (L["bottom"][2] - L["bottom"][0] - room) / 2
+        y, high = (L["y0"] + rem * 1.95, rem * 3.9) if main else ((L["head"] + L["y0"]) / 2, L["y0"] - L["head"] - 4)
+        x1, x2 = L["cx"] - half, L["cx"] + half
+        self.c.create_rectangle(x1, y - high / 2, x2, y + high / 2, fill=SURFACE, outline=AMBER, tags="live")
+        self.c.itemconfigure(self._text(x1 + side, y, text, size, TEXT, "w"), width=room if main else 0)
+        x2 -= side * (1 if main else 0.2)
+        for n, ((label, _), width) in reversed(list(enumerate(zip(strip[1], words)))):
+            button(self, x2, y, label, lambda label=label: self._strip_click(label), primary=not n and len(words) > 1, width=width,
+                   height=30 if main else high - 4, tag=f"strip_{label}")
+            x2 -= width + rem * 0.5
 
     def _centered(self, y, parts, size, font=None) -> None:
         """Several differently colored pieces on one line, centered as a whole; y is the line's middle."""
@@ -1440,7 +1454,9 @@ class Hud:
         done = [x for x in all_tasks if x.status == "done"]
         busy = len(running) + len(waiting)
         self._chips(L, self.status(all_tasks))
-        self._draw_strip(L, w)
+        strip = self.strip()
+        if strip and self.page != "overview":
+            self._draw_strip(L, strip)
         if self.cfg.get("rewind"):  # always in sight while it's recording
             y, x = L["frame"][3] - 14, w * 0.46
             for label, color, action in (("●  REWIND ON", AMBER, None), ("PAUSE", theme.ACCENT, "_set_rewind"),
@@ -1461,13 +1477,18 @@ class Hud:
             return
 
         name = config.user_name(self.cfg) or "there"
-        part = "morning" if now.hour < 12 else "afternoon" if now.hour < 17 else "evening"
-        self._centered(L["y0"] + rem * 1.2, [(f"Good {part}, ", TEXT), (f"{name}.", theme.ACCENT)], self.px(2.1), self.light)
+        late = voice.late(self.cfg)
+        part = "night" if late else "morning" if now.hour < 12 else "afternoon" if now.hour < 17 else "evening"
         summary = (f"{len(running)} running, {len(queued)} queued, {len(done)} done today. " if all_tasks
+                   else f"I speak softly until {voice.QUIET_END}. Reminders you set still work. " if late
                    else "All quiet. Ask me anything, or give me a few things at once. ")
         parts = [(summary, TEXT)] + ([(f"{len(waiting)} need{'s' * (len(waiting) == 1)} your OK.", AMBER)]
                                      if waiting else [])
-        self._centered(L["y0"] + rem * 3.3, parts, self.px(1))
+        if strip:
+            self._draw_strip(L, strip)
+        else:
+            self._centered(L["y0"] + rem * 1.2, [(f"Good {part}, ", TEXT), (f"{name}.", theme.ACCENT)], self.px(2.1), self.light)
+            self._centered(L["y0"] + rem * 3.3, parts, self.px(1))
 
         self._task_cards(L, [] if covered else all_tasks)
         self.core_now = L, busy, len(waiting)
@@ -1478,8 +1499,8 @@ class Hud:
         self._tokens(rb[0])
         if covered:
             for box in (lb[1], rb[1], rb[2]):
-                self._text(box[0] + 16, box[1] + 56, "Hidden while you share your screen.", 9, DIM)
-            self._text(L["bottom"][0] + 16, L["bottom"][1] + 56, self._hidden_note(), 10,
+                self._text(*self._inside(box)[:2], "Hidden while you share your screen.", self.px(1), DIM)
+            self._text(*self._inside(L["bottom"])[:2], self._hidden_note(), self.px(1),
                        AMBER if self.ov and self.ov.pending_confirm else DIM)
             return
         around = (L["cx"] - L["R"] * 1.6, L["cx"] + L["R"] * 1.6) if self.carded else (lb[0][2], rb[0][0])
@@ -1492,7 +1513,9 @@ class Hud:
     def _core(self, L, t, dt_s, busy, need) -> None:
         """The heart: a segmented ring around a glowing well, showing how busy Toby is."""
         cx, cy, R = L["cx"], L["cy"], L["R"]
-        mood = "working" if busy and self.mood in ("idle", "sleeping") else self.mood
+        mood = self.mood
+        if mood in ("idle", "sleeping"):
+            mood = "working" if busy else "sleeping" if voice.late(self.cfg) else mood
         self.phase += dt_s * MOODS.get(mood, MOODS["idle"])
         ph = self.phase
 
@@ -1615,18 +1638,21 @@ class Hud:
             return
         left, y, right = place
         x1, x2 = left + (right - left) * 0.12, right - (right - left) * 0.12
-        rows = r.lines[:6]
-        bottom = y + 42 + 20 * (len(rows) + (len(r.lines) > 6))
+        rows, rem = r.lines[:6], self._layout(*self.size[:2])["rem"]
+        side, row, first, size = rem * 0.95, rem * 1.6, y + rem * 3, self.px(1)
+        bottom = first + row * (len(rows) + (len(r.lines) > 6) - 0.5) + rem * 0.5
         self.c.create_rectangle(x1, y, x2, bottom, fill=SURFACE, outline=theme.ACCENT, tags="live")
-        self._text(x1 + 14, y + 10, spaced(f"WHILE YOU WERE AWAY  ·  {ago(r.back - r.since).upper()}"), 8, theme.ACCENT, font=self.font)
-        self._text(x2 - 12, y + 6, "×", 12, DIM, "ne", tag=("live", "away_x"))
+        close = self._text(x2 - side, y + rem * 1.3, "×", self.px(1.3), DIM, "e", tag=("live", "away_x"))
+        title = spaced(f"WHILE YOU WERE AWAY  ·  {ago(r.back - r.since).upper()}")
+        self._text(x1 + side, y + rem * 1.3, self.fit(title, self.px(0.76), self.c.bbox(close)[0] - x1 - side * 2, self.font),
+                   self.px(0.76), theme.ACCENT, "w", font=self.font)
         self._bind_once("away_x", lambda: setattr(away, "report", None))
         for n, (kind, what) in enumerate(rows):
             color = {"Needs your OK": AMBER, "Didn't work": RED, "Done, but not confirmed": AMBER}.get(kind, MINT)
-            end = self.c.bbox(self._text(x1 + 14, y + 32 + 20 * n, kind, 9, color))[2]
-            self._text(end + 10, y + 32 + 20 * n, self.fit(what, 9, x2 - end - 24), 9, TEXT)
+            end = self.c.bbox(self._text(x1 + side, first + row * n, kind, size, color, "w"))[2] + rem * 0.6
+            self._text(end, first + row * n, self.fit(what, size, x2 - side - end), size, TEXT, "w")
         if len(r.lines) > 6:
-            self._text(x1 + 14, y + 32 + 20 * len(rows), f"and {len(r.lines) - 6} more on the Tasks page", 9, DIM)
+            self._text(x1 + side, first + row * len(rows), f"and {len(r.lines) - 6} more on the Tasks page", size, DIM, "w")
 
     def _inside(self, box) -> tuple[float, float, float, float, float]:
         """A panel's room under its title, inside the page's margins, and the page's base size."""

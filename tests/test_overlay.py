@@ -65,7 +65,7 @@ def ov(cfg, monkeypatch):
             time.sleep(0.1)
     o.assistant = core.Assistant(cfg, o)
     o.spoken = []
-    o.speak = lambda text, sorry=False: o.spoken.append(text)
+    o.speak = lambda text, sorry=False, moment=False: o.spoken.append(text)
     yield o
     if o.pending_confirm:  # never leave a worker thread waiting forever
         o._answer_confirm(False)
@@ -851,6 +851,51 @@ def test_a_question_shows_all_of_it_and_a_yes_takes_a_second(hud_ov, monkeypatch
     h.c.delete("open_approvals")
     assert not crowded(h, h._layout(*size)["bottom"])
     hud_ov.confirm_waiting = []
+
+
+@pytest.mark.parametrize("page", [p for p in hud.PAGE_KEYS if p != "overview"])
+def test_nothing_touches_on_the_other_pages(hud_ov, monkeypatch, page):
+    from toby import memory
+
+    h, now = hud_ov.hud, time.time()
+    hud_ov.cfg["hud_after_open"] = "full"
+    monkeypatch.setattr(h, "usage", {"tokens": 148_200, "audio_seconds": 1790.0, "calls": 1240})
+    monkeypatch.setattr(hud_ov.runner, "tasks", [task(1, "Summarise this week's mail"), task(2, "Tidy up", "waiting"), task(3, "A list of films", "queued")])
+    hud_ov.results.extend(("open_app", {"name": "notepad"}, "Opened Notepad and put it on the left side of the screen") for _ in range(9))
+    hud_ov.result_times.extend(now - n for n in range(9))
+    hud_ov.confirm_waiting = [{"question": "Toby wants to: close Spotify. Allow?", "asked": now, "shown": True, "tool": "close_app",
+                               "task": "Tidy up all the windows", "args": {"name": "spotify"}}]
+    hud_ov.decisions.append({"question": "Close Spotify", "tool": "close_app", "asked": now - 5, "answered": now, "ok": True, "args": {}})
+    for n in range(3):
+        h.cards[f"t{n}"] = hud.Card(f"t{n}", "timer", "Call the landlord", ends=now + 5000 + n, total=6000)
+        memory.remember(f"fact number {n} about the kitchen")
+    h.page = page
+    for size in ((1280, 720), (1536, 864), (1920, 1080)):
+        shown = drawn(h, *size)
+        for name, box in h.pbox.items():
+            assert not crowded(h, box), (size, name)
+        L, middles = h._layout(*size), {t: ((b[0] + b[2]) / 2, (b[1] + b[3]) / 2) for t, b in shown.items()}
+        end = max(b[3] for b in h.pbox.values())
+        assert not crowded(h, (0, 0, *size))
+        assert not [t for t, (x, y) in middles.items() if t.strip() and L["y0"] < y < end and not any(
+            a < x < c and b < y < d for a, b, c, d in h.pbox.values())], size  # nothing between the panels
+    hud_ov.confirm_waiting = []
+
+
+def test_what_toby_offers_takes_the_place_of_the_greeting(hud_ov, monkeypatch):
+    h = hud_ov.hud
+    monkeypatch.setattr(hud.voice, "late", lambda cfg: True)
+    assert any(t.startswith("I speak softly until") for t in drawn(h))
+    h.cards["alert:disk"] = hud.Card("alert:disk", "alert", "Your disk is almost full", ["4 GB left. " * 30], ttl=None)  # cut to two lines
+    for page in ("overview", "tasks"):
+        h.page = page
+        shown = drawn(h)
+        L, [text] = h._layout(1920, 1080), [t for t in shown if t.startswith("Your disk is almost full. 4 GB")]
+        assert "NOT NOW" in shown and L["head"] < shown[text][1] and shown[text][3] < L["top"]
+        assert L["bottom"][0] < shown[text][0] and shown[text][2] < shown["NOT NOW"][0]
+        assert not any(t.startswith("Good night") for t in shown)
+    h._strip_click("NOT NOW")
+    assert not h.strip()
 
 
 def test_the_header_is_one_row(hud_ov):

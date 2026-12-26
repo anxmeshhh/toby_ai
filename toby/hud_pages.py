@@ -93,10 +93,10 @@ def lines(h, x, y, text, size, color, width, font=None, tag="live"):
     return h.c.bbox(item)[3]
 
 
-def chip(h, x, y, text, color=None, fill=None, tag="live") -> int:
+def chip(h, x, y, text, color=None, fill=None, tag="live", spread=True) -> int:
     """A small boxed label; returns its right edge."""
     color = color or theme.ACCENT
-    item = h._text(x + 7, y, H.spaced(text), 7, color, "w", font=h.font, tag=tag)
+    item = h._text(x + 7, y, H.spaced(text) if spread else text, 7, color, "w", font=h.font, tag=tag)
     right = h.c.bbox(item)[2] + 7
     rect = h.c.create_rectangle(x, y - 10, right, y + 10, outline=H.BADGE_LINE if color == theme.ACCENT else color,
                                 fill=fill or "", tags=tag)
@@ -104,8 +104,9 @@ def chip(h, x, y, text, color=None, fill=None, tag="live") -> int:
     return right
 
 
-def button(h, x2, y, label, action, primary=True, width=104, height=26, layer="live") -> None:
-    tag = f"btn_{label}_{int(x2)}"
+def button(h, x2, y, label, action, primary=True, width=104, height=26, layer="live", tag=None) -> None:
+    tag = tag or f"btn_{label}_{int(x2)}"
+    width = max(width, h.measure(H.spaced(label), h.px(0.76), h.font) + 16)
     h.c.create_rectangle(x2 - width, y - height / 2, x2, y + height / 2, fill=theme.ACCENT if primary else H.SURFACE,
                          outline=theme.ACCENT, tags=(layer, tag))
     h._text(x2 - width / 2, y, H.spaced(label), h.px(0.76), H.BG if primary else H.TEXT, "center", font=h.font,
@@ -208,9 +209,9 @@ def live_skills(h, t) -> None:
                 break
             x = chip(h, x, y + 6, p) + 8
         y += 30
-    if sel in last and y + 30 < y2:
+    if sel in last and y + 46 < y2:
         h._text(x1 + 18, y, H.spaced("LAST RESULT"), 7, H.DIM, font=h.font)
-        h._text(x1 + 18, y + 16, h.fit(last[sel][1].replace("\n", "  "), 9, x2 - x1 - 36), 9, H.TEXT, font=h.mono)
+        h._text(x1 + 18, y + 16, h.fit(last[sel][1].replace("\n", "  "), 9, x2 - x1 - 36, h.mono), 9, H.TEXT, font=h.mono)
 
     x1, y1, x2, y2 = B["transcript"]
     h._badge(B["transcript"], "STREAMING", theme.ACCENT)
@@ -219,7 +220,7 @@ def live_skills(h, t) -> None:
     for when, tag, text, _color, _link in rows:
         h._text(x1 + 18, y, time.strftime("%H:%M:%S", time.localtime(when)), 9, H.DIM, font=h.mono)
         h._text(x1 + 104, y, ">", 9, theme.ACCENT, font=h.mono)
-        h._text(x1 + 124, y, h.fit(f"{tag.title()}: {text}", 9, x2 - x1 - 142), 9, H.TEXT, font=h.mono)
+        h._text(x1 + 124, y, h.fit(f"{tag.title()}: {text}", 9, x2 - x1 - 142, h.mono), 9, H.TEXT, font=h.mono)
         y += 22
     h._text(x1 + 104, y, ">  " + ("_" if int(t * 2) % 2 else " "), 9, theme.ACCENT, font=h.mono)
 
@@ -315,7 +316,7 @@ def _recipes(h, box) -> None:
         left = _links(h, x2 - 18, y1 + 50, [("show_me", "SHOW ME", h.ov.show_me)])
         h._text(x1 + 18, y1 + 48, h.fit("Do a job once, and I'll note the buttons you click.", 9, left - x1 - 24), 9, H.DIM)
         y1 += 24
-    if not have:
+    if not have and y2 - y1 > 100:  # a small screen has only room for the chips
         lines(h, x1 + 18, y1 + 48, "When a job with a few steps works, I remember the steps. Next time it's faster, "
               "and needs no AI.", 9, H.DIM, x2 - x1 - 36)
     # shortcut: shows as many as fit, last used first; the rest can be deleted in recipes.json
@@ -352,7 +353,7 @@ def _wiring(h, box) -> None:
             ("SEARCH", "READY" if semantic.available() else "OFF", "bge-small")]
     h._badge(box, "1 BRAIN, 6 PARTS", theme.ACCENT)
     w = x2 - x1
-    nw, nh = min(140, (w - 60) / 3), 50
+    nw, nh = min(140, (w - 60) / 3), max(50, -h.px(3.1))
     cx = (x1 + x2) / 2
     ty = y1 + 84
     room = y2 - y1 - 84 - 40
@@ -364,9 +365,9 @@ def _wiring(h, box) -> None:
             H.DIM if status in ("OFF", "MUTED", "STANDBY") else theme.ACCENT
         h.c.create_rectangle(x - nw / 2, y - nh / 2, x + nw / 2, y + nh / 2, fill=H.SURFACE if lead else H.BG,
                              outline=theme.ACCENT if lead else H.LINE, tags="live")
-        h._text(x, y - 12, H.spaced(title), 9, theme.TITLE, "center", font=h.font)
-        h._text(x, y + 3, H.spaced(status), 6, color, "center", font=h.font)
-        h._text(x, y + 16, h.fit(sub, 7, nw - 10, h.mono), 7, H.DIM, "center", font=h.mono)
+        h._text(x, y - nh * 0.28, H.spaced(title), 9, theme.TITLE, "center", font=h.font)
+        h._text(x, y + nh * 0.04, H.spaced(status), 6, color, "center", font=h.font)
+        h._text(x, y + nh * 0.33, h.fit(sub, 7, nw - 10, h.mono), 7, H.DIM, "center", font=h.mono)
 
     bus1 = (ty + nh / 2 + row1 - nh / 2) / 2
     bus2 = (row1 + nh / 2 + row2 - nh / 2) / 2
@@ -384,7 +385,7 @@ def _wiring(h, box) -> None:
         node(x, row1, *part)
     for x, part in zip(xs, kids[3:]):
         node(x, row2, *part)
-    h._text(cx, y2 - 14, H.spaced("TOBY ROUTES THE WORK. EACH PART DOES ONE JOB."), 7, H.DIM, "s", font=h.font)
+    h._text(cx, y2 - 14, h.fit(H.spaced("TOBY ROUTES THE WORK. EACH PART DOES ONE JOB."), 7, x2 - x1 - 36, h.font), 7, H.DIM, "s", font=h.font)
 
 
 # ------------------------------------------------------------------ approvals --------
@@ -426,13 +427,13 @@ def question_text(entry: dict) -> str:
     return q[:1].upper() + q[1:] if q else "Allow this?"
 
 
-def toggle(h, x, y, label, on, action, color) -> None:
-    """One Ask / Auto / Off choice: a small box with two cut corners. action None = not allowed."""
-    w, r, cut = 50, 9, 5
+def toggle(h, x, y, label, on, action, color, r=9) -> None:
+    """One Ask / Auto / Off choice: a small box with two cut corners. action None = not allowed. r: half its height."""
+    w, cut = 50, r / 2
     tag = ("live", action[0]) if action else "live"
     h.c.create_polygon(x, y - r, x + w - cut, y - r, x + w, y - r + cut, x + w, y + r, x + cut, y + r, x, y + r - cut,
                        fill=color if on else H.SURFACE if action else H.PANEL, outline=color if on else H.LINE, tags=tag)
-    h._text(x + w / 2, y, H.spaced(label), 7, H.BG if on else H.TEXT if action else H.LINE, "center", font=h.font,
+    h._text(x + w / 2, y, H.spaced(label), -round(min(11, r * 1.4)), H.BG if on else H.TEXT if action else H.LINE, "center", font=h.font,
             tag=tag)
     if action:
         h._bind_once(*action)
@@ -454,33 +455,37 @@ def _permissions(h, box) -> None:
         config.save(cfg)
 
     recent = [d for d in (h.ov.decisions if h.ov else config.decisions()) if "answered" in d][-3:][::-1]
-    foot = y2 - 122
+    rows, small = len(names) + len(tools.RISKS), y2 - y1 < 700
+    foot = y2 - (44 if small else 122)  # a small screen: the skills need the room of your last answers
     # shortcut: rows shrink to fit, readable up to ~45 skills on a 1080p screen; add scrolling past that
-    row = min(34, (foot - y1 - 46) / (len(names) + len(tools.RISKS)))
-    y = y1 + 46 + row / 2
+    row = min(34, (foot - y1 - 46) / rows)
+    y, size, half = y1 + 46 + row / 2, -round(min(-h.px(0.85), row * 0.95)), min(10, row / 2 - 1)
     for level, title in zip(tools.RISKS, ("LOOKS THINGS UP, HARMLESS", "CHANGES THINGS", "SENSITIVE, NEVER AUTO")):
-        h._text(x1 + 18, y, H.spaced(title), 7, theme.ACCENT, "w", font=h.font)
+        h._text(x1 + 18, y, H.spaced(title), -round(min(-h.px(0.6), row * 0.8)), theme.ACCENT, "w", font=h.font)
         y += row
         for name in (n for n in names if tools.skill_risk(n) == level):
             now = tools.permission(name, cfg)
-            h._text(x1 + 18, y, h.fit(name.replace("_", " ").capitalize(), 10, x2 - x1 - 206), 10,
+            h._text(x1 + 18, y, h.fit(name.replace("_", " ").capitalize(), size, x2 - x1 - 206), size,
                     H.DIM if now == "off" else H.TEXT, "w")
             for i, (mode, color) in enumerate((("ask", H.AMBER), ("auto", theme.ACCENT), ("off", H.RED))):
                 allowed = mode != "auto" or level != "sensitive"
                 toggle(h, x2 - 18 - (3 - i) * 54 + 4, y, mode.upper(), now == mode,
-                       (f"perm_{name}_{mode}", lambda n=name, m=mode: pick(n, m)) if allowed else None, color)
+                       (f"perm_{name}_{mode}", lambda n=name, m=mode: pick(n, m)) if allowed else None, color, half)
             y += row
 
     h.c.create_line(x1 + 12, foot, x2 - 12, foot, fill=H.LINE, tags="live")
-    h._text(x1 + 18, foot + 8, H.spaced("YOUR LAST ANSWERS"), 7, H.DIM, font=h.font)
-    if not recent:
+    if small:
+        recent = []
+    else:
+        h._text(x1 + 18, foot + 8, H.spaced("YOUR LAST ANSWERS"), 7, H.DIM, font=h.font)
+    if not recent and not small:
         h._text(x1 + 18, foot + 24, "Nothing asked yet.", 9, H.DIM)
     for i, d in enumerate(recent):
         ok = d.get("ok")
         h._text(x1 + 18, foot + 24 + i * 17, "✓" if ok else "✗", 9, theme.ACCENT if ok else H.RED)
         h._text(x1 + 36, foot + 24 + i * 17, h.fit(question_text(d), 9, x2 - x1 - 100), 9, H.TEXT)
         h._text(x2 - 18, foot + 24 + i * 17, H.ago(time.time() - d["answered"]), 8, H.DIM, "ne", font=h.mono)
-    button(h, x2 - 18, y2 - 22, "RESET TO SAFE DEFAULTS", reset, primary=False, width=210)
+    button(h, x2 - 18, y2 - 22, "RESET TO SAFE", reset, primary=False)
     h._text(x1 + 18, y2 - 22, H.spaced("CONNECTIONS") + "  ›", 7, theme.ACCENT, "w", font=h.font,
             tag=("live", "to_connections"))
     h._bind_once("to_connections", lambda: h.set_page("connections"))
@@ -706,7 +711,7 @@ def live_approvals(h, t) -> None:
     h._badge(B["queue"], f"{len(waiting)} WAITING ON YOU" if waiting else "ALL CLEAR",
                  H.AMBER if waiting else theme.ACCENT)
     w = x2 - x1
-    cx = [x1 + 18, x1 + 18 + w * 0.2, x1 + 18 + w * 0.34, x2 - 140, x2 - 18]
+    cx = [x1 + 18, x1 + 18 + w * 0.19, x1 + 18 + w * 0.38, x2 - 140, x2 - 18]
     header_row(h, x1, y1 + 54, [("FROM", cx[0], "nw"), ("TYPE", cx[1], "nw"), ("REQUEST", cx[2], "nw"),
                                 ("RISK", cx[3], "nw"), ("WAITED", cx[4], "ne")])
     y = y1 + 78
@@ -719,7 +724,8 @@ def live_approvals(h, t) -> None:
         if e.get("shown"):
             h.c.create_rectangle(x1 + 8, y - 6, x2 - 8, y + 44, fill=H.SURFACE, width=0, tags="live")
         h._text(cx[0], y + 4, h.fit(e.get("task") or "you", 9, cx[1] - cx[0] - 12), 9, theme.TITLE)
-        chip(h, cx[1], y + 10, (e.get("tool") or "action").replace("_", " ").upper())
+        kind = H.spaced((e.get("tool") or "action").replace("_", " ").upper())
+        chip(h, cx[1], y + 10, h.fit(kind, 7, cx[2] - cx[1] - 24, h.font), spread=False)
         h._text(cx[2], y, h.fit(question_text(e), 11, cx[3] - cx[2] - 16), 11, H.TEXT)
         h._text(cx[2], y + 20, "On screen now" if e.get("shown") else "Next in line", 8, H.DIM)
         word, color = risk(e.get("tool", ""))
@@ -737,15 +743,15 @@ def live_approvals(h, t) -> None:
         h._badge(B["request"], f"WAITED {H.ago(now - shown['asked'])}", H.AMBER)
         tool = shown.get("tool") or "action"
         right = chip(h, x1 + 18, y1 + 60, tool.replace("_", " ").upper())
-        h._text(right + 10, y1 + 60, H.spaced("FOR: " + (shown.get("task") or "you").upper()[:40]), 7, H.TEXT, "w",
-                font=h.font)
         word, color = risk(tool)
-        h._text(x2 - 18, y1 + 60, H.spaced(f"{word} RISK"), 7, color, "e", font=h.font)
+        end = h.c.bbox(h._text(x2 - 18, y1 + 60, H.spaced(f"{word} RISK"), 7, color, "e", font=h.font))[0]
+        h._text(right + 10, y1 + 60, h.fit(H.spaced("FOR: " + (shown.get("task") or "you").upper()), 7, end - right - 24, h.font), 7,
+                H.TEXT, "w", font=h.font)
         plan = plan_of(ov, shown)
         if plan:
             plan_list(h, plan, x1 + 18, y1 + 84, x2 - 18, y2 - 78, asking=True)
             h._text(x1 + 18, y2 - 66, "Your OK covers only what's listed. Anything else asks again.", 8, H.DIM)
-            button(h, x1 + 18 + 330, y2 - 30, "ASK EACH", lambda: ask_each(h), primary=False)
+            button(h, x1 + 18 + 352, y2 - 30, "ASK EACH", lambda: ask_each(h), primary=False)
         else:
             asked = question_text(shown)
             if details.of(shown):  # everything is in the list below, so the headline may be short
@@ -758,8 +764,9 @@ def live_approvals(h, t) -> None:
         button(h, x1 + 18 + 110, y2 - 30, "READ ON" if h.unread(shown) else "APPROVE", h.approve)
         button(h, x1 + 18 + 220, y2 - 30, "DENY", lambda: ov._answer_confirm(False), primary=False)
         if details.may_ok_rest(shown):
-            button(h, x1 + 18 + 366, y2 - 30, "FOR THIS TASK", lambda: ov.allow_rest(shown), primary=False, width=140)
-        elif not plan:
+            wide = h.measure(H.spaced("FOR THIS TASK"), h.px(0.76), h.font) + 16
+            button(h, x1 + 18 + 232 + wide, y2 - 30, "FOR THIS TASK", lambda: ov.allow_rest(shown), primary=False, width=wide)
+        elif not plan and x2 - x1 > 400:
             h._text(x2 - 18, y2 - 30, "Enter approves, Esc denies", 8, H.DIM, "e")
 
     x1, y1, x2, y2 = B["decisions"]
@@ -769,8 +776,8 @@ def live_approvals(h, t) -> None:
     yes = sum(1 for d in done if d.get("ok"))
     wait = sum(d["answered"] - d["asked"] for d in done) / len(done) if done else 0
     h._badge(B["decisions"], "TODAY", theme.ACCENT)
-    stats = [("APPROVED TODAY", str(yes), theme.ACCENT), ("DENIED", str(len(done) - yes), H.TEXT),
-             ("AVG WAIT", H.ago(wait) if done else "–", H.TEXT), ("ASKED TODAY", str(len(done)), H.TEXT)]
+    stats = [("APPROVED", str(yes), theme.ACCENT), ("DENIED", str(len(done) - yes), H.TEXT),
+             ("AVG WAIT", H.ago(wait) if done else "–", H.TEXT), ("ASKED", str(len(done)), H.TEXT)]
     sw = (x2 - x1) * 0.42
     for i, (label, value, color) in enumerate(stats):
         x = x1 + 18 + (i % 2) * sw / 2
@@ -799,7 +806,8 @@ def live_approvals(h, t) -> None:
     for text, mode in RULES:
         color = {"ASK": H.AMBER, "NEVER": H.RED}[mode]
         h._text(x1 + 18, y + step / 2, text, 10, H.TEXT, "w")
-        h.c.create_rectangle(x2 - 88, y + step / 2 - 11, x2 - 18, y + step / 2 + 11, outline=color, tags="live")
+        half = min(12, step / 2 - 2)
+        h.c.create_rectangle(x2 - 88, y + step / 2 - half, x2 - 18, y + step / 2 + half, outline=color, tags="live")
         h._text(x2 - 53, y + step / 2, H.spaced(mode), 7, color, "center", font=h.font)
         h.c.create_line(x1 + 12, y + step, x2 - 12, y + step, fill=H.LINE, tags="live")
         y += step
@@ -812,8 +820,8 @@ def live_approvals(h, t) -> None:
 def static_tasks(h, C) -> None:
     x1, y1, x2, y2 = C
     g = int(h.size[0] * 0.012)
-    top = y1 + int((y2 - y1) * 0.17)
-    foot = y1 + int((y2 - y1) * 0.72)
+    top = y1 + max(132, int((y2 - y1) * 0.17))
+    foot = top + int((y2 - y1) * 0.55)
     h.pbox = {"command": (x1, y1, x2, top), "board": (x1, top + g, x2, foot)}
     pro = h.cfg.get("pro_mode")
     (a0, a1), (b0, b1) = cols(x1, x2, (0.5, 0.5), g)
@@ -827,9 +835,8 @@ def static_tasks(h, C) -> None:
     if h.entry:
         ex2 = x1 + int((x2 - x1) * 0.6)
         ey = y1 + 52
-        h.c.create_rectangle(x1 + 18, ey, ex2, ey + 42, fill=H.BG, outline=H.LINE, tags="static")
-        h._text(x1 + 30, ey + 21, H.spaced("ASK TOBY"), 8, theme.ACCENT, "w", font=h.font, tag="static")
-        h.c.create_window(x1 + 110, ey + 21, window=h.entry, anchor="w", width=ex2 - x1 - 110 - 10, tags="static")
+        h.c.create_rectangle(x1 + 18, ey, ex2, ey + 40, fill=H.SURFACE, outline=H.LINE, tags="static")
+        h.c.create_window(x1 + 30, ey + 20, window=h.entry, anchor="w", width=ex2 - x1 - 42, tags="static")
 
 
 def _agents(h, box) -> None:
@@ -846,7 +853,7 @@ def _agents(h, box) -> None:
             break
         word = coding.state_word(s)
         color = {"busy": theme.ACCENT, "folder gone": H.RED}.get(word, H.DIM)
-        h._text(x1 + 18, y, h.fit(s["branch"], 10, w * 0.24), 10, H.TEXT, font=h.mono)
+        h._text(x1 + 18, y, h.fit(s["branch"], 10, w * 0.24, h.mono), 10, H.TEXT, font=h.mono)
         when = f" {H.ago(time.time() - s['active'])}" if word == "idle" else ""
         h._text(x1 + w * 0.27, y + 1, H.spaced((word + when).upper()), 7, color, font=h.font)
         commit = f"{s['commits']} commit{'s' * (s['commits'] != 1)}, last: {s['commit']}" if s["commits"] else s["brief"]
@@ -932,7 +939,7 @@ def live_tasks(h, t) -> None:
         for n, task in enumerate(items):
             needs = task.status == "waiting"
             plan = task.plan if task.active else None
-            ph = 18 * len(plan.steps) + 8 if plan else 0
+            ph = max(18, -h.px(1.1)) * len(plan.steps) + 8 if plan else 0
             rows, more = card_steps(task)
             sh = 16 * (len(rows) + bool(more)) + 6 if rows else 0
             took = time_lines(h, task, c1 - c0 - 24)
@@ -957,7 +964,7 @@ def live_tasks(h, t) -> None:
                 h.fit(H.task_detail(task), 8, max(0, c1 - 60 - h.c.bbox(left)[2]), h.mono) if task.status != "waiting" else ""
             h._text(c1 - 12, y + 34, f"{meta}  {age}".strip(), 8, H.DIM, "ne", font=h.mono)
             if needs:
-                h._text(c0 + 12, y + 58, h.fit("Needs your OK", 9, c1 - c0 - 140), 9, H.AMBER, font=h.mono)
+                h._text(c0 + 12, y + 58, h.fit("Needs your OK", 9, c1 - c0 - 106, h.mono), 9, H.AMBER, font=h.mono)
                 button(h, c1 - 12, y + 64, "REVIEW", lambda: h.set_page("approvals"), primary=False, width=80)
             if plan:
                 plan_list(h, plan, c0 + 12, y + (88 if needs else 58), c1 - 12, y + ch - extra - th - sh - 6, 0.75)
@@ -1007,7 +1014,7 @@ def _notes(task) -> list[dict]:
 
 
 def _steer_height(task) -> int:
-    return 16 * len(_notes(task)) + 22 * task.active
+    return 16 * len(_notes(task)) + 28 * task.active
 
 
 def task_buttons(task) -> list[str]:
@@ -1145,16 +1152,16 @@ def live_schedule(h, t) -> None:
     h._badge(B["timers"], f"{len(timers)} RUNNING" if timers else "NONE", theme.ACCENT if timers else H.DIM)
     y = y1 + 52
     for c in timers:
-        if y + 64 > y2 - 80:
+        if y + 70 > y2 - 80:
             break
-        h.c.create_rectangle(x1 + 8, y, x2 - 8, y + 58, fill=H.SURFACE if c is timers[0] else H.PANEL, width=0,
+        h.c.create_rectangle(x1 + 8, y, x2 - 8, y + 66, fill=H.SURFACE if c is timers[0] else H.PANEL, width=0,
                              tags="live")
         h._text(x1 + 20, y + 8, c.title, 12, H.TEXT)
-        h._text(x1 + 20, y + 30, f"rings at {time.strftime('%H:%M', time.localtime(c.ends))}", 8, H.DIM, font=h.mono)
+        h._text(x1 + 20, y + 34, f"rings at {time.strftime('%H:%M', time.localtime(c.ends))}", 8, H.DIM, font=h.mono)
         h._text(x2 - 20, y + 8, H.countdown(c.ends - now), 14, H.AMBER, "ne", font=h.mono)
         frac = 1 - (c.ends - now) / c.total if c.total else 0
-        h._segments(x1 + 20, y + 46, x2 - 20, frac, H.AMBER, n=28, height=4)
-        y += 66
+        h._segments(x1 + 20, y + 55, x2 - 20, frac, H.AMBER, n=28, height=4)
+        y += 74
     if not timers:
         lines(h, x1 + 18, y + 4, "No timers running. Say \u201cset a timer for 10 minutes\u201d.", 10, H.DIM,
               x2 - x1 - 36)
@@ -1226,7 +1233,7 @@ def live_schedule(h, t) -> None:
 def static_usage(h, C) -> None:
     x1, y1, x2, y2 = C
     g = int(h.size[0] * 0.012)
-    r1 = y1 + int((y2 - y1) * 0.17)
+    r1 = y1 + max(132, int((y2 - y1) * 0.17))
     r2 = r1 + g + int((y2 - y1) * 0.44)
     (a0, a1), (b0, b1) = cols(x1, x2, (0.66, 0.34), g)
     h.pbox = {"tokens": (x1, y1, x2, r1), "chart": (a0, r1 + g, a1, r2), "limits": (b0, r1 + g, b1, r2),
@@ -1305,21 +1312,16 @@ def live_usage(h, t) -> None:
     audio = float(cfg.get("daily_audio_minutes", 30)) * 60
     from . import memory
 
-    rows = [("TOBY BUDGET", "DAILY", h.usage.get("tokens", 0) / budget if budget else 0, f"resets in {H.until_midnight()}"),
-            ("GROQ FREE TIER", "DAILY", h.usage.get("tokens", 0) / GROQ_FREE_DAILY, "200K tokens a day"),
-            ("VOICE", "DAILY", h.usage.get("audio_seconds", 0.0) / audio if audio else 0,
+    rows = [("TOBY BUDGET", h.usage.get("tokens", 0) / budget if budget else 0, f"resets in {H.until_midnight()}"),
+            ("GROQ FREE TIER", h.usage.get("tokens", 0) / GROQ_FREE_DAILY, "200K tokens a day"),
+            ("VOICE", h.usage.get("audio_seconds", 0.0) / audio if audio else 0,
              f"{h.usage.get('audio_seconds', 0.0) / 60:.1f} of {audio / 60:.0f} min"),
-            ("MEMORY", "FACTS", h.facts / memory.MAX_FACTS, f"{h.facts} of {memory.MAX_FACTS}")]
-    high = max(r[2] for r in rows)
+            ("MEMORY", h.facts / memory.MAX_FACTS, f"{h.facts} of {memory.MAX_FACTS}")]
+    high = max(r[1] for r in rows)
     h._badge(B["limits"], "ALL UNDER 80%" if high < 0.8 else "NEAR A LIMIT", theme.ACCENT if high < 0.8 else H.AMBER)
-    y, step = y1 + 54, (y2 - y1 - 100) / len(rows)
-    for name, period, frac, note in rows:
-        color = H.AMBER if frac >= 0.8 else theme.ACCENT
-        item = h._text(x1 + 18, y, H.spaced(name), 9, H.TEXT, font=h.font)
-        h._text(h.c.bbox(item)[2] + 8, y + 2, H.spaced(period), 7, H.DIM, font=h.font)
-        h._text(x2 - 18, y - 6, f"{frac * 100:.0f}%", 13, color, "ne", font=h.mono)
-        h._segments(x1 + 18, y + 28, x2 - 18, frac, color, n=32)
-        h._text(x1 + 18, y + 40, note, 8, H.DIM)
+    y, step = y1 + 54, (y2 - y1 - 104) / len(rows)
+    for name, frac, note in rows:
+        h._meter(x1 + 18, y, x2 - 18, name, frac, f"{frac * 100:.0f}%", note, H.AMBER if frac >= 0.8 else theme.ACCENT)
         y += step
     lines(h, x1 + 18, y2 - 44, "> If Groq rate-limits me, I switch to a backup model for 2 minutes.", 9, theme.ACCENT,
           x2 - x1 - 36)
@@ -1356,10 +1358,13 @@ def live_usage(h, t) -> None:
     h.c.create_line(px, by - 6, px, by + 14, fill=H.AMBER, width=2, tags="live")
     h._text(x1 + 18, by + 22, H.spaced(f"USED {month / cap * 100 if cap else 0:.0f}%"), 7, H.DIM, font=h.font)
     h._text(x2 - 18, by + 22, H.spaced(f"PACE {k(pace)}"), 7, H.AMBER, "ne", font=h.font)
-    lines(h, x1 + 18, by + 50, f"> At this pace the month ends at {k(pace)} tokens, {pace / cap * 100 if cap else 0:.0f}%"
+    if by + 90 > y2:  # a small screen: the bar and its two numbers say it
+        return
+    low = lines(h, x1 + 18, by + 50, f"> At this pace the month ends at {k(pace)} tokens, {pace / cap * 100 if cap else 0:.0f}%"
           " of the budget.", 9, H.TEXT, x2 - x1 - 36)
-    lines(h, x1 + 18, by + 92, "> Past the daily budget, local commands still work. I don't stop.", 9, theme.ACCENT,
-          x2 - x1 - 36)
+    if low + 45 < y2:
+        lines(h, x1 + 18, low + 8, "> Past the daily budget, local commands still work. I don't stop.", 9, theme.ACCENT,
+              x2 - x1 - 36)
 
 
 # ------------------------------------------------------------------ connections -------

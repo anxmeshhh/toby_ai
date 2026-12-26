@@ -78,7 +78,7 @@ def transcribe(wav: bytes) -> str:
     names = [o.name.replace("present", "past_key_values") for o in decoder.get_outputs()[1:]]
     said, first = [START], True
     for _ in range(int(len(sound) / RATE * PER_SECOND) + 4):
-        scores, *now = decoder.run(None, {"input_ids": np.array([[said[-1]]]), "encoder_hidden_states": heard,
+        scores, *now = decoder.run(None, {"input_ids": np.array([[said[-1]]], "i8"), "encoder_hidden_states": heard,
                                           "use_cache_branch": np.array([not first]), **past})
         # its memory of the sound is only given the first time
         past.update((n, v) for n, v in zip(names, now) if first or ".decoder." in n)

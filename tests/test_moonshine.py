@@ -32,6 +32,7 @@ def model(monkeypatch):
             return [NS(name="logits"), NS(name="present.0.decoder.key"), NS(name="present.0.encoder.key")]
 
         def run(self, _, feed):
+            assert feed["input_ids"].dtype == "i8"  # the real model refuses anything else
             step = feed["past_key_values.0.decoder.key"].shape[2]
             assert step == box.calls and bool(feed["use_cache_branch"][0]) == (step > 0)
             assert feed["past_key_values.0.encoder.key"].shape[2] == (40 if step else 0)  # from the first step only

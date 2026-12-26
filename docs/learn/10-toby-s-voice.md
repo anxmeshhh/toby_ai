@@ -80,7 +80,7 @@ There is no ready-made "Hey Toby" model. If someone trains one, put `hey_toby.on
 ## What's on, and what's off
 | | At the start | Download, once |
 |---|---|---|
-| Natural voice | on | 124 MB, at the first start |
+| Natural voice | on | 209 MB, at the first start |
 | Quiet hours, 22:00 to 7:00 | on | none |
 | Mic button sends by itself | on | 9 MB, at first use |
 | Hands-free | **off** | 7 MB, when you turn it on (plus the 9 MB above, if missing) |
@@ -94,7 +94,7 @@ Kokoro, Moonshine (speech to text on this PC) and Groq's voice know English only
 
 | Licence | Used by |
 |---|---|
-| Apache-2.0 | Kokoro, the unknown-word model, misaki (words to sounds), the "Hey Jarvis" model |
+| Apache-2.0 | Kokoro, Phonon 31M and its two voices (its program is MIT or Apache-2.0), the unknown-word model, misaki (words to sounds), the "Hey Jarvis" model |
 | MIT | Moonshine, spaCy and its small English model |
 | BSD-2 | Smart Turn |
 | LGPL | num2words (numbers to words), used as a separate, unchanged package |
