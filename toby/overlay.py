@@ -422,6 +422,17 @@ class Overlay:
         if focus:
             self._focus()
 
+    def _come_by(self) -> bool:
+        """Toby comes by himself: to ask, to tell or to listen. Returns whether he may have the keyboard: never while
+        you're in another app, where your next Enter would be a yes. His big screen doesn't cover that app either."""
+        elsewhere = bool(winapi.window(winapi.front()))
+        if not self.visible:
+            if elsewhere and self.hud_open() and not self.hud.mini:
+                self.hud.toggle_mini()
+            else:
+                self.show(focus=not elsewhere)
+        return not elsewhere
+
     def _appear(self) -> None:
         self.visible = True
         self.root.deiconify()
@@ -1665,15 +1676,14 @@ class Overlay:
         self._undo(action_id)
 
     def _on_confirm(self, question: str, done: threading.Event, box: dict, entry: dict | None = None) -> None:
-        if not self.visible:
-            self.show()
+        keys = self._come_by()
         self._feed_open()
         self._line(question, FG, icon="?", icon_color=WARN)
         self._details(entry or {})
         buttons = tk.Frame(self.feed, bg=BG)
         buttons.pack(fill="x", anchor="w", padx=(self._s(22), 0), pady=(self._s(2), self._s(4)))
-        choices = [("Allow  ⏎", OK, YES_FILL, YES_HOVER, lambda: self._answer_confirm(True)),
-                   ("Deny  esc", ERR, NO_FILL, NO_HOVER, lambda: self._answer_confirm(False))]
+        choices = [("Allow  ⏎" if keys else "Allow", OK, YES_FILL, YES_HOVER, lambda: self._answer_confirm(True)),
+                   ("Deny  esc" if keys else "Deny", ERR, NO_FILL, NO_HOVER, lambda: self._answer_confirm(False))]
         if details.may_ok_rest(entry):
             choices.insert(1, ("Allow for this task", OK, SURFACE, HOVER, lambda: self.allow_rest(entry)))
         for label, fg, fill, hover, answer in choices:
@@ -1685,7 +1695,8 @@ class Overlay:
         self._status("Waiting for your OK", WARN)
         self.speak("I need your go-ahead for that.")
         self._resize()
-        self._focus()
+        if keys:
+            self._focus()
 
     def _details(self, entry: dict) -> None:
         """The card under the question: exactly what will happen, complete."""
@@ -1828,8 +1839,7 @@ class Overlay:
         if shield.on(self.cfg):  # a timer's name can be private: it follows once you stop sharing
             buddy.notify(msg, "timer", asked=True)
             msg = "Time's up. I'll say what for when you stop sharing your screen."
-        if not self.visible:
-            self.show()
+        self._come_by()
         self._feed_clear()
         self._feed_open()
         self._line(msg, FG, icon="◆", icon_color=WARN, size=12)
@@ -2046,8 +2056,7 @@ class Overlay:
     def _on_talk_start(self, source: str) -> None:
         if not self.cfg.get("voice_input", True) or self.quitting or self.recorder.recording:
             return
-        if not self.visible:
-            self.show()
+        self._come_by()
         if self.pending_confirm:
             self._feed_open()
             self._line("Answer the question above first.", DIM, italic=True)
