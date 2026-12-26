@@ -96,14 +96,22 @@ to "Ask". Ask, Auto or Off for each skill is on the Approvals page.
 
 All free. Pick one in `/settings`.
 
-| Voice | Today | Planned (R4, paused) |
+| Voice | What it does | To get it |
 | --- | --- | --- |
-| **Orpheus** (Groq, online) | off until you choose it and accept its terms on Groq once; about 100 sentences a day, each one sent to Groq | the main voice, for the moments that matter |
-| **Kokoro** (on this PC) | the voice Toby starts with; takes over when Groq says no | the always-ready backup, and routine lines |
-| **Windows** | speaks until Kokoro is installed | the last resort |
-| **Phonon 31M** (on this PC) | not in Toby | to be tried; added only if it sounds good |
+| **Kokoro** (on this PC) | the voice Toby starts with, and the backup for Orpheus; 7 voices | 209 MB, once, at the first start |
+| **Orpheus** (Groq, online) | off until you choose it; says only moments like a greeting, a chat or the end of a big job, never your mail, messages or notes; stops at 95 of about 100 free requests a day; 6 voices | accept its terms on Groq once |
+| **Phonon 31M** (on this PC) | an extra choice; 2 voices | 74 MB, once, when you press "Get it" |
+| **Windows** | speaks when no other voice can | already there |
 
-Audio samples of every voice will be listed here. There are none yet.
+**Hear them:** press play, and turn the sound on if it's muted. Every voice says the same sentence.
+
+Kokoro, 7 voices, 45 seconds:
+
+https://github.com/user-attachments/assets/c675695e-c10b-4d2a-ba62-d0d9b374e0c9
+
+Phonon, 2 voices, 12 seconds:
+
+https://github.com/user-attachments/assets/0b8dd4a4-042f-4c24-b995-6099aa3226f6
 
 ## Safety
 
