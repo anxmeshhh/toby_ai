@@ -445,6 +445,8 @@ def test_natural_or_windows_and_female_or_male(picker, monkeypatch):
     picker._toggle_kind()
     assert picker.cfg["natural_voice"] == "am_michael" and "Michael" in texts(picker)
     picker._toggle_engine()
+    assert picker.cfg["voice_engine"] == "phonon"
+    picker._toggle_engine()
     assert picker.cfg["voice_engine"] == "groq" and "sent to Groq" in texts(picker)
     picker._toggle_engine()
     assert picker.cfg["voice_engine"] == "windows" and "Michael" not in texts(picker)

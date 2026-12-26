@@ -94,7 +94,7 @@ Kokoro, Moonshine (speech to text on this PC) and Groq's voice know English only
 
 | Licence | Used by |
 |---|---|
-| Apache-2.0 | Kokoro, the unknown-word model, misaki (words to sounds), the "Hey Jarvis" model |
+| Apache-2.0 | Kokoro, Phonon 31M and its two voices (its program is MIT or Apache-2.0), the unknown-word model, misaki (words to sounds), the "Hey Jarvis" model |
 | MIT | Moonshine, spaCy and its small English model |
 | BSD-2 | Smart Turn |
 | LGPL | num2words (numbers to words), used as a separate, unchanged package |
