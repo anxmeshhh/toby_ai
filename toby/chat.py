@@ -473,8 +473,8 @@ def _about(lines: list[dict], cfg: dict, private: bool) -> dict:
             "memories": known + [m for m in more if m not in known], "chat": lines}
 
 
-YES = re.compile(r"(?:yes|yeah|yep|sure|ok|okay|do(?: that)?|please do|go ahead)(?:,? (?:please|do|remember (?:that|it)|toby))*")
-NO = re.compile(r"(?:no|nope|don'?t|please don'?t)(?:,? (?:thanks|thank you|need|remember (?:that|it)|toby))*")
+YES = re.compile(r"(?:yes|yeah|yep|yup|sure|ok|okay|do(?: that)?|please do|go ahead)(?:,? (?:please|do it|do|go ahead|remember (?:that|it)|toby))*")
+NO = re.compile(r"(?:no|nope|nah|don'?t|please don'?t)(?:,? (?:thanks|thank you|need|remember (?:that|it)|toby))*")
 NEVER = re.compile(r"(?:no,? )?never(?: ask(?: me)?(?: that)?(?: again)?)?")
 
 
