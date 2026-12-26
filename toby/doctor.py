@@ -17,7 +17,7 @@ from dataclasses import dataclass
 from importlib import metadata
 from pathlib import Path
 
-from . import config, kokoro, orpheus
+from . import config, kokoro, orpheus, phonon
 
 PACKAGES = ("rich", "groq", "psutil", "comtypes", "sounddevice", "keyring")
 
@@ -115,12 +115,15 @@ def check_voice(cfg) -> Result:
     if cfg["voice_engine"] == "groq" and orpheus.too_old():
         return Result("warn", "the groq package is too old for the Orpheus voice, so another voice speaks",
                       "In the toby_ai folder run:  pip install -e .")
-    if cfg["voice_engine"] != "windows" and kokoro.available():
-        name = "natural voice (Kokoro)" + (", the backup for Orpheus" if cfg["voice_engine"] == "groq" else "")
-        if not kokoro.downloaded():
+    extra = cfg["voice_engine"] == "phonon" and phonon.ready()
+    if extra or cfg["voice_engine"] != "windows" and kokoro.available():
+        name = "natural voice (Phonon)" if extra else "natural voice (Kokoro)" + (
+            ", the backup for Orpheus" if cfg["voice_engine"] == "groq" else "")
+        if not extra and not kokoro.downloaded():
             return Result("ok", f"{name}, downloads at the next start")
         try:  # really make a sentence, without playing it: with fakes only, a silent voice went unseen
-            engine, start = kokoro.Natural(cfg["natural_voice"]), time.perf_counter()
+            engine = phonon.Phonon(cfg["phonon_voice"]) if extra else kokoro.Natural(cfg["natural_voice"])
+            start = time.perf_counter()
             faster = len(engine.make("Hello, this is Toby.", 1)) / kokoro.RATE / (time.perf_counter() - start)
         except Exception as exc:
             return Result("fail", f"{name} can't speak: {exc}",

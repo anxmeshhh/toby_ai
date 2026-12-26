@@ -59,6 +59,7 @@ from . import (
     moonshine,
     orchestrator,
     orpheus,
+    phonon,
     rewind,
     semantic,
     shield,
@@ -853,7 +854,15 @@ class Overlay:
                     button(r, "2. I've accepted", self._test_orpheus)
                     note(self.orpheus_says or "Press 1, sign in on Groq's page and accept the terms there. Then come back and "
                          "press 2: Orpheus says a test sentence.")
-            if not kokoro.available():
+            if cfg["voice_engine"] == "phonon" and not phonon.ready():
+                r = row("Phonon")
+                if self.voice_installing:
+                    value(r, "getting it…", FAINT)
+                else:
+                    button(r, "Get it", lambda: (self._install_voice(), self._show_settings()))
+                    value(r, f"{phonon.SIZE}, once · free, works offline", FAINT)
+                note("An extra voice on this PC. Until it's here, my usual voice speaks.")
+            elif not kokoro.available():
                 r = row("Natural voice")
                 if self.voice_installing:
                     value(r, "installing…", FAINT)
@@ -1119,10 +1128,11 @@ class Overlay:
         self._save_settings(redraw=self.settings_open)
 
     def _engines(self) -> list[str]:
-        return [*(["natural"] if kokoro.available() else []), *(["groq"] if config.api_key(self.cfg) else []), "windows"]
+        return [*(["natural"] if kokoro.available() else []), "phonon", *(["groq"] if config.api_key(self.cfg) else []), "windows"]
 
     def _install_voice(self) -> str:
-        """You said yes to the natural voice: get it in the background, then switch to it."""
+        """You said yes to the natural voice (or to Phonon, if that's your choice): get it in the background, then
+        switch to it."""
         if not self.voice_installing:
             self.voice_installing = True
             if self.cfg["voice_engine"] == "windows":
@@ -1132,11 +1142,17 @@ class Overlay:
         return "Okay, I'm getting it. I'll switch when it's ready."
 
     def _get_voice(self) -> None:
+        extra = self.cfg["voice_engine"] == "phonon" and not phonon.ready()
         try:
-            kokoro.install()
+            if extra:
+                phonon.get(lambda percent: self._post("voice_progress", percent))
+            else:
+                kokoro.install()
         except OSError as exc:
             log.warning("couldn't install the natural voice: %s", exc)
-            buddy.notify("I couldn't install my natural voice. In the toby_ai folder, run: pip install -e .",
+            self._post("voice_kept")
+            buddy.notify("I couldn't get the Phonon voice. Try again later in /settings." if extra else
+                         "I couldn't install my natural voice. In the toby_ai folder, run: pip install -e .",
                          "voice", asked=True)
         else:
             self._start_voice()
@@ -1147,6 +1163,8 @@ class Overlay:
         """(setting, voices, function that says female or male) of the engine you chose; None for Windows."""
         if kokoro.chosen(self.cfg):
             return "natural_voice", kokoro.VOICES, kokoro.kind
+        if self.cfg["voice_engine"] == "phonon":
+            return "phonon_voice", phonon.VOICES, phonon.kind
         return ("groq_voice", orpheus.VOICES, orpheus.kind) if self.cfg["voice_engine"] == "groq" else None
 
     def _toggle_engine(self) -> None:
@@ -1940,7 +1958,7 @@ class Overlay:
         self.hello_due = False
         if self.sample_due:
             self._hear_it()
-        if self.cfg["voice_engine"] != "windows" and not kokoro.available() and not self.voice_installing:
+        if self.cfg["voice_engine"] in ("natural", "groq") and not kokoro.available() and not self.voice_installing:
             what = "This is a Windows voice: my natural one" if self.cfg["voice_engine"] == "natural" else \
                 "My backup voice, for when Orpheus can't speak,"
             if not buddy.notify(f"{what} isn't installed on this PC. It's free, and works offline. Shall I get it?",
@@ -1982,7 +2000,7 @@ class Overlay:
         elif self.muted:
             self._set_status(self.voice_status, WARN, "Muted")
         elif self.voice:
-            ours = self.voice.now in ("Kokoro", "Orpheus")
+            ours = self.voice.now in ("Kokoro", "Orpheus", "Phonon")
             stand_in = self.cfg["voice_engine"] != "windows" and not ours
             stuck = self.cfg["voice_engine"] == "natural" and not kokoro.available()
             self._set_status(self.voice_status, OK, "Voice on (natural voice not installed)" if stuck else
@@ -2204,12 +2222,12 @@ class Overlay:
         return talking
 
     def _wanted_voice(self) -> tuple:
-        return tuple(self.cfg[k] for k in ("voice_engine", "natural_voice", "groq_voice", "voice_name", "voice_rate"))
+        return tuple(self.cfg[k] for k in ("voice_engine", "natural_voice", "groq_voice", "phonon_voice", "voice_name", "voice_rate"))
 
     def _start_voice(self) -> None:
         if not self.cfg["voice"]:
             return
-        wanted = engine, natural, expressive, name, rate = self._wanted_voice()  # read before the slow start-up
+        wanted = engine, natural, expressive, extra, name, rate = self._wanted_voice()  # read before the slow start-up
 
         def start(*args, **options) -> bool:
             v = Voice(True, *args, **options)
@@ -2225,6 +2243,8 @@ class Overlay:
         def best() -> bool:
             expressive_one = functools.partial(orpheus.Orpheus, cfg=dict(self.cfg))
             if engine == "groq" and start(expressive, rate, engine=expressive_one):
+                return True
+            if engine == "phonon" and phonon.ready() and start(extra, rate, engine=phonon.Phonon):
                 return True
             if not use_natural or not kokoro.downloaded():
                 return False

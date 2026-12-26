@@ -79,8 +79,8 @@ def folder():
     return config.HOME / "voice"
 
 
-def missing() -> list[str]:
-    return [m for m in NEEDS if not importlib.util.find_spec(m)]
+def missing(needs: dict | None = None) -> list[str]:
+    return [m for m in needs or NEEDS if not importlib.util.find_spec(m)]
 
 
 def available() -> bool:
@@ -88,18 +88,18 @@ def available() -> bool:
     return not missing()
 
 
-def install() -> None:
+def install(needs: dict | None = None) -> None:
     """Get the missing packages, after the user said yes. Raises OSError if that didn't work.
     Only those, not `pip install -e .`: that would replace toby.exe while it's running."""
     try:
-        done = subprocess.run([sys.executable, "-m", "pip", "install", *(NEEDS[m] for m in missing())],
+        done = subprocess.run([sys.executable, "-m", "pip", "install", *((needs or NEEDS)[m] for m in missing(needs))],
                               capture_output=True, text=True, errors="replace", timeout=900,
                               creationflags=subprocess.CREATE_NO_WINDOW)
     except subprocess.TimeoutExpired:
         raise OSError("pip took too long") from None
     importlib.invalidate_caches()  # so this running Toby sees them
-    if done.returncode or missing():
-        raise OSError(f"pip couldn't install {', '.join(missing())}: {done.stderr.strip()[-500:]}")
+    if done.returncode or missing(needs):
+        raise OSError(f"pip couldn't install {', '.join(missing(needs))}: {done.stderr.strip()[-500:]}")
 
 
 def _model_file():
@@ -119,7 +119,7 @@ def complete() -> bool:
 
 
 def download(progress=lambda percent: None, files: dict | None = None) -> None:
-    """Get what's missing, once. Raises OSError if it can't. `files`: another voice model's (see turn.py)."""
+    """Get what's missing, once. Raises OSError if it can't. `files`: another model's (see turn.py, phonon.py)."""
     with _fetching:
         missing = {n: f for n, f in (files or FILES).items() if not (folder() / n).is_file()}
         total, done, told = sum(size for _, size, _ in missing.values()), 0, -1
@@ -128,6 +128,7 @@ def download(progress=lambda percent: None, files: dict | None = None) -> None:
             raise OSError("not enough free disk space for the voice files")
         for name, (url, _, sha) in missing.items():
             part, seen = folder() / (name + ".part"), hashlib.sha256()
+            part.parent.mkdir(exist_ok=True)
             try:
                 with urlopen(url, timeout=30) as resp, part.open("wb") as out:
                     while block := resp.read(1 << 18):
@@ -292,8 +293,8 @@ def chosen(cfg: dict) -> bool:
 
 def label(cfg: dict) -> str:
     """The chosen voice's name, for showing; "" is the Windows default."""
-    if cfg.get("voice_engine") == "groq":
-        return cfg["groq_voice"].title()
+    if cfg.get("voice_engine") in ("groq", "phonon"):
+        return cfg[f"{cfg['voice_engine']}_voice"].title()
     if chosen(cfg):
         first, second, percent = mix(cfg["natural_voice"])
         return VOICES.get(first, first) + (f" + {percent}% {VOICES.get(second, second)}" if second else "")
@@ -335,6 +336,19 @@ class Speaker:
             self.sd.stop()
 
 
+def with_pause(audio, text: str, rate: int):
+    """The sound with our own quiet around it: a model's own is as long after a comma as after a full stop."""
+    import numpy as np
+
+    rest = int(RATE * PAUSES.get(text[-1], PAUSE) / speed(rate))
+    loud = np.flatnonzero(abs(audio) > 0.01)
+    return np.concatenate([audio[max(0, loud[0] - RATE // 20):loud[-1] + 1], np.zeros(rest, "f4")]) if loud.size else None
+
+
+def speed(rate: int) -> float:
+    return max(0.5, min(2.0, 1.08 ** (rate - 1)))
+
+
 class Natural:
     label = "Kokoro"
 
@@ -351,11 +365,14 @@ class Natural:
             if second:
                 self.style = self.style * (1 - percent / 100) + styles[second] * (percent / 100)
         self.voices = [name]
-        if self.make("Hello.", 1) is None:  # warms it up, and a voice that can't speak must fail here, not go silent
-            raise RuntimeError("the voice made no sound")
+        self.warm_up()
         if model.name != _OLD:  # the new one is here and speaks
             with contextlib.suppress(OSError):  # still in use: the next start gets it
                 (folder() / _OLD).unlink(missing_ok=True)
+
+    def warm_up(self) -> None:
+        if self.make("Hello.", 1) is None:  # a voice that can't speak must fail while it loads, not go silent
+            raise RuntimeError("the voice made no sound")
 
     def make(self, text: str, rate: int):
         """The sound of one sentence, or None if there's nothing in it Kokoro can say."""
@@ -363,22 +380,15 @@ class Natural:
         words = re.sub(r"\b(not)\b", r"[\1](+2)", readable(text), flags=re.I)  # misaki says "not" weakly: stress it
         sounds = [SOUNDS[c] for c in self.words(words)[0] if c in SOUNDS]
         pieces = [sounds[i:i + 500] for i in range(0, len(sounds), 500)]  # shortcut: may cut a word, only in 500+ sounds
-        speed = max(0.5, min(2.0, 1.08 ** (rate - 1)))
         # i8: the model wants 64 bits, and numpy 1 on Windows makes 32
         out = [self.model.run(None, {"tokens": np.array([[0, *p, 0]], "i8"), "style": self.style[len(p) - 1],
-                                     "speed": np.array([speed], "f4")})[0].ravel()
+                                     "speed": np.array([speed(rate)], "f4")})[0].ravel()
                for p in pieces if any(s > 16 for s in p)]  # more than punctuation
-        if not out:
-            return None
-        # its own silence is as long after a comma as after a full stop, so it gets ours instead
-        rest = int(RATE * PAUSES.get(text[-1], PAUSE) / speed)
-        audio = np.concatenate([*out, np.zeros(rest, "f4")])
-        loud = np.flatnonzero(abs(audio) > 0.01)
-        return audio[max(0, loud[0] - RATE // 20):loud[-1] + 1 + rest] if loud.size else None
+        return with_pause(np.concatenate(out), text, rate) if out else None
 
     def say(self, text: str, rate: int, volume: int, going) -> None:
         """Makes the sentence while the one before still plays, then starts it and returns."""
-        voice = f"kokoro {self.voices[0]} {rate}"
+        voice = f"{self.label} {self.voices[0]} {rate}".lower()
         for part in parts(text):
             known = kept.get(voice, part)
             audio = known[0] if known else self.make(part, rate) if going() else None
