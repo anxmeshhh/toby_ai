@@ -27,13 +27,16 @@ VOICES = {"hannah": "Hannah", "autumn": "Autumn", "diana": "Diana", "daniel": "D
           "troy": "Troy"}
 LONGEST = 200  # letters per request
 MOST = 3  # requests for one reply; the backup says a longer one
+A_DAY, ENOUGH = 100, 95  # requests Groq allows, and where Toby stops. It has a limit on tokens too, which only Groq counts
+A_MOMENT = 120  # seconds: a longer rest is the day's limit, a shorter one the minute's
 REST = 600  # seconds before trying Groq again after a no that doesn't say how long
 OFFLINE_REST = 60
 PATIENCE = 5  # seconds to wait for a whole reply: longer would be a silence
 # why the backup is talking (Orpheus.why), in words for you
 WHY = {
     "terms": "Orpheus needs you to accept its terms once, on Groq's page",
-    "limit": "Orpheus has reached Groq's free limit for now",
+    "limit": "Orpheus has reached Groq's free limit for today",
+    "busy": "Orpheus needs a minute's rest",
     "offline": "Orpheus needs the internet",
     "key": "Groq doesn't accept your key",
     "old": "Orpheus needs a newer groq package. In the toby_ai folder, run: pip install -e .",
@@ -69,6 +72,11 @@ def joined(pieces: list[str]) -> list[str]:
     return out
 
 
+def used_today() -> tuple[int, int]:
+    """(requests made, requests Groq allows). Only Toby's own on this PC: Groq counts the whole account."""
+    return config.usage_today().get("speech_requests", 0), A_DAY
+
+
 def reason(exc: Exception) -> tuple[str, float]:
     """Why Groq said no, and how many seconds to leave it alone."""
     import groq
@@ -79,9 +87,10 @@ def reason(exc: Exception) -> tuple[str, float]:
         return "terms", REST
     if isinstance(exc, groq.RateLimitError):  # a minute's limit is over in seconds, a day's isn't
         try:
-            return "limit", max(1.0, float(exc.response.headers["retry-after"]))
+            rest = max(1.0, float(exc.response.headers["retry-after"]))
         except (KeyError, ValueError):
-            return "limit", REST
+            rest = REST
+        return "limit" if rest > A_MOMENT else "busy", rest
     if isinstance(exc, (groq.APIConnectionError, TimeoutError)):  # Groq's own timeouts are the first kind
         return "offline", OFFLINE_REST
     return "key" if isinstance(exc, groq.AuthenticationError) else "problem", REST
@@ -121,6 +130,9 @@ class Orpheus:
         parts = joined(pieces)
         if len(parts) > MOST or time.monotonic() < self.rest_until:
             return False
+        if used_today()[0] + len(parts) > ENOUGH:
+            self.why = "limit"
+            return False
         try:
             sounds, self.why = self._make_all(parts, going), ""
         except Exception as exc:  # limit reached, terms not accepted, offline: always say it some other way
@@ -128,6 +140,8 @@ class Orpheus:
             log.warning("the expressive voice said no (%s), resting %.0f s: %s", self.why, rest, str(exc)[:200])
             self.rest_until = time.monotonic() + rest
             return False
+        if sounds:
+            config.add_speech(len(sounds))
         for sound in sounds:
             self.speaker.play(*sound, volume, going)
         return True

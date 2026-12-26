@@ -276,7 +276,7 @@ def test_the_bar_says_which_moments(ov, talker, monkeypatch):  # noqa: F811
 def test_the_chip_shows_the_voice(ov, talker):  # noqa: F811
     ov.muted, ov.cfg["voice_engine"] = False, "groq"
     for now, shown in (("Orpheus", "Voice on · Orpheus"), ("Kokoro", "Voice on · Kokoro"), ("Zira", "Voice on (Windows voice for now)")):
-        talker.now, talker.broken = now, ""
+        talker.now, talker.broken, talker.why = now, "", ""
         ov._voice_news()
         assert ov.voice_status["text"].cget("text") == shown
 

@@ -181,7 +181,7 @@ class Overlay:
         self.voice: Voice | None = None
         self.hello_due = False  # the greeting waits for the voice to load
         self.sample_due = False  # and so does "Hear it"
-        self.voice_news = ()  # (the voice that spoke last, one that broke), as shown
+        self.voice_news = ()  # (the voice that spoke last, one that broke, why the online one is silent), as shown
         self.voice_installing = False
         self.muted = False
         self.busy = False
@@ -1917,12 +1917,15 @@ class Overlay:
             self._set_status(self.voice_status, OK, f"Getting my natural voice, {percent}%")
 
     def _voice_news(self) -> None:
-        """Show which voice speaks now, and say once that one stopped working."""
-        if not self.voice or (news := (self.voice.now, self.voice.broken)) == self.voice_news:
+        """Show which voice speaks now, and say once that one stopped working or is used up for today."""
+        if not self.voice or (news := (self.voice.now, self.voice.broken, self.voice.why)) == self.voice_news:
             return
         if news[1] and (not self.voice_news or not self.voice_news[1]):
             buddy.notify(f"The {news[1]} voice stopped working, so a Windows voice speaks. Run  toby logs  to see why.",
                          "voice", asked=True, quiet=True)
+        if news[2] == "limit" and config.once_today("orpheus limit"):
+            buddy.notify(f"The Orpheus voice has reached its free limit for today, so {news[0]} speaks now.", "voice",
+                         asked=True, quiet=True)
         self.voice_news = news
         self._update_voice_status()
 

@@ -137,6 +137,11 @@ class Voice:
         if self._engine:
             self._engine.cut()
 
+    @property
+    def why(self) -> str:
+        """Why the online voice isn't speaking (orpheus.WHY); "" if it can, or if there is none."""
+        return getattr(self._engine, "why", "")
+
     def talking(self) -> bool:
         return self._left > 0 or bool(self._engine and self._engine.playing())
 
