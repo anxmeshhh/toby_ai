@@ -306,7 +306,7 @@ def test_it_says_itself_that_you_were_using_the_pc(cfg, events, monkeypatch, rea
     def ask(text):
         assert not ready_made, "the AI isn't needed for this"
         a.brain.run_tool("message_contact", {"to": "Mom", "text": "hi"})
-        return "Which Gungun 1 do you mean?"  # what the owner got on 2026-12-26
+        return "Which Robin 1 do you mean?"  # what the owner got on 2026-12-26
 
     a.brain.ask = ask
     said, ok = a.handle("message Mom on WhatsApp that hi" if ready_made else "let my mother know I said hi")

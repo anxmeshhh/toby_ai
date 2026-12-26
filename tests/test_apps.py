@@ -71,14 +71,14 @@ def test_headings_and_shared_groups_are_not_chats(show):  # noqa: F811
     """WhatsApp's app lists its headings as rows too, and the groups you share with someone under them (#180)."""
     heading = [part("item", "Chats", 60, 85, 400, 100), part("label", "Chats", 80, 85, 200, 98)]
     shared = [part("item", "Groups in common", 60, 180, 400, 195), part("label", "Groups in common", 80, 180, 300, 195),
-              part("item", "Dance Gungun 1 is also in this group", 60, 200, 400, 270)]
-    show(BOX, *heading, part("item", "Gungun 1", 60, 99, 400, 170), *shared)
-    assert names_on() == ["Gungun 1"]
+              part("item", "Dinner Robin 1 is also in this group", 60, 200, 400, 270)]
+    show(BOX, *heading, part("item", "Robin 1", 60, 99, 400, 170), *shared)
+    assert names_on() == ["Robin 1"]
 
 
 @pytest.mark.parametrize("inner, name", [
-    ("Gungun 1 Yesterday", "Gungun 1"), ("Pratik Roy 8:43 pm", "Pratik Roy"), ("Mom 17/12/2026", "Mom"),
-    ("2 unread messages Dance Monday", "Dance"), ("Sunday Club 10:32", "Sunday Club")])
+    ("Robin 1 Yesterday", "Robin 1"), ("Nina Miller 8:43 pm", "Nina Miller"), ("Mom 17/12/2026", "Mom"),
+    ("2 unread messages Dinner Monday", "Dinner"), ("Sunday Club 10:32", "Sunday Club")])
 def test_the_name_without_its_time_when_the_row_has_no_text(show, inner, name):  # noqa: F811
     """As WhatsApp's app shows a row: its name has it all, and one part inside has the name and the time (#180)."""
     show(BOX, part("cell", f"{inner} see you", 60, 100, 400, 170), part("cell", f"{inner} see you", 60, 100, 400, 166),

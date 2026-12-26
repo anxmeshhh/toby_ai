@@ -34,12 +34,12 @@ def test_facts_and_chats_are_searchable_by_meaning():
 
 
 @pytest.mark.parametrize("said, reply, kept", [
-    ("message Gungun 1 hi", "Which Gungun 1 chat—individual, “Dance” group, or “Photo” group?", False),
-    ("message Gungun hi", "Which one? User cancelled the request.", False),
-    ("message Gungun hi", "I couldn’t find that chat.", False),
-    ("play a Gungun song", "Let me know if you’d like me to open Spotify.", False),
+    ("message Robin 1 hi", "Which Robin 1 chat—individual, “Dinner” group, or “Travel” group?", False),
+    ("message Robin hi", "Which one? User cancelled the request.", False),
+    ("message Robin hi", "I couldn’t find that chat.", False),
+    ("play a Robin song", "Let me know if you’d like me to open Spotify.", False),
     ("Yes", "Song queued. Enjoy.", False),
-    ("when is Gungun's exam", "It's on Friday.", True)])
+    ("when is Robin's exam", "It's on Friday.", True)])
 def test_old_questions_and_failures_do_not_steer_a_new_request(said, reply, kept):
     memory.remember_chat(said, reply)
     assert bool(memory.related(said, min_score=0.0)) is kept
