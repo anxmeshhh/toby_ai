@@ -57,6 +57,7 @@ from . import (
     web,
     winapi,
 )
+from .canvas import LiveCanvas
 from .theme import (
     AMBER,
     BADGE_LINE,
@@ -92,7 +93,7 @@ def task_word(task) -> str:
         return "STOPPING"
     return "PAUSING" if task.status == "running" and not task.resume.is_set() else ROSTER_WORD[task.status]
 TAG_COLOR = {"YOU": DIM, "FAILED": RED, "ALERT": AMBER, "MEMORY": VIOLET, "DONE": MINT}
-FPS_MS = 33
+FPS_MS, WORK_MS, QUIET_MS = 33, 50, 40  # between two frames: something opens or you point; a task works; nothing happens
 EVENT_SECONDS = 45  # how long a result counts as fresh
 CARD_MIN = 120  # a task card beside the core: narrower than this isn't readable
 TASK_SECONDS = 25  # a finished task's card (and its line in mini mode) stays this long
@@ -351,7 +352,8 @@ class Hud:
         self.body = next((f for f in BODY if f in families), "TkDefaultFont")
         self.mono = next((f for f in MONO if f in families), "TkFixedFont")
         self.widths: dict[tuple, int] = {}  # measure()
-        self.c = tk.Canvas(self.win, bg=BG, highlightthickness=0)
+        self.c = LiveCanvas(self.win, bg=BG, highlightthickness=0)
+        self.alpha = 0.0  # how visible the window is
         self.c.pack(fill="both", expand=True)
         self.c.bind("<Motion>", lambda e: setattr(self, "mouse", (e.x, e.y)))  # for the core's sight
         self.c.bind("<Leave>", lambda e: setattr(self, "mouse", (-1, -1)))
@@ -381,6 +383,7 @@ class Hud:
         self.hog, self.playing, self.ticks = None, "", 0
         self.size = (0, 0)
         self.mouse = (-1, -1)
+        self.moved = self.mouse, 0.0  # where the mouse was, and when it last moved
         self.roll = 0.0  # when the last roll call started
         self.roll_result: tuple[int, int] = (0, 0)
         self.fx: list[tuple] = []  # answered approval rows sliding away
@@ -389,7 +392,10 @@ class Hud:
         self.hushed: set[str] = set()  # alerts you said Not now to
         self.card_slots: dict[int, int] = {}  # task → its place beside the core (card_places)
         self.card_y: dict[int, float] = {}
+        self.core_now = ()  # what the core was last drawn with
+        self.whole = 0.0  # when the whole screen was last drawn
         self.card_time = 0.0  # when they last moved
+        self.card_new = 0.0  # when one last came or went
         self.card_screen = (0, 0)  # the core's middle when they got their place
         self.carded = False  # are there cards beside the core right now?
         self.ask_seen: tuple = (None, 0.0)  # the question on the main screen, and since when
@@ -857,7 +863,9 @@ class Hud:
                 return self._destroy()
         else:
             alpha = min(1.0, t / 0.35)
-        self.win.attributes("-alpha", max(0.0, alpha))
+        if alpha != self.alpha:
+            self.alpha = alpha
+            self.win.attributes("-alpha", max(0.0, alpha))
         dt_s, self.last_t = now - self.last_t, now
         for key in self.shown:
             self.shown[key] += (self.data[key] - self.shown[key]) * 0.1
@@ -868,7 +876,14 @@ class Hud:
                 c.gone = now
             if c.gone and now - c.gone > 0.3:
                 del self.cards[key]
-        self.c.delete("live")
+        pause = self._pause(now)
+        if pause == QUIET_MS and now - self.whole < 0.25 and self.page == "overview" and not self.mini and self.core_now:
+            L, *counts = self.core_now  # nothing happens: between two whole frames only the core moves
+            if self.c.again(lambda: self._core(L, t, dt_s, *counts)):
+                self.win.after(pause, self._frame)
+                return
+        self.whole = now
+        self.c.begin()
         if self.entry and bool(self.entry.get()) == bool(self.hint.winfo_manager()):
             self.hint.place_forget() if self.entry.get() else self.hint.place(x=4, rely=0.5, anchor="w")  # 4: the cursor
         self._live_mini(w, h, t, dt_s) if self.mini else self._live(w, h, t, dt_s)
@@ -876,7 +891,17 @@ class Hud:
             self.finder.draw(w, h)
         if not self.mini and not shield.on(self.cfg):
             self._effects(now)
-        self.win.after(FPS_MS, self._frame)
+        self.c.end()
+        self.win.after(pause, self._frame)
+
+    def _pause(self, now: float) -> int:
+        """Milliseconds until the next frame: soon while something opens or you point at things."""
+        if self.mouse != self.moved[0]:
+            self.moved = self.mouse, now
+        busy = self.closing or now - self.opened < 1 or now - self.moved[1] < 1 or now - self.roll < 4 or self.fx or self.finder
+        if busy or self.level or now - self.card_new < 1:
+            return FPS_MS
+        return WORK_MS if self.card_slots or self.mood not in ("idle", "sleeping") else QUIET_MS
 
     # ------------------------------------------------------------------ drawing ----
 
@@ -1445,7 +1470,8 @@ class Hud:
         self._centered(L["y0"] + rem * 3.3, parts, self.px(1))
 
         self._task_cards(L, [] if covered else all_tasks)
-        self._core(L, t, dt_s, busy, len(waiting))
+        self.core_now = L, busy, len(waiting)
+        self.c.alone(lambda: self._core(L, t, dt_s, busy, len(waiting)))
         lb, rb = L["left"], L["right"]
         self._limits(lb[0])
         self._pulse(lb[2], d)
@@ -1521,6 +1547,7 @@ class Hud:
     def _task_cards(self, L: dict, all_tasks: list) -> None:
         """A card beside the core for each task that has started, until a moment after it ends."""
         now, slots = time.time(), self.card_slots
+        had = set(self.card_slots)
         show = {x.id: x for x in all_tasks if x.holds_slot or (x.started and now - x.finished < TASK_SECONDS)}
         for gone in slots.keys() - show.keys():
             del slots[gone]
@@ -1530,6 +1557,8 @@ class Hud:
                 spare = [i for i in slots if not show[i].working] if task.working else []
                 if free or spare:
                     slots[task.id] = min(free) if free else slots.pop(spare[0])
+        if had != set(slots):
+            self.card_new = now
         places = self.card_places(L, slots.values())
         self.carded = bool(places)
         if self.card_screen != (L["cx"], L["cy"]):  # another screen size: they're in place at once
@@ -1545,6 +1574,7 @@ class Hud:
             y = self.card_y[key] = y + (y1 - y) * step  # glides when another card comes or goes
             task = show[key]
             left = TASK_SECONDS - (now - task.finished) if not task.active else 1
+            self.c.flush()
             self._task_card(L, task, (x1, y, x2, y + y2 - y1), min(1.0, (now - task.started) / 0.35, left / 0.6))
 
     def _task_card(self, L: dict, task, box, k: float) -> None:
@@ -1912,6 +1942,7 @@ class Hud:
         self._badge(box, f"{busy} / {tasks.MAX_PARALLEL} SLOTS BUSY" if busy else MOOD_WORD.get(self.mood, "READY"),
                     theme.ACCENT)
         rem = -self.px(1)
+        self.c.flush()  # the rings that turn here are far from the core
         bottom, gap, row = y2 - 0.75 * rem - 40 - 0.3 * rem, 0.9 * rem, 1.67 * rem  # 40: the input
         most = min(tasks.MAX_PARALLEL, max(len(items) for _, items, _ in lanes))
         if roomy := y1 + 3.95 * rem + most * (row + 3) < bottom - 1.4 * rem:  # the latest line, if every running task still fits
