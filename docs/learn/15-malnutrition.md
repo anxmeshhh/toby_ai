@@ -115,4 +115,4 @@ a road Toby never drives on.
 4. Read `REAL` in `toby/evals.py`. Which request of your own went wrong lately? Write its line: what
    must happen, and what may Toby never say?
 5. Run `toby eval`. Nothing on your PC is touched, but it uses your AI tokens, about 1-2K for each of
-   the 41 requests.
+   the 42 requests.

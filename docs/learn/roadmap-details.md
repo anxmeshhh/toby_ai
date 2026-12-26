@@ -276,6 +276,7 @@ better than mid-task ones, and [guilt at goodbye](https://arxiv.org/abs/2508.192
 - [x] H5: Clipboard history (opt-in) and snippets (6 tasks, #98)
 - [x] H6: Jobs on whole files: PDF, convert, photos (6 tasks, #99)
 - [x] H7: See my screen: one window you pick (3 tasks, #100)
+- [x] H8: Drafts you can find again: "draft me a message", then "locate it" (4 tasks, #202)
 - [x] Learning doc: [docs/learn/11-handy-helpers.md](11-handy-helpers.md)
 
 **Later:** browser actions, plug-in tools.
