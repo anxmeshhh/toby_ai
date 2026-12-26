@@ -93,7 +93,7 @@ def task_word(task) -> str:
         return "STOPPING"
     return "PAUSING" if task.status == "running" and not task.resume.is_set() else ROSTER_WORD[task.status]
 TAG_COLOR = {"YOU": DIM, "FAILED": RED, "ALERT": AMBER, "MEMORY": VIOLET, "DONE": MINT}
-FPS_MS, WORK_MS, QUIET_MS = 33, 50, 40  # between two frames: something opens or you point; a task works; nothing happens
+FPS_MS, CALM_MS = 33, 50  # between two frames: while something opens or you point at it, and the rest of the time
 EVENT_SECONDS = 45  # how long a result counts as fresh
 CARD_MIN = 120  # a task card beside the core: narrower than this isn't readable
 TASK_SECONDS = 25  # a finished task's card (and its line in mini mode) stays this long
@@ -876,12 +876,10 @@ class Hud:
                 c.gone = now
             if c.gone and now - c.gone > 0.3:
                 del self.cards[key]
-        pause = self._pause(now)
-        if pause == QUIET_MS and now - self.whole < 0.25 and self.page == "overview" and not self.mini and self.core_now:
-            L, *counts = self.core_now  # nothing happens: between two whole frames only the core moves
-            if self.c.again(lambda: self._core(L, t, dt_s, *counts)):
-                self.win.after(pause, self._frame)
-                return
+        lively = self._lively(now)
+        if not lively and self._core_only(now, t, dt_s):
+            self.win.after(CALM_MS, self._frame)
+            return
         self.whole = now
         self.c.begin()
         if self.entry and bool(self.entry.get()) == bool(self.hint.winfo_manager()):
@@ -892,16 +890,22 @@ class Hud:
         if not self.mini and not shield.on(self.cfg):
             self._effects(now)
         self.c.end()
-        self.win.after(pause, self._frame)
+        self.win.after(FPS_MS if lively else CALM_MS, self._frame)
 
-    def _pause(self, now: float) -> int:
-        """Milliseconds until the next frame: soon while something opens or you point at things."""
+    def _lively(self, now: float) -> bool:
+        """Something opens or closes, you point at something or you talk: that needs the most frames."""
         if self.mouse != self.moved[0]:
             self.moved = self.mouse, now
-        busy = self.closing or now - self.opened < 1 or now - self.moved[1] < 1 or now - self.roll < 4 or self.fx or self.finder
-        if busy or self.level or now - self.card_new < 1:
-            return FPS_MS
-        return WORK_MS if self.card_slots or self.mood not in ("idle", "sleeping") else QUIET_MS
+        return bool(self.closing or self.fx or self.finder or self.level or now - self.roll < 4
+                    or now - max(self.opened, self.moved[1], self.card_new) < 1)
+
+    def _core_only(self, now: float, t: float, dt_s: float) -> bool:
+        """Nothing happens: four whole frames a second are enough, and between them only the core moves."""
+        if (now - self.whole > 0.25 or self.page != "overview" or self.mini or self.card_slots or not self.core_now
+                or self.mood not in ("idle", "sleeping")):
+            return False
+        L, *counts = self.core_now
+        return self.c.again(lambda: self._core(L, t, dt_s, *counts))
 
     # ------------------------------------------------------------------ drawing ----
 

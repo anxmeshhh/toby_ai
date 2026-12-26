@@ -31,12 +31,13 @@ class LiveCanvas(tk.Canvas):
         self.items: list[_Item] = []  # in the order they're drawn
         self.by_id: dict[int, _Item] = {}
         self.at: int | None = None  # the next one in this frame; None between frames
+        self.top: int | None = None  # the highest item this frame has drawn so far
         self.part = (0, 0)  # where the part that again() draws starts and ends
         self.said: dict[str, dict] = {}  # itemconfigure() on a tag: the last thing it was told
         super().__init__(*args, **kw)
 
     def begin(self) -> None:
-        self.at = 0
+        self.at, self.top = 0, None
 
     def end(self) -> None:
         """What wasn't drawn again this time goes."""
@@ -59,7 +60,8 @@ class LiveCanvas(tk.Canvas):
         start, end = self.part
         if start == end or end > len(self.items):
             return False
-        self.at = start
+        before = self.items[start - 1] if start else None
+        self.at, self.top = start, before and (before.over or before.id)
         draw()
         same, self.at = self.at == end, None
         return same
@@ -75,7 +77,8 @@ class LiveCanvas(tk.Canvas):
         at, n = _flatten(args), self.at
         self.at += 1
         old = self.items[n] if n < len(self.items) else None
-        if old and old.kind == kind and old.look.keys() == kw.keys():
+        same = old and old.kind == kind and old.at == at and old.look == kw
+        if same or old and old.kind == kind and old.look.keys() == kw.keys() and old.over is None:  # over: maybe not this time
             changed = {k: v for k, v in kw.items() if old.look[k] != v}
             if changed and old.extra:
                 changed.update({k: DEFAULTS[k] for k in old.extra if k not in kw})
@@ -86,17 +89,18 @@ class LiveCanvas(tk.Canvas):
                 super().itemconfigure(old.id, **changed)
             if changed or at != old.at:
                 old.at, old.look, old.box = at, kw, None
+            self.top = old.id
             return old.id
         new = _Item(super()._create(kind, args, kw), kind, at, kw)
         self.by_id[new.id] = new
         if old:  # another kind of item: the new one takes its place in the pile
-            if n + 1 < len(self.items):
-                super().tag_lower(new.id, self.items[n + 1].id)
+            super().tag_raise(new.id, self.top) if self.top else super().tag_lower(new.id, old.id)
             del self.by_id[old.id]
             super().delete(old.id)
             self.items[n] = new
         else:
             self.items.append(new)
+        self.top = new.id
         return new.id
 
     def delete(self, *what) -> None:
@@ -134,6 +138,8 @@ class LiveCanvas(tk.Canvas):
 
     def tag_lower(self, what, *under) -> None:
         item = self.by_id.get(what)
+        if item and under and self.top == what:
+            self.top = under[0]
         if item and under and item.over == under[0]:
             return
         super().tag_lower(what, *under)
