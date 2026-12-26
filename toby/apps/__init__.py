@@ -276,7 +276,7 @@ def open_chat(app: Messenger, person: str) -> tuple[winapi.Window, str]:
                         "Ask the user to open it and say \"reply …\"")
 
 
-from . import discord, signal, teams, telegram, whatsapp  # noqa: E402  (last: they use Messenger)
+from . import discord, signal, spotify, teams, telegram, whatsapp  # noqa: E402, F401  (last: they use the above)
 
 APPS = {m.name: m for m in (whatsapp.APP, telegram.APP, teams.APP, discord.APP, signal.APP)}
 
