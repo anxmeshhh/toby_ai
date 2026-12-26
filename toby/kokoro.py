@@ -1,6 +1,6 @@
 """Toby's natural voice: the Kokoro model, on this PC and offline.
 
-    model   Kokoro-82M (Apache-2.0), about 124 MB, downloaded once into ~/.toby/voice
+    model   Kokoro-82M (Apache-2.0), about 209 MB, downloaded once into ~/.toby/voice
     words   misaki (Apache-2.0) turns text into sounds; a tiny model spells out names it doesn't know
     sound   sounddevice, while the next sentence is already being made
 
@@ -10,6 +10,7 @@ Everything here is optional: without the packages or the files, Toby keeps the W
 
 from __future__ import annotations
 
+import contextlib
 import functools
 import hashlib
 import importlib.util
@@ -35,12 +36,14 @@ _KOKORO = "https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-f
 _WORDS = ("https://huggingface.co/KittenML/kitten-tts-2-mini/resolve/8e89ae2a718ee4bb893c67d67657e520e6112faf/"
           "g2p/g2p_bart_en_us/model.safetensors")
 FILES = {  # name: (address, size, sha256)
-    "kokoro.onnx": (_KOKORO + "kokoro-v1.0.int8.onnx", 92361271,
-                    "6e742170d309016e5891a994e1ce1559c702a2ccd0075e67ef7157974f6406cb"),
+    # not the int8 one: on a laptop it made speech no faster than it's spoken, this one 3 times faster
+    "kokoro-fp16.onnx": (_KOKORO + "kokoro-v1.0.fp16.onnx", 177464787,
+                         "c1610a859f3bdea01107e73e50100685af38fff88f5cd8e5c56df109ec880204"),
     "voices.npz": (_KOKORO + "voices-v1.0.bin", 28214398,
                    "bca610b8308e8d99f32e6fe4197e7ec01679264efed0cac9140fe9c29f1fbf7d"),
     "words.safetensors": (_WORDS, 3011692, "dc4a02e62d4fcb4bb4097ecf00db89b8e1a12a549a52ab6adfbba220b80a55c5"),
 }
+_OLD = "kokoro.onnx"  # the int8 model of earlier versions
 NEEDS = {  # module: what pip installs for it (the same as in pyproject.toml)
     "onnxruntime": "fastembed>=0.4",
     "misaki": "misaki>=0.9.4",
@@ -128,6 +131,9 @@ def download(progress=lambda percent: None, files: dict | None = None) -> None:
                 part.replace(folder() / name)
             finally:
                 part.unlink(missing_ok=True)
+        if not files:
+            with contextlib.suppress(OSError):  # still in use: the next download gets it
+                (folder() / _OLD).unlink(missing_ok=True)
 
 
 # ---- text to sounds --------------------------------------------------------------------
@@ -233,13 +239,25 @@ def _model():
 
     options = onnxruntime.SessionOptions()
     options.intra_op_num_threads = 4  # as fast as it needs to be, without taking over the PC
-    return onnxruntime.InferenceSession(str(folder() / "kokoro.onnx"), options, providers=["CPUExecutionProvider"])
+    return onnxruntime.InferenceSession(str(folder() / "kokoro-fp16.onnx"), options, providers=["CPUExecutionProvider"])
+
+
+@functools.lru_cache(1)
+def _misaki():
+    """spaCy, which misaki needs, also loads these when they are on the PC: gigabytes from the disk, for nothing."""
+    unneeded = [m for m in ("torch", "cupy") if m not in sys.modules]
+    sys.modules.update(dict.fromkeys(unneeded))  # None: "not installed"
+    try:
+        from misaki import en
+    finally:
+        for m in unneeded:
+            del sys.modules[m]
+    return en
 
 
 @functools.lru_cache(2)
 def _words(british: bool):
-    from misaki import en
-
+    en = _misaki()
     spell = Speller((folder() / "words.safetensors").read_bytes())
     return en.G2P(trf=False, british=british, unk="", fallback=lambda token: (spell(token.text) or None, 2))
 
@@ -323,6 +341,8 @@ class Natural:
             if second:
                 self.style = self.style * (1 - percent / 100) + styles[second] * (percent / 100)
         self.voices = [name]
+        if self.make("Hello.", 1) is None:  # warms it up, and a voice that can't speak must fail here, not go silent
+            raise RuntimeError("the voice made no sound")
 
     def make(self, text: str, rate: int):
         """The sound of one sentence, or None if there's nothing in it Kokoro can say."""

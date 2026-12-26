@@ -69,7 +69,7 @@ def test_a_damaged_file_is_not_kept(web):
     web.content["https://x/voices.npz"] = b"something else"
     with pytest.raises(OSError):
         kokoro.download()
-    assert sorted(p.name for p in kokoro.folder().iterdir()) == ["kokoro.onnx"]
+    assert sorted(p.name for p in kokoro.folder().iterdir()) == ["kokoro-fp16.onnx"]
 
 
 def test_nothing_is_downloaded_onto_a_full_disk(web, monkeypatch):
@@ -193,20 +193,57 @@ def model(monkeypatch):
     monkeypatch.setitem(sys.modules, "sounddevice", speaker)
     monkeypatch.setitem(sys.modules, "onnxruntime", NS(SessionOptions=NS, InferenceSession=lambda *a, **k: NS(run=run)))
     monkeypatch.setitem(sys.modules, "misaki", NS(en=NS(G2P=Words)))
-    kokoro._model.cache_clear()
-    kokoro._words.cache_clear()
+    for kept in (kokoro._model, kokoro._words, kokoro._misaki):
+        kept.cache_clear()
     kokoro.folder().mkdir(parents=True, exist_ok=True)
     (kokoro.folder() / "words.safetensors").write_bytes(_words_file())
     with (kokoro.folder() / "voices.npz").open("wb") as f:
         heart = np.arange(510, dtype="f4").reshape(510, 1, 1).repeat(256, 2)
         np.savez(f, af_heart=heart, bf_emma=heart + 100)
     yield NS(runs=runs, speaker=speaker)
-    kokoro._model.cache_clear()
-    kokoro._words.cache_clear()
+    for kept in (kokoro._model, kokoro._words, kokoro._misaki):
+        kept.cache_clear()
+
+
+def ready(model, name="af_heart"):
+    """The engine after its warm-up."""
+    engine = kokoro.Natural(name)
+    model.runs.clear()
+    return engine
+
+
+def test_a_voice_that_cannot_speak_is_no_voice(model, monkeypatch):
+    v = voice.Voice(True, "af_heart", 1, engine=kokoro.Natural)
+    assert v.ok and len(model.runs) == 1 and not model.speaker.played  # it tried one word, unheard
+    v.close()
+    monkeypatch.setattr(kokoro.Natural, "make", lambda *a: 1 / 0)
+    v = voice.Voice(True, "af_heart", 1, engine=kokoro.Natural)
+    assert not v.ok and "division" in v.error  # so Toby takes the Windows voice instead of going silent
+
+
+def test_what_spacy_does_not_need_is_not_loaded(monkeypatch):
+    seen = {}
+
+    class Misaki:
+        def find_spec(self, name, path=None, target=None):
+            if name == "misaki":
+                seen.update({m: sys.modules.get(m, "?") for m in ("torch", "cupy")})
+                raise ImportError("stop here")
+
+    kokoro._misaki.cache_clear()
+    for m in ("misaki", "torch"):
+        monkeypatch.delitem(sys.modules, m, raising=False)
+    loaded = NS()
+    monkeypatch.setitem(sys.modules, "cupy", loaded)  # someone uses this one already
+    monkeypatch.setattr(sys, "meta_path", [Misaki(), *sys.meta_path])
+    with pytest.raises(ImportError, match="stop here"):
+        kokoro._misaki()
+    assert seen == {"torch": None, "cupy": loaded}
+    assert "torch" not in sys.modules and sys.modules["cupy"] is loaded  # as it was
 
 
 def test_a_sentence_becomes_sound(model):
-    engine = kokoro.Natural("af_heart")
+    engine = ready(model)
     engine.say("hi, tom", rate=1, volume=60, going=lambda: True)
     feed = model.runs[0]
     assert feed["tokens"].tolist() == [[0, *(kokoro.SOUNDS[c] for c in "hi, tom"), 0]]
@@ -223,13 +260,13 @@ def test_a_long_sentence_starts_at_its_first_comma(model):
     long = "the three latest mails are from Sam about the budget, from Ann about lunch, and from the bank about your account"
     assert kokoro.parts(long) == [long[:53], long[54:]]
     assert kokoro.parts("Hi there, your download is done.") == ["Hi there, your download is done."]
-    engine, at_once = kokoro.Natural("af_heart"), lambda: not model.speaker.played
+    engine, at_once = ready(model), lambda: not model.speaker.played
     engine.say(long, 1, 100, at_once)  # told to stop after the first part
     assert len(model.runs) == 1 and len(model.speaker.played) == 1
 
 
 def test_two_voices_become_one(model):
-    engine = kokoro.Natural("af_heart+bf_emma@30")
+    engine = ready(model, "af_heart+bf_emma@30")
     engine.make("hi, tom", 1)
     style = model.runs[0]["style"]
     assert style.dtype == "f4" and style[0, 0] == pytest.approx(6 + 30)  # 70% of 6 and 30% of 106
@@ -263,13 +300,13 @@ def test_the_pause_fits_what_comes_next(model):
 
 
 def test_what_it_cannot_say_is_skipped(model):
-    kokoro.Natural("af_heart").say("काम!", 1, 100, lambda: True)
+    ready(model).say("काम!", 1, 100, lambda: True)
     assert model.runs == [] and model.speaker.played == []
 
 
 def test_the_next_sentence_is_ready_before_the_first_one_ends(model):
     v = voice.Voice(True, "af_heart", 1, engine=kokoro.Natural)
-    assert v.ok
+    model.runs.clear()
     v.say("One. Two. Three.")
     end = time.time() + 3
     while len(model.runs) < 2 and time.time() < end:
@@ -289,7 +326,7 @@ class FakeVoice:
     broken = ()
 
     def __init__(self, enabled, name, rate, engine=voice.Sapi):
-        self.label = "Kokoro" if engine is kokoro.Natural else "Zira"
+        self.label = "Kokoro" if engine is kokoro.Natural else "Orpheus" if engine is not voice.Sapi else "Zira"
         self.ok, self.error = self.label not in self.broken, "broken"
 
 
@@ -304,7 +341,7 @@ def start(ov, web, monkeypatch):  # noqa: F811
     def _start():
         told.clear()
         ov._start_voice()
-        return list(dict.fromkeys(told))
+        return [t for t, before in zip(told, ["", *told]) if t != before]
 
     return _start
 
@@ -315,14 +352,37 @@ def test_windows_speaks_until_the_natural_voice_is_here(start, web):
 
 
 def test_the_windows_voice_is_the_fallback(ov, start, web, monkeypatch):  # noqa: F811
-    web.content["https://x/kokoro.onnx"] = b""
+    web.content["https://x/kokoro-fp16.onnx"] = b""
     assert start() == ["Zira", "voice_kept"]
-    web.content["https://x/kokoro.onnx"] = b"kokoro.onnx" * 50
+    web.content["https://x/kokoro-fp16.onnx"] = b"kokoro-fp16.onnx" * 50
     monkeypatch.setattr(FakeVoice, "broken", ("Kokoro",))
-    assert start() == ["Zira", "voice_progress"]
-    assert start() == ["Zira"]
+    assert start() == ["Zira", "voice_progress", "voice_broken"]
+    assert start() == ["voice_broken", "Zira"]
     monkeypatch.setattr(kokoro, "available", lambda: False)
     assert start() == ["Zira"]
+
+
+def test_orpheus_gets_its_backup_too(ov, start, web, monkeypatch):  # noqa: F811
+    ov.cfg["voice_engine"] = "groq"
+    assert start() == ["Orpheus", "voice_progress", "Orpheus"]  # the second one has Kokoro behind it
+    assert start() == ["Orpheus"] and len(web.asked) == 3
+    monkeypatch.setattr(FakeVoice, "broken", ("Orpheus",))
+    assert start() == ["Kokoro"]
+
+
+def test_the_old_slower_model_goes_once_the_new_one_is_here(web):
+    kokoro.folder().mkdir(parents=True)
+    old = kokoro.folder() / "kokoro.onnx"
+    old.write_bytes(b"old")
+    kokoro.download(files={"words.safetensors": kokoro.FILES["words.safetensors"]})
+    assert old.exists()
+    kokoro.download()
+    assert not old.exists() and kokoro.downloaded()
+
+
+def test_a_broken_voice_is_not_a_secret(ov):  # noqa: F811
+    ov._on_voice_broken()
+    assert "toby doctor" in texts(ov)
 
 
 def test_choosing_windows_downloads_nothing(ov, start, web):  # noqa: F811
@@ -458,9 +518,22 @@ def test_toby_says_once_that_the_natural_voice_is_missing(ov, monkeypatch):  # n
     assert "not installed" in ov.voice_status["text"].cget("text")
     ov._accept_nudge(buddy.current())
     assert ov.voice_installing and "I'll switch when it's ready" in texts(ov)
-    ready()  # the next start
-    assert not buddy.current()
+    ov.voice_installing = False
+    ov._line = lambda text, *a, **k: lines.append(text)
+    lines = []
+    ready()  # the next start: not the same question again, but no secret either
+    assert not buddy.current() and "Install it" in lines[0]
+    ov.cfg["voice_engine"] = "groq"
+    ready()
+    assert "Orpheus" in (buddy.current().text if buddy.current() else lines[-1])
     ov.voice = None
+
+
+def test_getting_the_backup_keeps_orpheus(ov, monkeypatch):  # noqa: F811
+    monkeypatch.setattr(ov, "_get_voice", lambda: None)
+    ov.cfg["voice_engine"] = "groq"
+    ov._install_voice()
+    assert ov.cfg["voice_engine"] == "groq"
 
 
 def test_a_failed_install_keeps_the_voice_and_says_so(ov, monkeypatch):  # noqa: F811

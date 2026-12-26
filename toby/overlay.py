@@ -844,7 +844,7 @@ class Overlay:
                     value(r, "installing…", FAINT)
                 else:
                     button(r, "Install it", lambda: (self._install_voice(), self._show_settings()))
-                    value(r, "not on this PC yet · free, works offline, about 124 MB", FAINT)
+                    value(r, "not on this PC yet · free, works offline, about 209 MB", FAINT)
             r = row("Speed")
             button(r, "–", lambda: self._change_rate(-1))
             value(r, f"{cfg['voice_rate']:+d}")
@@ -1085,7 +1085,8 @@ class Overlay:
         """You said yes to the natural voice: get it in the background, then switch to it."""
         if not self.voice_installing:
             self.voice_installing = True
-            self.cfg["voice_engine"] = "natural"
+            if self.cfg["voice_engine"] == "windows":
+                self.cfg["voice_engine"] = "natural"
             self._save_settings(redraw=False)
             threading.Thread(target=self._get_voice, daemon=True, name="toby-voice-install").start()
         return "Okay, I'm getting it. I'll switch when it's ready."
@@ -1891,9 +1892,16 @@ class Overlay:
         self.hello_due = False
         if self.sample_due:
             self._hear_it()
-        if self.cfg["voice_engine"] == "natural" and not kokoro.available():
-            buddy.notify("This is a Windows voice: my natural one isn't installed on this PC. It's free, and works "
-                         "offline. Shall I get it?", "voice", button=("Install it", self._install_voice))
+        if self.cfg["voice_engine"] != "windows" and not kokoro.available() and not self.voice_installing:
+            what = "This is a Windows voice: my natural one" if self.cfg["voice_engine"] == "natural" else \
+                "My backup voice, for when Orpheus can't speak,"
+            if not buddy.notify(f"{what} isn't installed on this PC. It's free, and works offline. Shall I get it?",
+                                "voice", button=("Install it", self._install_voice)):
+                self._line(f"{what} isn't installed. To get it: /settings, Install it.", DIM)
+
+    def _on_voice_broken(self) -> None:
+        self._update_voice_status()
+        self._line("My natural voice doesn't work right now, so you hear the Windows one. To see why, run: toby doctor", WARN)
 
     def _on_voice_kept(self) -> None:
         self._update_voice_status()
@@ -2146,12 +2154,20 @@ class Overlay:
                 log.warning("voice unavailable: %s", v.error)
             return v.ok
 
-        if engine == "groq" and start(expressive, rate, engine=functools.partial(orpheus.Orpheus, cfg=dict(self.cfg))):
-            return
-        use_natural = engine == "natural" and kokoro.available()
-        if use_natural and kokoro.downloaded() and start(natural, rate, engine=kokoro.Natural):
-            return
-        if not start(name, rate):  # the Windows voice, also while the natural one is on its way
+        use_natural = engine != "windows" and kokoro.available()  # Orpheus needs it too, as its backup
+
+        def best() -> bool:
+            expressive_one = functools.partial(orpheus.Orpheus, cfg=dict(self.cfg))
+            if engine == "groq" and start(expressive, rate, engine=expressive_one):
+                return True
+            if not use_natural or not kokoro.downloaded():
+                return False
+            if not start(natural, rate, engine=kokoro.Natural):
+                self._post("voice_broken")
+                return False
+            return True
+
+        if not best() and not start(name, rate):  # the Windows voice, also while the natural one is on its way
             self._post("voice_failed")
         if use_natural and not kokoro.downloaded():
             try:
@@ -2160,7 +2176,7 @@ class Overlay:
                 log.warning("couldn't get the natural voice: %s", exc)
                 self._post("voice_kept")
             else:
-                start(natural, rate, engine=kokoro.Natural)
+                best()
 
     # ================================================================ hotkey ==========
 
