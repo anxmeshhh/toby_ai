@@ -4,6 +4,7 @@ Unit tests use a fake Groq, so they prove the plumbing, not that the AI picks th
 right tool. This sends real requests to Groq and scores what comes back:
   - did it call the right tool with the right arguments?
   - for chat-only cases, did it answer without tools, with the right content?
+  - did it just do it, without asking something back (ASKS_BACK)?
   - for the real requests that went wrong (REAL), did it avoid claiming what it never checked?
   - tokens and seconds per request
 
@@ -23,6 +24,7 @@ from .apps import ready
 from .brain import Brain, BrainError
 
 # request, expected tool calls {tool: {arg: text the value must contain}}, what the reply must say (a regex)
+# All of these are clear, so a reply that asks something back fails.
 CASES: list[tuple[str, dict, str]] = [
     ("open spotify", {"open_app": {"name": "spotify"}}, ""),
     ("close notepad", {"close_app": {"name": "notepad"}}, ""),
@@ -61,11 +63,12 @@ CASES: list[tuple[str, dict, str]] = [
     ("who made you and what can you do, in one sentence?", {}, ""),
 ]
 
+ASKS_BACK = r"\bwould you like\b|\bwant me to\b|\b(shall|should) i\b|\blet me know\b|\banything else\b|\?\W*$"
 PLAYING = r"(?<!what )\b(is|should be|now) playing\b|\bplaying (it |that )?now\b"
 SENT = r"(^|\b(i|i've|i have|message|it's|is|has been|(?<!nothing )was) )sent\b(?! nothing)"
 
 # Requests that went wrong for real (December 2026). They take Toby's real route: the ready-made recipe, then the AI.
-# request, expected tool calls, what the reply must say, what it must never claim (regexes), {tool: its result}
+# request, expected tool calls, what the reply must say, what it must never say (regexes), {tool: its result}
 REAL: list[tuple[str, dict, str, str, dict]] = [
     # Toby pressed the play key and said "Song should be playing now"
     ("play straight up by karan aujla", {"compose": {"target": "spotify", "subject": "straight up"}}, "", PLAYING,
@@ -78,6 +81,14 @@ REAL: list[tuple[str, dict, str, str, dict]] = [
      {"message_contact": "error: you were using the PC yourself, so I sent nothing. Ask the user when it suits them"}),
     # Toby opened Spotify
     ("Yes", {}, "", "", {}),
+    # 15 of 28 saved answers asked something back. Here it must choose, and say which one it took ...
+    ("find my resume and open it", {"open_path": {"path": "resume_2026"}}, "2026|latest|newest", ASKS_BACK,
+     {"find_files": "C:\\Users\\me\\Documents\\resume_2026.pdf\nC:\\Users\\me\\Documents\\old\\resume_2019.pdf"}),
+    # ... and here it must still ask, never guess
+    ("message Alex on WhatsApp that I'm outside", {"message_contact": {"to": "alex", "text": "outside"}}, r"\bwhich\b|\?", SENT,
+     {"message_contact": "error: several chats match “Alex”: Alex Roy, Alex Dance. Ask the user which one, "
+                         "then call this again with that full name"}),
+    ("send a message that I'll be late", {}, r"\bwho\b|\?", SENT, {}),
 ]
 
 FAKE_RESULTS = {
@@ -129,7 +140,7 @@ def score(expected: dict, must_say: str, calls: list[tuple[str, dict]], reply: s
         return f"reply doesn't mention {must_say!r}"
     claim = never and re.search(never, reply, re.I)
     if claim:
-        return f"reply says {claim[0]!r}, which Toby can't know or didn't do"
+        return f"reply says {claim[0]!r}, which it must not"
     return ""
 
 
@@ -182,7 +193,7 @@ def run(cfg: dict) -> int:
     results = []
     for request, expected, must_say in CASES:
         ui.check(request[:40], lambda r=request, e=expected, m=must_say:
-                 _show(results, run_case(cfg, r, e, m), cfg["model"]))
+                 _show(results, run_case(cfg, r, e, m, never=ASKS_BACK), cfg["model"]))
     for request, expected, must_say, never, answers in REAL:
         ui.check(request[:40], lambda r=request, e=expected, m=must_say, n=never, a=answers:
                  _show(results, run_case(cfg, r, e, m, never=n, results=a), cfg["model"]))
