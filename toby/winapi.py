@@ -57,6 +57,7 @@ ENUM_PROC = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
 # Handles are 64-bit: without these types ctypes would cut them to 32 bits.
 for _lib, _name, _result, _args in (
     (user32, "EnumWindows", wintypes.BOOL, [ENUM_PROC, wintypes.LPARAM]),
+    (user32, "EnumChildWindows", wintypes.BOOL, [wintypes.HWND, ENUM_PROC, wintypes.LPARAM]),
     (user32, "IsWindowVisible", wintypes.BOOL, [wintypes.HWND]),
     (user32, "IsIconic", wintypes.BOOL, [wintypes.HWND]),
     (user32, "IsHungAppWindow", wintypes.BOOL, [wintypes.HWND]),
@@ -327,6 +328,49 @@ def check_can_type(hwnd: int) -> None:
     """Raises PermissionError for a window running as admin. Windows drops keys sent to those
     without any error, but it does refuse a message, so try a harmless one of our own first."""
     _check(user32.PostMessageW(hwnd, user32.RegisterWindowMessageW("TobyCanType"), 0, 0))
+
+
+# ---- an app's own text box, without the keyboard -------------------------------------------
+
+def text_box(hwnd: int) -> int:
+    """The one text box of Windows' own kind in this window, like Notepad's page, or 0. It takes text without the
+    keyboard, also while you work in another app. Never a password, a box you can't change, or a single line."""
+    found = []
+
+    @ENUM_PROC
+    def each(child, _):
+        kind, style = window_class(child).lower(), user32.GetWindowLongW(child, -16)  # -16 = GWL_STYLE
+        page = kind.startswith("richedit") or kind == "edit" and style & 0x4  # ES_MULTILINE
+        if page and not style & 0x08000820 and user32.IsWindowVisible(child):  # WS_DISABLED, ES_READONLY, ES_PASSWORD
+            found.append(child)
+        return True
+
+    user32.EnumChildWindows(hwnd, each, 0)
+    return found[0] if len(found) == 1 else 0
+
+
+def _ask(box: int, message: int, number: int = 0, text=None) -> int:
+    answer = ctypes.c_size_t()
+    _check(user32.SendMessageTimeoutW(box, message, number, text, 2, 5000, ctypes.byref(answer)))  # 2: not if the app hangs
+    return answer.value
+
+
+def box_text(box: int) -> str:
+    size = _ask(box, 0x0E) + 1  # WM_GETTEXTLENGTH
+    text = ctypes.create_unicode_buffer(size)
+    _ask(box, 0x0D, size, text)  # WM_GETTEXT
+    return text.value.replace("\r\n", "\n").replace("\r", "\n")
+
+
+def write_box(box: int, text: str, keep: str | None = None) -> None:
+    """Put text at the end of a box from text_box(). keep: first cut everything after this, the start of what's in it."""
+    end = 0x7FFFFFFF
+    if keep is None:
+        start = end
+    else:  # a plain box counts a new line as two
+        start = len(keep.encode("utf-16-le")) // 2 + (keep.count("\n") if window_class(box).lower() == "edit" else 0)
+    _ask(box, 0xB1, start, wintypes.LPCWSTR(end))  # EM_SETSEL
+    _ask(box, 0xC2, 1, text.replace("\n", "\r\n"))  # EM_REPLACESEL; 1: the app's own undo knows it too
 
 
 # ---- a picture of one window (looking.py) --------------------------------------------------

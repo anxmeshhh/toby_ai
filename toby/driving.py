@@ -256,12 +256,12 @@ def last_moment() -> None:
 
 
 def note(how: str) -> None:
-    """For a tool: a few words to show behind its step, like "with the keyboard"."""
-    _mine.note = how
+    """For a tool that works in an app: a few words to show behind its step, like "with the keyboard"."""
+    _mine.note, _mine.used = how, True
 
 
 def used() -> bool:
-    """Whether this thread had the keyboard since the last time you asked."""
+    """Whether this thread worked in an app since the last time you asked."""
     was, _mine.used = getattr(_mine, "used", False), False
     return was
 

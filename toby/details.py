@@ -15,7 +15,7 @@ BUTTONS = {"gmail_send": "Send", "tell_claude": "Send", "run_command": "Run, in 
            "power": {"shutdown": "Shut down", "restart": "Restart", "sign_out": "Sign out", "sleep": "Sleep"}}
 REPLIES = {"reply_here", "message_contact"}
 SHORT = 70  # letters of a question that every view has room for
-SPOKEN_FOR = {"press_enter", "send"}  # the Button row says it
+SPOKEN_FOR = {"press_enter", "send", "box"}  # the Button row says it; box is only a number
 NUMBER = r"\d(?:[\d.,]*\d)?"
 MONEY = re.compile(rf"(?<!\w)(?:₹|Rs\.?|INR|\$|USD|€|EUR|£|GBP)\s*{NUMBER}|{NUMBER}\s*(?:€|EUR\b|USD\b|rupees|dollars|euros?|pounds)")
 
@@ -49,7 +49,7 @@ def rows(name: str, args: dict) -> list[tuple[str, str]]:
     button = BUTTONS.get(name, "")
     if isinstance(button, dict):
         button = button.get(args.get("action"), "")
-    if name == "type_into" and args.get("press_enter"):
+    if name == "type_into" and args.get("press_enter") and not args.get("box"):
         button = "Enter, which sends it in most apps"
     if name in REPLIES and args.get("send") is not False:
         button = "Send"

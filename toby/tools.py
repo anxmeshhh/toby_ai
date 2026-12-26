@@ -809,10 +809,32 @@ def _search_box(win: winapi.Window) -> str:
     return box.name if SEARCH_BOX.search(box.name) else ""
 
 
+def _write_in(win: winapi.Window, box: int, text: str) -> None:
+    """Put text at the end of the app's own text box. No keyboard, no window in front: you go on working meanwhile."""
+    driving.check("wrote nothing")
+    before = winapi.box_text(box)
+    winapi.write_box(box, ("\n" if before and not before.endswith("\n") else "") + text)
+    after = winapi.box_text(box)
+    if _words_only(after) != _words_only(before + text):
+        raise LooksDifferent(f"I wrote it in {_app_name(win)}, but it doesn't look right there. Ask the user to look at it")
+
+    def back() -> None:
+        if winapi.box_text(box) != after:
+            raise ToolError("the text there has changed since, so I left it alone")
+        winapi.write_box(box, "", keep=before)
+
+    buddy.can_undo(back)
+    driving.note("while you work")
+    verify.later(lambda: True)
+
+
 def _prepare_typing(a: dict) -> dict:
     a = {**a, "text": _typable(a["text"]), "win": find_window(a["window"]), "search": ""}
+    a["box"] = 0 if _messenger(a["win"]) else winapi.text_box(a["win"].hwnd)
     if not a["text"]:
         raise ToolError("there is nothing to type")
+    if a["box"]:
+        return a
     if a.get("press_enter") and "\n" not in a["text"] and not is_terminal(a["win"]):
         with driving.hands(f"looking at {_app_name(a['win'])}"):  # only the window in front says where its cursor is
             before = winapi.front()
@@ -826,6 +848,8 @@ def _prepare_typing(a: dict) -> dict:
 
 
 def _typing_is_risky(a: dict) -> bool:
+    if a.get("box"):  # it lands on a page, like Notepad's: nothing is sent, and undo takes it out again
+        return False
     enter = a.get("press_enter") and not a.get("search")
     return bool(not a.get("win") or enter or "\n" in a.get("text", "") or is_terminal(a["win"]))
 
@@ -834,16 +858,21 @@ def _typing_line(a: dict) -> str:
     text, win = a.get("text", ""), a.get("win")
     shown = text if len(text) <= SHOWN_IN_FULL else f"{text[:SHOWN_IN_FULL]}… ({len(text)} characters)"
     return (f"typing “{shown}” into “{shown_as(win) if win else a.get('window', '')}”"
-            + (" to search" if a.get("search") else " and pressing Enter" if a.get("press_enter") else ""))
+            + (" to search" if a.get("search") else " and pressing Enter" if a.get("press_enter") and not a.get("box") else ""))
 
 
 @tool("Type text into an open app's window, where its cursor is. press_enter also sends/submits it.",
       {"window": _str("App or part of the window title"), "text": _str("Exact text to type"),
        "press_enter": {"type": "boolean"}}, ["window", "text"],
       confirm=_typing_is_risky, describe=_typing_line, risk="write", prepare=_prepare_typing)
-def type_into(window: str, text: str, press_enter: bool = False, win: winapi.Window | None = None, search: str = "") -> str:
-    """search: the search box it was in when this was allowed. Enter anywhere else could send something."""
+def type_into(window: str, text: str, press_enter: bool = False, win: winapi.Window | None = None, search: str = "",
+              box: int = 0) -> str:
+    """search: the search box it was in when this was allowed. Enter anywhere else could send something.
+    box: the app's own text box, which needs no keyboard."""
     win = win or find_window(window)
+    if box:
+        _write_in(win, box, text)
+        return f"Typed into {_app_name(win)}."
     app, held = _messenger(win), None
 
     def same_box(problem: str) -> uia.Box | None:
