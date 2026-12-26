@@ -4,10 +4,20 @@ What Toby saves, what it sends, and what it can't do. The short version is in th
 
 ## Safety and privacy
 
-- Shutdown, restart, sleep, sign out, running PowerShell, and opening `.exe`/script
-  files always ask first (Enter or Approve = yes, Esc or Deny = no).
-- Sending a message, and buttons like Send, Delete or Pay, always ask too. You see exactly who, what
-  and how much. If you change the task, your earlier yes no longer counts.
+- Everyday changes just run: typing, normal buttons, closing an app, a PC setting, a calendar event. Set
+  **Changes** to "Ask" in `/settings` and Toby asks before each of them.
+- **Always asks first** (Enter or Approve = yes, Esc or Deny = no): shutdown, restart, sleep, sign out,
+  PowerShell, opening `.exe`/script files, replacing a whole document, sending mail or a reply, a picture of a
+  window for the AI, and buttons like Send, Post, Delete or Pay. You see exactly who, what and how much. If you
+  change the task, your earlier yes no longer counts.
+- In one task, one yes covers the very same PowerShell command, and more pictures of the same window.
+  Paying, posting or deleting twice asks twice.
+- **A message in your own words** goes out without a question, after 3 seconds with STOP on screen. Your whole
+  request must be just the name and the text, exactly one chat must fit, and its message box must be empty.
+  Anything else asks. Touch the mouse or keyboard and the 3 seconds start again. Set **Messages** to "Ask" in
+  `/settings` and Toby asks before every message.
+- **After reading text from others** (a mail, a web page, a window, a file), Toby asks before any change you
+  didn't ask for yourself, and before it opens an address the AI made up. No setting turns this off.
 - Toby never types into a password box. At a login, a CAPTCHA or a code, it's your turn.
 - Closing an app is graceful: it gets the chance to ask you to save.
 - System processes (explorer, csrss, ...) are never closed.
@@ -27,7 +37,7 @@ What Toby saves, what it sends, and what it can't do. The short version is in th
 - Only if you turn on **clipboard history** does Toby keep what you copy: on your PC, encrypted, for
   a week. It skips password managers and text that looks like a password, but that check is a guess.
 - The helpers send Groq only what they need: your web question, the parts of a file that fit your
-  question, up to 5 matching copies, or a picture of one window after your yes each time.
+  question, up to 5 matching copies, or a picture of one window after your yes.
 - Only if you turn on the **promise catcher** do mails you wrote that sound like a promise go to
   Groq, to read the promise and its date.
 - A **living summary** sends what's in its folder, page or mail search to Groq, every 3 hours unless
@@ -55,7 +65,12 @@ What Toby saves, what it sends, and what it can't do. The short version is in th
   not the small question bar: what you ask there can still be seen.
 - An app that doesn't share its buttons and boxes with Windows can't be clicked or checked. Typing
   there still works.
-- Toby knows risky buttons (Send, Delete, Pay) and CAPTCHA pages by English words. If you set
-  clicking to Auto, a risky button in another language could be pressed without asking.
+- Toby knows risky buttons (Send, Delete, Pay) and CAPTCHA pages by English words. A risky button in
+  another language could be pressed without asking, unless **Changes** is on "Ask".
+- "Your own words" are English only too: a message you ask for in another language asks first.
+- Playing the exact song needs Spotify's app, in English. Otherwise Toby opens the search and you press
+  play. Toby can't see what other music apps play.
+- Toby can't read a web page that is covered or minimized. It says so, and what helps.
+- A sign-in page in another language is only noticed once it shows a password box.
 - Undo works until Toby stops. Sent mail, closed apps and PowerShell commands can't be undone;
   for sending mail and PowerShell, Toby says so before you approve.

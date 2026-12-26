@@ -554,3 +554,63 @@ def test_the_question_names_spotify_and_not_the_song(toby, desk, events):
     win = winapi.Window(NOTES, "AP Dhillon - TERE TE", "Spotify.exe")
     assert "TERE" not in str(details.rows("type_into", {"text": "x", "win": win, "press_enter": True}))
     assert tools._app_name(win) == "Spotify" and tools.shown_as(win._replace(exe="notepad.exe")) == win.title
+
+
+# ---- Enter in a search box is a search (PL2.3) ---------------------------------------------------
+
+@pytest.fixture
+def spotify(desk, toby, monkeypatch):
+    toby.cfg["write_actions"] = "auto"
+    desk.titles[NOTES], desk.exes[NOTES] = "AP Dhillon - TERE TE", "Spotify.exe"
+    desk.name = "What do you want to play? Search"
+    monkeypatch.setattr(tools.uia, "cursor", lambda: tools.uia.Field(desk.name, None, False, False))
+    return desk
+
+
+SEARCH = {"window": "spotify", "text": "straight up", "press_enter": True}
+
+
+def test_enter_in_a_search_box_needs_no_question(toby, spotify, events):
+    assert toby.run_tool("type_into", SEARCH) == "Searched in Spotify."
+    assert asked(events) == [] and spotify.got[NOTES] == "straight up<enter>"
+    toby.cfg["write_actions"] = "ask"  # it's still a change
+    toby.run_tool("type_into", SEARCH)
+    assert asked(events) == ["Toby wants to: typing “straight up” into “Spotify” to search. Allow?"]
+
+
+@pytest.mark.parametrize("box, exe", [("Message Mom", "Spotify.exe"), ("Reply to search team", "Spotify.exe"),
+                                      ("", "Spotify.exe"), ("Research notes", "Spotify.exe"),
+                                      ("Search box", "SearchHost.exe")])  # the Start menu: Enter opens a program
+def test_enter_anywhere_else_still_asks(toby, spotify, events, box, exe):
+    spotify.name, spotify.exes[NOTES] = box, exe
+    toby.run_tool("type_into", {**SEARCH, "window": "TERE"})
+    assert len(asked(events)) == 1
+
+
+def test_the_ai_cannot_say_it_is_a_search_box(toby, spotify, events):
+    spotify.name = "Message Mom"
+    toby.run_tool("type_into", {**SEARCH, "search": "Message Mom"})
+    assert len(asked(events)) == 1
+
+
+def test_the_cursor_that_left_the_search_box_stops_it(toby, spotify, events):
+    toby.cfg["write_actions"] = "ask"
+    events.confirm = lambda question: setattr(spotify, "name", "Message Mom") or True
+    assert "isn't in the search box any more" in toby.run_tool("type_into", SEARCH) and spotify.got[NOTES] == ""
+
+
+def test_the_next_song_does_not_stop_the_typing(toby, spotify, events):
+    def next_song(question):
+        spotify.titles[NOTES] = "Karan Aujla - Straight Up"
+        return True
+
+    toby.cfg["write_actions"], events.confirm = "ask", next_song
+    assert toby.run_tool("type_into", SEARCH) == "Searched in Spotify."
+    spotify.titles[NOTES] = "AP Dhillon - TERE TE"
+
+    def another_app(question):
+        spotify.exes[NOTES] = "notepad.exe"
+        return True
+
+    events.confirm = another_app
+    assert "isn't open there any more" in toby.run_tool("type_into", SEARCH)

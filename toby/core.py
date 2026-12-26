@@ -44,6 +44,7 @@ from . import (
     tasks,
     timing,
     tools,
+    trust,
     verify,
     wrap,
 )
@@ -116,6 +117,12 @@ class Assistant:
 
     def handle(self, text: str) -> tuple[str, bool]:
         """Returns (reply, ok). ok is False when something went wrong."""
+        try:
+            return self._handle(text)
+        finally:
+            self._did.said = ""  # your words count for your request only
+
+    def _handle(self, text: str) -> tuple[str, bool]:
         mine = tasks.current()
         if chat.off_record() or mine and mine.secret:  # no jobs, no commands, nothing kept
             try:
@@ -151,17 +158,18 @@ class Assistant:
                 said = chat.reply(text, self.brain)
                 if said is not None:
                     return said, True
+            self._did.said = text
             learned, left = self._from_recipe(text, repeat)
             if learned:
                 return learned, True
-            reply = self._ask_ai(left or text)
+            reply = self._ask_ai(left or text, said=text)
         except (BrainError, limits.GaveUp) as exc:
             return str(exc), False
         if not left:
             recipes.learn(text, self._did.steps)
         chat.answered(text, reply)
         with timing.part("remembering"):
-            memory.remember_chat(text, reply)
+            memory.remember_chat(text, reply, others=trust.has_read(self.brain.reads_from()))
         self._note_question(reply)
         return reply, True
 
@@ -175,7 +183,7 @@ class Assistant:
             return ("Okay. I wasn't waiting for an answer, so I did nothing. "
                     "If there's a question on the screen, use its buttons."), True
         try:
-            reply = self._ask_ai(f"{text}\n(That's my answer to your last question: \"{question[-300:]}\")")
+            reply = self._ask_ai(f"{text}\n(That's my answer to your last question: \"{question[-300:]}\")", said=text)
         except (BrainError, limits.GaveUp) as exc:
             return str(exc), False  # the question stays open, so you can say it again
         chat.answered(text, reply)
@@ -203,14 +211,18 @@ class Assistant:
 
     # ---- recipes: jobs that worked before ------------------------------------------
 
-    def _ask_ai(self, text: str) -> str:
-        self._did.steps, self._did.unseen = [], False
+    def _ask_ai(self, text: str, said: str = "") -> str:
+        """said: the part of it that is your own words."""
+        self._did.steps, self._did.unseen, self._did.said = [], False, said
         reply = self.brain.ask(text)
         return verify.guard(reply, self._did.steps, self._did.unseen)
 
     def _ai_step(self, name: str, args: dict) -> str:
-        self._did.note = ""
-        result = self._unless_in_use(self.run_tool(name, args))
+        self._did.note, self._did.by_ai = "", True
+        try:
+            result = self._unless_in_use(self.run_tool(name, args))
+        finally:
+            self._did.by_ai = False
         getattr(self._did, "steps", []).append((name, args, result))
         if self._did.note == verify.UNSEEN:
             self._did.unseen = True
@@ -466,24 +478,29 @@ class Assistant:
             return f"error: You turned off {name.replace('_', ' ')} in Permissions."
         return None
 
-    def _blocked(self, name: str, args: dict, approved: bool = False) -> str | None:
+    def _blocked(self, name: str, args: dict, approved: bool = False, foreign: bool = False, what: str = "") -> str | None:
         """Why this step may not run (turned off, steered away, or you said no), or None. Asks if it has to.
-        approved: you already said yes to exactly this, in a plan."""
+        approved: you already said yes to exactly this, in a plan. (Or earlier in this task: details.repeat().)
+        foreign: it may come from text the AI read (trust.py), so no setting makes it run by itself.
+        what: the question's words for it, if not the step's own."""
         if self._off(name):
             return self._off(name)
-        task = tasks.current()
-        if not approved and tools.needs_ok(name, args, self.cfg) and not details.covered(task, name, args):
+        task, same = tasks.current(), None if what else details.repeat(name, args)
+        approved = approved or bool(task and same and same in task.allowed)
+        if not approved and (foreign or tools.needs_ok(name, args, self.cfg) and not details.covered(task, name, args)):
             if task:
                 task.asking = (name, args)
-            warning = " I can't undo this." if plans.final(name, args) else ""
+            warning = (trust.ASKING if foreign else "") + (" I can't undo this." if plans.final(name, args) else "")
             with limits.your_turn(task):
-                allowed = self.events.confirm(f"Toby wants to: {tools.TOOLS[name]['describe'](args)}.{warning} "
+                allowed = self.events.confirm(f"Toby wants to: {what or tools.TOOLS[name]['describe'](args)}.{warning} "
                                               f"{self._before_you_go(name, args) or 'Allow?'}")
             steered = self._steered(name, task)  # you may have cancelled or changed it while it asked
             if steered:
                 return steered
             if not allowed:
                 return "error: the user declined. Do not try again unless they ask."
+        if task and same:
+            task.allowed.add(same)
         return self._off(name)  # it may have been turned off while the question was open
 
     def _ask_you(self, question: str, name: str, args: dict) -> bool:
@@ -599,6 +616,18 @@ class Assistant:
             pass  # something is wrong with a call: each one explains itself when it runs
 
     def _perform(self, name: str, spec: dict, args: dict, task: tasks.Task | None, approved: bool) -> str:
+        foreign = False
+        if getattr(self._did, "by_ai", False):
+            said, convo = getattr(self._did, "said", ""), self.brain.reads_from()
+            foreign, address = trust.not_your_idea(name, args, said, convo), trust.leak(name, args, said, convo)
+            if address:  # before prepare: that may already look at the address
+                blocked = self._blocked(name, args, foreign=True, what=f"contact {address}")
+                if blocked:
+                    if blocked.startswith("error: the user declined"):
+                        steps.never_ran(task, f"contacting {address}", steps.SAID_NO)
+                    return blocked
+        yours = (name == "message_contact" and not foreign and tools.may_send_yours(self.cfg) and not (task and task.changes)
+                 and trust.your_message(args["to"], args["text"], args.get("app") or "WhatsApp", getattr(self._did, "said", "")))
         if spec.get("prepare"):
             try:
                 args = spec["prepare"](args)
@@ -606,9 +635,14 @@ class Assistant:
                 steps.never_ran(task, spec["describe"](args), friendly(exc))
                 return f"error: {friendly(exc)}"
         desc = spec["describe"](args)
-        changes, asks = tools.risk_of(name, args) != "read", tools.needs_ok(name, args, self.cfg)
+        changes, asks = tools.risk_of(name, args) != "read", foreign or tools.needs_ok(name, args, self.cfg)
+        if yours and args["alone"] and args["to"] and not args["draft"]:
+            approved, asks = True, False  # your words are the OK; last_chance() below gives you time to stop it
+            self._did.said = ""  # and they are that only once
+        else:
+            yours = False
         once = changes or asks
-        blocked = self._blocked(name, args, approved)
+        blocked = self._blocked(name, args, approved, foreign)
         if blocked:
             if blocked.startswith("error: the user declined"):
                 steps.never_ran(task, desc, steps.SAID_NO)
@@ -621,6 +655,8 @@ class Assistant:
         driving.take_note()
         driving.used()
         try:
+            if yours:
+                driving.last_chance(f"sending to {args['to']}", args["text"])
             for attempt in range(RETRIES + 1):
                 try:
                     result = str(spec["fn"](**args))

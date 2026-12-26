@@ -22,7 +22,7 @@ SETTINGS = {
     "Talk to Toby": "microphone hold key push", "Hands-free": "hey jarvis wake word listen", "Mic button": "microphone send",
     "Dictate": "type speech write", "Main screen": "hud bar dashboard", "Colors": "theme accent palette look",
     "After opening": "corner shrink mini",
-    "Changes": "undo", "Pro mode": "coding agents claude", "Suggestions": "tips nudges never", "End-of-day chat": "evening talk",
+    "Changes": "undo", "Messages": "ask allow before sending whatsapp countdown", "Pro mode": "coding agents claude", "Suggestions": "tips nudges never", "End-of-day chat": "evening talk",
     "Chat": "talk first sometimes chatty small talk", "No chats": "quiet hours", "Day wrap": "evening summary", "Rewind": "history record windows",
     "Page names": "rewind private", "Copied text": "clipboard history", "Screen shield": "share private hide",
     "Show me once": "record clicks teach", "Show me first": "outline before cursor pointer", "Watch me type": "slow letter by letter", "From phone": "handoff mail note", "Promises": "reminder",

@@ -192,10 +192,11 @@ def _index_add(texts: list[str], metas: list[dict]) -> None:
         pass
 
 
-def remember_chat(said: str, reply: str) -> None:
-    """Keep a finished exchange so it can be recalled by meaning later."""
+def remember_chat(said: str, reply: str, others: bool = False) -> None:
+    """Keep a finished exchange so it can be recalled by meaning later.
+    others: the answer may have text from others in it, like a mail (trust.py)."""
     _index_add([f"You said: {said}\nToby answered: {reply}"],
-               [{"kind": "chat", "added": dt.date.today().isoformat()}])
+               [{"kind": "chat", "added": dt.date.today().isoformat(), **({"others": True} if others else {})}])
 
 
 def chats() -> list[dict]:

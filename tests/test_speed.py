@@ -81,11 +81,12 @@ def pretend(desk, monkeypatch):  # noqa: F811
 
 
 @pytest.mark.parametrize("ask, answer, most", [
-    ("message mom on WhatsApp that I'll be late", "Sent to mom in WhatsApp.", 5.0),
+    ("message mom on WhatsApp that I'll be late", "Sent to Mom in WhatsApp.", 5.0 + driving.LAST_CHANCE),
     ("open spotify", "Opening Spotify.", 0.5),
     ("play lofi on Spotify", "Playing lofi by Sam.", 0.5)])
 def test_everyday_requests_are_quick(pretend, toby, monkeypatch, ask, answer, most):  # noqa: F811
     toby.brain.ask = lambda text: pytest.fail("this needs no AI")
+    toby.cfg["write_actions"] = config.DEFAULTS["write_actions"]  # no question, but 3 seconds to stop a message
     task = tasks.Task(1, ask)
     monkeypatch.setattr(tasks._local, "task", task, raising=False)
     reply, ok = toby.handle(ask)

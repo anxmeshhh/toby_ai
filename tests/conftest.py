@@ -181,6 +181,7 @@ def cfg():
     c = config.load()
     c["groq_api_key"] = "test-key"
     c["user_name"] = "Tester"
+    c["write_actions"] = "ask"  # the stricter choice, so tests see every question; the default is "auto"
     return c
 
 

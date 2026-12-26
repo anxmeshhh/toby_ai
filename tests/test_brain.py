@@ -81,6 +81,14 @@ def test_the_ai_is_told_to_admit_what_it_cannot_do(make):
     assert "I can't do that yet" in system and "closest thing that works" in system
 
 
+def test_the_ai_is_told_to_choose_instead_of_asking_back(make):
+    b = make(answer("Opened resume_2026.pdf, the newest one."))
+    b.ask("open my resume")
+    system = b.client.requests[0]["messages"][0]["content"]
+    assert "take the sensible one and say which" in system and 'never end with "Would you like me to' in system
+    assert "Never guess who a message goes to" in system and "can't be undone" in system  # what it must still ask
+
+
 def test_broken_json_arguments_are_sent_back_not_run(make):
     b = make(answer(calls=[tool_call("system_status", "{not json")]), answer("ok"))
     b.ask("x")

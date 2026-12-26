@@ -8,7 +8,7 @@ Connect an account when you want Toby to *read* it, or work in it for you:
 | Service | Toby can then | Guide |
 |---|---|---|
 | Gmail | search and read mail, write drafts, send (always asks you first) | [google.md](google.md) |
-| Google Calendar | show your day, find free time, add events (asks first, unless you set it to Auto) | [google.md](google.md) |
+| Google Calendar | show your day, find free time, add events (it just does, unless you set it to Ask) | [google.md](google.md) |
 
 One Google setup covers both.
 

@@ -1,12 +1,13 @@
 """Finding someone's chat in a messenger, on a pretend screen. No real window is read or touched."""
 
+import threading
 from types import SimpleNamespace as NS
 
 import pytest
 from test_hands import CHAT, asked, desk, toby  # noqa: F401  (desk, toby: fixtures)
 from test_uia import NAMES, Element, show  # noqa: F401  (show: a fixture)
 
-from toby import apps, driving, tasks, tools, uia, winapi
+from toby import apps, driving, tasks, tools, trust, uia, winapi
 
 SEARCH = apps.APPS["WhatsApp"].search
 
@@ -135,7 +136,7 @@ def open_chat(person):
 
 
 def test_opens_the_chat_without_pressing_enter(phone, desk):  # noqa: F811
-    win, name = open_chat(" mom\n")
+    win, name, _ = open_chat(" mom\n")
     assert (win.hwnd, name, phone.open) == (CHAT, "Mom", "Mom")
     assert desk.got[CHAT] == "mom" and phone.pressed == ["Mom"]  # no Ctrl+A: WhatsApp typed its "a" (#180)
 
@@ -228,7 +229,7 @@ def framed(phone, desk, monkeypatch):  # noqa: F811
 
 
 def test_reads_the_page_and_types_in_the_apps_own_window(framed, desk):  # noqa: F811
-    win, name = open_chat("Mom")
+    win, name, _ = open_chat("Mom")
     assert (win.hwnd, name) == (CHAT, "Mom") and desk.front == CHAT and desk.got[CHAT] == "Mom" and not desk.got[PAGE]
     assert set(framed.read) == {PAGE} and desk.slept < 6  # 29 seconds through the frame
 
@@ -440,3 +441,87 @@ def test_an_app_without_a_website_must_be_installed(desk, pc):  # noqa: F811
     with pytest.raises(tools.ToolError, match="Signal isn't installed"):
         apps.open_chat(apps.APPS["Signal"], "Mom")
     assert not pc.browser
+
+
+# ---- your own words are the OK (PL2.4) ----------------------------------------------------------
+
+@pytest.fixture
+def auto(toby, monkeypatch):  # noqa: F811
+    toby.cfg["write_actions"] = "auto"
+    monkeypatch.setattr(driving, "LAST_CHANCE", 0.2)
+    return toby
+
+
+def test_a_message_in_your_own_words_needs_no_question(auto, phone, desk, events):  # noqa: F811
+    phone.chats = ["Mom ❤️", "Boss"]
+    said, ok = auto.handle("message mom on whatsapp that I'll be late")
+    assert ok and said == "Sent to Mom ❤️ in WhatsApp." and asked(events) == []
+    assert desk.got[CHAT].endswith("I'll be late<enter>")
+
+
+@pytest.mark.parametrize("why", ["two chats", "a draft", "your setting", "your permission", "ask for changes", "someone's text", "a changed job"])
+def test_anything_unsure_still_asks(auto, phone, desk, events, monkeypatch, why):  # noqa: F811
+    events.allow = False
+    if why == "two chats":
+        phone.chats = ["Mom", "Mom Work"]
+    if why == "a draft":
+        real = tools.prepare_reply
+        monkeypatch.setattr(tools, "prepare_reply", lambda *a: {**real(*a), "draft": "half a"})
+    if why == "your setting":
+        auto.cfg["ask_messages"] = True
+    if why == "your permission":
+        tools.set_permission("message_contact", "ask", auto.cfg)
+    if why == "ask for changes":
+        auto.cfg["write_actions"] = "ask"
+    if why == "a changed job":
+        task = tasks.Task(1, "x", status="running", changes=[{"note": "no, wait", "kind": "change", "seen": True}])
+        monkeypatch.setattr(tasks._local, "task", task, raising=False)
+    if why == "someone's text":
+        monkeypatch.setattr(trust, "not_your_idea", lambda *a: True)
+        monkeypatch.setattr(auto.brain, "ask", lambda text: auto._ai_step("message_contact", LATE))
+        auto._ask_ai("x", said="tell mom I'll be late")
+    else:
+        auto.handle("message mom on whatsapp that I'll be late")
+    assert len(asked(events)) == 1 and "<enter>" not in desk.got[CHAT]
+
+
+def test_text_the_ai_wrote_asks(auto, phone, desk, events, monkeypatch):  # noqa: F811
+    events.allow = False
+    monkeypatch.setattr(auto.brain, "ask", lambda text: auto._ai_step("message_contact", {"to": "mom", "text": "Sorry, I'm late!"}))
+    auto._ask_ai("x", said="tell mom something nice about being late")
+    assert len(asked(events)) == 1 and "<enter>" not in desk.got[CHAT]
+
+
+@pytest.mark.parametrize("how", ["stop", "cancel", "change"])
+def test_the_countdown_can_be_stopped(auto, phone, desk, events, monkeypatch, how):  # noqa: F811
+    monkeypatch.setattr(driving, "LAST_CHANCE", 30)
+    task = tasks.Task(1, "x", status="running")
+    monkeypatch.setattr(tasks._local, "task", task, raising=False)
+    act = {"stop": driving.stop, "cancel": task.cancelled.set, "change": lambda: task.inbox.append("make it 6")}[how]
+    shown = []
+
+    def when_counting():
+        while not (driving.now() and "sending to Mom in 30" in driving.now().step):
+            threading.Event().wait(0.01)
+        shown.append(driving.now().step)
+        act()
+
+    threading.Thread(target=when_counting, daemon=True).start()
+    auto._did.said = "message mom on whatsapp that I'll be late"
+    result = auto.run_tool("message_contact", LATE)
+    assert result.startswith("error") and "sent nothing" in result and "late" not in desk.got[CHAT]
+    assert shown == ["sending to Mom in 30: “I'll be late”"] and asked(events) == []
+
+
+def test_your_words_are_the_ok_only_once(auto, phone, desk, events, monkeypatch):  # noqa: F811
+    monkeypatch.setattr(auto.brain, "ask", lambda text: auto._ai_step("message_contact", LATE) + auto._ai_step("message_contact", LATE))
+    events.allow = False
+    auto._ask_ai("x", said="message mom that I'll be late")
+    assert len(asked(events)) == 1 and desk.got[CHAT].count("<enter>") == 1
+
+
+def test_your_words_do_not_count_for_a_later_job(auto, phone, desk, events):  # noqa: F811
+    auto.handle("message mom on whatsapp that I'll be late")
+    events.allow = False
+    auto.run_tool("message_contact", LATE)  # a rule of yours, for example
+    assert len(asked(events)) == 1

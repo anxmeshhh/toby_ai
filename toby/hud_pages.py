@@ -401,6 +401,7 @@ WHY = {"automation": "This runs by itself from now on. You can pause or delete i
        "open_path": "This file can run a program. Only approve it if you trust where it came from."}
 # These hold whatever Permissions says; everything else is set there.
 RULES = [("Shut down, restart, sleep, sign out", "ASK"), ("Run a PowerShell command", "ASK"),
+         ("Press Delete, Pay, Post, Send …", "ASK"), ("Send a picture of a window to the AI", "ASK"),
          ("Open a program or script (.exe, .bat, .ps1 …)", "ASK"), ("Replace a whole document", "ASK"),
          ("Close system processes (explorer, csrss …)", "NEVER")]
 
@@ -448,7 +449,7 @@ def _permissions(h, box) -> None:
         config.save(cfg)
 
     def reset():
-        cfg.update(permissions={}, write_actions="ask")
+        cfg.update(permissions={}, write_actions=config.DEFAULTS["write_actions"])
         config.save(cfg)
 
     recent = [d for d in (h.ov.decisions if h.ov else config.decisions()) if "answered" in d][-3:][::-1]
@@ -1335,7 +1336,7 @@ def live_usage(h, t) -> None:
 
 PROMISES = ["You sign in on Google's own page, in your browser. I never see your password.",
             "The sign-in is kept in Windows Credential Manager. The AI only sees results, never the keys.",
-            "Reading runs on its own. Adding something asks first, unless you pick Auto in Permissions. Sending always asks.",
+            "Reading runs on its own. Adding something does too, unless you pick Ask in Permissions. Sending always asks.",
             "Writing a mail or an event for you to send yourself works without connecting anything."]
 
 

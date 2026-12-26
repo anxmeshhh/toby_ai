@@ -66,11 +66,15 @@ Every skill declares how risky it is:
 | Level | Meaning | Default |
 |---|---|---|
 | read | looks, changes nothing | runs on its own |
-| write | changes something you can undo | asks first (or Auto, your choice) |
-| sensitive | send, post, pay, delete, shut down, run commands | always asks |
+| write | changes something you can undo | just runs (or Ask, your choice) |
+| sensitive | send, post, pay, delete, shut down, run commands | always asks, except a message in your own words: that gives you 3 seconds to stop it |
 
 A skill's own check can *raise* the level for one call (shutting down is sensitive, locking
 isn't) but never lower it.
+
+Until phase PL2, **write** asked first. All those questions got a yes, and a question you always say yes to
+protects nobody: you stop reading it. What does protect you is `trust.py`. Once the AI has read text from others,
+like a mail, a change you didn't ask for yourself asks, whatever the settings say.
 
 ### The Permissions panel (Approvals page)
 Your control room for trust: every skill, grouped by risk, with **ASK / AUTO / OFF**.

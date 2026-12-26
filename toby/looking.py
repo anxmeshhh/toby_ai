@@ -1,7 +1,7 @@
 """See my screen: "what's wrong in this window?", answered from a picture of that one window.
 
 Only when you ask. Toby shows which window it means and where the picture goes, and waits for your yes,
-every time. It takes a picture of that window alone, sends it to Groq and forgets it. It refuses private
+once per window in a task. It takes a picture of that window alone, sends it to Groq and forgets it. It refuses private
 browser windows, password managers, and windows whose app forbids pictures.
 """
 

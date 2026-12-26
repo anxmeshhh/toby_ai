@@ -5,7 +5,7 @@ import io
 import pytest
 from PIL import Image
 
-from toby import plans, tools, winapi
+from toby import plans, tasks, tools, winapi
 
 REPORT = winapi.Window(9, "Report - Excel", "EXCEL.EXE")
 PIXELS = b"\xff\0\0\0" * 3000 + b"\0\0\xff\0" * 3000  # 100 x 60: the top half blue, the rest red
@@ -60,6 +60,23 @@ def test_it_asks_every_time_also_in_a_plan(screen, cfg):
     assert tools.needs_ok("look_at_window", ASK, {**cfg, "write_actions": "auto"})
     plan = plans.build([{"tool": "look_at_window", "args": ASK}, {"tool": "system_status", "args": {}}], cfg)
     assert plan.find("look_at_window", ASK) == (plan.steps[0], False)  # the plan's yes doesn't cover it
+
+
+def test_one_yes_per_window_in_a_task(screen, assistant, events, monkeypatch):
+    task = tasks.Task(1, "x", status="running")
+    monkeypatch.setattr(tasks._local, "task", task, raising=False)
+    questions = lambda: events.kinds().count("confirm")  # noqa: E731
+    assistant.run_tool("look_at_window", ASK)
+    assistant.run_tool("look_at_window", {"question": "and the legend?"})
+    assert questions() == 1 and len(screen.sent) == 2
+    screen.win = REPORT._replace(title="Salaries - Excel")  # the same app, showing something else
+    assistant.run_tool("look_at_window", ASK)
+    assert questions() == 2
+    task.take()
+    task.inbox.append("only the first sheet")
+    task.take()  # you changed the task: the yes was for the task as it was
+    assistant.run_tool("look_at_window", ASK)
+    assert questions() == 3
 
 
 @pytest.mark.parametrize("title, exe", [("Bank - Google Chrome (Incognito)", "chrome.exe"), ("Vault", "Bitwarden.exe"),

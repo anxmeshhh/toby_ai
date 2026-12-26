@@ -192,10 +192,14 @@ def _same(a: str, b: str) -> bool:
     return plain[0] == plain[1] if all(plain) else a.strip() == b.strip()
 
 
+def _with_words(person: str, found: list[Row]) -> list[Row]:
+    words = [re.compile(rf"(?<!\w){re.escape(w)}", re.I) for w in person.split()]
+    return [r for r in found if _same(r.name, person) or all(w.search(r.name) for w in words)]
+
+
 def pick(app: Messenger, person: str, found: list[Row]) -> Row:
     """The one chat meant by `person`: exactly that name, else the only one with those words in it."""
-    words = [re.compile(rf"(?<!\w){re.escape(w)}", re.I) for w in person.split()]
-    hits = [r for r in found if _same(r.name, person)] or [r for r in found if all(w.search(r.name) for w in words)]
+    hits = [r for r in found if _same(r.name, person)] or _with_words(person, found)
     if not hits:
         raise ToolError(f"I can't find a chat called “{person}” in {app.name}")
     if len(hits) > 1:
@@ -233,8 +237,8 @@ def _search(app: Messenger, win: winapi.Window) -> uia.Box:
     return box
 
 
-def open_chat(app: Messenger, person: str) -> tuple[winapi.Window, str]:
-    """Search `person` in the app and open that chat: (its window, the name it's listed under).
+def open_chat(app: Messenger, person: str) -> tuple[winapi.Window, str, bool]:
+    """Search `person` in the app and open that chat: (its window, the name it's listed under, no other chat has that name in it).
     Presses no Enter anywhere, so nothing can be sent on the way."""
     person = " ".join(tools._typable(person).split())
     if not re.search(r"\w", person):
@@ -262,7 +266,8 @@ def open_chat(app: Messenger, person: str) -> tuple[winapi.Window, str]:
             before, last = last, [r.name for r in now]
             return now if last == before else []
 
-        row = pick(app, person, _until(settled, 5, SETTLE) or [])
+        found = _until(settled, 5, SETTLE) or []
+        row = pick(app, person, found)
         driving.point(row.rect, f"opening the chat with “{row.name[:40]}”")
         tools._still_in_front(win, "opened no chat")
 
@@ -271,7 +276,8 @@ def open_chat(app: Messenger, person: str) -> tuple[winapi.Window, str]:
 
         # each press is asked for only when the one before opened nothing; the last one gets longer
         if any(_until(opened, 1.5) for _ in presses(row)) or _until(opened, 2.5):
-            return win._replace(title=winapi.title(win.hwnd)), row.name  # it can show the chat's name now
+            alone = len(_with_words(person, found)) == 1
+            return win._replace(title=winapi.title(win.hwnd)), row.name, alone  # it can show the chat's name now
         raise ToolError(f"I couldn't make sure that “{row.name}” is the open chat in {app.name}, so I wrote nothing. "
                         "Ask the user to open it and say \"reply …\"")
 
@@ -286,16 +292,17 @@ APPS = {m.name: m for m in (whatsapp.APP, telegram.APP, teams.APP, discord.APP, 
 def _prepare(a: dict) -> dict:
     """Finds the chat before asking, so you approve the real name and not just what was heard."""
     text = tools.sendable(a["text"])
-    win, name = open_chat(APPS[a.get("app") or "WhatsApp"], a["to"])
-    return tools.prepare_reply({"text": text, "chat": name}, win)
+    win, name, alone = open_chat(APPS[a.get("app") or "WhatsApp"], a["to"])
+    return {**tools.prepare_reply({"text": text, "chat": name}, win), "alone": alone}
 
 
 @tools.tool("Message a person or group by name in a messenger ('open WhatsApp, go to Mom and type I'll be late'). "
-            "Opens the app and finds the chat itself; the user approves before it's sent.",
+            "Opens the app and finds the chat itself; the user can stop it before it's sent.",
             {"to": {"type": "string", "description": "Name of the person or group"},
              "text": {"type": "string", "description": "Exact message"},
              "app": {"type": "string", "enum": list(APPS)}}, ["to", "text"],
             describe=tools.reply_line, risk="sensitive", prepare=_prepare)
 def message_contact(to: str, text: str, app: str = "WhatsApp", chat: str = "", win: winapi.Window | None = None,
-                    draft: str = "") -> str:
+                    draft: str = "", alone: bool = False) -> str:
+    """alone: no other chat matched the name (core.py: then your own words are the OK)."""
     return tools.reply_here(text, chat, True, win, app, to, draft)

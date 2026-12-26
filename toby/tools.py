@@ -60,7 +60,7 @@ ask_you = None
 def tool(description: str, params: dict | None = None, required: list[str] | None = None,
          confirm=False, describe=None, *, risk: str, prepare=None, pro: bool = False):
     """Register a function as a tool.
-    risk: "read" (harmless, runs on its own), "write" (follows the write_actions setting)
+    risk: "read" (harmless, runs on its own), "write" (follows the write_actions setting: by default it just runs)
       or "sensitive" (always asks). The least this tool can ever be.
     confirm: raises the risk for some calls: True (always ask), or a function(args)
       returning True/False or a risk level.
@@ -147,6 +147,11 @@ def set_permission(name: str, mode: str, cfg: dict) -> None:
     if mode == "auto" and skill_risk(name) == "sensitive":
         raise ValueError(f"{name} is sensitive, so it can't run without asking")
     cfg["permissions"] = {**(cfg.get("permissions") or {}), name: mode}
+
+
+def may_send_yours(cfg: dict) -> bool:
+    """Whether a message in your own words goes out after a countdown instead of a question."""
+    return cfg.get("write_actions") == "auto" and not cfg.get("ask_messages") and _chosen("message_contact", cfg) is None
 
 
 def needs_ok(name: str, args: dict, cfg: dict) -> bool:
@@ -547,7 +552,12 @@ def _letters(title: str) -> str:
 def bring_to_front(win: winapi.Window) -> None:
     """Make `win` the window that gets the typing, or stop."""
     driving.check("typed nothing")
-    if not is_terminal(win) and _letters(winapi.title(win.hwnd)) != _letters(win.title):
+    if win.exe.lower() in SHOWS_THE_SONG:  # the next song has another title: look whether it's still that app
+        now = winapi.window(win.hwnd)
+        same = bool(now) and now.exe.lower() == win.exe.lower()
+    else:
+        same = is_terminal(win) or _letters(winapi.title(win.hwnd)) == _letters(win.title)
+    if not same:
         raise ToolError(f"'{shown_as(win)}' isn't open there any more, so I typed nothing")  # e.g. another tab
     winapi.check_can_type(win.hwnd)
     winapi.focus(win.hwnd)
@@ -786,31 +796,53 @@ def _check_typed(seen: bool | None) -> None:
         verify.later(lambda: seen)
 
 
+# shortcut: English names only; in another language Enter still asks
+SEARCH_BOX = re.compile(r"\b(search|find)\b", re.I)
+STARTS_THINGS = {"searchhost.exe", "searchapp.exe", "startmenuexperiencehost.exe", "explorer.exe"}  # Enter there opens a program
+
+
+def _search_box(win: winapi.Window) -> str:
+    """The name of the search box the cursor is in, once `win` is in front; "" if it's any other box, or I can't tell."""
+    box = uia.cursor()
+    if not box or box.password or box.locked or win.exe.lower() in STARTS_THINGS or uia.MESSAGE_BOX.match(box.name):
+        return ""
+    return box.name if SEARCH_BOX.search(box.name) else ""
+
+
 def _prepare_typing(a: dict) -> dict:
-    a = {**a, "text": _typable(a["text"]), "win": find_window(a["window"])}
+    a = {**a, "text": _typable(a["text"]), "win": find_window(a["window"]), "search": ""}
     if not a["text"]:
         raise ToolError("there is nothing to type")
+    if a.get("press_enter") and "\n" not in a["text"] and not is_terminal(a["win"]):
+        with driving.hands(f"looking at {_app_name(a['win'])}"):  # only the window in front says where its cursor is
+            before = winapi.front()
+            bring_to_front(a["win"])
+            a["search"] = _search_box(a["win"])
+            if not a["search"] and before != a["win"].hwnd:
+                winapi.focus(before)  # you'll be asked first, so stay where you were
     if _typing_is_risky(a) and len(a["text"]) > SHOWN_IN_FULL:
         raise ToolError(f"that's too long to show in full for approval; keep it under {SHOWN_IN_FULL} characters")
     return a
 
 
 def _typing_is_risky(a: dict) -> bool:
-    return bool(not a.get("win") or a.get("press_enter") or "\n" in a.get("text", "") or is_terminal(a["win"]))
+    enter = a.get("press_enter") and not a.get("search")
+    return bool(not a.get("win") or enter or "\n" in a.get("text", "") or is_terminal(a["win"]))
 
 
 def _typing_line(a: dict) -> str:
     text, win = a.get("text", ""), a.get("win")
     shown = text if len(text) <= SHOWN_IN_FULL else f"{text[:SHOWN_IN_FULL]}… ({len(text)} characters)"
     return (f"typing “{shown}” into “{shown_as(win) if win else a.get('window', '')}”"
-            + (" and pressing Enter" if a.get("press_enter") else ""))
+            + (" to search" if a.get("search") else " and pressing Enter" if a.get("press_enter") else ""))
 
 
 @tool("Type text into an open app's window, where its cursor is. press_enter also sends/submits it.",
       {"window": _str("App or part of the window title"), "text": _str("Exact text to type"),
        "press_enter": {"type": "boolean"}}, ["window", "text"],
       confirm=_typing_is_risky, describe=_typing_line, risk="write", prepare=_prepare_typing)
-def type_into(window: str, text: str, press_enter: bool = False, win: winapi.Window | None = None) -> str:
+def type_into(window: str, text: str, press_enter: bool = False, win: winapi.Window | None = None, search: str = "") -> str:
+    """search: the search box it was in when this was allowed. Enter anywhere else could send something."""
     win = win or find_window(window)
     app, held = _messenger(win), None
 
@@ -823,7 +855,9 @@ def type_into(window: str, text: str, press_enter: bool = False, win: winapi.Win
 
     with driving.hands(f"typing into {_app_name(win)}"):
         your_window_first(win, "typed nothing")
-        if app and press_enter:
+        if search and _search_box(win) != search:
+            raise ToolError("the cursor isn't in the search box any more, so I typed nothing")
+        if app and press_enter and not search:
             boxes = uia.message_boxes(read_through(win))
             name = boxes[0].name if len(boxes) == 1 else None
             held = _type_and_send(win, text, app, ("enter",), same_box)
@@ -831,14 +865,14 @@ def type_into(window: str, text: str, press_enter: bool = False, win: winapi.Win
             _check_typed(type_text(win, text, ("enter",) if press_enter else (), message=bool(app)))
     if held is not None:
         _send_anyway(win, text, app, ("enter",), same_box, held)
-    return f"{'Sent in' if press_enter else 'Typed into'} {_app_name(win)}."
+    return f"{'Searched in' if search else 'Sent in' if press_enter else 'Typed into'} {_app_name(win)}."
 
 
 # ==== buttons and menus =============================================================
 
 # Pressing one of these can't be taken back, or gives something away: it always asks, also on Auto.
 FINAL_BUTTONS = re.compile(r"\b(delete|remove|erase|clear|empty|discard|don'?t save|reset|format|uninstall|install|send|post|publish|"
-                           r"share|submit|reply|call|buy|pay|order|checkout|purchase|subscribe|transfer|donate|confirm|accept|"
+                           r"share|submit|reply|call|tweet|repost|retweet|comment|upload|go live|trash|bin|book|upgrade|buy|pay|order|checkout|purchase|subscribe|transfer|donate|confirm|accept|"
                            r"agree|allow|approve|yes|ok|overwrite|replace|merge|sign out|log ?out|shut ?down|restart|run)\b", re.I)
 
 
@@ -851,6 +885,15 @@ def _button_risk(a: dict) -> str:
     # a name I can't read, like an icon or another alphabet, could be anything
     unknown = not all(re.search(r"[a-z]", n, re.I) for n in names)
     return "sensitive" if unknown or any(FINAL_BUTTONS.search(n) for n in names) else "write"
+
+
+ON_A_PAGE = "On the web page: "  # opens an error that lists names from a page: others wrote those (trust.py)
+
+
+def _on_a_page(win: winapi.Window) -> str:
+    from . import setups
+
+    return ON_A_PAGE if win.exe.lower() in setups.BROWSERS else ""
 
 
 def find_button(win: winapi.Window, name: str, wait: float = 0) -> uia.Control:
@@ -866,10 +909,10 @@ def find_button(win: winapi.Window, name: str, wait: float = 0) -> uia.Control:
         time.sleep(0.1)
     if not found:
         seen = list(dict.fromkeys(c.name[:40] for c in uia.controls(windows)))
-        raise ToolError(f"I see no button called “{name}” in {_app_name(win)}. " + (
+        raise ToolError(f"{_on_a_page(win) if seen else ''}I see no button called “{name}” in {_app_name(win)}. " + (
             f"Some that are there: {', '.join(seen[:25])}" if seen else "The app doesn't share its buttons with me"))
     if len(found) > 1:
-        raise ToolError(f"there are {len(found)} buttons like “{name}” in {_app_name(win)}: "
+        raise ToolError(f"{_on_a_page(win)}there are {len(found)} buttons like “{name}” in {_app_name(win)}: "
                         f"{', '.join(dict.fromkeys(c.name[:40] for c in found[:10]))}. Ask the user which one")
     return found[0]
 
@@ -881,7 +924,7 @@ def _prepare_click(a: dict) -> dict:
         raise ToolError("which button?")
     first = find_button(win, path[0], 5 if a.get("shown") else 0).name
     if a.get("shown") and uia.same_name(first) != uia.same_name(path[0]):
-        raise ToolError(f"there is “{first}”, not the “{path[0]}” the user showed me, so I pressed nothing")
+        raise ToolError(f"{_on_a_page(win)}there is “{first}”, not the “{path[0]}” the user showed me, so I pressed nothing")
     return {**a, "win": win, "path": [first, *path[1:]]}
 
 
@@ -903,7 +946,7 @@ def click_button(button: str, window: str = "", win: winapi.Window | None = None
             so_far = f"pressed only “{' › '.join(done)}”" if done else "pressed nothing"
             control = find_button(win, name, wait=2 if done else 0)
             if uia.same_name(control.name) != uia.same_name(name):  # you said yes to that name, not to one like it
-                raise ToolError(f"there is “{control.name}”, not “{name}”, so I {so_far}")
+                raise ToolError(f"{_on_a_page(win)}there is “{control.name}”, not “{name}”, so I {so_far}")
             driving.check(so_far)
             if winapi.front() not in winapi.family(win.hwnd):
                 raise ToolError(f"'{shown_as(win)}' isn't the window in front, so I {so_far}")
@@ -1275,9 +1318,8 @@ def _browse(link: str) -> str:
     """Open a page, or go to its tab if that site is open already. Returns what happened."""
     from . import browser
 
-    tab = browser.go_to_tab(link)
-    if tab:
-        return f"It was open already, so I went to its tab “{tab}”. I can't see the page, and nothing on it was clicked or played"
+    if browser.go_to_tab(link):  # not its title: the page wrote that
+        return "It was open already, so I went to its tab. I can't see the page, and nothing on it was clicked or played"
     if webbrowser.open(link) is False:
         raise ToolError("the browser didn't open the page")
     return OPENED.format(link)

@@ -14,15 +14,17 @@ and with a natural voice.
 
 ## Status
 
-- **Version 0.4.0**, 2091 automated tests.
+- **Version 0.4.0**, 2303 automated tests.
 - What is done and what comes next: [the tree](#roadmap).
 - The newest features have only been tested with stand-ins, not yet with a real microphone, real apps or
   real mail.
 
-**Two quick fixes**
+**Three quick fixes**
 
 1. **Robotic voice?** Press **Install it** next to "Natural voice" in `/settings`, or run `pip install -e .` once.
 2. **Toby never starts a chat?** Set **Chat** to "sometimes" in `/settings`. New installs start that way.
+3. **Toby still asks before every change?** Set **Changes** to "Auto" in `/settings`. An update keeps your old
+   choice; new installs start on Auto.
 
 ## Install
 
@@ -49,7 +51,7 @@ toby autostart   on | off | status: wake Toby when you log in to Windows
 toby hud         open the control room (also works while Toby is asleep)
 toby index       make your documents and Toby's own code searchable by meaning
 toby doctor      check everything and say how to fix each problem
-toby eval        test the AI on 38 real requests and score it (uses tokens)
+toby eval        test the AI on 41 real requests and score it (uses tokens)
 toby logs        what Toby has been doing (-f to follow, -n 100 for more)
 ```
 
@@ -57,12 +59,13 @@ toby logs        what Toby has been doing (-f to follow, -n 100 for more)
 
 | | Try |
 | --- | --- |
-| Apps, sites, sound | `open chrome` · `open slack` (the app, else its website) · `play lofi beats on youtube` · `make it quieter` · `lock my pc` |
+| Apps, sites, sound | `open chrome` · `open slack` (the app, else its website) · `open youtube` (goes to the tab that's open already) · `make it quieter` · `lock my pc` |
+| Music | `play Halo by Beyonce` (that very song, if you have Spotify's app) · `what's playing?` · `next` · `play lofi beats on youtube` |
 | Files | `find my resume` · `what's the total in invoice.pdf?` · `tidy my downloads` · `convert photo.png to jpg` |
 | Your PC | `how's my battery?` · `what's using my memory?` · `turn on dark mode` |
 | Web | `what's the latest version of Python?` (answers with links) |
 | Mail and calendar | Gmail and Google Calendar, after you connect them on the Connections page |
-| Other apps | `message Mom on WhatsApp that I'll be late` · `click File > Save as in notepad` |
+| Other apps | `message Mom on WhatsApp that I'll be late` (3 seconds to press STOP, then it's sent) · `click File > Save as in notepad` |
 | Time | `set a 10 minute timer for tea` · `focus 45 minutes, block Discord` · `whenever I open VS Code, play lofi` |
 | Memory | `remember that my project folder is D:\work` · `what do you know about me?` |
 | Chat | `let's chat` · `just between us` (off the record) · `back to work` (ends it) |
@@ -80,11 +83,12 @@ Type `/settings`. Other commands: `/help`, `/hud`, `/mute`, `/unmute`, `/clear`,
 
 | | Settings |
 | --- | --- |
-| On at first | voice, hold to talk, screen shield, "Watch me type", 3 suggestions a day, one chat a day |
+| On at first | voice, hold to talk, screen shield, "Watch me type", 3 suggestions a day, one chat a day, changes run by themselves, messages in your own words go out after 3 seconds |
 | Off at first | "Hey Jarvis", dictation, offline speech-to-text, clipboard history, Rewind, day wrap, end-of-day chat, meeting prep, promise catcher, phone handoff, "Show me first" (Toby's cursor and outline), "Show me once", pro mode (coding agents) |
-| You choose | name, voice and speed, colors, hotkey, full screen or small bar, ask or auto for changes, AI model, daily tokens, quiet hours |
+| You choose | name, voice and speed, colors, hotkey, full screen or small bar, AI model, daily tokens, quiet hours |
 
-Ask, Auto or Off for each skill is on the Approvals page.
+**Want the questions back?** Set **Changes** to "Ask" for every change (that includes messages), or only **Messages**
+to "Ask". Ask, Auto or Off for each skill is on the Approvals page.
 
 ## Voices
 
@@ -101,8 +105,14 @@ Audio samples of every voice will be listed here. There are none yet.
 
 ## Safety
 
-- **Always asks first:** shutting down, restarting, sleeping, signing out, PowerShell, opening `.exe` or
-  script files, sending a message or mail, and buttons like Send, Delete or Pay. You see exactly who, what and how much.
+- **Just runs:** everyday changes, like typing, normal buttons, closing an app or a PC setting. Many can be undone.
+- **Goes out after 3 seconds, with STOP on screen:** a message when your whole request is just the name and the text,
+  and only one chat fits. A message the AI worded, or two chats that fit: Toby asks.
+- **Always asks first:** shutting down, restarting, sleeping, signing out, PowerShell, opening `.exe` or script files,
+  sending mail or a reply, replacing a whole document, a picture of a window for the AI, and buttons like Send, Post,
+  Delete or Pay. You see exactly who, what and how much.
+- **Asks after reading text from others** (a mail, a web page, a window, a file): any change you didn't ask for yourself,
+  whatever the settings say.
 - **Never:** types into a password box, closes system processes, or gets past a login or CAPTCHA. Those are your turn.
 - **Esc or STOP** ends typing and clicking at once. Toby holds still while you use the mouse or keyboard.
 - **The mic** is on only while you hold the key or after you click it. Only "Hey Jarvis" keeps it open, and that
@@ -122,8 +132,11 @@ What each option saves or sends: [Safety, privacy and limits](docs/learn/safety-
 - **Sharing your screen in Discord is not noticed**, so private things can still show. Teams, Zoom, Chrome, Edge
   and Brave are noticed (Zoom isn't checked live yet).
 - While you share, the small question bar isn't covered.
-- Toby knows risky buttons and CAPTCHAs by English words. With clicking on Auto, a risky button in another
-  language could be pressed without asking.
+- Toby knows risky buttons and CAPTCHAs by English words. A risky button in another language could be pressed
+  without asking, unless **Changes** is on "Ask".
+- "Your own words" are English only too: a message you ask for in another language asks first.
+- Playing the exact song needs Spotify's app, in English. Otherwise Toby opens the search and you press play.
+- Toby can't read a web page that is covered or minimized. It says so.
 - Undo works until Toby stops. Sent mail, closed apps and PowerShell can't be undone.
 - Timers end when Toby stops.
 - Toby can't mute Windows' own notifications.
@@ -330,31 +343,31 @@ TOBY
     │       ├── ✅ MN4.4 README ticks kept in step
     │       └── ✅ MN4.5 A read-only check of the real apps on this PC
     │
-    ├── Phase 7  MORE PLATFORMS                      🔨 being built           #19-#25
-    │   ├── ✅ PL1 App or website, whichever you have               #190 alpha
+    ├── Phase 7  MORE PLATFORMS                      🔨 PR #198-#201 done; PL2.7, PL3.4 and PL4.6 wait for you; #19-#24 to do
+    │   ├── ✅ PL1 App or website, whichever you have               #190 alpha, PR #198
     │   │   ├── ✅ PL1.1 The missing websites: Slack, Notion, Zoom, Google Docs and more
     │   │   ├── ✅ PL1.2 One rule for "open X": the app, else its website
     │   │   ├── ✅ PL1.3 Toby says which way it took
     │   │   └── ✅ PL1.4 This phase in the README and the docs; all tests green
-    │   ├── 🔨 PL2 Fewer questions                                  #191 beta
-    │   │   ├── ⬜ PL2.1 Safety net first: after reading others' text, Toby asks
-    │   │   ├── ⬜ PL2.2 Changes run on their own, with Undo where there is one
-    │   │   ├── ⬜ PL2.3 Enter in a search box is a search, not a send
-    │   │   ├── ⬜ PL2.4 Your exact words are the OK: 3 seconds to stop it
-    │   │   ├── ⬜ PL2.5 Always asks: delete, pay, post, shut down, run commands
-    │   │   ├── ⬜ PL2.6 The AI asks back less
+    │   ├── ✅ PL2 Fewer questions                                  #191 beta, PR #201
+    │   │   ├── ✅ PL2.1 Safety net first: after reading others' text, Toby asks
+    │   │   ├── ✅ PL2.2 Changes run on their own, with Undo where there is one
+    │   │   ├── ✅ PL2.3 Enter in a search box is a search, not a send
+    │   │   ├── ✅ PL2.4 Your exact words are the OK: 3 seconds to stop it
+    │   │   ├── ✅ PL2.5 Always asks: delete, pay, post, shut down, run commands
+    │   │   ├── ✅ PL2.6 The AI asks back less
     │   │   └── ⬜ PL2.7 All tests green; you try it by hand
-    │   ├── 🔨 PL3 Spotify: the exact song                          #25 theta
-    │   │   ├── ⬜ PL3.1 "play X by Y" presses that song's own Play button
-    │   │   ├── ⬜ PL3.2 "Playing X" only if Spotify's title says so
-    │   │   ├── ⬜ PL3.3 "next", "pause", "what's playing?" answer from the title
+    │   ├── ✅ PL3 Spotify: the exact song                          #25 theta, PR #199
+    │   │   ├── ✅ PL3.1 "play X by Y" presses that song's own Play button
+    │   │   ├── ✅ PL3.2 "Playing X" only if Spotify's title says so
+    │   │   ├── ✅ PL3.3 "next", "pause", "what's playing?" answer from the title
     │   │   └── ⬜ PL3.4 All tests green; you try it by hand
-    │   ├── 🔨 PL4 Web pages in your browser                        #192 gamma
-    │   │   ├── ⬜ PL4.1 Says so when the browser doesn't share its page
-    │   │   ├── ⬜ PL4.2 "Read web pages" in Settings, off at first
-    │   │   ├── ⬜ PL4.3 A browser that Toby starts gets it too
-    │   │   ├── ⬜ PL4.4 Goes to the tab that's already open
-    │   │   ├── ⬜ PL4.5 A sign-in page is your turn
+    │   ├── ✅ PL4 Web pages in your browser                        #192 gamma, PR #200
+    │   │   ├── ✅ PL4.1 Says so when the browser doesn't share its page
+    │   │   ├── ✅ PL4.2 Dropped, not needed: a visible window shares its page anyway
+    │   │   ├── ✅ PL4.3 Dropped together with PL4.2
+    │   │   ├── ✅ PL4.4 Goes to the tab that's already open
+    │   │   ├── ✅ PL4.5 A sign-in page is your turn
     │   │   └── ⬜ PL4.6 All tests green; you try it by hand
     │   ├── Work       ⬜ GitHub  ⬜ Slack  ⬜ Notion  ⬜ Zoom
     │   ├── Microsoft  ⬜ Outlook, Teams, OneDrive

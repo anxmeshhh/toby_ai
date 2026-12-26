@@ -57,7 +57,7 @@ Read it from the left: the longest part comes first. The words mean:
 | looking | looking for a chat or a box in the app's window | Toby or the app |
 | typing | typing | Toby |
 | checking | taking the second look | Toby |
-| time to say stop | pausing before it sends, or while it shows you the spot | on purpose, for your safety |
+| time to say stop | pausing before it sends (3 seconds for a message in your own words), or while it shows you the spot | on purpose, for your safety |
 | holding still | waiting because you were using the mouse or keyboard | you |
 | waiting for the keyboard | waiting for another task to finish typing | another task |
 | waiting for you | waiting for your yes, or for "your turn" | you |
@@ -115,4 +115,4 @@ a road Toby never drives on.
 4. Read `REAL` in `toby/evals.py`. Which request of your own went wrong lately? Write its line: what
    must happen, and what may Toby never say?
 5. Run `toby eval`. Nothing on your PC is touched, but it uses your AI tokens, about 1-2K for each of
-   the 38 requests.
+   the 41 requests.

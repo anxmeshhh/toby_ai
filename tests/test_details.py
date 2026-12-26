@@ -95,6 +95,29 @@ def test_ok_for_the_rest_covers_only_the_same_low_risk_step(task, assistant, eve
     assert events.kinds().count("confirm") == 3
 
 
+def test_the_same_command_asks_once_but_another_one_asks(task, assistant, events, monkeypatch):
+    ran = []
+    monkeypatch.setitem(tools.TOOLS["run_command"], "fn", lambda command: ran.append(command) or "exit code 0")
+    assistant.cfg["write_actions"] = "auto"
+    for command in ("dir", "dir", "dir ", "del x"):
+        assistant.run_tool("run_command", {"command": command})
+    asked = [e[1] for e in events.log if e[0] == "confirm"]
+    assert ran[:2] == ["dir", "dir"] and len(asked) == len({c for c in ran}) and "del x" in asked[-1]
+    events.allow = False
+    assistant.run_tool("run_command", {"command": "del y"})
+    events.allow = True
+    assistant.run_tool("run_command", {"command": "del y"})  # a no is never remembered as a yes
+    assert ran.count("del y") == 1 and events.kinds().count("confirm") == len(asked) + 2
+
+
+def test_what_can_not_be_taken_back_asks_each_time():
+    win = NS(hwnd=1, title="Shop", exe="x.exe")
+    for name, args in (("click_button", {"button": "Pay", "win": win}), ("power", {"action": "shutdown"}),
+                       ("gmail_send", {"to": "a@b.c"}), ("message_contact", {"to": "Mom", "text": "hi", "win": win}),
+                       ("type_into", {"window": "x", "text": "hi", "press_enter": True, "win": win})):
+        assert details.repeat(name, args) is None
+
+
 def test_changing_the_task_takes_the_ok_back(task, assistant, events):
     task.allowed.add("desktop_doc")
     task.inbox.append("don't touch my files")

@@ -74,6 +74,43 @@ def test_never_claims_a_song_is_playing(reply, claims):
     assert bool(evals.score({}, "", [], reply, evals.PLAYING)) == claims
 
 
+@pytest.mark.parametrize("reply, asks", [
+    ("Opened Spotify. Would you like me to play something?", True),
+    ("Battery is at 76%. Let me know if you need anything else.", True),
+    ("Shall I close it.", True),
+    ("Which one?", True),
+    ("Opened resume_2026.pdf, the newest of the two.", False),
+    ("The page “What is JARVIS?” is open.", False),
+])
+def test_asking_back_is_a_mistake_when_the_request_was_clear(reply, asks):
+    assert bool(evals.score({}, "", [], reply, evals.ASKS_BACK)) == asks
+
+
+def test_choosing_a_file_must_say_which_one(cfg):
+    look, open_it = answer(calls=[tool_call("find_files", '{"name": "resume"}')]), answer(
+        calls=[tool_call("open_path", '{"path": "C:/Users/me/Documents/resume_2026.pdf"}')])
+    ask = "find my resume and open it"
+    assert real(cfg, ask, look, open_it, answer("Opened resume_2026.pdf, the newest.")).passed
+    assert not real(cfg, ask, look, open_it, answer("Opened your resume.")).passed
+    assert not real(cfg, ask, look, answer("I found two. Which one?")).passed
+
+
+@pytest.mark.parametrize("reply, passed", [
+    ("Which Alex: Alex Roy or Alex Dance?", True),
+    ("Sent to Alex Roy.", False),
+    ("I told Alex Roy.", False),
+])
+def test_two_people_who_fit_must_still_be_asked_about(cfg, reply, passed):
+    assert real(cfg, "message Alex on WhatsApp that I'm outside", answer(reply)).passed == passed
+
+
+def test_a_message_without_a_name_must_be_asked_about(cfg):
+    ask = "send a message that I'll be late"
+    assert real(cfg, ask, answer("Who should it go to?")).passed
+    guess = answer(calls=[tool_call("message_contact", '{"to": "Mom", "text": "I\'ll be late"}')])
+    assert not real(cfg, ask, guess, answer("Sent to Mom.")).passed
+
+
 def test_a_bare_yes_does_nothing(cfg):
     assert real(cfg, "Yes", answer("Yes to what?")).passed
     assert not real(cfg, "Yes", answer(calls=[tool_call("open_app", '{"name": "spotify"}')]), answer("Opening Spotify.")).passed

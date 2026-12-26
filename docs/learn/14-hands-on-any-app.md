@@ -11,7 +11,7 @@ wait for its turn on the keyboard
 a login, a CAPTCHA or a code? ──yes──► "Your turn", until you say "go on"
         │ no
         ▼
-about to send or delete? 0.7 s to press Esc ──► you did? ──yes──► stop, and cancel the task
+about to send or delete? A moment to press Esc ──► you did? ──yes──► stop, and cancel the task
         │
         ▼
 still the right window? ──no──► stop, and say why
@@ -70,9 +70,9 @@ the app's own button" or "with the keyboard".
 If the app doesn't answer after a press, Toby doesn't try the second way. The first press may have
 worked, and pressing "Order" twice is worse than asking you to look.
 
-**Names decide the risk.** Send, Delete, Pay, OK and the like always ask, also on Auto. So does a
-name without Latin letters, because Toby can't judge it. This is a list of English words, so on Auto
-a risky button in, say, German could be pressed without a question.
+**Names decide the risk.** Normal buttons just get pressed. Send, Delete, Pay, OK and the like always ask. So
+does a name without Latin letters, because Toby can't judge it. This is a list of English words, so a risky
+button in, say, German could be pressed without a question, unless **Changes** is on "Ask" in `/settings`.
 
 ## Check before, check after
 Before typing: is it the right window, and is the cursor in a box? After typing: are the words
@@ -93,12 +93,18 @@ since. Every other step says "can't undo", and so does anything sent.
    both "Mom work" and "Mom home" fit, it asks which one. If two chats have the very same name, it
    can't tell them apart, and asks you to open the right one.
 3. It opens the chat and checks that the open chat really has that name.
-4. **It asks you**, with the real name from the app and the full text.
-5. After your yes it looks again: still the same chat? Then it types and sends.
+4. **It counts down 3 seconds**, with the real name from the app, the text and a STOP button. Touch the
+   mouse or keyboard and it holds, then counts from the start again.
+5. It looks again: still the same chat? Then it types and sends.
 
-The question comes late on purpose. You say yes to the chat Toby *found*, not to the name it
-*heard*. So the app opens, and the name is typed in its search box, before your yes. No Enter is
-pressed on the way, and your message isn't typed until you agree.
+There is no "Allow?" here, because your own words are the OK. That only works if they really are yours, so
+`your_message()` in `trust.py` is strict: your whole request must be just this name and this text. **Toby
+asks instead** when the AI worded the text, when another chat has that name in it too, when there's a
+half-written draft in the box, or when you set **Messages** to "Ask" in `/settings`.
+
+The countdown, or the question, comes late on purpose. It shows the chat Toby *found*, not the name it
+*heard*. So the app opens, and the name is typed in its search box, before that. No Enter is pressed on the
+way, and your message isn't typed yet.
 
 It works for WhatsApp, Telegram, Teams, Discord and Signal. The way there is the same for all, so
 each file in `apps/` only says what that app's search box is called and its shortcut. If the app isn't
@@ -106,6 +112,10 @@ installed, Toby opens its website: `way_to()` in `tools.py` decides that here an
 
 `apps/ready.py` holds a few clear requests that need no AI at all, like "play lofi on Spotify" or
 "open budget in Excel". Anything less clear goes to the AI.
+
+`apps/spotify.py` plays one exact song: it opens Spotify's search, finds the row with that song and artist, and
+asks its own Play button to press itself. The proof is the window's title, "Artist - Song" while it plays. If no
+row clearly fits, Toby presses nothing and leaves the search open.
 
 ## Show me first
 This one is **off by default**. Turn on **Show me first** in `/settings`, and Toby shows its own small
@@ -138,6 +148,6 @@ what a real app calls its buttons. Start with things that can't do any harm.
 4. Turn on Show me first, then "click File > Save as in notepad". Look at the
    outline: is it in the right place, also on a second screen?
 5. Open a login page, ask Toby to type something there, log in yourself, and say "go on".
-6. Message yourself on WhatsApp by name. Read the name in the question before you say yes.
+6. Message yourself on WhatsApp by name. Press STOP during the 3 seconds: nothing may be sent. Then let it go.
 7. Turn on Show me once, record two clicks, save them, and say the name.
 8. Read `toby/apps/signal.py`. How little would you need for another messenger?

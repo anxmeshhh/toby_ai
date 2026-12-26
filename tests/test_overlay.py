@@ -972,11 +972,23 @@ def test_after_open_setting(hud_ov, monkeypatch):
 def test_write_actions_setting(hud_ov):
     from toby import config
 
-    assert hud_ov.cfg["write_actions"] == "ask"
-    hud_ov._toggle_write_actions()
-    assert config.load()["write_actions"] == "auto"
+    assert config.DEFAULTS["write_actions"] == "auto"  # changes just run, unless you choose otherwise
+    hud_ov.cfg["write_actions"] = "auto"
     hud_ov._toggle_write_actions()
     assert config.load()["write_actions"] == "ask"
+    hud_ov._toggle_write_actions()
+    assert config.load()["write_actions"] == "auto"
+
+
+def test_the_switch_that_brings_the_question_before_a_message_back(hud_ov):
+    from toby import config, tools
+
+    hud_ov.cfg["write_actions"] = "auto"
+    assert tools.may_send_yours(hud_ov.cfg)
+    hud_ov._toggle_ask_messages()
+    assert config.load()["ask_messages"] and not tools.may_send_yours(hud_ov.cfg)
+    hud_ov._toggle_ask_messages()
+    assert tools.may_send_yours(config.load() | {"write_actions": "auto"})
 
 
 def test_hotkey_brings_toby_back_as_it_was(hud_ov, monkeypatch):
@@ -1079,6 +1091,6 @@ def test_permissions_panel_changes_the_settings(hud_ov, monkeypatch):
     assert hud_ov.assistant.run_tool("open_app", {"name": "spotify"}).startswith("error: You turned off")
     h._frame()
     assert hud.spaced("1 OFF") in [h.c.itemcget(i, "text") for i in h.c.find_all() if h.c.type(i) == "text"]
-    hud_ov.cfg["write_actions"] = "auto"
+    hud_ov.cfg["write_actions"] = "ask"
     next(a for t, a in clicks.items() if t.startswith("btn_RESET"))()
-    assert config.load()["permissions"] == {} and config.load()["write_actions"] == "ask"
+    assert config.load()["permissions"] == {} and config.load()["write_actions"] == "auto"
