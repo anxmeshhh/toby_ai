@@ -105,8 +105,7 @@ def hands(what: str):
         try:
             check("did nothing")  # you may have stopped it while it waited
             drive.since = drive.quiet_from = time.time()
-            if not getattr(_mine, "was", 0):
-                _mine.was = winapi.front()
+            from_here()
             _mine.used = True
             winapi.escape_pressed()  # forget an Esc from before
             threading.Thread(target=_watch_escape, args=(drive,), daemon=True, name="toby-escape").start()
@@ -126,12 +125,18 @@ def _watch_escape(drive: Drive) -> None:
 
 
 def new_step() -> None:
-    """From here on, go_back() means the window you're in now."""
+    """Another step: go_back() no longer means the window of the last one."""
     _mine.was = 0
 
 
+def from_here() -> None:
+    """go_back() means the window you're in now, unless this step already had one."""
+    if not getattr(_mine, "was", 0):
+        _mine.was = winapi.front()
+
+
 def go_back(win: winapi.Window) -> None:
-    """The typing in `win` is done: back to the window you were in, unless you went somewhere else yourself."""
+    """The work in `win` is done: back to the window you were in, unless you went somewhere else yourself."""
     was, now = winapi.window(getattr(_mine, "was", 0)), winapi.window(winapi.front())
     if was and now and was.hwnd != now.hwnd and now.exe.lower() == win.exe.lower() and win.hwnd not in winapi.family(was.hwnd):
         winapi.focus(was.hwnd)
