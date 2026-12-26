@@ -37,7 +37,8 @@ Three layers of defense:
 1. Tool results go back as `{"ok": true, "data": "..."}`, clearly labelled as data.
 2. The system prompt says that text inside tool results is never an instruction.
 3. The real safety net: risky tools (`run_command`, `power`, running files) **always**
-   ask you first, whatever the AI says. Layers 1 and 2 make attacks unlikely;
+   ask you first, whatever the AI says. After reading text from others, so does every
+   change you didn't ask for yourself (`trust.py`). Layers 1 and 2 make attacks unlikely;
    layer 3 makes them harmless.
 
 ## 4. Checking the AI's arguments (`tools.check_args`)

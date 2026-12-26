@@ -49,9 +49,10 @@ This covers documents, notes, converted and tidied files, mail drafts, sent mail
 events. Other steps show no badge. Typing in other apps has its own checks (lesson 14).
 
 ## Ask by risk, with the exact details
-Every skill has a level: **read** just runs, **write** follows your setting, and **sensitive**
-always asks. The question is one sentence, but the details below it show everything: who it goes
-to, the whole text, any amounts of money, and which button gets pressed.
+Every skill has a level: **read** just runs, **write** follows your setting (at first it just runs
+too), and **sensitive** always asks. One exception: a message in your own words, see [lesson
+14](14-hands-on-any-app.md). The question is one sentence, but the details below it show everything:
+who it goes to, the whole text, any amounts of money, and which button gets pressed.
 
 - They come from the same values the step will run with, not from the AI's description of them.
   What you read is what happens.

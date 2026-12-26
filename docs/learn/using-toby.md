@@ -5,8 +5,15 @@ Every page, more examples, and how Toby's buddy side behaves. The short version 
 
 ## What's new
 
+- **Fewer questions.** Everyday changes just run, and a message in your own words goes out after 3 seconds, with
+  STOP on screen. What can't be taken back still asks: deleting, paying, posting, mail, shutting down, PowerShell.
+  **Updated from an older version?** Toby keeps your old choice, so set **Changes** to "Auto" in `/settings`.
+  **Want the questions back?** Set **Changes** or **Messages** to "Ask" there.
+- **The exact song.** "Play Halo by Beyonce" presses that song's own Play button in Spotify's app. Toby says
+  "Playing …" only when Spotify shows it. "What's playing?" works too.
+- **No second YouTube tab.** "Open youtube" goes to the tab that's open already.
 - **Toby works in your other apps.** "Message Mom on WhatsApp that I'll be late" finds the chat,
-  shows you the exact name and text, and sends only after your yes. "Click File > Save as in notepad"
+  checks that it's the right one, counts down 3 seconds and sends. If two chats fit, it asks. "Click File > Save as in notepad"
   presses the app's own buttons.
 - **You stay in control.** While Toby types or clicks, the bar shows "Toby is driving". **Esc** or STOP
   ends it at once. Toby holds still while you use the mouse or keyboard, and leaves logins to you.
@@ -35,7 +42,9 @@ Type in the box at the bottom of the screen, or **hold Ctrl+Space and say it**, 
 - `open slack`: the app if you have it, else its website in your browser. Toby says which one it took.
   The same for Notion, Zoom, Outlook, Teams, Discord, Spotify, WhatsApp and Telegram. For the website
   even though you have the app, say `open slack.com`
+- `open youtube`: if it's open in a tab already, Toby goes to that tab
 - `play lofi beats on youtube` · `search wikipedia for black holes`
+- `play Halo by Beyonce` (that very song, in Spotify's app) · `what's playing?` · `next` · `pause`
 - `how's my battery?` · `what's using my memory?`
 - `make it quieter` · `skip this song` · `open the thing I write code in` (understood by
   meaning, instantly, without the AI)
@@ -49,7 +58,7 @@ Type in the box at the bottom of the screen, or **hold Ctrl+Space and say it**, 
 - `what's the latest version of Python?` · `what's the total in invoice.pdf?`
 - `tidy my downloads` (shows the plan first) · `turn on dark mode` · `convert photo.png to jpg`
 - `let's chat` · `just between us` · `why did you say that?`
-- `message Mom on WhatsApp that I'll be late` (asks first) · `click File > Save as in notepad`
+- `message Mom on WhatsApp that I'll be late` (3 seconds to press STOP) · `click File > Save as in notepad`
 - `keep a doc updated with my Downloads folder` · `do the report one again`
 - `find me a flight, give up after 10 minutes` · `also CC Sam` · `pause everything`
 - `turn on rewind`, later `what PDF did I have open yesterday at 4?` · `wipe rewind`

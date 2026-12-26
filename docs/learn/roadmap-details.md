@@ -126,8 +126,8 @@ Each action has a risk level:
 | Level | Examples | What Toby does |
 |---|---|---|
 | Read | list mail, read calendar, search files | runs on its own |
-| Write | create a draft, add an event, make a doc | follows your setting (ask or auto) |
-| Sensitive | send mail, post, pay, delete, share | always asks on the Approvals page |
+| Write | create a draft, add an event, make a doc | follows your setting (at first it just runs, since PL2) |
+| Sensitive | send mail, post, pay, delete, share | always asks on the Approvals page; since PL2, a message in your own words gives you 3 seconds to stop it instead |
 
 **Phase 6a: task engine v2 + orchestrator**
 - [x] Task states: queued, running, waiting for you, paused, done, failed, cancelled
@@ -179,7 +179,7 @@ CAPTCHAs, and you and Toby never act at the same time.
 **Phase 6e: hands on any app** ✅
 - [x] Type into any app: find the window, type, and press Enter only after you OK it (#34, built inside B2, PR #65)
 - [x] Tell a running Claude Code session what to do, or start a new one (#36, built inside B5, PR #69)
-- [x] E1: WhatsApp by name: "go to Mom and type I'll be late", sent after you OK it (3 tasks, #35, PR #129)
+- [x] E1: WhatsApp by name: "go to Mom and type I'll be late", sent after you OK it; since PL2 after 3 seconds to stop it (3 tasks, #35, PR #129)
 - [x] E2: Use the app's own buttons: "File > Save As", without screenshots (3 tasks, #119, PR #133)
 - [x] E3: Check before and after: right app, right chat, right box; then: did it really send? (4 tasks, #120, PR #133)
 - [x] E4: "Your turn" handoff: at logins, CAPTCHAs or doubt, you take over (4 tasks, #121, PR #133)
@@ -338,10 +338,12 @@ Builds on Phase V. R4 is paused.
 ## Phase 7: More platforms
 First what helps with every app, then the platforms one by one. The tasks are in the
 [README](../../README.md#roadmap).
-- [x] PL1: App or website, whichever you have (#190)
-- [ ] PL2: Fewer questions: your exact words are the OK, with a safety net for other people's text (#191)
-- [ ] PL3: Spotify: play the exact song, without a sign-in (#25)
-- [ ] PL4: Web pages in your browser (#192)
+- [x] PL1: App or website, whichever you have (#190, PR #198)
+- [x] PL2: Fewer questions: your exact words are the OK, with a safety net for other people's text (#191, PR #201)
+- [x] PL3: Spotify: play the exact song, without a sign-in (#25, PR #199)
+- [x] PL4: Web pages in your browser: goes to the open tab, and says so when it can't see a page (#192, PR #200)
+
+Still open in PL2, PL3 and PL4: you try them by hand.
 
 Then, one issue each:
 - [ ] GitHub: issues, PRs, reviews, notifications

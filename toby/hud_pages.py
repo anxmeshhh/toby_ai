@@ -1336,7 +1336,7 @@ def live_usage(h, t) -> None:
 
 PROMISES = ["You sign in on Google's own page, in your browser. I never see your password.",
             "The sign-in is kept in Windows Credential Manager. The AI only sees results, never the keys.",
-            "Reading runs on its own. Adding something asks first, unless you pick Auto in Permissions. Sending always asks.",
+            "Reading runs on its own. Adding something does too, unless you pick Ask in Permissions. Sending always asks.",
             "Writing a mail or an event for you to send yourself works without connecting anything."]
 
 
