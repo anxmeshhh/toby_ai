@@ -181,6 +181,7 @@ class Overlay:
         self.voice: Voice | None = None
         self.hello_due = False  # the greeting waits for the voice to load
         self.sample_due = False  # and so does "Hear it"
+        self.voice_news = ()  # (the voice that spoke last, one that broke), as shown
         self.voice_installing = False
         self.muted = False
         self.busy = False
@@ -655,13 +656,13 @@ class Overlay:
             self._submit(command)
         self._focus()
 
-    def _say(self, text: str, color: str = FG, speak: bool = True, sorry: bool = False) -> None:
+    def _say(self, text: str, color: str = FG, speak: bool = True, sorry: bool = False, moment: bool = False) -> None:
         """Type a reply out letter by letter and speak it."""
         self._feed_open()
         lbl = self._line("", color=color, size=12)
         self.typing = {"label": lbl, "text": text, "i": 0, "step": max(1, len(text) // 70)}
         if speak:
-            self.speak(text, sorry=sorry)
+            self.speak(text, sorry=sorry, moment=moment)
         self._type_step()
 
     def _type_step(self) -> None:
@@ -1076,7 +1077,7 @@ class Overlay:
         self.hush()
         own = kokoro.chosen(self.cfg) and kokoro.mix(self.cfg["natural_voice"])[1]
         me = kokoro.label(self.cfg).replace(" (British)", "").replace(" + ", " with ") if own else "how I sound"
-        self.speak(f"Hi there. This is {me}.")
+        self.speak(f"Hi there. This is {me}.", moment=True)
 
     def _engines(self) -> list[str]:
         return [*(["natural"] if kokoro.available() else []), *(["groq"] if config.api_key(self.cfg) else []), "windows"]
@@ -1712,13 +1713,20 @@ class Overlay:
                 self._status(READY_SUBTITLE)
                 self._set_bug("idle")
             return
-        self._on_reply(task.secret or buddy.finished(task), task.ok)
+        self._on_reply(task.secret or buddy.finished(task), task.ok, self._is_moment(task))
         task.secret = ""
         self._offer_tip(task)
         self._buddy_break()
         if task.steps and task.ok:  # after a failure, a chat is the last thing you need
             chat.job_done(task.text, time.time() - task.started - task.waited, self.cfg)
         chat.offer()
+
+    def _is_moment(self, task: tasks.Task) -> bool:
+        """Whether Orpheus may say this answer: a chat, or the end of a big job with nothing private in it."""
+        if task.secret or not task.ok:
+            return False
+        big = time.time() - task.started - task.waited >= buddy.LONG_TASK
+        return chat.said_it(task.reply) or big and bool(task.skills) and task.skills <= orpheus.NOT_PRIVATE
 
     def _on_automation(self, rule: dict) -> None:
         """A rule's trigger happened: its steps become a task, unless the last run is still going."""
@@ -1750,13 +1758,13 @@ class Overlay:
                 and not config.usage_today().get("audio_seconds"):
             buddy.tip("voice", f"By the way, you can hold {self.hotkey_label} and just talk to me.")
 
-    def _on_reply(self, reply: str, ok: bool) -> None:
+    def _on_reply(self, reply: str, ok: bool, moment: bool = False) -> None:
         still = len(self.runner.active())
         self.busy = bool(still)
         self.thinking_since = None
         self._status(READY_SUBTITLE if not still else f"Still working on {still} more…")
         self._set_bug("talking")
-        self._say(reply, color=FG if ok else WARN, sorry=not ok)
+        self._say(reply, color=FG if ok else WARN, sorry=not ok, moment=moment)
         talk_time = min(4.0, 0.6 + len(reply) / 45)
         if not ok:
             self.root.after(int(talk_time * 1000), lambda: self._set_bug("error", 1.6))
@@ -1791,7 +1799,7 @@ class Overlay:
         self._line(message.text, FG, icon="◆", icon_color=theme.ACCENT)
         if message.asked:
             if not message.quiet:
-                self.speak(message.text)
+                self.speak(message.text, moment=message.kind in ("day chat", "focus"))
         else:
             row = tk.Frame(self.feed, bg=BG)
             row.pack(fill="x", anchor="w", padx=(self._s(22), 0), pady=(self._s(2), self._s(4)))
@@ -1855,6 +1863,7 @@ class Overlay:
         if not self.quitting:
             if self.voice and shield.silent(self.cfg):  # sharing may have started mid-sentence
                 self.voice.stop()
+            self._voice_news()
             self._buddy_break(False)
             try:
                 rewind.tick(self.cfg)
@@ -1887,7 +1896,7 @@ class Overlay:
         self.voice = voice
         self._update_voice_status()
         if self.hello_due and not self.activity:  # not once you've started on something
-            self.speak(greeting(self.cfg))
+            self.speak(greeting(self.cfg), moment=True)
         self.hello_due = False
         if self.sample_due:
             self._hear_it()
@@ -1907,16 +1916,28 @@ class Overlay:
         if self.cfg["voice"]:
             self._set_status(self.voice_status, OK, f"Getting my natural voice, {percent}%")
 
+    def _voice_news(self) -> None:
+        """Show which voice speaks now, and say once that one stopped working."""
+        if not self.voice or (news := (self.voice.now, self.voice.broken)) == self.voice_news:
+            return
+        if news[1] and (not self.voice_news or not self.voice_news[1]):
+            buddy.notify(f"The {news[1]} voice stopped working, so a Windows voice speaks. Run  toby logs  to see why.",
+                         "voice", asked=True, quiet=True)
+        self.voice_news = news
+        self._update_voice_status()
+
     def _update_voice_status(self) -> None:
         if not self.cfg["voice"]:
             self._set_status(self.voice_status, FAINT, "Voice off")
         elif self.muted:
             self._set_status(self.voice_status, WARN, "Muted")
         elif self.voice:
-            stand_in = self.cfg["voice_engine"] != "windows" and self.voice.label not in ("Kokoro", "Orpheus")
+            ours = self.voice.now in ("Kokoro", "Orpheus")
+            stand_in = self.cfg["voice_engine"] != "windows" and not ours
             stuck = self.cfg["voice_engine"] == "natural" and not kokoro.available()
             self._set_status(self.voice_status, OK, "Voice on (natural voice not installed)" if stuck else
-                             "Voice on (Windows voice for now)" if stand_in else "Voice on")
+                             "Voice on (Windows voice for now)" if stand_in else
+                             f"Voice on · {self.voice.now}" if ours else "Voice on")
         else:
             self._set_status(self.voice_status, FAINT, "Voice starting…")
 
@@ -2115,13 +2136,14 @@ class Overlay:
 
     # ================================================================ voice ===========
 
-    def speak(self, text: str, sorry: bool = False) -> None:
-        """`sorry`: something went wrong, so say it gently."""
+    def speak(self, text: str, sorry: bool = False, moment: bool = False) -> None:
+        """`sorry`: something went wrong, so say it gently. `moment`: worth the online voice, and nothing private in it."""
         if self.recorder.recording or self.dictating:  # never talk over you; the text is on screen
             return
         if self.voice and not self.muted and not shield.silent(self.cfg):
             quiet = late(self.cfg)
-            self.voice.say(gentle(text) if sorry else text, slower=sorry + 2 * quiet, volume=60 if quiet else 100)
+            self.voice.say(gentle(text) if sorry else text, slower=sorry + 2 * quiet, volume=60 if quiet else 100,
+                           moment=moment)
 
     def hush(self) -> bool:
         """Stop talking at once (any thread). True if Toby was talking."""
@@ -2262,7 +2284,7 @@ class Overlay:
             self._set_bug("happy", 1.4)
             self._status(READY_SUBTITLE)
             self.hello_due = self.voice is None
-            self.speak(greeting(self.cfg))
+            self.speak(greeting(self.cfg), moment=True)
 
         self.root.after(700, lambda: self._set_bug("idle"))
         self.root.after(1100, hello_now)

@@ -154,7 +154,7 @@ def test_an_old_groq_package_is_named(groq_voice, ov, cfg, monkeypatch):  # noqa
     told = []
     monkeypatch.setattr(overlay.buddy, "notify", lambda text, *a, **k: told.append(text))
     ov.cfg["voice_engine"] = cfg["voice_engine"] = "groq"
-    speaks = NS(label="Orpheus", wanted=ov._wanted_voice(), close=lambda: None)
+    speaks = NS(label="Orpheus", now="Orpheus", broken="", wanted=ov._wanted_voice(), close=lambda: None)
     ov._on_voice_ready(speaks)
     assert told == []
     monkeypatch.delattr(groq.resources.audio, "Speech")
@@ -164,6 +164,21 @@ def test_an_old_groq_package_is_named(groq_voice, ov, cfg, monkeypatch):  # noqa
     groq_voice.no = AttributeError("'Audio' object has no attribute 'speech'")
     groq_voice.say("One.")
     assert groq_voice.engine.why == "old" and groq_voice.engine.backup.said == ["One."]
+
+
+def test_routine_lines_never_go_to_groq(groq_voice):
+    groq_voice.engine.say("You have 2 mails.", 1, 100, ALWAYS)
+    assert not groq_voice.asked and groq_voice.engine.backup.said == ["You have 2 mails."]
+
+
+def test_the_windows_voice_is_the_backup_when_kokoro_cannot_speak(groq_voice, cfg, monkeypatch):
+    def broken(name):
+        raise ValueError("no sound")
+
+    monkeypatch.setattr(orpheus.kokoro, "available", lambda: True)
+    monkeypatch.setattr(orpheus.kokoro, "downloaded", lambda: True)
+    monkeypatch.setattr(orpheus.kokoro, "Natural", broken)
+    assert isinstance(orpheus.Orpheus("troy", cfg).backup, Backup)
 
 
 def test_stopped_means_silent(groq_voice):

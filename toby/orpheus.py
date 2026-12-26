@@ -1,5 +1,8 @@
-"""The expressive voice: Orpheus, on Groq. An option, because every sentence is sent to Groq and the
-free tier allows only about 100 a day. When Groq says no, the voice on this PC takes over.
+"""The expressive voice: Orpheus, on Groq. It speaks the moments that matter (a greeting, a chat, the end of a big
+job), because it's sent to Groq and the free tier allows only about 100 requests a day. The voice on this PC says
+everything else, and takes over when Groq says no.
+
+Nothing private goes to it: overlay.py only calls something a moment if it's sure, see NOT_PRIVATE.
 
 Before the first use, the owner of the Groq account accepts the voice's terms once:
 https://console.groq.com/playground?model=canopylabs%2Forpheus-v1-english
@@ -36,6 +39,12 @@ WHY = {
     "old": "Orpheus needs a newer groq package. In the toby_ai folder, run: pip install -e .",
     "problem": "Orpheus isn't working right now",
 }
+
+
+# A big job that used only these can be told by Orpheus. With any other skill, like mail, messages, notes or what's in
+# your windows and files, the answer may read out something private, so it stays on this PC.
+NOT_PRIVATE = {"open_app", "close_app", "window_control", "window_setup", "open_web", "vscode_open", "play_song", "media_keys",
+               "system_status", "pc_setting", "focus", "plan", "web_answer", "convert_file", "tidy_folder"}
 
 
 def kind(voice: str) -> str:
@@ -91,8 +100,13 @@ class Orpheus:
         self.speaker = kokoro.Speaker()
         self.rest_until = 0.0
         self.why = ""  # why the backup is talking: see WHY
-        on_this_pc = kokoro.available() and kokoro.downloaded()
-        self.backup = kokoro.Natural(cfg["natural_voice"]) if on_this_pc else Sapi(cfg["voice_name"])
+        self.backup = None
+        if kokoro.available() and kokoro.downloaded():
+            try:
+                self.backup = kokoro.Natural(cfg["natural_voice"])
+            except Exception:
+                log.exception("the natural voice can't be the backup")
+        self.backup = self.backup or Sapi(cfg["voice_name"])
 
     def make(self, text: str):
         import numpy as np

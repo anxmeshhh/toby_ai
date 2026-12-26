@@ -122,6 +122,13 @@ def talking() -> Talk | None:
     return talk if talk and (talk.private or time.time() - talk.last < OVER) else None
 
 
+def said_it(reply: str) -> bool:
+    """Whether this is Toby's last line in the open chat. Never off the record."""
+    talk = talking()
+    last = talk.lines[-1] if talk and not talk.private and talk.lines else {}
+    return last.get("who") == "toby" and reply.startswith(last["said"])
+
+
 def off_record() -> bool:
     return bool(_talk and _talk.private)
 
