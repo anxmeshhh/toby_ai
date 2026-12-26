@@ -33,7 +33,7 @@ Which file does what, and where your data is.
 | `toby/ears.py` | recording and speech-to-text (Groq Whisper) |
 | `toby/turn.py`, `toby/wake.py`, `toby/moonshine.py` | end of a sentence, "Hey Jarvis", offline speech-to-text |
 | `toby/voice.py` | speaking, on a background thread, with the Windows voice (SAPI) as backup |
-| `toby/kokoro.py`, `toby/orpheus.py` | the natural voice on your PC, and Groq's expressive one |
+| `toby/kokoro.py`, `toby/phonon.py` | the two natural voices on your PC (`toby/orpheus.py`, Groq's expressive one, is switched off) |
 | `toby/memory.py` | facts about you and past chats, work and personal apart |
 | `toby/semantic.py` | local embeddings and the vector store (search by meaning) |
 | `toby/intents.py` | common commands understood by meaning, without the AI |

@@ -238,9 +238,9 @@ so that was built together with it. A box is ticked once its pull request is mer
 **After B4:** each AI request carries only the skills it needs (#71, PR #72) ✅
 
 ## Phase V: Toby's voice ✅ (merged, PR #104)
-A natural male or female voice that runs on your PC. V1 stays open: the Groq samples need the
-account owner to accept the terms of its Orpheus voice.
-- [ ] V1: Voice samples: you listen and pick (3 of 4 tasks, #75)
+A natural male or female voice that runs on your PC. The owner picked Kokoro
+and Phonon.
+- [x] V1: Voice samples: you listen and pick (#75)
 - [x] V2: Natural voice, offline; Windows voice as backup (6 tasks, #76)
 - [x] V3: Pick a voice: male or female, speed (3 tasks, #77)
 - [x] V4: Talk sooner: sentence by sentence (3 tasks, #78)
@@ -317,22 +317,22 @@ Builds on Phase C, with the same easy outs.
 - [x] T3: Follow up on what you told Toby (#151, theta)
 - [x] T4: Small talk at natural breaks, else quiet (#152, theta)
 
-**Phase R: A real voice** ✅ (merged, PR #161, except R4)  
-Builds on Phase V. R4 is paused.
+**Phase R: A real voice** ✅ (merged, PR #161, #175, #210, #211, #213)  
+Builds on Phase V.
 - [x] R1: Notice when the natural voice is missing (#153, beta)
 - [x] R2: Better pauses and emphasis (#154, beta)
 - [x] R3: Mix two voices into your own sound (#155, beta)
-- [ ] R4: The best free voice: Orpheus first, Kokoro backup (#156, beta)
+- [x] R4: The best free voice: Kokoro, and Phonon to pick (#156, gamma and theta)
   - [x] R4.1: Rest only as long as Groq asks (PR #175)
-  - [ ] R4.2: Make the free limit last: join short sentences
-  - [ ] R4.3: "Best" mode: Orpheus for moments that matter
-  - [ ] R4.4: Kokoro always ready as the backup
-  - [ ] R4.5: Count today's Orpheus use
-  - [ ] R4.6: Short lines kept on this PC: instant, free
-  - [ ] R4.7: A little emotion where it fits
-  - [ ] R4.8: One-time setup and a voice picker
-  - [ ] R4.9: Try Phonon 31M on this PC
-  - [ ] R4.10: A sample of every voice for the README
+  - [x] R4.2: Make the free limit last: join short sentences
+  - [x] R4.3: "Best" mode: Orpheus for moments that matter
+  - [x] R4.4: Kokoro always ready as the backup
+  - [x] R4.5: Count today's Orpheus use
+  - [x] R4.6: Short lines kept on this PC: instant, free
+  - [x] R4.7: A little emotion where it fits
+  - [x] R4.8: One-time setup and a voice picker
+  - [x] R4.9: Try Phonon 31M on this PC
+  - [x] R4.10: A sample of every voice for the README (Orpheus is switched off)
 
 ## Phase 7: More platforms
 First what helps with every app, then the platforms one by one. The tasks are in the
