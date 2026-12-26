@@ -410,13 +410,13 @@ def opening(way: tuple[str, str, str]) -> str:
     return f"Opening {label} in the browser."
 
 
-def start(way: tuple[str, str, str]) -> None:
-    """Open what way_to() found."""
+def start(way: tuple[str, str, str]) -> str:
+    """Open what way_to() found. For a website: what happened."""
     _, kind, target = way
     if kind == "web":
-        _browse(target)
-    else:
-        launch(kind, target)
+        return _browse(target)
+    launch(kind, target)
+    return ""
 
 
 def launch(kind: str, target: str) -> None:
@@ -440,9 +440,9 @@ def open_app(name: str) -> str:
     label, kind, target = way
     if kind == "web" and permission("open_web", config.load()) != "auto":
         raise ToolError(f"{label} isn't an app on this PC. Use open_web for its website")
-    start(way)
+    said = start(way)
     if kind == "web":
-        return f"{opening(way)} {OPENED.format(target)}"
+        return f"{opening(way)} {said}"
     return f"asked Windows to open {label}; I haven't looked whether it's there yet"
 
 
@@ -1065,10 +1065,18 @@ WINDOW_CHARS = 4000
       describe=lambda a: f"reading the text in “{shown_as(a['win']) if a.get('win') else 'the window you are in'}”",
       risk="read", prepare=lambda a: {**a, "win": current_window()})
 def read_window(win: winapi.Window | None = None) -> str:
+    from . import setups
+
     win = win or current_window()
-    text = uia.read(win.hwnd)
+    hidden = win.exe.lower() in setups.BROWSERS and not uia.shares_page(win.hwnd)
+    text = "" if hidden else uia.read(win.hwnd)  # hidden: it would be the browser's own buttons
     if not text and not is_terminal(win):  # the app doesn't share its text
         text = copy_selection(win)
+    if hidden:
+        if not text.strip():
+            raise ToolError(f"I can't see the page in {_app_name(win)}. A page that's covered or minimized is asleep: "
+                            "bring it to the front, or select the part you mean, and ask me again")
+        text = f"(only what they selected: the browser doesn't share the page itself)\n{text}"
     if not text.strip():
         raise ToolError(f"I can't read the text in {_app_name(win)}. Select the part you mean and ask me again"
                         if not is_terminal(win) else "I can't read the text in that terminal")
@@ -1263,9 +1271,16 @@ def _site(name: str) -> str | None:
 OPENED = "opened {} in the browser. I can't see the page, and nothing on it was clicked or played"
 
 
-def _browse(link: str) -> None:
+def _browse(link: str) -> str:
+    """Open a page, or go to its tab if that site is open already. Returns what happened."""
+    from . import browser
+
+    tab = browser.go_to_tab(link)
+    if tab:
+        return f"It was open already, so I went to its tab “{tab}”. I can't see the page, and nothing on it was clicked or played"
     if webbrowser.open(link) is False:
         raise ToolError("the browser didn't open the page")
+    return OPENED.format(link)
 
 
 def _web_desc(a: dict) -> str:
@@ -1286,8 +1301,7 @@ def open_web(url: str = "", query: str = "", site: str = "google") -> str:
         link = _site(url) or (url if re.match(r"https?://", url) else "https://" + url.strip())
     else:
         raise ToolError("need a url or a query")
-    _browse(link)
-    return OPENED.format(link)
+    return _browse(link)
 
 
 # ==== files =========================================================================
