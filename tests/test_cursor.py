@@ -241,7 +241,7 @@ def test_first_the_window_then_the_box(desk, monkeypatch):  # noqa: F811
         tools.bring_to_front(win)
         assert drive.at == (400, 300)
         tools.type_text(win, "hi")
-        assert spots == [(60, 30)]  # also with "show me first" off
+        assert spots == [(60, 30)] * 2  # both letters, also with "show me first" off
         tools.bring_to_front(win)
         assert drive.at == (60, 30)  # the same window: it stays where it was
         tools.bring_to_front(tools.find_window("whatsapp"))

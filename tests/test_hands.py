@@ -42,7 +42,10 @@ class Desk:
             if self.selected.get(self.front):
                 self.set_clipboard(self.selected[self.front])
         elif keys == ("ctrl", "v"):
-            self.selected[self.front] = self.get_clipboard()
+            if self.front in self.selected:
+                self.selected[self.front] = self.get_clipboard()
+            else:  # nothing selected: it lands at the cursor
+                self.type_chars(self.get_clipboard())
         else:
             self.got[self.front] += f"<{'+'.join(keys)}>"
 
@@ -117,7 +120,8 @@ def test_saying_no_types_nothing(toby, desk, events):
 
 @pytest.mark.parametrize("window, text, press_enter, risk", [
     ("notepad", "hello", False, "write"),
-    ("notepad", "one\ntwo", False, "sensitive"),  # a new line can send or run something
+    ("notepad", "one\ntwo", False, "write"),  # it's pasted, so a new line presses no Enter
+    ("work", "one\ntwo", False, "sensitive"),
     ("notepad", "hello", True, "sensitive"),
     ("work", "dir", False, "sensitive"),  # a terminal
     ("claude", "hello", False, "sensitive"),
@@ -150,13 +154,13 @@ def test_the_ai_cannot_pick_the_window_behind_the_approval(toby, desk):
 
 def test_stops_when_you_switch_windows(toby, desk):
     desk.on_type = lambda: setattr(desk, "front", NOTES)
-    out = toby.run_tool("type_into", {"window": "whatsapp", "text": "a" * 60, "press_enter": True})
+    out = toby.run_tool("type_into", {"window": "whatsapp", "text": "a" * 20, "press_enter": True})
     assert out.startswith("error:") and "stopped typing part-way" in out
-    assert desk.got[CHAT] == "a" * 20 and not desk.got[NOTES]  # nothing more, and no Enter
+    assert desk.got[CHAT] == "a" and not desk.got[NOTES]  # nothing more, and no Enter
 
 
 def test_no_enter_when_the_window_changes_at_the_end(toby, desk):
-    desk.on_type = lambda: setattr(desk, "front", NOTES)
+    desk.on_type = lambda: desk.got[CHAT] == "hi" and setattr(desk, "front", NOTES)
     assert "didn't send it" in toby.run_tool("type_into", {"window": "mom", "text": "hi", "press_enter": True})
     assert desk.got[CHAT] == "hi" and not desk.got[NOTES]
 
@@ -166,8 +170,8 @@ def test_cancelling_the_task_stops_the_typing(toby, desk):
     tasks._local.task = task
     desk.on_type = task.cancelled.set
     try:
-        assert "cancelled" in toby.run_tool("type_into", {"window": "notepad", "text": "a" * 60})
-        assert desk.got[NOTES] == "a" * 20
+        assert "cancelled" in toby.run_tool("type_into", {"window": "notepad", "text": "a" * 20})
+        assert desk.got[NOTES] == "a"
     finally:
         tasks._local.task = None
 
@@ -189,9 +193,26 @@ def test_another_tab_in_the_same_window_is_not_the_same_window(toby, desk, event
     assert toby.run_tool("type_into", {"window": "boss", "text": "hi", "press_enter": True}) == "Sent in WhatsApp."
 
 
+def test_a_long_text_is_pasted_and_what_you_copied_comes_back(toby, desk):
+    text = "Unit tests\n\n" + "One small part at a time.\n" * 60 + "The end"
+    assert toby.run_tool("type_into", {"window": "whatsapp", "text": text}) == "Typed into WhatsApp."
+    assert desk.got[CHAT] == text and desk.clip == [(8, b"a picture")]  # no Enter, so nothing is sent on the way
+
+
+def test_a_paste_goes_nowhere_else(toby, desk, monkeypatch):
+    monkeypatch.setattr(winapi, "set_clipboard", lambda text: setattr(desk, "front", NOTES))  # a window pops up just then
+    assert "so I typed nothing" in toby.run_tool("type_into", {"window": "whatsapp", "text": "a" * 50})
+    assert not any(desk.got.values()) and desk.clip == [(8, b"a picture")]
+
+
+def test_a_new_line_still_asks_where_it_can_run_something(desk):
+    desk.titles[NOTES], desk.exes[NOTES] = "main.py - Visual Studio Code", "Code.exe"
+    assert tools.risk_of("type_into", tools.TOOLS["type_into"]["prepare"]({"window": "studio", "text": "a\nb"})) == "sensitive"
+
+
 def test_hidden_characters_are_not_typed(toby, desk, events):
     toby.run_tool("type_into", {"window": "notepad", "text": "a\tb\x1b[c\u202ed\r\ne"})
-    assert desk.got[NOTES] == "a b [c d<shift+enter>e"
+    assert desk.got[NOTES] == "a b [c d\ne"
     assert "“a b [c d\ne”" in asked(events)[0]
 
 

@@ -515,6 +515,8 @@ def window_control(action: str, name: str) -> str:
 
 TERMINALS = {"windowsterminal.exe", "openconsole.exe", "conhost.exe", "cmd.exe", "powershell.exe", "pwsh.exe",
              "wsl.exe", "bash.exe", "mintty.exe", "alacritty.exe", "wezterm-gui.exe"}
+CODE_APPS = {"code.exe", "cursor.exe", "windsurf.exe", "devenv.exe", "pycharm64.exe", "idea64.exe", "webstorm64.exe",
+             "studio64.exe"}  # with a terminal inside, where a new line runs something
 CONSOLE_CLASSES = {"ConsoleWindowClass", "CASCADIA_HOSTING_WINDOW_CLASS"}
 _hands = driving.lock  # tasks run side by side, but there is one keyboard and one clipboard
 SHOWN_IN_FULL = 600  # longest text an approval can show you completely
@@ -728,6 +730,7 @@ LETTER = (0.02, 0.05)  # seconds between two letters of a message
 WORD = 0.25  # seconds after a word; longer than driving.OWN, or Toby would never notice you using the PC meanwhile
 
 
+PASTE_FROM = 20  # letters: from here the whole text goes in at once. Fast typing loses letters: some apps read them too late
 BAR = 58  # characters that fit in the bar's row
 
 
@@ -740,11 +743,13 @@ def _typing_now(where: str, typed: str) -> str:
 @timing.part("typing")
 def type_text(win: winapi.Window, text: str, send: tuple[str, ...] = (), message: bool = False,
               where: str = "") -> bool | None:
-    """Type into `win` and nowhere else, then press the `send` keys. Checks the window again
-    before every few characters and before sending. Returns whether it's really there, or sent; None: can't tell.
+    """Type into `win` and nowhere else, then press the `send` keys: letter by letter, or a longer text at once with
+    Ctrl+V. Checks the window again before every part and before sending. Returns whether it's really there, or sent; None: can't tell.
     message: to a person, so letter by letter, if you want to watch that. where: for the bar, "WhatsApp, Mom"."""
     slowly = message and driving.watch_typing and len(text) <= SHOWN_IN_FULL  # longer would take minutes
-    size = 1 if slowly else 20
+    terminal = is_terminal(win)
+    at_once = not slowly and not terminal and (len(text) > PASTE_FROM or "\n" in text)
+    size = 20 if terminal else 1
     with driving.hands(f"typing into {_app_name(win)}") as drive:
         bring_to_front(win)
         before = _check_box(win) if text else None  # a shortcut alone, like Ctrl+K, needs no box
@@ -757,14 +762,25 @@ def type_text(win: winapi.Window, text: str, send: tuple[str, ...] = (), message
 
         def same_box() -> None:
             nonlocal holds
-            _still_in_front(win, "stopped typing part-way")
+            _still_in_front(win, "typed nothing" if at_once else "stopped typing part-way")
             if drive.holds != holds:  # you did something meanwhile, maybe in another box
                 holds, box = drive.holds, uia.cursor()
                 if before and (not box or box.name != before.name):
-                    raise ToolError("you moved the cursor to another box, so I stopped typing part-way")
+                    raise ToolError("you moved the cursor to another box, so I "
+                                    + ("typed nothing" if at_once else "stopped typing part-way"))
 
         where, typed = where or _app_name(win), ""
-        for i, line in enumerate(text.split("\n")):
+        if at_once:
+            drive.step = _typing_now(where, text)
+            with _borrowed_clipboard():
+                winapi.set_clipboard(text)
+                same_box()
+                if winapi.modifier_held():
+                    raise ToolError("a Ctrl, Shift, Alt or Windows key is being held down, so I typed nothing")
+                winapi.press("ctrl", "v")
+                if (seen := _arrived(before, text)) is None:
+                    time.sleep(0.5)  # apps read the clipboard a moment after the key press
+        for i, line in enumerate(text.split("\n") if not at_once else ()):
             if i:
                 same_box()
                 typed += "\n"
@@ -776,7 +792,8 @@ def type_text(win: winapi.Window, text: str, send: tuple[str, ...] = (), message
                 typed += part
                 drive.step = _typing_now(where, typed)
                 time.sleep(0.01 if not slowly else WORD if part == " " else random.uniform(*LETTER))
-        seen = _arrived(before, text)
+        if not at_once:
+            seen = _arrived(before, text)
         if send:
             if seen is False:
                 raise ToolError(NOT_SEEN)
@@ -850,8 +867,8 @@ def _prepare_typing(a: dict) -> dict:
 def _typing_is_risky(a: dict) -> bool:
     if a.get("box"):  # it lands on a page, like Notepad's: nothing is sent, and undo takes it out again
         return False
-    enter = a.get("press_enter") and not a.get("search")
-    return bool(not a.get("win") or enter or "\n" in a.get("text", "") or is_terminal(a["win"]))
+    win, enter = a.get("win"), a.get("press_enter") and not a.get("search")
+    return bool(not win or enter or is_terminal(win) or "\n" in a.get("text", "") and win.exe.lower() in CODE_APPS)
 
 
 def _typing_line(a: dict) -> str:

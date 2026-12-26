@@ -30,9 +30,9 @@ def test_knows_who_has_the_keyboard():
 
 def test_stop_ends_the_typing_and_the_task(toby, desk, task):  # noqa: F811
     desk.on_type = driving.stop
-    out = toby.run_tool("type_into", {"window": "whatsapp", "text": "a" * 60, "press_enter": True})
+    out = toby.run_tool("type_into", {"window": "whatsapp", "text": "a" * 20, "press_enter": True})
     assert out == "error: you stopped me; I stopped typing part-way"
-    assert desk.got[CHAT] == "a" * 20 and task.cancelled.is_set()
+    assert desk.got[CHAT] == "a" and task.cancelled.is_set()
     assert "cancelled" in toby.run_tool("type_into", {"window": "notepad", "text": "hi"})  # no second try
     assert not desk.got[NOTES] and driving.now() is None
 
@@ -365,8 +365,8 @@ def you(monkeypatch):
 def test_waits_while_you_use_the_mouse(toby, desk, you):  # noqa: F811
     seen = []
     desk.on_type = lambda: (seen.append(driving.now().holds), you.did() if len(seen) == 1 else None)
-    assert toby.run_tool("type_into", {"window": "notepad", "text": "a" * 60}) == "Typed into Notepad."
-    assert seen == [0, 1, 1] and desk.got[NOTES] == "a" * 60
+    assert toby.run_tool("type_into", {"window": "notepad", "text": "aaa"}) == "Typed into Notepad."
+    assert seen == [0, 1, 1] and desk.got[NOTES] == "aaa"
 
 
 def test_stops_typing_when_you_moved_to_another_box(toby, desk, you, monkeypatch):  # noqa: F811
@@ -378,8 +378,8 @@ def test_stops_typing_when_you_moved_to_another_box(toby, desk, you, monkeypatch
         you.did()
 
     desk.on_type = click_elsewhere
-    assert "another box, so I stopped typing" in toby.run_tool("type_into", {"window": "notepad", "text": "a" * 60})
-    assert desk.got[NOTES] == "a" * 20
+    assert "another box, so I stopped typing" in toby.run_tool("type_into", {"window": "notepad", "text": "a" * 20})
+    assert desk.got[NOTES] == "a"
 
 
 def test_does_not_wait_for_ever(you, monkeypatch):
