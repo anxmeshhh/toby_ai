@@ -204,7 +204,10 @@ def _act(kind: str, found: list[Task], runner: Runner, note: str | Task) -> str:
     if kind == "redirect":
         t = found[0]
         return f"Okay, changing {_label(t)}." if runner.redirect(t.id, note, _kind(note)) else f"Task {t.id} isn't running."
-    done = [t for t in found if not (kind == "pause" and _paused(t)) and getattr(runner, kind)(t.id)]
+    # what's in line goes first, or each task you stop would let the next one start
+    order = sorted(found, key=lambda t: bool(t.started)) if kind == "cancel" else found
+    hit = {t.id for t in order if not (kind == "pause" and _paused(t)) and getattr(runner, kind)(t.id)}
+    done = [t for t in found if t.id in hit]
     if not done:
         return {"pause": "That's already paused.", "resume": "That isn't paused."}.get(kind, "That isn't running.")
     word = {"cancel": "Cancelled", "pause": "Paused", "resume": "Carrying on with"}[kind]

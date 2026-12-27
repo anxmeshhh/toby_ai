@@ -53,7 +53,7 @@ import time
 from dataclasses import dataclass, field
 from types import SimpleNamespace
 
-from . import buddy, config, memory, tools, winapi
+from . import buddy, config, memory, tasks, tools, winapi
 
 log = logging.getLogger("toby.chat")
 CHAT_FILE = config.HOME / "chat.json"  # when Toby last opened a chat, how many today, your plan for tomorrow, earlier topics
@@ -616,6 +616,7 @@ def reply(text: str, brain) -> str | None:
     """Toby's answer in the open chat. None: you asked for something, so it's a normal request.
     "" when the chat ended while Toby was thinking."""
     global _because, _word
+    tasks.need_ai()  # not inside _turn: the chat that's being answered may be what it waits for
     with _turn:
         talk = talking()
         if not talk:

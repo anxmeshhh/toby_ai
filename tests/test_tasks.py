@@ -3,7 +3,7 @@
 import threading
 import time
 
-from toby import tasks, tools
+from toby import orchestrator, tasks, tools
 
 
 def wait(cond, timeout=3):
@@ -48,6 +48,73 @@ def test_cancel_queued_and_running():
     gate.set()
     assert wait(lambda: len(done) == 4)
     assert first.status == "cancelled" and r.tasks[1].status == "done"
+
+
+def ahead(monkeypatch, done, most=1):
+    """A runner whose work asks the AI, unless the request says "quick". .asked: what reached the AI; .gate lets it answer."""
+    monkeypatch.setattr(tasks, "MAX_PARALLEL", most)
+
+    def work(text):
+        if "quick" not in text:
+            tasks.need_ai()
+            r.asked.append(text)
+            r.gate.wait(3)
+        return "ok", True
+
+    r = tasks.Runner(work, done.append, ahead=True)
+    r.asked, r.gate = [], threading.Event()
+    return r
+
+
+def test_only_what_needs_the_ai_waits_in_line(monkeypatch):
+    done = []
+    r = ahead(monkeypatch, done, most=2)
+    for name in ("a", "b", "c", "d", "e"):
+        r.submit(name)
+    assert wait(lambda: len(r.asked) == 2 and [t.text for t in r.line()] == ["c", "d", "e"])
+    quick = r.submit("quick one")
+    assert wait(lambda: done == [quick]) and quick.status == "done"
+    assert sorted(r.asked) == ["a", "b"] and [t.status for t in r.tasks[2:5]] == ["queued"] * 3
+    assert r.move(5, 3)  # the line can still be changed
+    r.gate.set()
+    assert wait(lambda: len(done) == 6) and len(r.asked) == 5 and r.asked[2] != "d"
+    assert not r.active()
+
+
+def test_a_cancelled_task_makes_room_at_once(monkeypatch):
+    done = []
+    r = ahead(monkeypatch, done)
+    a, b, c = (r.submit(name) for name in "abc")
+    assert wait(lambda: [t.text for t in r.line()] == ["b", "c"])
+    r.cancel(b.id)  # it waits in line: over at once, and it says so once
+    r.cancel(a.id)  # it waits for the AI, which can't be interrupted
+    assert wait(lambda: r.asked == ["a", "c"]) and a.active and not a.takes_slot
+    r.gate.set()
+    assert wait(lambda: len(done) == 3) and sorted(t.text for t in done) == ["a", "b", "c"]
+    assert [a.status, b.status, c.status] == ["cancelled", "cancelled", "done"]
+
+
+def test_stop_everything_starts_nothing_new(monkeypatch):
+    r = ahead(monkeypatch, [])
+    for name in "abc":
+        r.submit(name)
+    assert wait(lambda: r.asked == ["a"] and len(r.line()) == 2)
+    assert orchestrator.route("stop everything", r)[1] == "Cancelled task 1, a; task 2, b; task 3, c."
+    r.gate.set()
+    assert wait(lambda: not r.active()) and r.asked == ["a"]
+
+
+def test_a_simple_command_does_not_wait_for_the_ai(assistant, monkeypatch):
+    gate, asked = threading.Event(), []
+    assistant.brain.ask = lambda text: (asked.append(text), gate.wait(3), "Done with that.")[2]
+    r = tasks.Runner(assistant.handle, lambda task: None, ahead=True)
+    for n in range(4):
+        r.submit(f"research topic number {n} for me")
+    assert wait(lambda: len(asked) == 3 and len(r.line()) == 1)
+    quick = r.submit("what time is it")
+    assert wait(lambda: quick.status == "done") and quick.reply.startswith("It's") and len(asked) == 3
+    gate.set()
+    assert wait(lambda: not r.active()) and len(asked) == 4
 
 
 def test_failures_and_crashes():

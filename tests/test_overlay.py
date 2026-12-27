@@ -1149,8 +1149,8 @@ def test_corner_box_asks_for_approval(hud_ov, monkeypatch):
 
 def test_ask_panel_queue_lanes(hud_ov, monkeypatch):
     release = threading.Event()
-    monkeypatch.setattr(hud_ov.assistant, "handle",
-                        lambda text: (release.wait(5), ("ok", True))[1] if text != "quick" else ("Done quick.", True))
+    monkeypatch.setattr(hud_ov.assistant, "handle", lambda text: ("Done quick.", True) if text == "quick" else
+                        (core.tasks.need_ai(), release.wait(5), ("ok", True))[2])
     monkeypatch.setattr(core.tasks, "MAX_PARALLEL", 1)
     hud_ov._submit("quick")
     assert wait_until(hud_ov, lambda: not hud_ov.busy)

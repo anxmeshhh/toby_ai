@@ -1823,7 +1823,7 @@ class Hud:
         order = active + sorted((x for x in all_tasks if x.status in ("queued", "paused") and not x.holds_slot),
                                  key=tasks.place) + \
             [x for x in reversed(all_tasks) if not x.active]
-        self._badge(box, f"{sum(x.working for x in active)} / {tasks.MAX_PARALLEL} WORKING", theme.ACCENT)
+        self._badge(box, f"{sum(x.takes_slot for x in active)} / {tasks.MAX_PARALLEL} WORKING", theme.ACCENT)
         rem = -self.px(1)
         left, right, y, row = x1 + 0.95 * rem, x2 - 0.95 * rem, y1 + 2.6 * rem, 1.8 * rem
         if not all_tasks:
@@ -2013,7 +2013,7 @@ class Hud:
                  ("IN QUEUE", sorted((x for x in all_tasks if x.status in ("queued", "paused") and not x.holds_slot),
                                      key=tasks.place), DIM),
                  ("READY", [x for x in reversed(all_tasks) if not x.active], MINT)]
-        busy = sum(x.working for x in lanes[0][1])
+        busy = sum(x.takes_slot for x in lanes[0][1])
         self._badge(box, f"{busy} / {tasks.MAX_PARALLEL} SLOTS BUSY" if busy else MOOD_WORD.get(self.mood, "READY"),
                     theme.ACCENT)
         rem = -self.px(1)

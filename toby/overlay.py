@@ -211,7 +211,7 @@ class Overlay:
         self.decisions: list[dict] = config.decisions()  # answered ones
         self.related: list[list[tuple[str, str, str]]] = []  # recall results per request, read by the HUD
         self.runner = tasks.Runner(lambda text: self.assistant.handle(text), lambda t: self._post("task_done", t),
-                                   again=lambda text: self.assistant.go_on(text))
+                                   again=lambda text: self.assistant.go_on(text), ahead=True)
         self.confirm_lock = threading.Lock()  # Allow/Deny prompts from different tasks take turns
         self.driving: tuple | None = None  # what the "Toby is driving" row shows: (the job or recording, why it's your turn)
         self.shown_steps: showme.Recording | None = None  # what you're showing Toby, or just showed it

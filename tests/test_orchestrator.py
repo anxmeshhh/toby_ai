@@ -45,8 +45,8 @@ def test_status_when_idle_paused_and_cancelled(runner, idle):
     assert route("what are you working on", idle) == ("status", "Nothing running right now.")
     runner.pause(1)
     runner.cancel(2)  # still winding down, but no longer something Toby is working on
-    assert route("status", runner)[1] == ("Paused: task 1, Read my mail and reply to them. "
-                                          "Queued: task 3, check the weather.")
+    assert route("status", runner)[1] == ("Working on task 3, check the weather. "  # it got the free place
+                                          "Paused: task 1, Read my mail and reply to them.")
 
 
 @pytest.mark.parametrize("text, task_id", [
