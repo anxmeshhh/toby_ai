@@ -27,7 +27,7 @@ SAID_AS = {
     "click_button": r"click|press|tap|tick|save|open|choose|select|pick|go|show|start|new|add|turn|switch|change",
     "desktop_doc": r"create|write|make|save|add|append|replace|draft|note|put",
     "clipboard": r"copy|clipboard", "pc_setting": r"turn|switch|set|change|make", "gmail_draft": r"draft",
-    "reply_here": r"draft|reply", "calendar_add": r"add|schedule|calendar", "memory": r"remember",
+    "reply_here": r"draft|reply", "calendar_add": r"add|schedule|calendar", "memory": r"remember|forget",
 }
 ON_THIS_PC = {"close_app", "window_control", "type_into", "click_button", "desktop_doc", "pc_setting"}
 ASKING = " You didn't ask for this yourself, and I've read text from others."

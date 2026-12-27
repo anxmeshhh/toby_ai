@@ -452,8 +452,8 @@ Then, one issue each:
 - [x] Alerts in the HUD: battery low, an app hogging memory, disk almost full, offline
 - [ ] Offer to act on them ("Chrome uses 4 GB, close it?")
 
-The morning briefing, timers and talking to Toby from your phone are now under
-[Future enhancements](#future-enhancements); work mode is IM3.
+The morning briefing and timers are now under [Future enhancements](#future-enhancements); work mode is IM3, and talking to
+Toby from your phone is Phase PH.
 
 ## Phase 9: Polish and ship
 - [x] The reference fonts bundled (Chakra Petch, Saira, JetBrains Mono)
@@ -518,6 +518,26 @@ Two check cells go through the whole system. They only look and prove; every pro
   - [x] BH2.1: Songs with a typo in the name started 2 seconds late
   - [x] BH2.2: `toby logs` showed broken signs
   - [x] BH2.3: Word and PDF files: headings without a # looked like plain text
+  - [ ] BH2.4: "Play music" plays, "volume 50" sets 50, "open yt" opens YouTube: no wrong key or app
+  - [ ] BH2.5: The AI knows what Toby just did without it: "open Spotify", then "close it"
+  - [ ] BH2.6: "Stop pls", "wait stop" and "stop the first one" stop
+  - [ ] BH2.7: pls, bro, kindly, can u: friendly words cost no AI request and don't end up in a song's name
+  - [ ] BH2.8: When Groq stops halfway, he says what is already done
+  - [ ] BH2.9: An empty answer is never "Done."
+  - [ ] BH2.10: A short answer to his question keeps the right skill
+  - [ ] BH2.11: One-step jobs are learned too, so the next time needs no AI
+  - [ ] BH2.12: "Also message Mom" during a job is a new job; "make it shorter" changes the running one
+  - [ ] BH2.13: The screen no longer freezes for a second when memory is nearly full
+  - [ ] BH2.14: The right skill is sent along for mail, directions, insta and scores
+  - [ ] BH2.15: Limit and model errors say what is true, and the next model takes over
+  - [ ] BH2.16: A slow app gets a second try
+  - [ ] BH2.17: Another task ending doesn't wipe his question
+  - [ ] BH2.18: "Message mom hi and rahul hello" is two messages
+  - [ ] BH2.19: "Play … on yt" is YouTube
+  - [ ] BH2.20: A stopped task makes room at once, and quick commands never wait in line
+  - [ ] BH2.21: Timers can be cancelled, changed and listed by words
+  - [ ] BH2.22: "Close this": he knows which app is in front
+  - [ ] BH2.23: Small ones: "remember this", and the AI's instructions no longer contradict each other
 
 ## Phase IM: Improvements
 
@@ -575,13 +595,34 @@ When Groq's free limit is reached, or the internet is gone, a model on this PC g
   - [ ] SB5.1: The same real requests as IM5, on two or three models
   - [ ] SB5.2: The best one becomes the first choice, with its score next to its name
 
+## Phase PH: Toby on your phone
+
+Planned, not started. Toby on the PC opens a small private web page. You open it on your phone, type or talk to him there, and he
+does the work on the PC. The connection is a private line between your own devices (Tailscale, free for personal use).
+
+- [ ] PH1: Connect once
+  - [ ] The Config tab shows a QR code; you scan it and say yes on the PC. "Remove this phone" is one click
+- [ ] PH2: Chat
+  - [ ] The same Toby and the same memory, what he is doing now, all tasks side by side, and a STOP button
+- [ ] PH3: Talk
+  - [ ] Hold a button and speak; he answers in text and in his own voice, on the phone and not on the PC
+- [ ] PH4: Quick buttons
+  - [ ] Pause music, volume, lock the PC, battery, "what are you doing?"
+- [ ] PH5: Files
+  - [ ] A photo or file from the phone to the PC, and "send me my resume" the other way
+- [ ] PH6: He writes first
+  - [ ] A message on the phone when a long job is done, or when he needs your yes
+
+Rules: sending and deleting still ask, with Yes and No on the phone. PowerShell commands stay at the PC. Only phones you connected can
+talk to him. He never unlocks the PC and never shows its screen.
+
 ## Future enhancements
 
 Ideas for after the phases above. They have no issues yet; each one gets a scope talk before it is built.
 
 - [ ] 1: **Morning briefing:** your meetings, important mail and the weather, when you say "good morning".
 - [ ] 2: **Timers that survive a restart:** today a timer ends when Toby stops. Reminders for a later day are saved already.
-- [ ] 3: **Talk to Toby from your phone:** send it a request on WhatsApp or Telegram, and the PC does it.
+- [ ] 3: **Talk to Toby from your phone:** now [Phase PH](#phase-ph-toby-on-your-phone).
 - [ ] 4: **Spots repeated work:** notices what you do again and again, and offers to do it.
 - [ ] 5: **Meeting helper:** live notes during a meeting, and a to-do list after it.
 - [ ] 6: **"What's this?" hotkey:** explains what is on your screen.

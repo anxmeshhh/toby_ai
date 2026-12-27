@@ -489,10 +489,11 @@ class Assistant:
             return f"Fixed. I now remember: {new}."
         m = re.fullmatch(r"(?:please )?forget (?:about |that )?(.+)", t, re.I)
         if m and m.group(1).lower() not in ("it", "that", "everything"):
-            blocked = self._blocked("memory", {"action": "forget"})
+            about = re.sub(r"^(my|the) ", "", m.group(1).strip(" ."), flags=re.I)
+            blocked = self._blocked("memory", {"action": "forget", "fact": about},
+                                    approved=tools.permission("memory", self.cfg) == "auto")
             if blocked:
                 return self._said(blocked)
-            about = re.sub(r"^(my|the) ", "", m.group(1).strip(" ."), flags=re.I)
             have = memory.facts()
             gone, topics = memory.forget(about), chat.forget(about)
             if gone:
