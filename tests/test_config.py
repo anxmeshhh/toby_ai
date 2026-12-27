@@ -35,3 +35,15 @@ def test_a_number_setting_that_is_no_number_gets_its_default(wrong):
     assert config.load() == {**config.DEFAULTS, "voice": False, "user_name": "Sam"}
     config.CONFIG_FILE.write_text('{"nudge_budget": 0, "voice_rate": 2.5}', "utf-8")
     assert config.load() == {**config.DEFAULTS, "nudge_budget": 0, "voice_rate": 2.5}
+
+
+@pytest.mark.parametrize("key, wrong", [("model", None), ("user_name", 5), ("hotkey", ["ctrl"])])
+def test_a_text_setting_that_is_no_text_gets_its_default(key, wrong):
+    config.save({key: wrong, "voice_name": "Zira"})
+    assert config.load() == {**config.DEFAULTS, "voice_name": "Zira"}
+
+
+def test_a_wrong_setting_never_makes_toby_less_careful():
+    config.save({"write_actions": None, "ask_messages": "yes", "rewind_exclude": "chrome"})
+    cfg = config.load()
+    assert cfg["write_actions"] != "auto" and cfg["ask_messages"] and "chrome" in cfg["rewind_exclude"]
