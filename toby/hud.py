@@ -249,6 +249,9 @@ def card_for_result(name: str, args: dict, result: str) -> tuple[str, str, list[
         return "done", f"Opened {args.get('path', 'the folder')}", [], []
     if name == "vscode_open":
         return "done", f"Opened {args.get('target', 'a file')} in VS Code", [], []
+    if name == "claude_prompt":
+        said, _, prompt = result.partition("\n\n")
+        return "info", "Prompt for Claude" if prompt else "About your idea", [(prompt or said)[:80]], []
     if name == "find_files":
         paths = [ln for ln in result.splitlines() if re.match(r"^[A-Za-z]:\\", ln)]
         if not paths:

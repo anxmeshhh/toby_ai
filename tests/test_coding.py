@@ -8,6 +8,7 @@ from types import SimpleNamespace
 import pytest
 
 from toby import coding, core, tools
+from toby.brain import BrainError
 
 ARGS = {"project": "app", "feature": "Dark mode!", "briefs": ["the colors, in theme.py", "the switch, in menu.py"]}
 
@@ -30,7 +31,7 @@ def git(monkeypatch, tmp_path):
 
     monkeypatch.setattr(coding.subprocess, "run", run)
     monkeypatch.setattr(coding.shutil, "which", lambda name: "claude")
-    monkeypatch.setattr(tools, "_find_project", lambda name: root if name == "app" else None)
+    monkeypatch.setattr(tools, "_find_project", lambda name: root if name in ("app", str(root)) else None)
     monkeypatch.setattr(coding, "start_session", lambda folder, message="":
                         g.started.append((folder, message) if message else folder))
     monkeypatch.setattr(coding, "_states", [])
@@ -66,6 +67,99 @@ def test_opening_claude_without_a_known_project_asks_which(assistant, git, monke
                                   "tell claude to run the tests", "open a terminal"])
 def test_other_requests_about_claude_go_their_own_way(said):
     assert coding.understand(said) is None
+
+
+# ---- from a rough idea to a clear prompt ----
+
+READY = {"questions": [], "goal": "Add a login page with Google sign-in", "rules": ["keep the look of the other pages"],
+         "check": "Run the tests and open the page."}
+PROMPT = "Goal: Add a login page with Google sign-in. Rules: keep the look of the other pages. Check: Run the tests and open the page."
+
+
+@pytest.fixture
+def ai(assistant, git, monkeypatch):
+    """ai.says: the AI's next answers. ai.got: what it was asked. ai.shown: the results on screen. Claude isn't running."""
+    a = SimpleNamespace(says=[READY], got=[], shown=[], open=[])
+
+    def aside(system, data, max_tokens):
+        a.got.append(data)
+        answer = a.says.pop(0)
+        if isinstance(answer, Exception):
+            raise answer
+        return SimpleNamespace(message=SimpleNamespace(content=answer if isinstance(answer, str) else json.dumps(answer)))
+
+    monkeypatch.setattr(coding, "ask_ai", aside)
+    monkeypatch.setattr(coding, "_draft", None)
+    monkeypatch.setattr(coding, "claude_windows", lambda: a.open)
+    monkeypatch.setattr(tools, "_project", git.root)
+    assistant.events.result = lambda name, args, result: a.shown.append(result)
+    a.said = lambda text: assistant.handle(text)[0]
+    return a
+
+
+def test_an_idea_becomes_a_prompt_and_send_it_is_the_ok(ai, git, events):
+    said = ai.said("I want Claude to add a Google login")
+    assert "send it" in said and "a new Claude Code in app" in said and ai.got[0]["idea"] == "add a Google login"
+    assert ai.shown[-1].endswith("\n\n" + PROMPT) and not git.started  # you see it first
+    assert "Started" in ai.said("Send it.")
+    assert git.started == [(git.root, PROMPT)] and "confirm" not in events.kinds()
+    assert coding.heard("send it") == ""  # only once
+
+
+def test_two_questions_at_most_and_only_once(ai, git):
+    ai.says = [{"questions": ["Which pages?", "Phone too?", "What color?"]}, {**READY, "questions": ["And why?"]}]
+    assert ai.said("i have an idea for claude: dark mode") == "Which pages? Phone too?"
+    assert "send it" in ai.said("all of them, and yes")
+    assert ai.got[1]["questions"] == ["Which pages?", "Phone too?"] and ai.got[1]["answer"] == "all of them, and yes"
+
+
+def test_a_change_makes_a_new_prompt(ai, git):
+    ai.says = [READY, {**READY, "rules": []}]
+    ai.said("write a prompt for claude to add a login page")
+    assert ai.said("change this") == "What should I change?"
+    ai.said("leave out the rules")
+    assert ai.got[1]["prompt"] == PROMPT and ai.got[1]["change"] == "leave out the rules"
+    assert "Rules" not in ai.shown[-1] and not git.started
+    assert ai.said("never mind") == "Okay, I sent nothing." and coding.heard("send it") == ""
+
+
+def test_another_request_in_between_is_just_that(ai, assistant, git):
+    ai.says = [READY, {"other": True}]
+    ai.said("i want claude to add a login page")
+    assistant.brain.ask = lambda text: "Added milk."
+    assert ai.said("add milk to my shopping list") == "Added milk."
+    assert "wasn't waiting" in ai.said("yes") and not git.started  # a bare yes isn't about the prompt any more
+    assert "Started" in ai.said("send it")
+
+
+def test_without_the_ai_your_own_words_are_the_prompt(ai, git):
+    ai.says = [BrainError("No limit left."), "no json", BrainError("No limit left.")]
+    assert "your own words" in ai.said("i want claude to add a login page")
+    assert ai.shown[-1].endswith("\n\nadd a login page")
+    assert "still as it was" in ai.said("make it shorter") and "No limit left" in ai.said("make it shorter")
+
+
+def test_asks_again_when_you_could_not_read_it_all_or_it_goes_elsewhere(ai, git, events):
+    ai.said("i want claude to add a login page")
+    events.in_full, events.allow = lambda: False, False
+    assert ai.said("send it") == "Okay, I won't." and not git.started
+    question, = [e[1] for e in events.log if e[0] == "confirm"]
+    assert PROMPT in question
+    ai.open, ai.says = [SimpleNamespace(hwnd=5, title="✳ fixing tests")], [READY]
+    assert "“fixing tests”" in ai.said("i want claude to add a login page")
+    assert coding.sending() == ({"message": PROMPT, "session": "fixing tests"}, True)
+    ai.open[0].title = "✳ write docs"
+    assert coding.sending() == ({"message": PROMPT, "session": "write docs"}, False)
+
+
+def test_a_long_prompt_loses_rules_not_the_goal():
+    text, lost = coding._compose({"goal": "g" * 300, "rules": ["r" * 120] * 4, "check": "c" * 100})
+    assert len(text) <= tools.SHOWN_IN_FULL and lost == 3 and "Check: ccc" in text
+
+
+@pytest.mark.parametrize("said", ["tell claude to run the tests", "i want claude in the menu", "what is a prompt for claude?"])
+def test_no_prompt_unless_you_have_an_idea(said):
+    assert coding.idea_in(said) is None
 
 
 def test_only_there_in_pro_mode(toby, git, events):

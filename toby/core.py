@@ -117,7 +117,7 @@ class Assistant:
         tools.look_up = self.brain.look_up
         tools.see = self.brain.see
         tools.ask_you = self._ask_you
-        living.ask_ai = self.brain.aside
+        living.ask_ai = coding.ask_ai = self.brain.aside
 
     def handle(self, text: str) -> tuple[str, bool]:
         """Returns (reply, ok). ok is False when something went wrong."""
@@ -134,6 +134,12 @@ class Assistant:
             except BrainError as exc:
                 return str(exc), False
         t = normalize(text).replace("’", "'")
+        try:
+            said = self._prompt_for_claude(text, t)
+        except limits.GaveUp as exc:
+            return str(exc), False
+        if said:
+            return said, True
         if (chat.YES.fullmatch(t) or chat.NO.fullmatch(t)) and not chat.talking():
             return self._answer(text)
         self._asked = ("", 0.0)  # you went on with something else
@@ -176,6 +182,32 @@ class Assistant:
             memory.remember_chat(text, reply, others=trust.has_read(self.brain.reads_from()))
         self._note_question(reply)
         return reply, True
+
+    def _prompt_for_claude(self, text: str, t: str) -> str:
+        """Making a prompt together: your idea, your answer, "send it" or a change. "" if this is about something else."""
+        idea = coding.idea_in(text)
+        if idea:
+            made = self.run_tool("claude_prompt", idea)
+            return self._said(made, made.partition("\n\n")[0]) or f"I couldn't do that: {made.removeprefix('error: ')}."
+        what = coding.heard(t)
+        if what == "drop":
+            coding.drop()
+            return "Okay, I sent nothing."
+        if what == "what":
+            return "What should I change?"
+        if what == "send":
+            args, same = coding.sending()
+            in_full = getattr(self.events, "in_full", None)  # whether you could read all of it: then this is your OK
+            result = self.run_tool("tell_claude", args, approved=same and (not in_full or in_full()))
+            if result.startswith("error"):
+                return self._said(result) or f"I didn't send it: {result.removeprefix('error: ')}."
+            coding.drop()
+            return result
+        made = coding.write_prompt(text) if what else None
+        report = getattr(self.events, "result", None)
+        if made and report:
+            report("claude_prompt", {}, made)
+        return (made or "").partition("\n\n")[0]
 
     def _note_question(self, reply: str) -> None:
         self._asked = (reply, time.time()) if memory.ASKS.search(reply.replace("’", "'")) else ("", 0.0)
@@ -560,8 +592,9 @@ class Assistant:
                     "is already done, and skip what they no longer want.")
         return None
 
-    def run_tool(self, name: str, args: dict) -> str:
-        """Run one tool: ask first if it's risky, and report progress to the display."""
+    def run_tool(self, name: str, args: dict, approved: bool = False) -> str:
+        """Run one tool: ask first if it's risky, and report progress to the display.
+        approved: you just said yes to exactly this."""
         task = tasks.current()
         steered = self._steered(name, task)
         if steered:
@@ -580,7 +613,7 @@ class Assistant:
             return f"error: invalid arguments: {'; '.join(problems)}. Fix them and call {name} again."
         if name == "plan":
             return self._plan(args["steps"], task)
-        step, approved = task.plan.find(name, args) if task and task.plan else (None, False)
+        step, approved = task.plan.find(name, args) if task and task.plan else (None, approved)
         if step and step.status == "skipped":
             return "error: the user skipped this step. Don't do it another way; go on with the rest."
         if step:
