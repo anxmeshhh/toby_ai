@@ -392,6 +392,14 @@ The lesson: [15 Malnutrition](15-malnutrition.md).
   - [x] MN8.2: Two broken answers? The next model answers
   - [x] MN8.3: "Write about X in Notepad" always gets the typing skill, not a file on the Desktop
   - [ ] MN8.4: All tests green; you try it by hand
+- [x] MN9: Real Word, PowerPoint and Excel files, and the right song (#229)
+  - [x] MN9.1: Word files with a title, headings, points and tables
+  - [x] MN9.2: PowerPoint slides: a cover, and one for each heading
+  - [x] MN9.3: Excel sheets with numbers and totals
+  - [x] MN9.4: A kind of file Toby can't make: he says so, and makes no fake one
+  - [x] MN9.5: "Play me a song named X" looks for X
+  - [x] MN9.6: An app that was just opened gets a moment to appear
+  - [ ] MN9.7: All tests green; you try it by hand
 
 ## Phase 7: More platforms
 First what helps with every app, then the platforms one by one.

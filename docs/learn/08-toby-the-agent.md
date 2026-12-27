@@ -85,7 +85,7 @@ Your control room for trust: every skill, grouped by risk, with **ASK / AUTO / O
 - Recent Allow/Deny decisions are listed, so you see what you've let Toby do.
 
 ### New skills
-- **desktop_doc**: create, add to or replace a document on your Desktop (overwriting asks).
+- **desktop_doc**: create, add to or replace a file on your Desktop: Word, PowerPoint, Excel or plain text (overwriting asks).
 - **vscode_open**: open a project, file, `file:line`, or a function by name (`code -g`).
 - **window_control**: switch to, minimize, maximize, snap left/right, close, by window name
   (`winapi.py`, plain Windows calls through `ctypes`).

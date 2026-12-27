@@ -14,7 +14,7 @@ and with a natural voice.
 
 ## Status
 
-- **Version 0.4.0**, 2628 automated tests.
+- **Version 0.4.0**, 2667 automated tests.
 - What is done and what comes next: [the tree](#roadmap).
 - The newest features have only been tested with stand-ins, not yet with a real microphone, real apps or
   real mail.
@@ -169,6 +169,7 @@ TOBY
 │   ├── ⬜ "Draft me a message to the team", "locate it"     H8.4
 │   ├── ⬜ Real requests: honest answers, the right thing    MN1.6, MN3.5
 │   ├── ⬜ Writes whole texts while you keep working         MN5.7 #220
+│   ├── ⬜ Real Word, PowerPoint and Excel files             MN9.7 #229
 │   ├── ⬜ A broken answer from the AI is mended             MN8.4 #227
 │   ├── ⬜ You work in one app, Toby in another              MN7.3 #225
 │   ├── ⬜ Fewer questions, and 3 seconds to stop a message  PL2.7, MN6.6 #221
