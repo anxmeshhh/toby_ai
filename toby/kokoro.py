@@ -114,6 +114,12 @@ def downloaded(files: dict | None = None) -> bool:
     return all((_model_file() if name == "kokoro-fp16.onnx" else folder() / name).is_file() for name in needed)
 
 
+def throw_away() -> None:
+    """Delete the voice's files, so they are downloaded again. Raises OSError when one is in use."""
+    for name in FILES:
+        (folder() / name).unlink(missing_ok=True)
+
+
 def complete() -> bool:
     return all((folder() / name).is_file() for name in FILES)
 

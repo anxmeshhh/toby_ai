@@ -14,7 +14,7 @@ and with a natural voice.
 
 ## Status
 
-- **Version 0.4.0**, 2703 automated tests.
+- **Version 0.4.0**, 2732 automated tests.
 - What is done and what comes next: [the tree](#roadmap).
 - The newest features have only been tested with stand-ins, not yet with a real microphone, real apps or
   real mail.
@@ -52,7 +52,7 @@ toby autostart   on | off | status: wake Toby when you log in to Windows
 toby hud         open the control room (also works while Toby is asleep)
 toby index       make your documents and Toby's own code searchable by meaning
 toby doctor      check everything and say how to fix each problem
-toby eval        test the AI on 43 real requests and score it (uses tokens)
+toby eval        test the AI on 10 real requests and score it (uses tokens)
 toby logs        what Toby has been doing (-f to follow, -n 100 for more)
 ```
 
@@ -178,6 +178,10 @@ TOBY
 │
 └── ⏳ TO DO
     │
+    ├── Phase BH  BUG HUNTING                    🔨 two check cells go through the whole system
+    │   ├── 🔨 BH1 Cell 1, safety and your data: 17 found, being fixed          #253
+    │   └── 🔨 BH2 Cell 2, every feature, speed and intelligence: still looking #254
+    │
     ├── Phase KY  KNOWS YOU                      🔨 being built
     │   ├── 🔨 KY1 One file about you, kept up to date by Toby                  #233
     │   ├── 🔨 KY2 Learns by himself from what you say and do                   #234
@@ -186,11 +190,11 @@ TOBY
     │   └── 🔨 KY5 Starts the conversation himself                              #237
     │
     ├── Phase IM  IMPROVEMENTS                   🔨 being built
-    │   ├── 🔨 IM1 Thinks before it acts, and tries another way                 #238
+    │   ├── 👀 IM1 Thinks before it acts, and tries another way                 #238
     │   ├── 🔨 IM2 Works with Claude Code: writes the prompt, reads the answer  #239
     │   ├── 🔨 IM3 Work mode: "let's work on Toby"                              #240
     │   ├── 🔨 IM4 A real conversation: just answer, and corrections stick      #241
-    │   └── 🔨 IM5 More accurate, measured with real requests                   #242
+    │   └── 👀 IM5 More accurate, measured with real requests                   #242
     │
     ├── Phase SB  SECOND BRAIN                   🔨 being built
     │   ├── 🔨 SB1 Brain setting in the Config tab: Smart, Unlimited or Auto    #243
