@@ -91,7 +91,11 @@ def _replace(path, text: str) -> None:
 def _load() -> SimpleNamespace:
     """Both files as one: .lines, .about ({fact: details}, oldest first), .gone (fingerprints). What you changed in the
     file by hand since the last look is worked in, and named in .new and .deleted."""
-    lines, details = _read_file(), config._read_json(DETAILS_FILE, {})
+    lines = _read_file()
+    try:  # locked for a moment is not the same as empty: that would lose every date and what you deleted
+        details = json.loads(DETAILS_FILE.read_text("utf-8"))
+    except (FileNotFoundError, ValueError):
+        details = {}
     details = details if isinstance(details, dict) else {}
     about, here = dict(details.get("facts", {})), [fact for _, _, fact in _parse(lines)]
     doc = SimpleNamespace(lines=lines, read=list(lines), about=about, gone=list(details.get("gone", [])), new=[f for f in here if f not in about],
@@ -271,8 +275,11 @@ def open_file() -> None:
 
 def unwanted(fact: str) -> bool:
     """You deleted this before, so Toby doesn't learn it again by himself. "Remember that …" always works."""
-    with _lock:
-        return _key(fact) in _load().gone
+    try:
+        with _lock:
+            return _key(fact) in _load().gone
+    except OSError:  # he can't tell now, so he doesn't learn it
+        return True
 
 
 # shortcut: plain English words; a small AI label per fact if the guesses turn out to be wrong too often

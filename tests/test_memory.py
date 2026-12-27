@@ -256,3 +256,32 @@ def test_why_names_only_lines_that_went_with_the_request(assistant):
     assistant.handle("could you get my project ready now")
     said = assistant.handle("why did you say that?")[0]
     assert "your project folder is D:\\work" in said and "green tea" not in said
+
+
+def test_a_locked_details_file_is_not_an_empty_one(monkeypatch):
+    memory.remember("tea at five", said="tea at five please", section="Habits")
+    memory.remember("you like jazz")
+    memory.forget("jazz")
+    before, read = memory.facts(), type(memory.DETAILS_FILE).read_text
+    busy = [1, 1, 1]
+
+    def locked(path, *args, **kwargs):
+        if path == memory.DETAILS_FILE and busy:
+            busy.pop()
+            raise PermissionError("a virus scanner has it")
+        return read(path, *args, **kwargs)
+
+    monkeypatch.setattr(type(memory.DETAILS_FILE), "read_text", locked)
+    assert memory.facts() == [] and memory.unwanted("you like jazz")
+    assert memory.remember("you live in Pune")  # it tries again
+    assert memory.facts()[:1] == before and memory.unwanted("you like jazz")
+
+
+def test_undoing_forget_brings_back_the_date_and_the_heading(assistant):
+    memory.remember("roses need water", said="my roses need water", section="Habits")
+    before = memory.facts()
+    assistant.handle("forget my roses")
+    assert memory.facts() == [] and buddy.undo()[1] and memory.facts() == before
+    tools.TOOLS["memory"]["fn"]("forget", "roses")
+    buddy.take_undo()()
+    assert memory.facts() == before

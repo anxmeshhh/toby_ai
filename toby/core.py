@@ -451,9 +451,11 @@ class Assistant:
             if blocked:
                 return self._said(blocked)
             about = re.sub(r"^(my|the) ", "", m.group(1).strip(" ."), flags=re.I)
+            have = memory.facts()
             gone = memory.forget(about)
             if gone:
-                buddy.record(f"forgetting {'; '.join(gone)}", lambda: [memory.remember(g) for g in gone], tool="memory")
+                buddy.record(f"forgetting {'; '.join(gone)}", lambda: memory.put_back([f for f in have if f["fact"] in gone]),
+                             tool="memory")
             return f"Forgotten: {'; '.join(gone)}." if gone else f"I don't have anything about {about}."
         if re.fullmatch(r"what do you (know|remember) about me|what do you remember|show (your |my )?memory", t.lower()):
             blocked = self._blocked("memory", {"action": "list"})
