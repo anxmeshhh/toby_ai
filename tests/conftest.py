@@ -67,6 +67,7 @@ from toby import (  # noqa: E402  (must come after TOBY_HOME and the keyring are
     uia,
     watching,
     winapi,
+    work,
 )
 from toby.apps import spotify  # noqa: E402
 from toby.connectors import google, oauth  # noqa: E402
@@ -156,6 +157,10 @@ def pc(monkeypatch):
                         ("_low", set())):
         monkeypatch.setattr(automations, name, fresh)
     monkeypatch.setattr(focus, "_session", None)
+    monkeypatch.setattr(work, "_session", None)
+    monkeypatch.setattr(work, "_waiting", None)
+    monkeypatch.setattr(work, "_loop", lambda session: None)
+    monkeypatch.setattr(buddy, "at_break", None)
     monkeypatch.setattr(focus, "_loop", lambda session: None)
     monkeypatch.setattr(buddy, "focus_until", 0.0)
     shield.reset()

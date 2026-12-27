@@ -13,6 +13,7 @@ Everything lives in %USERPROFILE%\\.toby (outside the repo, so your API key is n
   about-you.md, about-you.json  what Toby knows about you, for you to read and change; and when and how he learned it
   actions.json everything Toby did, when, and who allowed it
   agents.json  the coding agents Toby started (pro mode)
+  project.txt  the project folder you used last, in VS Code or with Claude Code
   automations.json  your rules: "whenever X, do Y"
   focus.json   the apps and sites you blocked last time you focused
   recipes.json jobs that worked, so they need no AI next time
@@ -20,6 +21,7 @@ Everything lives in %USERPROFILE%\\.toby (outside the repo, so your API key is n
   rewind/      which windows you were in, encrypted, 7 days; only if you turned Rewind on
   chat.json    when Toby last started a chat, about what, how many today; your plan for tomorrow; and in a few words what
                earlier chats were about
+  work.json    work mode: per project the last sessions, with the goal, what was done, decided and next
   setups.json  the window setups you saved ("study mode")
   buddy.json   suggestions made today, and the ones you answered Not now
   handoff.json ids of the notes from your phone that are done

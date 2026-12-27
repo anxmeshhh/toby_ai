@@ -204,3 +204,11 @@ def test_a_found_draft_links_to_the_notes(hud_ov):  # noqa: F811
     hud_ov._on_result("notes", {"action": "find"}, "There's no draft in your notes.")
     hud_ov._on_result("notes", {"action": "read"}, "- 2026-01-02 09:00 buy milk")
     assert len(hud_ov.hud.feed_rows()) == before and hud.card_for_result("notes", {"action": "read"}, "x") is None
+
+
+def test_a_prompt_for_claude_is_shown_whole_in_the_bar(hud_ov):  # noqa: F811
+    text = "Goal: Add a login page. Rules: keep the look. Check: Run the tests."
+    hud_ov._on_result("claude_prompt", {}, f"This is the prompt.\n\n{text}")
+    assert text in [" ".join(row[2].split()) for row in hud_ov.hud.feed_rows()]
+    assert hud.card_for_result("claude_prompt", {}, f"Said.\n\n{text}")[1:3] == ("Prompt for Claude", [text])
+    assert not hud_ov.in_full()  # the HUD cuts its cards, so sending asks once more, with all of it
