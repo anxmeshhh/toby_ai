@@ -7,7 +7,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from toby import coding, core, tools
+from toby import coding, core, tasks, tools
 from toby.brain import BrainError
 
 ARGS = {"project": "app", "feature": "Dark mode!", "briefs": ["the colors, in theme.py", "the switch, in menu.py"]}
@@ -160,6 +160,81 @@ def test_a_long_prompt_loses_rules_not_the_goal():
 @pytest.mark.parametrize("said", ["tell claude to run the tests", "i want claude in the menu", "what is a prompt for claude?"])
 def test_no_prompt_unless_you_have_an_idea(said):
     assert coding.idea_in(said) is None
+
+
+# ---- is Claude finished, or does it ask something? ----
+
+BOX = "\n✻ Worked for 12s\n────────\n> \n────────\n? for shortcuts"
+ASKS = "● Bash(npm test)\n────────\n Bash command\n   npm test\n Do you want to proceed?\n ❯ 1. Yes\n   2. No\n Esc to cancel"
+
+
+@pytest.fixture
+def terminal(monkeypatch):
+    """Claude's window. terminal.look(title, screen, seconds) is one look at it, so much later; said: what you heard."""
+    t = SimpleNamespace(titles={7: "⠂ login"}, screen="", said=[], now=time.time())
+    monkeypatch.setattr(coding, "_follows", [])
+    monkeypatch.setattr(coding.time, "time", lambda: t.now)
+    monkeypatch.setattr(coding, "claude_windows", lambda: [SimpleNamespace(hwnd=h, title=x) for h, x in t.titles.items()])
+    monkeypatch.setattr(coding.winapi, "title", lambda hwnd: t.titles.get(hwnd, ""))
+    monkeypatch.setattr(coding.uia, "read", lambda hwnd: t.screen)
+    monkeypatch.setattr(coding.buddy, "notify", lambda text, kind, asked=False: t.said.append(text))
+
+    def look(title, screen="", seconds=5):
+        t.titles[7], t.screen, t.now = title, screen, t.now + seconds
+        tasks.watches.tick(t.now)
+        return t.said
+
+    t.look = look
+    return t
+
+
+def test_says_once_when_claude_is_finished(terminal):
+    coding.follow("app", 7)
+    assert not terminal.look("⠂ login", "● Reading files") and not terminal.look("✳ login", "● Done." + BOX)
+    assert terminal.look("✳ login", "● Reading files\n● Added the login page.\n  All 12 tests pass." + BOX) == [
+        "Claude is finished in app: Added the login page. All 12 tests pass."]
+    assert len(terminal.look("✳ login", "● Done." + BOX)) == 1 and not tasks.watches.active()
+
+
+def test_a_question_is_told_once_and_never_answered(terminal, pc):
+    coding.follow("app", 7)
+    for title in ("✳ login", "⠂ login"):
+        said = terminal.look(title, ASKS)
+    assert said == ["Claude asks you something in app: Bash command npm test Do you want to proceed? I leave the answer to you."]
+    assert not pc.keys
+    terminal.look("⠂ login", "● Bash(npm test)")  # you answered it
+    assert len(terminal.look("⠂ login", ASKS)) == 2  # it asks again: that's news
+    terminal.look("✳ login", "● All good." + BOX)
+    assert terminal.look("✳ login", "● All good." + BOX)[-1] == "Claude is finished in app: All good."
+
+
+def test_a_long_answer_is_said_in_short_by_the_small_model(terminal, monkeypatch):
+    asked = []
+    monkeypatch.setattr(coding, "ask_ai", lambda system, data, max_tokens, small=False: asked.append((data, small)) or
+                        SimpleNamespace(message=SimpleNamespace(content="It added the page.\nTests pass.")))
+    assert coding._in_short("word " * 100) == "It added the page. Tests pass." and asked[0][1] is True
+    monkeypatch.setattr(coding, "ask_ai", lambda *a, **k: 1 / 0)
+    assert len(coding._in_short("word " * 100)) <= coding.SHORT
+
+
+def test_a_new_window_gets_time_to_come_up(terminal):
+    terminal.titles = {3: "✳ other"}
+    coding.follow("app", before={3})
+    tasks.watches.tick(terminal.now + 5)
+    assert not terminal.look("✳ Claude Code", "Welcome") and not terminal.look("✳ Claude Code", "Welcome")  # it hasn't started
+    terminal.look("⠂ login", "")
+    terminal.look("✳ login", "Hi" + BOX)
+    assert terminal.look("✳ login", "Hi" + BOX) == ["Claude is finished in app. I couldn't read its answer."]
+
+
+def test_no_window_or_a_closed_one_ends_the_watch(terminal):
+    coding.follow("app", before={7})
+    assert "can't find Claude's window" in terminal.look("✳ other", seconds=coding.NO_WINDOW + 1)[0]
+    coding.follow("app", 7)
+    coding.follow("app", 7)  # a new message in the same window
+    assert len(tasks.watches.active()) == 1
+    assert len(terminal.look("Windows PowerShell")) == 1 and tasks.watches.active()  # another tab: wait
+    assert len(terminal.look("")) == 1 and not tasks.watches.active()
 
 
 def test_only_there_in_pro_mode(toby, git, events):

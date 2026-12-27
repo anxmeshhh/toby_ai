@@ -494,7 +494,7 @@ def claude(desk, monkeypatch):
 
 
 def test_tells_claude_after_asking(toby, desk, events, claude):
-    assert toby.run_tool("tell_claude", {"message": "make 4 agents:\none lead"}) == "Sent to Claude Code. I haven't seen its answer."
+    assert toby.run_tool("tell_claude", {"message": "make 4 agents:\none lead"}) .startswith("Sent to Claude Code.")
     assert asked(events) == ["Toby wants to: telling Claude Code in “✳ fixing tests - claude”: "
                              "“make 4 agents: one lead”. I can't undo this. Allow?"]
     assert desk.got[CLAUDE] == "make 4 agents: one lead<enter>"
@@ -548,6 +548,7 @@ def test_shell_escape_and_empty_messages_are_refused(toby, desk, events, claude)
 
 def test_new_session_starts_in_the_folder(toby, events, monkeypatch, tmp_path):
     started = []
+    monkeypatch.setattr(tools.coding, "claude_windows", lambda: [])
     monkeypatch.setattr(tools.shutil, "which", lambda name: "claude")
     monkeypatch.setattr(tools.subprocess, "Popen", lambda cmd, **k: started.append((cmd, k)))
     args = {"message": '--resume say "hi" --yolo\\', "new_session": True, "folder": str(tmp_path)}

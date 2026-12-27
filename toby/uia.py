@@ -2,7 +2,8 @@
 (what screen readers use).
 
 No screenshot, and no mouse: a button is asked to press itself. It runs when you ask about a window,
-never in the background, and password boxes are skipped.
+not in the background, and password boxes are skipped. The one exception: after you sent Claude Code a message,
+coding.py looks at that terminal every few seconds until Claude is finished.
 """
 
 from __future__ import annotations
