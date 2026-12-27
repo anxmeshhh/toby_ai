@@ -285,7 +285,7 @@ BLOCK = re.compile(r"block (?P<what>.+)")
 ALLOW = re.compile(r"(?:allow|unblock|stop blocking|i need) (?P<what>.+?)(?: (?:now|again|for a (?:bit|moment|minute)))?")
 SKIP = re.compile(rf"{_SO}(?:no(?:pe|ne)?|skip(?: it| that)?|not? (?:sure|goal|idea)(?: yet)?|nothing|i don'?t know(?: yet)?|no idea)(?:,? (?:thanks|today|yet))?")
 # after a question of Toby's: this is a request, not the answer. _JOB also after "I want to": there "open" or "set up" may be the goal
-_JOB = (r"play|pause|resume|skip|stop|send|message|text|mail|email|call|remind|listen|watch|(?:next|previous) (?:song|track|video)"
+_JOB = (r"play|find my|pause|resume|skip|stop|send|message|text|mail|email|call|remind|listen|watch|(?:next|previous) (?:song|track|video)"
         r"|(?:start|set|add|make|create|write|take) (?:(?:an?|another|new|the) )*(?:[\w.]+[ -]?(?:sec|second|min|minute|hour|hr)s? )?"
         r"(?:timer|alarm|reminder|note|meeting|appointment)|(?:read|check) (?:(?:my|the|new|latest|last|unread) )*"
         r"(?:e?-?mails?|inbox|messages|calendar|notifications|news|weather)|\w+ .+ (?:to|on|in|from|off) my (?:\w+ )?(?:list|calendar|notes)")

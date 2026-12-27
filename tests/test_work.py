@@ -95,7 +95,7 @@ def test_a_request_right_after_the_question_is_not_the_goal(desk):
 
 
 @pytest.mark.parametrize("said", ["start a timer for 10 minutes", "add milk to my list", "read my mail", "stop the music",
-                                  "I want to message Sam", "next song", "check my mail"])
+                                  "I want to message Sam", "next song", "check my mail", "find my resume"])
 def test_a_job_after_his_question_is_done_not_noted(desk, said):
     desk.assistant.brain.ask = lambda text: "Did it."
     for end in ((), ("stop working",)):  # "What's today's goal?", then "What's next?"
