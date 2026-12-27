@@ -255,7 +255,7 @@ def test_timer_validation():
     with pytest.raises(tools.ToolError):
         tools.set_timer(0)
     with pytest.raises(tools.ToolError):
-        tools.set_timer(60 * 25)
+        tools.set_timer(60 * 24 * 400)
 
 
 def test_timer_fires(monkeypatch):
@@ -298,7 +298,7 @@ def test_check_args_fixes_obvious_things(name, args, fixed):
 
 @pytest.mark.parametrize("name, args, problem", [
     ("set_timer", {"minutes": "five"}, "minutes must be a number"),
-    ("set_timer", {}, "minutes is required"),
+    ("close_app", {}, "name is required"),
     ("open_app", {"name": ""}, "name is required"),
     ("power", {"action": "explode"}, "action must be one of"),
     ("open_app", {"name": ["a"]}, "name must be text"),

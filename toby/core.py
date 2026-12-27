@@ -43,6 +43,7 @@ from . import (
     showme,
     steps,
     tasks,
+    timers,
     timing,
     tools,
     trust,
@@ -393,6 +394,13 @@ class Assistant:
                 return f"I couldn't set that timer: {result.removeprefix('error: ')}."
             nice = f"{amount} {'second' if unit.startswith('sec') else 'hour' if unit in ('hour', 'hr') else 'minute'}"
             return f"Timer set for {nice}{'' if amount == '1' else 's'}."
+
+        timer = timers.understand(t.replace("’", "'"))
+        if timer:
+            result = self.run_tool("set_timer", timer)
+            why = result.removeprefix("error: ").rstrip(".")
+            return self._said(result, result if timer["action"] != "set" else f"Okay, {result.split(';')[0].split(' (only')[0]}."
+                              ) or f"{why[:1].upper()}{why[1:]}."
 
         if WHATS_PLAYING.fullmatch(t.replace("’", "'")):
             return self._music("whats_playing", "")

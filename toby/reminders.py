@@ -22,15 +22,25 @@ def _save(items: list[dict]) -> None:
     config.write_file(FILE, json.dumps(items, ensure_ascii=False))
 
 
-def add(at: dt.datetime, text: str) -> None:
-    item = {"at": at.timestamp(), "text": text}
+def saved() -> list[dict]:
+    """{"at", "text"} of each one still to come."""
+    return _load()
+
+
+def put(item: dict):
+    """Keep it. Returns the function that takes it back."""
     with _lock:
         _save([*_load(), item])
+    return lambda: drop(item)
 
-    def back():
-        with _lock:
-            _save([i for i in _load() if i != item])
 
+def drop(item: dict) -> None:
+    with _lock:
+        _save([i for i in _load() if i != item])
+
+
+def add(at: dt.datetime, text: str) -> None:
+    back = put({"at": at.timestamp(), "text": text})
     buddy.record(f"set a reminder for {at:%a} {at.day} {at:%b %H:%M}: {text}", back, allowed="you")
 
 

@@ -94,7 +94,7 @@ def _steps(text: str, trace: list[tuple[str, dict, str]], reply: str = "") -> li
             continue
         if name not in ACTS or tools.risk_of(name, args) == "sensitive" or args.get("action") in LOOKS:
             return None
-        if name == "set_timer" and float(args["minutes"]) not in map(float, MINUTES.findall(text)):
+        if name == "set_timer" and float(args.get("minutes", 0)) not in map(float, MINUTES.findall(text)):
             return None  # "at 8 pm" is another number of minutes tomorrow
         for key, value in args.items():
             said = f" {' '.join(_words(str(value)))} " in asked

@@ -72,8 +72,8 @@ OWN_JOB = re.compile(r"(?:(?:oh|no|wait|and|also|plus|actually),? )*(?:remind me
                      r"(?!.*(?:\binstead|\bthere$|\bwhen (?:it|you|that)\b)).+", re.S)
 QUESTION = re.compile(r"(?:.*\b(?:actually|also|plus|and|wait),? )?(?:what|who|when|where|why|how|which|is|are|was|do|does|did"
                       r"|can|could|will|would|should)(?:'s|'re)? (?!not\b)")
-# the music, or the PC itself: "make it louder", "make it full screen"
-MEDIA = re.compile(r"\b(?:music|songs?|tracks?|playlist|video|sound|audio|volume)\b"
+# the music, a timer, or the PC itself: "make it louder", "make it full screen"
+MEDIA = re.compile(r"\b(?:music|songs?|tracks?|playlist|video|sound|audio|volume|timers?|reminders?|alarms?)\b"
                    r"|\bmake it (?:(?:a|bit|little|much|way|more|less|even|too) )*(?:quiet|loud|soft|bright|dark|dim|big|small|full|stop|play|pause)")
 KINDS = {"abort": "cancel", "stop": "cancel", "hold": "pause", "unpause": "resume", "continue": "resume",
          "continue with": "resume", "carry on with": "resume"}
