@@ -224,10 +224,21 @@ def add_usage(tokens: int, model: str = "", prompt: int = 0, completion: int = 0
     u["tokens"] += int(tokens or 0)
     u["calls"] += 1
     if model:
-        m = u.setdefault("models", {}).setdefault(model, {"in": 0, "out": 0, "calls": 0})
+        m = _of_model(u, model)
         m["in"] += int(prompt or 0)
         m["out"] += int(completion or 0)
         m["calls"] += 1
+    return _save_usage(u)
+
+
+def _of_model(u: dict, model: str) -> dict:
+    return u.setdefault("models", {}).setdefault(model, {"in": 0, "out": 0, "calls": 0})
+
+
+def note_left(model: str, left: int, limit: int) -> dict:
+    """What Groq said: how many of today's free requests this model has left."""
+    u = usage_today()
+    _of_model(u, model).update(left=left, limit=limit)
     return _save_usage(u)
 
 
