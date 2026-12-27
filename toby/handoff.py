@@ -15,7 +15,7 @@ from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from email.utils import getaddresses
 
-from . import buddy, config, tools
+from . import buddy, config, promises, tools
 
 log = logging.getLogger("toby.handoff")
 
@@ -49,7 +49,8 @@ def gmail_notes(cfg: dict, since: float, seen: list[str]) -> Iterator[Note]:
         people = [{address.lower() for _, address in getaddresses([mail[k]])} for k in ("from", "to")]
         if "SENT" not in mail["labels"] or people[0] != people[1] or not mail["subject"].lower().startswith(tag):
             continue
-        body = SIGNATURE.split("" if mail["text"] == "(no text)" else mail["text"])[0]
+        # a mail you forward to yourself isn't your own words
+        body = SIGNATURE.split("" if mail["text"] == "(no text)" else promises.own_words(mail["text"]))[0]
         yield Note(f"gmail:{m['id']}", f"{mail['subject'][len(tag):].strip()}\n{body}".strip()[:MAX_CHARS])
 
 

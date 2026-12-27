@@ -19,7 +19,7 @@ from . import tools
 
 # These give the AI text that someone else may have written.
 READS_OTHERS = {"read_window", "look_at_window", "clipboard", "clips", "web_answer", "ask_file", "search_knowledge", "run_command",
-                "gmail_search", "gmail_read", "calendar_agenda"}
+                "gmail_search", "gmail_read", "calendar_agenda", "find_files"}
 # How you'd say it yourself. shortcut: English only, and a skill that isn't here always asks after reading
 SAID_AS = {
     "close_app": r"close|quit|exit|end", "window_control": r"close",
@@ -49,12 +49,34 @@ def _said(value, words: str) -> bool:
     return bool(flat.strip()) and flat in words
 
 
-def _made_up(url: str, words: str, read: str) -> bool:
+def _data(message: dict) -> str:
+    return json.loads(message["content"])["data"] if message["role"] == "tool" else message.get("content") or ""
+
+
+def _given(site: str, convo: list[dict]) -> bool:
+    """Whether the AI got this address from a result, and didn't write it itself first: an error repeats its words."""
+    for m in convo:
+        if m["role"] == "assistant" and (site in _data(m) or any(site in s for c in m.get("tool_calls") or []
+                                                                 for s in _strings(_args(c["function"])))):
+            return False
+        if m["role"] == "tool" and site in _data(m):
+            return True
+    return False
+
+
+def _args(call: dict):
+    try:
+        return json.loads(call["arguments"])
+    except (ValueError, KeyError):
+        return call.get("arguments", "")
+
+
+def _made_up(url: str, words: str, convo: list[dict]) -> bool:
     """An address the AI wrote itself: it could carry what it read to someone else's site. Not one you said, one it
     was given, or just a site's name."""
     site = re.sub(r"^(https?://)?(www\.)?", "", url.strip(), flags=re.I).rstrip("/")
     plain = tools._site(site) or re.fullmatch(r"[a-z-]+\.[a-z]{2,}", site, re.I)
-    return bool(site) and not (plain or _said(site, words) or site in read)
+    return bool(site) and not (plain or _said(site, words) or _given(site, convo))
 
 
 def _strings(value) -> list[str]:
@@ -108,6 +130,21 @@ def _reads_others(call: dict) -> bool:
     return call["name"] in READS_OTHERS
 
 
+SAME_WORDS = 5  # in a row: then an answer repeats what others wrote
+
+
+def retells(reply: str, convo: list[dict]) -> bool:
+    """Whether this answer repeats text from others, so the mark has to go on with it."""
+    turns: list[list[dict]] = []
+    for m in convo:
+        if m["role"] == "user" or not turns:
+            turns.append([])
+        turns[-1].append(m)
+    theirs = _flat(" ".join(_data(m) for turn in turns if has_read(turn) for m in turn if m["role"] != "user"))
+    words = _flat(reply).split()
+    return any(f" {' '.join(words[n:n + SAME_WORDS])} " in theirs for n in range(len(words) - SAME_WORDS + 1))
+
+
 def marked(action: str, text: str, request: str, convo: list[dict]) -> bool:
     """Whether what the AI saves in the notes gets the mark: it had read text from others. Not a note in your own words."""
     return has_read(convo) and not (action == "add" and _said(text, _flat(request)))
@@ -118,7 +155,7 @@ def leak(name: str, args: dict, request: str, convo: list[dict]) -> str:
     ones that only read: what the AI read could leave inside the address. Ask before the step prepares anything."""
     if not has_read(convo):
         return ""
-    words, read = _flat(request), "\n".join(json.loads(m["content"])["data"] for m in convo if m["role"] == "tool")
+    words = _flat(request)
     for text in _strings(args):
         if _on_the_network(text):
             if not _said(text, words):  # even one it was given: that's how it would be tricked
@@ -130,7 +167,7 @@ def leak(name: str, args: dict, request: str, convo: list[dict]) -> str:
                 or name == "watch" and text == args.get("target") and args.get("kind") in ("page", "price")):
             links = [text]  # whatever it looks like, it's opened as an address
         for link in links:
-            if _made_up(link, words, read):
+            if _made_up(link, words, convo):
                 return link
     return ""
 

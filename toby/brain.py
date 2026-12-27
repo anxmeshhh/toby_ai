@@ -35,7 +35,7 @@ from types import SimpleNamespace
 
 import groq
 
-from . import config, limits, tasks, timing, tools
+from . import config, limits, tasks, timing, tools, trust
 
 log = logging.getLogger("toby.brain")
 
@@ -129,6 +129,8 @@ class Brain:
             msg = self._complete(convo)
             if not msg.tool_calls:
                 reply = (msg.content or "").strip() or "Done."
+                if trust.retells(reply, self.reads_from()):
+                    convo[mark]["others"] = True  # for trust.py: someone else's words live on in this answer
                 convo.append({"role": "assistant", "content": reply})
                 with self.lock:
                     self.history.extend(convo[mark:])
@@ -292,7 +294,7 @@ class Brain:
                 dropped = True  # one lost connection is no reason to give up
                 time.sleep(0.5)
             except groq.BadRequestError as exc:
-                log.warning("Groq refused the request: %s … %s", str(exc)[:400], str(exc)[-200:])
+                log.warning("Groq refused the request: %s", _why(exc))
                 if "tool_use_failed" in str(exc):  # the model wrote a malformed skill call
                     broken += 1
                     if options.get("offer_tools", True):
@@ -392,6 +394,13 @@ def _memory_block(memory, query: str) -> str:
         out += ("\nRelated from earlier conversations (those are over: background only, never go on with them):\n"
                 + "\n".join(f"- {it['text'][:300]}" for it in extra))
     return out, any(it.get("others") for it in extra)
+
+
+def _why(exc: groq.BadRequestError) -> str:
+    """For the log: what was wrong, and with which skill. Not the call itself: that can hold your message or mail."""
+    error = (exc.body.get("error") if isinstance(exc.body, dict) else None) or {}
+    skill = re.search(r'"name"\s*:\s*"(\w+)"', str(error.get("failed_generation") or ""))
+    return f"{error.get('code') or exc.status_code}: {str(error.get('message') or '')[:200]}" + (f" ({skill[1]})" if skill else "")
 
 
 _CALL = re.compile(r'\s*\{\s*"name"\s*:\s*"(\w+)"\s*,\s*"arguments"\s*:\s*\{')
