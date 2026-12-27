@@ -172,7 +172,7 @@ def schemas(cfg: dict) -> list[dict]:
 
 CORE = ("open_app", "run_command", "plan")  # sent with every request
 MORE = "more_skills"  # how the AI asks for a skill that wasn't sent; the brain answers it
-REQUEST_TOKENS = 1300  # about what the skills in one request may cost
+REQUEST_TOKENS = 1350  # about what the skills in one request may cost
 _skill_vectors: tuple = ((), None)  # (skill texts, their embeddings)
 
 
@@ -1688,6 +1688,22 @@ DEFINITION = (r"^[ \t]*(?:(?:export|default|async|public|private|protected|stati
               r"(?:def|class|function\*?|func(?:\s+\([^)\n]*\))?|fn|interface|type|enum|struct|trait|const|let|var)"
               r"\s+(%s)\b")
 _project: Path | None = None  # the last project opened, so "now go to parse_args" works
+PROJECT_FILE = config.HOME / "project.txt"  # the same, for after a restart
+
+
+def use_project(folder: Path) -> None:
+    global _project
+    _project = folder
+    config.write_file(PROJECT_FILE, str(folder))
+
+
+def last_project() -> Path | None:
+    """The project you used last, in VS Code or with Claude, if its folder is still there."""
+    try:
+        folder = _project or Path(PROJECT_FILE.read_text("utf-8"))
+    except (OSError, ValueError):
+        return None
+    return folder if folder.is_absolute() and folder.is_dir() else None
 
 
 def _vscode() -> Path | None:
@@ -1757,7 +1773,6 @@ def _find_in_project(root: Path, target: str) -> tuple[Path, int] | None:
        "project": _str("Project folder to look in; default: the last one opened")}, ["target"],
       describe=lambda a: f"opening {a.get('target', '')} in VS Code", risk="read")
 def vscode_open(target: str, project: str = "") -> str:
-    global _project
     code = _vscode()
     if not code:
         raise ToolError("VS Code doesn't seem to be installed")
@@ -1779,11 +1794,11 @@ def vscode_open(target: str, project: str = "") -> str:
         raise ToolError(f"couldn't find '{name}' in {root}" if root else
                         f"couldn't find '{name}'; which project folder is it in?")
     if path.is_dir():
-        _project = path
+        use_project(path)
         subprocess.Popen([str(code), str(path)])
         return f"asked VS Code to open {path}"
     if root and path.is_relative_to(root):
-        _project = root
+        use_project(root)
         where = [str(root)]  # its project's window, not whichever was used last
     else:
         where = []

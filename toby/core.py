@@ -27,6 +27,7 @@ import time
 from . import (
     buddy,
     chat,
+    coding,
     config,
     details,
     driving,
@@ -48,6 +49,7 @@ from . import (
     tools,
     trust,
     verify,
+    work,
     wrap,
 )
 from .apps import ready, spotify
@@ -81,6 +83,10 @@ def greeting(cfg: dict) -> str:
     return f"Good {part}{', ' + name if name else ''}. Toby is online."
 
 
+# Until SB5 has shown how good the brain on this PC is, it never sends, presses Enter or deletes without your OK, whatever the settings say.
+# The other skills that send or delete are sensitive, so they always ask.
+DELETES = {"delete", "delete_snippet", "clear", "forget"}
+UNPROVEN = " The brain on this PC thought of this one, so I check with you first."
 ANSWER_WITHIN = 600  # seconds a "yes" can still be about Toby's last question, and a "no, I meant …" about what he did
 _NO = r"(?:(?:no|nope|nah|wait|sorry|oh|actually),? )"
 CORRECTS = re.compile(rf"{_NO}*i meant .+|{_NO}+(?:i (?:wanted|said|asked for)|not|the|my|that'?s not) .+"
@@ -131,7 +137,7 @@ class Assistant:
         tools.look_up = self.brain.look_up
         tools.see = self.brain.see
         tools.ask_you = self._ask_you
-        living.ask_ai = learn.ask_ai = self.brain.aside
+        living.ask_ai = learn.ask_ai = coding.ask_ai = self.brain.aside
 
     def handle(self, text: str) -> tuple[str, bool]:
         """Returns (reply, ok). ok is False when something went wrong."""
@@ -148,6 +154,16 @@ class Assistant:
             except BrainError as exc:
                 return str(exc), False
         t = normalize(text).replace("’", "'")
+        try:
+            talk = chat.talking()
+            nudge = buddy.current()
+            chatted = max(talk.last if talk else 0.0, nudge.shown if nudge else 0.0, self._asked[1] if self._asked[0] else 0.0)
+            said = self._prompt_for_claude(text, t, chatted) or work.handle(text, t, self.run_tool, chatted)
+        except limits.GaveUp as exc:
+            return str(exc), False
+        if said:
+            self._asked, self._fixable = ("", 0.0), ("", "", 0.0)  # a later "yes" or "no, I meant …" isn't about older things
+            return said, True
         if (chat.YES.fullmatch(t) or chat.NO.fullmatch(t)) and not chat.talking():
             return self._answer(text)
         asked_back, self._asked = bool(self._asked[0]), ("", 0.0)  # you went on with something else
@@ -191,16 +207,45 @@ class Assistant:
             reply = self._ask_ai(left or f"{text}\n{meant}".strip(), said=text)
         except (BrainError, limits.GaveUp) as exc:
             return str(exc), False
-        if not left and not asked_back:  # "chrome", as the answer to "which one?", means nothing by itself
+        # "chrome", as the answer to "which one?", means nothing by itself; a mistake of the small brain would come back every time
+        if not left and not asked_back and not self.brain.helped_here():
             recipes.learn(text, self._did.steps, self._did.answer)
         chat.answered(text, reply)
         with timing.part("remembering"):
             memory.remember_chat(text, reply, others=trust.has_read(self.brain.reads_from()))
+        if any(name == "claude_prompt" for name, *_ in self._did.steps):
+            coding.ask_first()
         refused = any(result.startswith("error: the user declined") for *_, result in self._did.steps)
         if not (repeat or refused or mine and mine.cancelled.is_set()):
             memory.learn(text)
         self._note_question(reply)
         return reply, True
+
+    def _prompt_for_claude(self, text: str, t: str, chatted: float) -> str:
+        """Making a prompt together: your idea, your answer, "send it" or a change. "" if this is about something else."""
+        idea = coding.idea_in(text)
+        if idea:
+            made = self.run_tool("claude_prompt", idea)
+            return self._said(made, made.partition("\n\n")[0]) or f"I couldn't do that: {made.removeprefix('error: ')}."
+        what = coding.heard(t, chatted)
+        if what == "drop":
+            coding.drop()
+            return "Okay, I sent nothing."
+        if what == "what":
+            return "What should I change?"
+        if what in ("send", "yes"):
+            args, same = coding.sending()
+            in_full = getattr(self.events, "in_full", None)  # whether you could read all of it: then this is your OK
+            result = self.run_tool("tell_claude", args, approved=what == "send" and same and (not in_full or in_full()))
+            if result.startswith("error"):
+                return self._said(result) or f"I didn't send it: {result.removeprefix('error: ')}."
+            coding.drop()
+            return result
+        made = coding.write_prompt(text) if what else None
+        report = getattr(self.events, "result", None)
+        if made and report:
+            report("claude_prompt", {}, made)
+        return (made or "").partition("\n\n")[0]
 
     def _correct(self, about: str, said: str, text: str) -> tuple[str, bool]:
         """"No, I meant the other one": do that now, and keep it for the next time you ask the same.
@@ -350,6 +395,10 @@ class Assistant:
             result = self.run_tool("window_setup", setup)
             said = self._said(result, result[:1].upper() + result[1:] + ".")
             return said or f"I couldn't do that: {result.removeprefix('error: ')}."
+        claude = coding.understand(t)
+        if claude is not None:
+            result = self.run_tool("open_claude", claude)
+            return self._said(result, f"{result}.") or f"I couldn't do that: {result.removeprefix('error: ')}."
         draft = FIND_DRAFT.fullmatch(t.replace("’", "'")) if not TWO_JOBS.search(t) else None
         if draft or re.fullmatch(r"locate(?: it| that)?", t) and tools.drafts():  # without drafts, "it" is something else
             def typed(words: str | None) -> str:  # with your capitals: "Sam"
@@ -561,21 +610,23 @@ class Assistant:
             return f"error: You turned off {name.replace('_', ' ')} in Permissions."
         return None
 
-    def _blocked(self, name: str, args: dict, approved: bool = False, foreign: bool = False, what: str = "") -> str | None:
+    def _blocked(self, name: str, args: dict, approved: bool = False, foreign: bool = False, what: str = "",
+                 unproven: bool = False) -> str | None:
         """Why this step may not run (turned off, steered away, or you said no), or None. Asks if it has to.
         approved: you already said yes to exactly this, in a plan. (Or earlier in this task: details.repeat(), or once and
         for good: details.for_good().)
         foreign: it may come from text the AI read (trust.py), so no setting makes it run by itself.
-        what: the question's words for it, if not the step's own."""
+        what: the question's words for it, if not the step's own.
+        unproven: the brain on this PC wants to send or delete something."""
         if self._off(name):
             return self._off(name)
         task, same = tasks.current(), None if what else details.repeat(name, args)
         for_good = "" if what or foreign else details.for_good(name, args)
         approved = approved or bool(task and same and same in task.allowed) or bool(for_good) and for_good in self.cfg.get("allowed", [])
-        if not approved and (foreign or tools.needs_ok(name, args, self.cfg) and not details.covered(task, name, args)):
+        if not approved and (foreign or unproven or tools.needs_ok(name, args, self.cfg) and not details.covered(task, name, args)):
             if task:
                 task.asking = (name, args)
-            warning = ((trust.ASKING if foreign else "") + (" I can't undo this." if plans.final(name, args) else "")
+            warning = ((trust.ASKING if foreign else "") + (UNPROVEN if unproven else "") + (" I can't undo this." if plans.final(name, args) else "")
                        + (" I'll ask only this once." if for_good else ""))
             with limits.your_turn(task):
                 allowed = self.events.confirm(f"Toby wants to: {what or tools.TOOLS[name]['describe'](args)}.{warning} "
@@ -626,8 +677,9 @@ class Assistant:
                     "is already done, and skip what they no longer want.")
         return None
 
-    def run_tool(self, name: str, args: dict) -> str:
-        """Run one tool: ask first if it's risky, and report progress to the display."""
+    def run_tool(self, name: str, args: dict, approved: bool = False) -> str:
+        """Run one tool: ask first if it's risky, and report progress to the display.
+        approved: you just said yes to exactly this."""
         task = tasks.current()
         steered = self._steered(name, task)
         if steered:
@@ -646,7 +698,7 @@ class Assistant:
             return f"error: invalid arguments: {'; '.join(problems)}. Fix them and call {name} again."
         if name == "plan":
             return self._plan(args["steps"], task)
-        step, approved = task.plan.find(name, args) if task and task.plan else (None, False)
+        step, approved = task.plan.find(name, args) if task and task.plan else (None, approved)
         if step and step.status == "skipped":
             return "error: the user skipped this step. Don't do it another way; go on with the rest."
         if step:
@@ -707,8 +759,9 @@ class Assistant:
             pass  # something is wrong with a call: each one explains itself when it runs
 
     def _perform(self, name: str, spec: dict, args: dict, task: tasks.Task | None, approved: bool) -> str:
-        foreign = False
+        foreign = unproven = False
         if getattr(self._did, "by_ai", False):
+            unproven = self.brain.planned_here() and (name == "message_contact" or args.get("press_enter") or args.get("action") in DELETES)
             said, convo = getattr(self._did, "said", ""), self.brain.reads_from()
             foreign, address = trust.not_your_idea(name, args, said, convo), trust.leak(name, args, said, convo)
             if name == "notes":  # a note keeps this mark
@@ -720,7 +773,7 @@ class Assistant:
                         steps.never_ran(task, f"contacting {address}", steps.SAID_NO)
                     return blocked
         driving.new_step()
-        yours = (name == "message_contact" and not foreign and tools.may_send_yours(self.cfg) and not (task and task.changes)
+        yours = (name == "message_contact" and not foreign and not unproven and tools.may_send_yours(self.cfg) and not (task and task.changes)
                  and trust.your_message(args["to"], args["text"], args.get("app") or "WhatsApp", getattr(self._did, "said", "")))
         if spec.get("prepare"):
             try:
@@ -730,14 +783,14 @@ class Assistant:
                 return f"error: {friendly(exc)}"
         foreign = foreign and not trust.harmless(name, args, said)
         desc = spec["describe"](args)
-        changes, asks = tools.risk_of(name, args) != "read", foreign or tools.needs_ok(name, args, self.cfg)
+        changes, asks = tools.risk_of(name, args) != "read", foreign or unproven or tools.needs_ok(name, args, self.cfg)
         if yours and args["alone"] and args["to"] and not args["draft"]:
             approved, asks = True, False  # your words are the OK; last_chance() below gives you time to stop it
             self._did.said = ""  # and they are that only once
         else:
             yours = False
         once = changes or asks
-        blocked = self._blocked(name, args, approved, foreign)
+        blocked = self._blocked(name, args, approved, foreign, unproven=unproven)
         if blocked:
             if blocked.startswith("error: the user declined"):
                 steps.never_ran(task, desc, steps.SAID_NO)

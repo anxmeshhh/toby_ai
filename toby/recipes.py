@@ -178,8 +178,7 @@ def correct(text: str, said: str, trace: list[tuple[str, dict, str]]) -> None:
     with _lock:
         fixes = config.cached_json(FIXES_FILE)
         fixes = {**{k: v for k, v in fixes.items() if k != key}, key: {"text": text, "said": said[:300], "did": "; ".join(did)[:300]}}
-        config.ensure_home()
-        FIXES_FILE.write_text(json.dumps({k: fixes[k] for k in list(fixes)[-KEEP:]}, indent=1, ensure_ascii=False), "utf-8")
+        config.write_file(FIXES_FILE, json.dumps({k: fixes[k] for k in list(fixes)[-KEEP:]}, indent=1, ensure_ascii=False))
         data = saved()
         if key in data and not data[key].get("shown"):  # it did the wrong thing
             _save({k: v for k, v in data.items() if k != key})

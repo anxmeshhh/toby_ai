@@ -56,6 +56,7 @@ from . import (
     voice,
     web,
     winapi,
+    work,
 )
 from .canvas import LiveCanvas
 from .theme import (
@@ -103,7 +104,7 @@ LEAF = 7  # mini mode: how far a card behind the plate sticks out
 STAY = 0.4  # seconds the details stay after the mouse has left
 HAPPY_SECONDS = 6  # the mini buddy's beetle, after a job is done
 OPENERS = ("open_app", "open_web", "open_path", "vscode_open", "compose", "type_into", "rewrite_selection", "reply_here",
-           "message_contact", "tell_claude", "coding_agents")  # results that put something on screen
+           "message_contact", "tell_claude", "open_claude", "coding_agents")  # results that put something on screen
 
 # how fast the core turns in each of Toby's moods, and what it says
 MOODS = {"idle": 0.4, "thinking": 3.0, "working": 2.2, "talking": 1.4, "listening": 0.8, "happy": 1.2,
@@ -267,6 +268,9 @@ def card_for_result(name: str, args: dict, result: str) -> tuple[str, str, list[
         return "done", f"Opened {args.get('path', 'the folder')}", [], []
     if name == "vscode_open":
         return "done", f"Opened {args.get('target', 'a file')} in VS Code", [], []
+    if name == "claude_prompt":
+        said, _, prompt = result.partition("\n\n")
+        return "info", "Prompt for Claude" if prompt else "About your idea", [(prompt or said)[:80]], []
     if name == "find_files":
         paths = [ln for ln in result.splitlines() if re.match(r"^[A-Za-z]:\\", ln)]
         if not paths:
@@ -1382,6 +1386,10 @@ class Hud:
         session = focus.current()
         if session:
             return f"Focus: {countdown(focus.left(session))} until your break", [("STOP", focus.stop)]
+        working = work.current() if self.ov else None
+        if working:
+            return f"Working on {working.name}" + (f": {working.goal}" if working.goal else ""), \
+                [("DONE", lambda: self.ov._submit("stop working"))]
         return None
 
     def _strip_lines(self) -> list[str]:

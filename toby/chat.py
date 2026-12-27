@@ -411,6 +411,8 @@ def _first_today(cfg: dict) -> bool:
 
 
 def _calm(working: bool) -> bool:
+    if buddy.at_break and not buddy.at_break():  # work mode: before the AI writes something that would only be held back
+        return False
     return not (working or _writing or talking() or buddy.current() or winapi.idle_seconds() >= AWAY or in_meeting() or buddy.is_busy()
                 or winapi.mic_in_use())
 

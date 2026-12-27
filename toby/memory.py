@@ -81,13 +81,6 @@ def _read_file() -> list[str]:
     return text.splitlines()
 
 
-def _replace(path, text: str) -> None:
-    config.ensure_home()
-    new = path.with_name(path.name + ".new")
-    new.write_text(text, "utf-8")
-    os.replace(new, path)
-
-
 def _load() -> SimpleNamespace:
     """Both files as one: .lines, .about ({fact: details}, oldest first), .gone (fingerprints). What you changed in the
     file by hand since the last look is worked in, and named in .new and .deleted."""
@@ -114,9 +107,9 @@ def _store(doc: SimpleNamespace) -> None:
     if doc.lines != doc.read:  # untouched when only the details changed, so your editor has nothing to reload
         if _read_file() != doc.read:  # you saved it just now: _edit() starts again from what is there
             raise PermissionError("about-you.md was changed meanwhile")
-        _replace(MEMORY_FILE, "\n".join(doc.lines).rstrip() + "\n")
+        config.write_file(MEMORY_FILE, "\n".join(doc.lines).rstrip() + "\n")
         doc.read = _read_file()
-    _replace(DETAILS_FILE, json.dumps({"facts": doc.about, "gone": doc.gone[-1000:]}, indent=1, ensure_ascii=False))
+    config.write_file(DETAILS_FILE, json.dumps({"facts": doc.about, "gone": doc.gone[-1000:]}, indent=1, ensure_ascii=False))
     if (doc.new or doc.deleted) and semantic.available():
         deleted, new = set(doc.deleted), set(doc.new)
         _index_remove(lambda it: not (it.get("kind") == "fact" and it["text"] in deleted | new))
@@ -266,7 +259,7 @@ def sections() -> dict[str, list[str]]:
 def open_file() -> None:
     """Open about-you.md in your own editor; Notepad when no app is set up for .md files."""
     if not MEMORY_FILE.exists():
-        _replace(MEMORY_FILE, "\n".join(NEW_FILE) + "\n")
+        config.write_file(MEMORY_FILE, "\n".join(NEW_FILE) + "\n")
     try:
         os.startfile(MEMORY_FILE)
     except OSError:

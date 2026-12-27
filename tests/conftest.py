@@ -59,6 +59,7 @@ from toby import (  # noqa: E402  (must come after TOBY_HOME and the keyring are
     learn,
     leaving,
     rewind,
+    second,
     setups,
     shield,
     tasks,
@@ -67,6 +68,7 @@ from toby import (  # noqa: E402  (must come after TOBY_HOME and the keyring are
     uia,
     watching,
     winapi,
+    work,
 )
 from toby.apps import spotify  # noqa: E402
 from toby.connectors import google, oauth  # noqa: E402
@@ -161,6 +163,10 @@ def pc(monkeypatch):
                         ("_low", set())):
         monkeypatch.setattr(automations, name, fresh)
     monkeypatch.setattr(focus, "_session", None)
+    monkeypatch.setattr(work, "_session", None)
+    monkeypatch.setattr(work, "_waiting", None)
+    monkeypatch.setattr(work, "_loop", lambda session: None)
+    monkeypatch.setattr(buddy, "at_break", None)
     monkeypatch.setattr(focus, "_loop", lambda session: None)
     monkeypatch.setattr(buddy, "focus_until", 0.0)
     shield.reset()
@@ -173,12 +179,19 @@ def vault(monkeypatch):
     def no_network(request, timeout=None):
         raise AssertionError(f"tests must not use the network: {request}")
 
+    def no_ollama(*a, **k):
+        raise second.Refused("The brain on this PC isn't running.")
+
     monkeypatch.setattr(oauth, "urlopen", no_network)
     monkeypatch.setattr(watching, "urlopen", no_network)
     monkeypatch.setattr(kokoro, "available", lambda: False)  # never load or download the voice model
     monkeypatch.setattr(kokoro, "install", lambda: pytest.fail("tests must not install packages"))
     monkeypatch.setattr(kokoro, "urlopen", no_network)
     monkeypatch.setattr(turn, "fetch", lambda: None)
+    monkeypatch.setattr(second, "_ollama", no_ollama)
+    monkeypatch.setattr(second, "_seen", (0.0, []))
+    monkeypatch.setattr(second, "getting", {})
+    monkeypatch.setattr(second, "_used", ("", 0.0))
     FakeKeyring.saved.clear()
     google._access.clear()
     yield FakeKeyring.saved

@@ -110,7 +110,7 @@ def step_brain(cfg: dict) -> None:
         if not key and not has_key:
             _say("Skipped. I'll handle simple commands until you add a key.", style=ui.WARN)
             break
-        candidate = dict(cfg, groq_api_key=key or cfg["groq_api_key"])
+        candidate = dict(cfg, groq_api_key=key or cfg["groq_api_key"], brain="smart")  # Groq itself has to say yes
         status, detail = ui.check("checking the key", lambda: check_connection(candidate))  # noqa: B023
         if status == "fail":
             _say("That key was rejected. Check you copied all of it, then try again.", style=ui.ERR)

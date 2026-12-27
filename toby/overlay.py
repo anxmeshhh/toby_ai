@@ -63,6 +63,7 @@ from . import (
     orpheus,
     phonon,
     rewind,
+    second,
     semantic,
     shield,
     showme,
@@ -1591,12 +1592,19 @@ class Overlay:
             link = self._line(title, theme.ACCENT, icon="↗", icon_color=theme.ACCENT, size=10)
             link.configure(cursor="hand2")
             link.bind("<Button-1>", lambda e, u=url: webbrowser.open(u))
+        prompt = result.partition("\n\n")[2] if name == "claude_prompt" and not result.startswith("error") else ""
+        if prompt:  # all of it: "send it" is your OK for exactly this
+            self._line(prompt.replace(" Rules: ", "\nRules: ").replace(" Check: ", "\nCheck: "), theme.ACCENT, icon="✎", icon_color=theme.ACCENT, size=10)
         shown = "" if name != "notes" or result.startswith("error") else args["text"] if args.get("action") == "draft" else \
             "Show it in your notes" if result.startswith(tools.YOUR_DRAFT) else ""
         if shown:
             draft = self._line(shown, theme.ACCENT, icon="✎", icon_color=theme.ACCENT, size=10)
             draft.configure(cursor="hand2")
             draft.bind("<Button-1>", lambda e: subprocess.Popen(["explorer", "/select,", str(config.NOTES_FILE)]))
+
+    def in_full(self) -> bool:
+        """Whether you see whole texts now. The HUD's cards cut them, so there a question shows it all."""
+        return not self.hud_open()
 
     def notice(self, text: str) -> None:
         self._post("line", text, DIM, "↻")
@@ -1980,6 +1988,7 @@ class Overlay:
                                          or self.voice and self.voice.talking()))
                 learn.tick(self.cfg, bool(self.runner.active()))
                 living.tick(self.cfg)
+                second.tick()
                 away.tick(self.runner, self.cfg)
                 if wrap.due(self.cfg):
                     threading.Thread(target=wrap.deliver, args=(self.cfg, wrap.still_open(self.runner)), daemon=True,

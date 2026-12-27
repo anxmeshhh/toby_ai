@@ -47,6 +47,10 @@ def usual() -> list[str]:
     return config._read_json(USUAL_FILE, [])
 
 
+def save_usual(names: list[str]) -> None:
+    config.write_file(USUAL_FILE, json.dumps(names))
+
+
 def _site(name: str) -> str:
     """"https://www.youtube.com/feed" → "youtube"."""
     return re.sub(r"^(https?://)?(www\.)?|\.(com|org|net|tv|in|co\.\w+|io)\b.*$", "", name.lower().strip())
@@ -75,22 +79,30 @@ def left(session: Session) -> float:
     return max(0.0, session.ends - time.time())
 
 
+def put_away(names: list[str], going) -> list[str]:
+    """Minimize the open windows that belong to these names, as long as going(). Returns the names it did that for."""
+    done = []
+    for win in winapi.windows() if names else []:
+        name = blocked(win, names)
+        if not name or winapi.minimized(win.hwnd) or not going():
+            continue
+        with contextlib.suppress(OSError):  # a window running as admin doesn't listen to Toby
+            winapi.show(win.hwnd, "minimize")
+            done.append(name)
+    return done
+
+
 def tick(session: Session) -> None:
     """One look: put blocked windows away, or end the session when its time is up."""
     if not left(session):
         if stop(session):
             buddy.notify(f"That's {session.minutes:g} minutes of focus done. Time for a break.", "focus", asked=True)
         return
-    for win in winapi.windows() if session.block else []:
-        name = blocked(win, session.block)
-        if not name or winapi.minimized(win.hwnd) or session is not _session:
-            continue
-        with contextlib.suppress(OSError):  # a window running as admin doesn't listen to Toby
-            winapi.show(win.hwnd, "minimize")
-            if name not in session.told:
-                session.told.add(name)
-                buddy.notify(f"I put {name} away until your break. Say \"stop focus\" if you need it.", "focus",
-                             asked=True, urgent=True)
+    for name in put_away(session.block, lambda: session is _session):
+        if name not in session.told:
+            session.told.add(name)
+            buddy.notify(f"I put {name} away until your break. Say \"stop focus\" if you need it.", "focus",
+                         asked=True, urgent=True)
 
 
 def _loop(session: Session) -> None:
@@ -150,7 +162,7 @@ def focus(action: str, minutes: float = 25, block: list[str] | None = None) -> s
             if _session else "no focus is running"
     session = Session(minutes, block or [], time.time() + minutes * 60)
     if block:
-        config.write_file(USUAL_FILE, json.dumps(block))
+        save_usual(block)
     _session, buddy.focus_until = session, session.ends
     threading.Thread(target=_loop, args=(session,), daemon=True, name="toby-focus").start()
     buddy.can_undo(lambda: stop(session))

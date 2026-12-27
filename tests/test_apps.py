@@ -459,7 +459,8 @@ def test_a_message_in_your_own_words_needs_no_question(auto, phone, desk, events
     assert desk.got[CHAT].endswith("I'll be late<enter>")
 
 
-@pytest.mark.parametrize("why", ["two chats", "a draft", "your setting", "your permission", "ask for changes", "someone's text", "a changed job"])
+@pytest.mark.parametrize("why", ["two chats", "a draft", "your setting", "your permission", "ask for changes", "someone's text", "a changed job",
+                                 "the brain on this PC"])
 def test_anything_unsure_still_asks(auto, phone, desk, events, monkeypatch, why):  # noqa: F811
     events.allow = False
     if why == "two chats":
@@ -478,6 +479,9 @@ def test_anything_unsure_still_asks(auto, phone, desk, events, monkeypatch, why)
         monkeypatch.setattr(tasks._local, "task", task, raising=False)
     if why == "someone's text":
         monkeypatch.setattr(trust, "not_your_idea", lambda *a: True)
+    if why == "the brain on this PC":
+        monkeypatch.setattr(auto.brain, "planned_here", lambda: True)
+    if why in ("someone's text", "the brain on this PC"):
         monkeypatch.setattr(auto.brain, "ask", lambda text: auto._ai_step("message_contact", LATE))
         auto._ask_ai("x", said="tell mom I'll be late")
     else:

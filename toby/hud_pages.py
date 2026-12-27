@@ -31,6 +31,7 @@ import hashlib
 import math
 import threading
 import time
+import webbrowser
 
 from . import (
     automations,
@@ -46,6 +47,7 @@ from . import (
     living,
     phonon,
     recipes,
+    second,
     semantic,
     setups,
     shield,
@@ -1613,15 +1615,103 @@ VOICE_GROUPS = (("natural", "KOKORO", "Natural. On this PC, works offline."),
                 ("windows", "WINDOWS", "Came with your PC. Speaks when no other voice can."))
 
 
+BRAINS = {"smart": "Groq thinks. The smartest, with a free limit for each day.",
+          "unlimited": "This PC thinks. No limit, but less smart. Web answers and looking at a window still go to Groq.",
+          "auto": "Groq thinks. This PC takes over while Groq's limit or the internet is gone."}
+
+
+def _brain(h, box) -> None:
+    """Who thinks: Groq, a model on this PC (second.py), or whichever can."""
+    x1, y1, x2, y2 = box
+    cfg, rem, size = h.cfg, h._layout(*h.size[:2])["rem"], h.px(1)
+    left, right = x1 + rem * 0.95, x2 - rem * 0.95
+
+    def pick(mode: str) -> None:
+        cfg["brain"] = mode
+        config.save(cfg)
+
+    def use(name: str) -> None:
+        cfg["second_model"] = name
+        config.save(cfg)
+
+    def ask(name: str) -> None:
+        h.removing = name
+
+    def remove(name: str) -> None:
+        h.removing = ""
+        second.remove(name)
+
+    models, brain = second.peek(), h.ov.assistant.brain if h.ov else None
+    here = second.chosen(cfg, models)
+    on_pc = cfg["brain"] == "unlimited" or bool(cfg["brain"] == "auto" and here and brain and brain.groq_away())
+    model = here if on_pc else brain.current_model() if brain else cfg["model"]
+    h._badge(box, "THIS PC" if on_pc else "GROQ", theme.ACCENT if model else H.AMBER)
+    groq = h.usage.get("models", {}).get(brain.current_model() if brain else cfg["model"], {})
+    left_today = f"{groq['left']} of {groq['limit']} requests" if "left" in groq else \
+        f"{k(max(0, cfg['daily_token_budget'] - h.usage.get('tokens', 0)))} of {k(cfg['daily_token_budget'])} tokens"
+    y = y1 + rem * 3.4
+    for name, value in (("Thinks now", short_model(model) or "nobody: no model here yet"), ("Left at Groq today", left_today)):
+        end = h.c.bbox(h._text(left, y, name, size, H.DIM, "w"))[2] + rem
+        h._text(right, y, h.fit(value, h.px(0.88), right - end, h.mono), h.px(0.88), H.AMBER if value.startswith("nobody") else H.TEXT, "e", font=h.mono)
+        y += rem * 1.7
+    y += rem * 0.8
+    for mode, (_, b) in zip(BRAINS, cols(left, right, (1 / 3,) * 3, rem * 0.6)):
+        button(h, b, y, mode.upper(), lambda m=mode: pick(m), primary=cfg["brain"] == mode, width=(right - left - rem * 1.2) / 3,
+               height=rem * 1.9, tag=f"brain_{mode}")
+    y = lines(h, left, y + rem * 1.6, BRAINS[cfg["brain"]], size, H.DIM, right - left) + rem * 1.4
+    h._text(left, y, H.spaced("MODELS FOR THIS PC"), h.px(0.76), H.TEXT, "w", font=h.font)
+    y += rem * 1.2
+    if models is None:
+        y = lines(h, left, y, "They need Ollama, a free program, and I don't see it running. Is it on this PC already? "
+                  "Then start it from the Start menu.", size, H.DIM, right - left) + rem * 1.6
+        button(h, left + rem * 9, y, "GET OLLAMA", lambda: webbrowser.open(second.DOWNLOAD), width=rem * 9, height=rem * 1.9,
+               tag="brain_ollama")
+    elif not models:
+        h._text(left, y, "Looking for Ollama…", size, H.DIM)
+    high = rem * 3.2
+    # shortcut: more models than fit aren't shown; add scrolling when somebody has that many
+    for m in (models or [])[:int((y2 - rem - y) / high)]:
+        mid, x = y + high * 0.45, left + rem * 0.6
+        used = m["name"] == here
+        if used:
+            h.c.create_rectangle(left, y, right, y + high * 0.9, fill=H.SURFACE, width=0, tags="live")
+            h.c.create_line(left, y, left, y + high * 0.9, fill=theme.ACCENT, width=2, tags="live")
+        end, name = right - rem * 0.4, m["name"]
+        about = f"{m['size'] / 1e9:.1f} GB · " + ("fits this PC" if m["fits"] else "too big for this PC")
+        coming, asking = second.getting.get("name") == name, m["here"] and h.removing == name
+        if coming:
+            buttons, about = [("STOP", second.stop)], f"getting it, {second.getting.get('percent', 0)}%"
+        elif asking:
+            buttons, about = [("KEEP", lambda: ask("")), ("REMOVE IT", lambda n=name: remove(n))], "Remove it from this PC?"
+        elif m["here"]:
+            buttons = [("REMOVE", lambda n=name: ask(n))] + [("USE", lambda n=name: use(n))] * (m["fits"] and not used)
+        else:
+            buttons = [("GET", lambda n=name: second.get(n))] * (m["fits"] and not second.getting)
+        for label, act in buttons:
+            tag = f"brain_{label}_{name}"
+            button(h, end, mid, label, act, primary=label in ("GET", "USE"), width=rem * 3.4, height=rem * 1.7, tag=tag)
+            end = h.c.bbox(tag)[0] - rem * 0.5
+        if used and not asking:
+            end = h.c.bbox(h._text(end - rem * 0.3, mid, H.spaced("IN USE"), h.px(0.7), theme.ACCENT, "e", font=h.font))[0] - rem
+        h._text(x, mid - rem * 0.65, h.fit(m["name"], h.px(0.88), end - x, h.mono), h.px(0.88),
+                theme.TITLE if used else H.TEXT if m["fits"] else H.DIM, "w", font=h.mono)
+        h._text(x, mid + rem * 0.6, h.fit(about, size, end - x), size, H.AMBER if asking else H.DIM, "w")
+        y += high
+
+
 def static_config(h, C) -> None:
     x1, y1, x2, y2 = C
     g = int(h.size[0] * 0.012)
     foot = y2 - int(h._layout(*h.size[:2])["rem"] * 8.4)
-    h.pbox = {"speak": (x1, foot + g, x2, y2)}
-    for (engine, title, _), (a, b) in zip(VOICE_GROUPS, cols(x1, x2, (0.4, 0.3, 0.3), g)):
-        h.pbox[engine] = (a, y1, b, foot)
+    (a1, a2), (b1, b2), (c1, c2) = cols(x1, x2, (0.31, 0.31, 0.38), g)
+    half = (y1 + foot - g) // 2
+    h.pbox = {"natural": (a1, y1, a2, foot), "phonon": (b1, y1, b2, half), "windows": (b1, half + g, b2, foot),
+              "speak": (a1, foot + g, b2, y2), "brain": (c1, y1, c2, y2)}
+    for engine, title, _ in VOICE_GROUPS:
         h._panel(h.pbox[engine], title)
     h._panel(h.pbox["speak"], "HOW I SPEAK")
+    h._panel(h.pbox["brain"], "BRAIN")
+    h.removing = ""  # the model you're asked about
     h.voices_here = None
 
 
@@ -1673,6 +1763,7 @@ def live_config(h, t) -> None:
             cost = "about 209 MB" if engine == "natural" else phonon.SIZE
             h._text(left, y + rem * 0.4, h.fit(f"{cost}, once. Free.", size, right - left - rem * 7), size, H.DIM, "w")
 
+    _brain(h, h.pbox["brain"])
     x1, y1, x2, y2 = h.pbox["speak"]
     x, y, high = x1 + rem * 0.95, y1 + rem * 3.6, rem * 1.9
     if not ov:

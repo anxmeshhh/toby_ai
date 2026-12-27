@@ -5,7 +5,7 @@ import time
 import pytest
 from test_overlay import hud_ov, ov, stub_window_manager, wait_until  # noqa: F401  (ov, hud_ov: fixtures)
 
-from toby import buddy, core, focus, winapi
+from toby import buddy, core, focus, winapi, work
 
 DISCORD = winapi.Window(1, "general - Discord", "Discord.exe")
 YOUTUBE = winapi.Window(2, "(3) Lofi beats - YouTube - Google Chrome", "chrome.exe")
@@ -102,3 +102,13 @@ def test_the_hud_counts_down_and_stops(hud_ov, monkeypatch):  # noqa: F811
     h._frame()
     h._strip_click("STOP")
     assert focus.current() is None and h.strip() is None
+
+
+def test_the_hud_shows_what_you_work_on_and_ends_it(hud_ov, monkeypatch):  # noqa: F811
+    asked = []
+    monkeypatch.setattr(work, "_session", work.Session("C:/x/my_app", goal="fix the menu"))
+    monkeypatch.setattr(hud_ov, "_submit", asked.append)
+    text, buttons = hud_ov.hud.strip()
+    assert text == "Working on my_app: fix the menu" and [b[0] for b in buttons] == ["DONE"]
+    hud_ov.hud._strip_click("DONE")
+    assert asked == ["stop working"]
