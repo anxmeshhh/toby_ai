@@ -121,7 +121,7 @@ class Assistant:
         self.last_request = ""
         self._asked = ("", 0.0)  # Toby's last question or offer, if that was the last thing it said, and when
         self._fixable = ("", "", 0.0)  # what you can correct: your last request, what you corrected so far, and when
-        self._did = threading.local()  # .steps: what the AI did for this thread's request, to learn from; .note: about the last one
+        self._did = threading.local()  # .steps, .answer: what the AI did and said for this thread's request, to learn from; .note: about the last one
         tools.rewrite_text = self.brain.rewrite
         tools.look_up = self.brain.look_up
         tools.see = self.brain.see
@@ -186,8 +186,8 @@ class Assistant:
             reply = self._ask_ai(left or f"{text}\n{meant}".strip(), said=text)
         except (BrainError, limits.GaveUp) as exc:
             return str(exc), False
-        if not left:
-            recipes.learn(text, self._did.steps)
+        if not left and not asked_back:  # "chrome", as the answer to "which one?", means nothing by itself
+            recipes.learn(text, self._did.steps, self._did.answer)
         chat.answered(text, reply)
         with timing.part("remembering"):
             memory.remember_chat(text, reply, others=trust.has_read(self.brain.reads_from()))
@@ -261,7 +261,7 @@ class Assistant:
     def _ask_ai(self, text: str, said: str = "") -> str:
         """said: the part of it that is your own words."""
         self._did.steps, self._did.unseen, self._did.said = [], False, said
-        reply = self.brain.ask(text)
+        reply = self._did.answer = self.brain.ask(text)
         return verify.guard(reply, self._did.steps, self._did.unseen)
 
     def _ai_step(self, name: str, args: dict) -> str:
