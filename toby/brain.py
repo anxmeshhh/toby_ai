@@ -134,6 +134,7 @@ class Brain:
             convo = self._mine.convo = list(self.history)
         mark = len(convo)
         convo.append({"role": "user", "content": text})
+        self._mine.helped = False
         failed: dict[tuple, str] = {}  # calls that didn't work, since the last one that did
         for _ in range(MAX_STEPS):
             msg = self._complete(convo)
@@ -245,11 +246,16 @@ class Brain:
                     *self._window(convo)]
         choice = self._send(messages, max_tokens=ANSWER_TOKENS)
         self._mine.on_pc = getattr(choice, "on_pc", False)
+        self._mine.helped = self._mine.on_pc or getattr(self._mine, "helped", False)
         return choice.message
 
     def planned_here(self) -> bool:
         """The brain on this PC thought of the step this thread is at, not Groq."""
         return getattr(self._mine, "on_pc", False)
+
+    def helped_here(self) -> bool:
+        """The brain on this PC thought of some part of this thread's request."""
+        return getattr(self._mine, "helped", False)
 
     def rewrite(self, text: str, how: str) -> str:
         """`text` changed the way the user asked. A separate request without tools or history,
@@ -285,7 +291,9 @@ class Brain:
         """One request, to Groq or to the brain on this PC. Returns the AI's choice, in Groq's shape.
         only: the one Groq model that can do this. first: the Groq model to try first."""
         limits.check(tasks.current())
-        needs_groq = only or options.get("search")
+        needs_groq = "look at a window" if only else "search the web" if options.get("search") else ""
+        if needs_groq and self._budget_used():  # the other brain can't take over here
+            raise BrainError(f"I need Groq to {needs_groq}, and I've used today's AI token budget. It resets tomorrow.")
         if self.on_pc() and not needs_groq:
             return self._think_here(messages, options)
         try:
@@ -294,7 +302,7 @@ class Brain:
             return choice
         except GroqAway as exc:
             if needs_groq:
-                raise BrainError(f"I need Groq to {'look at a window' if only else 'search the web'}. {exc}") from None
+                raise BrainError(f"I need Groq to {needs_groq}. {exc}") from None
             if self.cfg["brain"] != "auto" or not second.chosen(self.cfg, second.look()):
                 raise
             log.info("Groq can't answer (%s), so this PC does", exc)

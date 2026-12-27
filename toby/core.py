@@ -79,7 +79,7 @@ def greeting(cfg: dict) -> str:
     return f"Good {part}{', ' + name if name else ''}. Toby is online."
 
 
-# Until SB5 has shown how good the brain on this PC is, it never sends or deletes without your OK, whatever the settings say.
+# Until SB5 has shown how good the brain on this PC is, it never sends, presses Enter or deletes without your OK, whatever the settings say.
 # The other skills that send or delete are sensitive, so they always ask.
 DELETES = {"delete", "delete_snippet", "clear", "forget"}
 UNPROVEN = " The brain on this PC thought of this one, so I check with you first."
@@ -172,7 +172,7 @@ class Assistant:
             reply = self._ask_ai(left or text, said=text)
         except (BrainError, limits.GaveUp) as exc:
             return str(exc), False
-        if not left and not self.brain.planned_here():  # a mistake of the small brain would come back every time
+        if not left and not self.brain.helped_here():  # a mistake of the small brain would come back every time
             recipes.learn(text, self._did.steps)
         chat.answered(text, reply)
         with timing.part("remembering"):
@@ -644,7 +644,7 @@ class Assistant:
     def _perform(self, name: str, spec: dict, args: dict, task: tasks.Task | None, approved: bool) -> str:
         foreign = unproven = False
         if getattr(self._did, "by_ai", False):
-            unproven = self.brain.planned_here() and (name == "message_contact" or args.get("action") in DELETES)
+            unproven = self.brain.planned_here() and (name == "message_contact" or args.get("press_enter") or args.get("action") in DELETES)
             said, convo = getattr(self._did, "said", ""), self.brain.reads_from()
             foreign, address = trust.not_your_idea(name, args, said, convo), trust.leak(name, args, said, convo)
             if name == "notes":  # a note keeps this mark

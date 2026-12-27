@@ -15,6 +15,7 @@ import contextlib
 import http.client
 import json
 import logging
+import select
 import subprocess
 import threading
 import time
@@ -30,6 +31,7 @@ HOST, PORT = "127.0.0.1", 11434
 # Good at calling skills, small enough for a normal PC. The first one that is here is used, until you pick one.
 SUGGESTED = {"qwen3.5:4b": 3.3e9, "qwen3:4b-instruct": 2.5e9, "granite4.1:3b": 2.1e9, "qwen3.5:9b": 6.6e9}
 CONTEXT = 8192  # tokens it reads and writes at once. Ollama's own 4096 would silently cut off Toby's rules or skills
+ANSWER = 2048  # of those, kept free for what it writes: about 1500 words
 PATIENCE = 180  # seconds without a word: it may still be loading, or busy with another task
 FRESH = 5  # seconds a look at Ollama counts
 ROOM = 1.5e9  # bytes of memory a model needs next to its own size, to hold CONTEXT
@@ -47,11 +49,18 @@ class Refused(Exception):
 
 
 @contextlib.contextmanager
-def _ollama(method: str, path: str, body: dict | None = None, patience: float = 5):
-    """Ollama's open answer. http.client, because it never goes through a proxy."""
+def _ollama(method: str, path: str, body: dict | None = None, patience: float = 5, cancelled: threading.Event | None = None):
+    """Ollama's open answer. http.client, because it never goes through a proxy.
+    cancelled: ends the wait for its first word, which can take minutes while a model loads."""
     line = http.client.HTTPConnection(HOST, PORT, timeout=patience)
     try:
         line.request(method, path, json.dumps(body) if body else None, {"Content-Type": "application/json"})
+        end = time.time() + patience
+        while cancelled and not select.select([line.sock], [], [], 0.2)[0]:
+            if cancelled.is_set():
+                raise Refused("Cancelled.")  # closing the line makes Ollama stop too
+            if time.time() > end:
+                raise TimeoutError
         answer = line.getresponse()
         if answer.status != 200:
             raise Refused(_in_words(answer.read().decode("utf-8", "replace")))
@@ -145,6 +154,7 @@ def chosen(cfg: dict, models: list[dict] | None) -> str:
 
 
 getting: dict = {}  # {"name", "percent"} of the model that is on its way, and "stop" once you want that
+_ending = threading.Lock()  # so a STOP can't slip in just after the end, and stay there
 
 
 def get(name: str) -> None:
@@ -155,7 +165,9 @@ def get(name: str) -> None:
 
 
 def stop() -> None:
-    getting["stop"] = True  # what is here already stays, so the next Get goes on from there
+    with _ending:
+        if getting:
+            getting["stop"] = True  # what is here already stays, so the next Get goes on from there
 
 
 def _get(name: str) -> None:
@@ -176,7 +188,8 @@ def _get(name: str) -> None:
     except Refused as exc:
         news = f"I couldn't get {name}. {exc}"
     look(0)
-    getting.clear()
+    with _ending:
+        getting.clear()
     if news:
         buddy.notify(news, "brain", asked=True)
 
@@ -249,9 +262,11 @@ def create(model: str, messages: list[dict], max_tokens: int, temperature: float
     global _used
     task, _used = tasks.current(), (model, time.time())
     said, calls, end = "", [], {}
+    fitting, room = _fit(_for_ollama(messages), tools or [], max_tokens)
     with _ollama("POST", "/api/chat", {
-            "model": model, "messages": _for_ollama(messages), "tools": tools or [], "stream": True, "think": False, "keep_alive": KEEP,
-            "options": {"num_ctx": CONTEXT, "num_predict": max_tokens, "temperature": temperature}}, PATIENCE) as answer:
+            "model": model, "messages": fitting, "tools": tools or [], "stream": True, "think": False, "keep_alive": KEEP,
+            "options": {"num_ctx": CONTEXT, "num_predict": room, "temperature": temperature}}, PATIENCE,
+                 task.cancelled if task else None) as answer:
         for part in _parts(answer):
             if task and task.cancelled.is_set():
                 raise Refused("Cancelled.")  # closing the line makes Ollama stop too
@@ -288,3 +303,31 @@ def _for_ollama(messages: list[dict]) -> list[dict]:
             new["tool_name"] = names.get(m["tool_call_id"], "")
         out.append(new)
     return out
+
+
+def _size(what) -> int:
+    """About how many tokens this is, rather too many than too few: other alphabets take more of them, and more bytes too."""
+    return len(json.dumps(what, ensure_ascii=False).encode("utf-8", "replace")) // 3
+
+
+def _fit(messages: list[dict], tools: list, most: int) -> tuple[list[dict], int]:
+    """What fits in CONTEXT, and how many tokens the answer may take. Ollama itself would drop the oldest part, and after a few
+    steps that is what you asked. So earlier exchanges go first, then the middle of the longest texts of this one. Never your words."""
+    at = max((i for i, m in enumerate(messages) if m["role"] == "user"), default=0)
+    first, before, now = messages[:min(at, 1)], messages[1:at], messages[at:]
+    used = lambda: _size(first + before + now) + _size(tools)  # noqa: E731
+    room = CONTEXT - min(most, ANSWER)
+    while before and used() > room:
+        before.pop(0)
+        while before and before[0]["role"] != "user":
+            before.pop(0)
+    texts = [(m, "content") for m in now if m["role"] == "tool"]
+    texts += [(c["function"]["arguments"], k) for m in now for c in m.get("tool_calls", [])
+              for k, v in c["function"]["arguments"].items() if isinstance(v, str)]
+    while used() > room:
+        where, key = max(texts, key=lambda t: len(t[0][t[1]]), default=({"": ""}, ""))
+        text = where[key]
+        if len(text) < 400:
+            raise Refused("That's too much for the brain on this PC to read at once. Give me a smaller piece.")
+        where[key] = f"{text[:len(text) // 3]} …(cut)… {text[-len(text) // 3:]}"
+    return first + before + now, min(most, CONTEXT - used())

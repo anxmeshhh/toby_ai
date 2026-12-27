@@ -1,6 +1,7 @@
 """The second brain: a model on this PC, against a fake Ollama on this PC."""
 import json
 import re
+import socket
 import threading
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from types import SimpleNamespace as NS
@@ -471,3 +472,93 @@ def test_a_small_job_never_takes_groq_away_from_you(make, ollama):
     b = make(limited("600"), limited("600"), answer("groq"))  # the two small models are used up, the big one isn't
     assert b.aside("s", {}, 10, small=True).message.content == "small"
     assert b.ask("x") == "groq" and b.client.requests[-1]["model"] == "openai/gpt-oss-120b"
+
+
+@pytest.mark.parametrize("mode", ["auto", "smart", "unlimited"])
+def test_the_web_and_pictures_stop_at_todays_budget_too(make, ollama, mode):
+    b = make(mode=mode)
+    config.add_usage(b.cfg["daily_token_budget"])
+    for ask in (lambda: b.look_up("latest python?"), lambda: b.see(b"jpeg", "what's wrong?")):
+        with pytest.raises(brain.BrainError, match="I need Groq to .*today's AI token budget"):
+            ask()
+    assert b.client.requests == ollama.asked == []
+
+
+def test_a_job_it_only_helped_with_is_no_recipe_either(assistant, ollama, monkeypatch):
+    learned = []
+    monkeypatch.setattr(core.recipes, "learn", lambda text, steps: learned.append(text))
+    a = assistant
+    del a.brain.ask
+    ollama.says = [says("", ("system_status", {}))]
+    a.brain.client = FakeGroq(*[limited("600")] * 3, answer("Done"), answer("Done"))
+    run = a.brain.run_tool
+    a.brain.run_tool = lambda name, args: a.cfg.update(brain="smart") or run(name, args)  # Groq is back for the last answer
+    a.brain.backup_until = 0.0
+    a.handle("do the first thing for me")
+    a.handle("do the other thing for me")
+    assert learned == ["do the other thing for me"]
+
+
+def test_stop_just_after_the_end_blocks_no_later_download(ollama, told):
+    second.stop()
+    assert second.getting == {}
+    ollama.says = [pulls(100)]
+    second.get("qwen3.5:4b")
+    assert told == ["qwen3.5:4b is here. I can think on this PC now."]
+
+
+def test_cancel_does_not_wait_until_the_model_is_loaded(monkeypatch):
+    slow = socket.create_server(("127.0.0.1", 0))  # takes the request, and says nothing
+    monkeypatch.setattr(second, "_ollama", REAL)
+    monkeypatch.setattr(second, "PORT", slow.getsockname()[1])
+    task = core.tasks.Task(1, "x", status="running")
+    monkeypatch.setattr(core.tasks._local, "task", task, raising=False)
+    threading.Timer(0.3, task.cancelled.set).start()
+    start = second.time.time()
+    with slow, pytest.raises(second.Refused, match="Cancelled"):
+        second.create("x", [{"role": "user", "content": "hi"}], 100)
+    assert second.time.time() - start < 5
+
+
+def sizes(body):
+    return second._size(body["messages"]) + second._size(body["tools"]) + body["options"]["num_predict"]
+
+
+def test_a_long_job_fits_and_keeps_your_request(make, ollama):
+    window = "the first line " + "x " * 2000 + " the last line"
+    ollama.says = [says("ok"), says("", ("read_window", {})), says("", ("clipboard", {"action": "read"})), says("It says no")]
+    b = make(mode="unlimited")
+    b.run_tool = lambda name, args: window * (1 + (name == "clipboard"))
+    b.ask("an old question " + "y " * 3000)
+    assert b.ask("what does this window say about my order?") == "It says no"
+    for _, _, body in ollama.asked:
+        assert sizes(body) <= second.CONTEXT and body["options"]["num_predict"] >= second.ANSWER
+        assert body["messages"][0]["role"] == "system" and body["messages"][0]["content"].startswith("You are Toby")
+    last = ollama.asked[-1][2]["messages"]
+    assert last[1] == {"role": "user", "content": "what does this window say about my order?"}  # the old exchange went first
+    assert "the first line" in last[3]["content"] and "the last line" in last[3]["content"] and last[-1]["role"] == "tool"
+    assert "y y y" in b.history[0]["content"]  # only what is sent is shorter
+
+
+@pytest.mark.parametrize("text", ["word " * 6000, "नमस्ते " * 1200], ids=["long", "hindi"])
+def test_a_request_that_does_not_fit_is_never_cut(make, ollama, text):
+    with pytest.raises(brain.BrainError, match="too much for the brain on this PC"):
+        make(mode="unlimited").ask(text)
+    assert ollama.asked == []
+
+
+@pytest.mark.parametrize("mode, asks", [("smart", 0), ("unlimited", 1)])
+def test_it_asks_before_it_presses_enter(assistant, events, ollama, monkeypatch, mode, asks):
+    a, typed = assistant, []
+    del a.brain.ask
+    a.cfg.update(brain=mode, write_actions="auto")
+    monkeypatch.setitem(core.tools.TOOLS["type_into"], "prepare", lambda args: {**args, "win": NS(title="Spotify", exe="Spotify.exe", hwnd=1), "search": "Search"})
+    monkeypatch.setitem(core.tools.TOOLS["type_into"], "confirm", False)
+    monkeypatch.setitem(core.tools.TOOLS["type_into"], "fn", lambda window, text, press_enter=False, win=None, search="": typed.append(text) or "Searched")
+    call = {"window": "spotify", "text": "lofi", "press_enter": True}
+    a.brain.client = FakeGroq(answer(calls=[tool_call("type_into", json.dumps(call))]), answer("Okay."))
+    ollama.says = [says("", ("type_into", call)), says("Okay.")]
+    events.allow = False
+    a.handle("look up lofi in there for me")
+    questions = [e[1] for e in events.log if e[0] == "confirm"]
+    assert len(questions) == asks and all("brain on this PC" in q for q in questions) and typed == ["lofi"] * (not asks)
