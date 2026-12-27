@@ -116,6 +116,14 @@ def test_transcribe_errors(cfg, error, words):
     assert config.usage_today().get("audio_seconds", 0) == 0  # failed requests aren't counted
 
 
+@pytest.mark.parametrize("wait, words", [("20", "Give it a minute"), ("1200", "in about 20 minutes")])
+def test_the_voice_limit_says_how_long_it_really_takes(cfg, wait, words):
+    error = groq.RateLimitError("limit", body=None, response=httpx.Response(
+        429, request=httpx.Request("POST", "https://x"), headers={"retry-after": wait}))
+    with pytest.raises(ears.EarsError, match=f"{words}. Typing still works"):
+        ears.transcribe(cfg, ears.to_wav(tone(1)), FakeGroq(error=error))
+
+
 # ---- recorder with a fake sounddevice ------------------------------------------------
 
 @pytest.fixture

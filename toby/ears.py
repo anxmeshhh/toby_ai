@@ -148,8 +148,10 @@ def transcribe(cfg: dict, wav: bytes, client=None) -> str:
         result = client.audio.transcriptions.create(
             file=("speech.wav", wav), model=cfg.get("stt_model", STT_MODEL),
             prompt=PROMPT, response_format="json", temperature=0.0)
-    except groq.RateLimitError:
-        raise EarsError("Groq's voice limit is maxed out right now. Give it a minute, or type.") from None
+    except groq.RateLimitError as exc:
+        from . import brain
+
+        raise EarsError(f"Groq's voice limit is maxed out {brain._until(brain._retry_after(exc))} Typing still works.") from None
     except groq.AuthenticationError:
         raise EarsError("My Groq API key was rejected. Run toby setup to fix it.") from None
     except groq.APIConnectionError:
