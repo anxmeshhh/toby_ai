@@ -14,14 +14,14 @@ LINES = ["I moved to Pune for my new job", "my sister Ana will visit on sunday",
 @pytest.fixture
 def toby(cfg, monkeypatch):
     """toby.finds: what the AI finds; toby.seen: what it was given; toby.said: what Toby said unasked."""
-    t = SimpleNamespace(finds=[], seen=[], said=[], cfg=cfg)
+    t = SimpleNamespace(finds=[], writes="", seen=[], said=[], cfg=cfg)
 
     def ask(system, data, max_tokens, small=False):
         assert small
         t.seen.append(data)
         if isinstance(t.finds, Exception):
             raise t.finds
-        return SimpleNamespace(message=SimpleNamespace(content=json.dumps({"facts": t.finds})))
+        return SimpleNamespace(message=SimpleNamespace(content=json.dumps({"facts": t.finds, "writes": t.writes})))
 
     def look(lines=LINES, working=False):
         for line in lines:
@@ -181,7 +181,7 @@ def test_a_refused_or_cancelled_request_teaches_nothing(assistant):
 
 def test_undo_is_about_your_request_again_after_a_while(monkeypatch):
     buddy.record("closing Spotify", lambda: None)
-    learn.tell(["You live in Pune"])
+    learn.tell(["You live in Pune"], [])
     assert buddy.last_change() == buddy.actions()[-1]["id"]
     monkeypatch.setattr(buddy, "OFFER_UNDO", -1)
     assert buddy.last_change() == buddy.actions()[-2]["id"] and "closing Spotify" in buddy.undo()[0]
@@ -238,3 +238,55 @@ def test_a_habit_you_undo_or_delete_does_not_come_back(toby):
     memory.put_back(gone)
     learn.habits()
     assert "Apps you often open: Word, Spotify" in known()  # your undo of that brings it back
+
+
+# ---- new replaces old, and how you write -----------------------------------------------------------------
+
+@pytest.mark.parametrize("replaces", ["You work at Acme", "- You work at Acme."])
+def test_new_takes_the_place_of_old_with_undo(toby, replaces):
+    memory.remember("You work at Acme", said="I work at Acme", section="Work and projects")
+    before = memory.facts()
+    toby.finds = [{**found("You work at Globex"), "replaces": replaces}]
+    toby.look(["I work at Globex since monday", *LINES[1:]])
+    assert memory.sections()["Work and projects"] == ["You work at Globex"] and memory.facts()[0]["said"] == "I work at Globex since monday"
+    assert "(it was: You work at Acme)" in toby.said[0].text
+    assert buddy.undo()[1] and memory.facts() == before and memory.unwanted("You work at Globex")
+
+
+def test_a_replaced_line_the_ai_made_up_changes_nothing_else(toby):
+    memory.remember("you like tea")
+    toby.finds = [{**found("You live in Pune"), "replaces": "You live on the moon"}]
+    toby.look()
+    assert known() == ["you like tea", "You live in Pune"]
+
+
+def test_a_private_change_is_asked_first(toby):
+    memory.remember("You earn 3000 a month")
+    toby.finds = [{**found("You earn 4000 a month"), "replaces": "You earn 3000 a month"}]
+    toby.look(["I earn 4000 a month from now on", *LINES[1:]])
+    assert known() == ["You earn 3000 a month"]
+    buddy.accept(buddy.current())
+    assert known() == ["You earn 4000 a month"]
+    assert buddy.undo()[1] and known() == ["You earn 3000 a month"]
+
+
+def test_i_moved_changes_where_you_live(assistant):
+    assistant.handle("remember that I live in Goa")
+    said = assistant.handle("remember that I moved to Pune")[0]
+    assert "I live in Goa" in said and known() == ["I moved to Pune"]
+    assert buddy.undo()[1] and known() == ["I live in Goa"]
+    assistant.handle("remember that I moved to a new team")
+    assert known() == ["I live in Goa", "I moved to a new team"]
+
+
+def test_how_you_write_is_used_for_your_messages(toby):
+    toby.writes = "You write short messages, in small letters."
+    toby.look()
+    assert known() == []  # there was no message in what you said
+    toby.look(["tell sam im running late today", *LINES[1:]])
+    assert memory.sections()["How Toby should be"] == ["You write short messages, in small letters"]
+    block, _ = brain.memory_block("send Sam a message")
+    assert "in small letters" in block and "the way they write" in block
+    assert buddy.undo()[1] and "the way they write" not in brain.memory_block("send Sam a message")[0]
+    toby.look(["tell sam im on my way", *LINES[1:]])
+    assert known() == []  # undone, so he leaves it

@@ -3,7 +3,9 @@
 ## What it does
 - "remember that my project folder is D:\work" saves a fact.
 - "what do you know about me?" lists them, and "forget my project folder" removes one.
-- Every AI request carries what Toby remembers, so "open my project" just works.
+- An AI request carries the facts that go with it, so "open my project" just works.
+- He learns by himself, from what you say to him and what you often do, and shows
+  "Learned: …" with UNDO.
 
 ## How it works (`toby/memory.py`)
 - **Storage:** `~/.toby/about-you.md`, a file made to be read: headings (Basics, Work and
@@ -22,9 +24,24 @@
      "remember **to** buy milk" is a reminder, not a fact, so it's left to the AI.
   2. **The `memory` tool:** the AI can save a fact when you mention something worth
      keeping ("I always use Firefox"), or list or forget facts.
-- **Into the prompt** (`brain.memory_block`): the newest facts, capped at 1,500
-  characters, are added to the system prompt. The cap keeps every request small,
-  however much Toby remembers.
+- **Into the prompt** (`brain.memory_block`): the facts that go with the request, by their words,
+  their meaning or their box, plus the basics and how Toby should be. At most 1,500 characters,
+  best fit first, so a request stays small however much Toby knows.
+
+## Learning by himself (`toby/learn.py`)
+- **From your words:** after three requests or more, at a quiet moment, one call to the small model
+  finds what is worth knowing weeks from now. At most four a day, and none when less than a
+  third of today's limit is left. The same call notes how you write messages, so Toby writes
+  yours that way.
+- **The AI is not trusted blindly:** a fact only counts when one of your own lines has its names,
+  numbers and at least one telling word.
+- **Private things** (health, money, beliefs, love life) are asked first. Passwords and card or ID
+  numbers are never kept, and lines with those never go to this call.
+- **Never from others:** mail, web pages, pasted text and Toby's own answers don't count, nor does
+  anything off the record, or a request you refused or cancelled.
+- **New replaces old:** "I moved to Pune" changes the line about where you live.
+- **From what you do:** once a day, without AI, from Toby's own log: apps, music, projects and hours.
+- **Off:** "Learning" in the settings.
 
 ## Privacy
 The facts live only on your PC. They leave it only inside an AI request, as part

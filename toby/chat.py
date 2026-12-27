@@ -451,15 +451,17 @@ def offer() -> None:
     ask_to_remember(fact, words)
 
 
-def ask_to_remember(fact: str, words: str, section: str = "", seconds: float = 60) -> None:
-    """words: yours, that it comes from. seconds: how long the question may wait for a good moment."""
+def ask_to_remember(fact: str, words: str, section: str = "", seconds: float = 60, old: str = "") -> None:
+    """words: yours, that it comes from. seconds: how long the question may wait for a good moment.
+    old: the memory it takes the place of."""
     if memory.unwanted(fact) or any(f["fact"].lower() == fact.lower().strip(" .") for f in memory.facts()):
         return
     memory.dont_learn(fact)  # your yes takes that back
 
     def yes() -> str:
-        if memory.remember(fact, words, section):
-            buddy.record(f"remembering {fact.strip(' .')}", lambda: memory.forget(fact, exact=True), tool="memory",
+        back = old and memory.replace(old, fact, words)
+        if back or memory.remember(fact, words, section):
+            buddy.record(f"remembering {fact.strip(' .')}", back or (lambda: memory.forget(fact, exact=True)), tool="memory",
                          allowed="you")
         return "Got it, I'll remember that."
 

@@ -387,6 +387,8 @@ def _memory_block(memory, query: str) -> tuple[str, bool]:
     boxes = memory.boxes(query)
     known = memory.for_prompt(boxes, query)
     out = f"\nWhat you remember about the user (use it; it's their own data):\n{known}" if known else ""
+    if "\n- You write " in f"\n{known}":  # learn.py
+        out += "\nA message, mail or text you write in their name sounds like them: write it the way they write."
     extra = memory.related(query, only=boxes, kind="chat") if query else []
     if extra:
         out += ("\nRelated from earlier conversations (those are over: background only, never go on with them):\n"

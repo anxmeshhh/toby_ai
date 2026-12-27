@@ -423,6 +423,11 @@ class Assistant:
                 return self._said(blocked)
             told = m.group(1)
             fact = re.sub(r"^my ", "your ", told.strip(" ."), flags=re.I)
+            old = memory.outdated(told)
+            back = old and memory.replace(old, told, text)
+            if back:
+                buddy.record(f"remembering {fact}", back, tool="memory")
+                return f"Got it. I had this, and changed it: {old}."
             if not memory.remember(told, said=text):
                 return f"I already know {fact}."
             buddy.record(f"remembering {fact}", lambda: memory.forget(told, exact=True), tool="memory")

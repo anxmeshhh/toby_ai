@@ -450,8 +450,9 @@ def delete(fact: str) -> list[dict]:
     return gone
 
 
-def change(number: int, new: str) -> tuple[str, str] | None:
-    """Correct fact `number` (1 = oldest, as on the MEMORY page). Returns (old, new), or None if that can't be done."""
+def change(number: int, new: str, said: str = "") -> tuple[str, str] | None:
+    """Correct fact `number` (1 = oldest, as on the MEMORY page). Returns (old, new), or None if that can't be done.
+    said: your words, when it's news and not a correction: then it counts from today."""
     new = " ".join(new.split()).strip(" .")
 
     def fix(doc):
@@ -465,6 +466,8 @@ def change(number: int, new: str) -> tuple[str, str] | None:
         kept = {k: v for k, v in doc.about[old].items() if k not in ("on", "asked", "seen")}
         if day_in(new):
             kept["on"] = day_in(new)
+        if said:
+            kept.update(_details(new, said))
         about = {new if f == old else f: kept if f == old else d for f, d in doc.about.items()}
         _forgotten(doc, [old])
         doc.about = about
@@ -479,6 +482,24 @@ def change(number: int, new: str) -> tuple[str, str] | None:
         _index_remove(lambda it: not (it.get("kind") == "fact" and it["text"] == old))
     _index_add([new], [{"kind": "fact", "added": added}])
     return old, new
+
+
+# shortcut: only for where you live; the AI finds the other lines that aren't true any more (learn.py)
+_LIVES = re.compile(r"\b(?:I|[Yy]ou)\b[\w' ]{0,12}?\b(?:live in|living in|moved to) (?:the )?[A-Z]")
+
+
+def outdated(new: str) -> str:
+    """The fact that isn't true any more because of this one: "I moved to Pune" and "You live in Goa". "" if there is none."""
+    old = [f["fact"] for f in facts() if _LIVES.search(f["fact"])] if _LIVES.search(new) else []
+    return old[0] if len(old) == 1 else ""
+
+
+def replace(old: str, new: str, said: str):
+    """The new fact takes the line of the old one. Returns a function that undoes it, or None if that can't be done."""
+    have = facts()
+    number = next((n for n, f in enumerate(have, 1) if f["fact"].lower().strip(" .") == old.lower().strip(" .")), 0)
+    done = change(number, new, said)
+    return (lambda: (forget(done[1], exact=True), put_back([have[number - 1]]))) if done else None
 
 
 def put_back(gone: list[dict]) -> None:
