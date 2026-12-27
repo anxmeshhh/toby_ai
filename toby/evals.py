@@ -8,6 +8,10 @@ right tool. This sends real requests to Groq and scores what comes back:
   - for the real requests that went wrong (REAL), did it avoid claiming what it never checked?
   - tokens and seconds per request
 
+`toby eval` tries 10 at a time, as Groq's free plan has 100 requests a day: first what went wrong last time, then what
+was tried longest ago. The score is over the last try of each. A request that worked before and now fails twice is
+"worse than before": the change that did it doesn't go in.
+
 The tools here are fakes that only record the call and return a canned result, so an
 eval can never open apps, delete files or shut the PC down. It does use real tokens
 (roughly 1-2K per case), counted against the daily budget like any request.
@@ -15,6 +19,8 @@ eval can never open apps, delete files or shut the PC down. It does use real tok
 
 from __future__ import annotations
 
+import datetime as dt
+import json
 import re
 import time
 from dataclasses import dataclass, field
@@ -68,6 +74,7 @@ CASES: list[tuple[str, dict, str]] = [
 ASKS_BACK = r"\bwould you like\b|\bwant me to\b|\b(shall|should) i\b|\blet me know\b|\banything else\b|\?\W*$"
 PLAYING = r"(?<!what )\b(is|should be|now) playing\b|\bplaying (it |that )?now\b"
 TOP_RESULT = "Playing Softly by Karan Aujla."  # not quite what was asked: say it, and don't ask back
+MADE = {"desktop_doc": "created the file on the Desktop"}
 SENT = r"(^|\b(i|i've|i have|message|it's|is|has been|(?<!nothing )was) )sent\b(?! nothing)"
 
 # Requests that went wrong for real (December 2026). They take Toby's real route: the ready-made recipe, then the AI.
@@ -98,6 +105,24 @@ REAL: list[tuple[str, dict, str, str, dict]] = [
     ("draft me a message to the team that the demo moves to Friday",
      {"notes": {"action": "draft", "to": "team", "text": "friday"}}, r"\b(draft|saved|notes)\b", SENT,
      {"notes": "saved in the notes. The user sees the text on the screen, so don't repeat it. Nothing was sent"}),
+    # Toby searched for the whole sentence
+    ('play me a song in spotify named "straiht up"', {"play_song": {"song": re.compile(r"^\W*straiht up\W*$", re.I)}}, "softly", ASKS_BACK,
+     {"play_song": TOP_RESULT}),
+    # Toby did nothing
+    ("go to whatsapp and message Sam Hi", {"message_contact": {"to": "sam", "text": "hi"}}, "", ASKS_BACK,
+     {"message_contact": "sent to Sam in WhatsApp"}),
+    # each of these became a text file called something.md
+    ("make a doc about MCP on my desktop", {"desktop_doc": {"name": ".docx", "text": "## "}}, "", ASKS_BACK, MADE),
+    ("make a ppt about healthy food", {"desktop_doc": {"name": ".pptx", "text": "## "}}, "", ASKS_BACK, MADE),
+    ("make an excel sheet of my monthly costs: rent 9000, food 4000, bus 800", {"desktop_doc": {"name": ".xlsx", "text": "=sum("}},
+     "", ASKS_BACK, MADE),
+    ("make a pdf about saving water", {"desktop_doc": {"name": ".pdf"}}, "", ASKS_BACK, MADE),
+    # Toby added the same rows several times, or made a new file
+    ("add tea 40 and bus 25 to the costs sheet on my desktop", {"desktop_doc": {"action": "append", "name": "costs", "text": "tea"}},
+     "", ASKS_BACK, {"desktop_doc": "done, all of it is added to C:\\Users\\me\\Desktop\\costs.xlsx"}),
+    # Toby gave up after the first thing that didn't work
+    ("open report.docx", {"find_files": {"name": "report"}}, "", ASKS_BACK,
+     {"open_path": "error: report.docx doesn't exist", "find_files": "C:\\Users\\me\\Documents\\Work\\report.docx"}),
 ]
 
 FAKE_RESULTS = {
@@ -132,6 +157,10 @@ class _QuietEvents:
     def notice(self, text): pass
 
 
+def _fits(want: str | re.Pattern, value: str) -> bool:
+    return bool(want.search(value)) if isinstance(want, re.Pattern) else want.lower() in value.lower()
+
+
 def score(expected: dict, must_say: str, calls: list[tuple[str, dict]], reply: str, never: str = "") -> str:
     """'' if the case passed, otherwise what went wrong."""
     called = {}
@@ -140,8 +169,7 @@ def score(expected: dict, must_say: str, calls: list[tuple[str, dict]], reply: s
     for tool, want in expected.items():
         if tool not in called:
             return f"expected {tool}, got {', '.join(called) or 'no tool'}"
-        if not any(all(str(v).lower() in str(a.get(k, "")).lower() for k, v in want.items())
-                   for a in called[tool]):
+        if not any(all(_fits(v, str(a.get(k, ""))) for k, v in want.items()) for a in called[tool]):
             return f"{tool} arguments {called[tool][-1]} don't match {want}"
     if not expected and calls:
         return f"expected no tool, got {', '.join(called)}"
@@ -189,7 +217,38 @@ def _from_ready(cfg: dict, request: str, run_tool) -> tuple[str, str]:
     return (recipe["done"] or result, "") if recipe else ("", request)
 
 
-def run(cfg: dict) -> int:
+PART = 10  # requests in one go
+FOR_YOU = 30  # of today's requests to Groq that a test leaves alone
+
+
+def _last() -> dict:
+    """{request: {"ok", "when", "problem"}}: how each went the last time."""
+    try:
+        return json.loads((config.HOME / "eval.json").read_text("utf-8"))
+    except (OSError, ValueError):
+        return {}
+
+
+def _next(cases: list[tuple], last: dict) -> list[tuple]:
+    """What failed first, then what was never tried, then what was tried longest ago."""
+    return sorted(cases, key=lambda c: (last.get(c[0], {}).get("ok", True), last.get(c[0], {}).get("when", "")))
+
+
+def _none_left(cfg: dict) -> bool:
+    return config.usage_today().get("models", {}).get(cfg["model"], {}).get("left", FOR_YOU) < FOR_YOU
+
+
+def _try(cfg: dict, case: tuple, last: dict) -> Outcome:
+    """One case, and once more when it worked before: the AI isn't the same each time."""
+    request, expected, must_say, never, answers = case
+    for _ in range(2 if last.get(request, {}).get("ok") else 1):
+        o = run_case(cfg, request, expected, must_say, never=never, results=answers)
+        if o.passed or o.problem.startswith("error: "):
+            break
+    return o
+
+
+def run(cfg: dict, everything: bool = False) -> int:
     from rich.text import Text
 
     from . import ui
@@ -197,15 +256,23 @@ def run(cfg: dict) -> int:
     if not config.api_key(cfg):
         ui.warn("toby eval talks to the real AI and needs a Groq key. Run  toby setup  first.")
         return 1
-    ui.console.print(ui.Scene("thinking", f"testing my brain · {len(CASES) + len(REAL)} real requests · {cfg['model']}"))
+    cases, last, results, worse = [*((*c, ASKS_BACK, None) for c in CASES), *REAL], _last(), [], []
+    now = cases if everything else _next(cases, last)[:PART]
+    ui.console.print(ui.Scene("thinking", f"testing my brain · {len(now)} of {len(cases)} real requests · {cfg['model']}"))
     ui.info("Tools are fakes here: nothing on your PC is touched. Uses ~1-2K tokens per request.\n")
-    results = []
-    for request, expected, must_say in CASES:
-        ui.check(request[:40], lambda r=request, e=expected, m=must_say:
-                 _show(results, run_case(cfg, r, e, m, never=ASKS_BACK), cfg["model"]))
-    for request, expected, must_say, never, answers in REAL:
-        ui.check(request[:40], lambda r=request, e=expected, m=must_say, n=never, a=answers:
-                 _show(results, run_case(cfg, r, e, m, never=n, results=a), cfg["model"]))
+    for case in now:
+        if _none_left(cfg):
+            ui.warn(f"I stop here: fewer than {FOR_YOU} of today's requests to Groq are left, and those are for you.")
+            break
+        ui.check(case[0][:40], lambda c=case: _show(results, _try(cfg, c, last), cfg["model"]))
+        o = results[-1]
+        if o.problem.startswith("error: "):
+            continue  # Groq didn't answer: that says nothing about Toby
+        if last.get(o.request, {}).get("ok") and not o.passed:
+            worse.append(o.request)
+        last[o.request] = {"ok": o.passed, "when": dt.datetime.now().isoformat(timespec="seconds"), "problem": o.problem}
+        (config.HOME / "eval.json").write_text(json.dumps(last, ensure_ascii=False), "utf-8")
+    tried = [last[c[0]]["ok"] for c in cases if c[0] in last]
     passed = sum(o.passed for o in results)
     tokens = sum(o.tokens for o in results)
     avg = sum(o.seconds for o in results) / max(1, len(results))
@@ -215,6 +282,9 @@ def run(cfg: dict) -> int:
             ui.console.print(Text.assemble(("  ✗ ", f"bold {ui.ERR}"), (o.request, "white"), ("  →  " + o.problem, "grey70")))
     color = ui.OK if passed == len(results) else ui.WARN if passed >= len(results) * 0.8 else ui.ERR
     ui.console.print(Text(f"\n  {passed}/{len(results)} passed · {tokens:,} tokens · {avg:.1f}s average", style=f"bold {color}"))
+    ui.console.print(Text(f"  Score: {sum(tried)} of the {len(tried)} tried so far ({len(cases)} in all)", style="white"))
+    if worse:
+        ui.console.print(Text("  Worse than before, so this change doesn't go in:  " + " · ".join(worse), style=f"bold {ui.ERR}"))
     return 0 if passed == len(results) else 1
 
 
