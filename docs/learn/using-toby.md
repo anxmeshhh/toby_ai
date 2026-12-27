@@ -31,6 +31,8 @@ Every page, more examples, and how Toby's buddy side behaves. The short version 
   (hold **Ctrl+Alt+D**) and clipboard history ("Copied text" in `/settings`).
 - **Toby starts a chat himself**, at quiet moments: up to 10 times a day. **Starts talking** in `/settings` and on the
   CONFIG page makes it less, or turns it off.
+- **Just answer.** After Toby asked something aloud, the mic opens for 6 seconds and the screen says so. Say nothing, and it
+  closes again. **After a question** in `/settings` turns it off.
   Saying "let's chat" always works, and "back to work" ends it at once.
 - **The MEMORY page (Ctrl+9)** shows what Toby learned about you, and when. Fix it, delete it, or
   mark it as work or personal.

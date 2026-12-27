@@ -93,6 +93,7 @@ DEFAULTS = {
     "dictation": False,  # hold Ctrl+Alt+D in any app, talk, and the words are typed there
     "voice_input": True,  # hold the hotkey to talk (Groq Whisper)
     "end_of_turn": True,  # after a click on the mic, send by itself when you've finished (turn.py)
+    "answer_aloud": True,  # after Toby asked something aloud, the mic opens for a few seconds, so you can just answer
     "wake_word": False,  # keep the mic open and wait for "Hey Jarvis" (wake.py)
     "stt_offline": False,  # understand speech on this PC (moonshine.py) instead of with Groq Whisper
     "stt_model": "whisper-large-v3-turbo",

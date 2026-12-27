@@ -107,7 +107,8 @@ ICON_GEAR, ICON_SHIELD, ICON_ENTER, ICON_MIC = "\uE713", "\uEA18", "\uE751", "\u
 SPIN = "⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏"
 EXIT_WORDS = {"exit", "quit", "bye toby", "goodbye toby", "go to sleep", "stop toby", "shutdown toby"}
 RECALL_DOC_MIN = 0.7  # documents must be clearly related to pop up on their own
-WAKE_WAIT = 6  # seconds Toby waits for you to go on after "Hey Jarvis"
+WAKE_WAIT = 6  # seconds Toby waits for you to go on after "Hey Jarvis", or to answer his question
+ECHO = 300  # milliseconds after his last word, so the mic doesn't hear himself
 COLLAPSE_AFTER = 40  # seconds of quiet before the bar goes back to its welcome state
 WINDOW_FILE = config.HOME / "window.json"
 READY_SUBTITLE = "What can I do for you?"
@@ -212,7 +213,8 @@ class Overlay:
         self.driving_opened = False  # the bar came up only for that
         self.dictating = False  # you're talking to another app: Toby neither speaks nor listens for its name
         self.dictation_opened = False  # the bar came up only to show that Toby is listening
-        self.talk_source = ""  # "hold" (hotkey held), "click" (mic button) or "wake" ("Hey Jarvis")
+        self.talk_source = ""  # "hold" (hotkey held), "click" (mic button), "wake" ("Hey Jarvis") or "answer" (Toby asked)
+        self.answer_due = False  # Toby is asking something aloud: then the mic opens
         self.wake: wake.Listener | None = None
         self.hotkey_vk = 0x20
         self.hotkey_label = "ctrl+space"
@@ -901,6 +903,11 @@ class Overlay:
             itself = cfg["end_of_turn"]
             button(r, "sends by itself" if itself else "click to send", self._toggle_end_of_turn)
             value(r, "when you've finished your sentence" if itself else "click the mic again when you're done", FAINT)
+            r = row("After a question")
+            opens = cfg["answer_aloud"]
+            button(r, "on" if opens else "off", self._toggle_answer_aloud, OK if opens else DIM)
+            value(r, f"the mic opens for {WAKE_WAIT} seconds, so you can just answer" if opens else
+                  "the mic stays closed until you open it", FAINT)
 
         r = row("Dictate")
         dictating = cfg.get("dictation")
@@ -1443,6 +1450,10 @@ class Overlay:
         self.cfg["end_of_turn"] = not self.cfg["end_of_turn"]
         self._save_settings()
 
+    def _toggle_answer_aloud(self) -> None:
+        self.cfg["answer_aloud"] = not self.cfg["answer_aloud"]
+        self._save_settings()
+
     def _cycle_hotkey(self, step: int) -> None:
         keys = list(HOTKEYS)
         current = self.cfg.get("hotkey", "ctrl+space")
@@ -1497,6 +1508,7 @@ class Overlay:
             self._line(f"“{text}”", FG, icon=ICON_MIC, icon_color=theme.ACCENT, icon_font=self.icon_font)
         else:
             self._line(text, DIM, icon="›", icon_color=theme.ACCENT)
+        self.answer_due = False
         if self.voice:
             self.voice.stop()
         if driving.go_on(text):
@@ -1916,6 +1928,9 @@ class Overlay:
             self._close_nudge(said)
 
     def _close_nudge(self, said: str) -> None:
+        self.answer_due = False
+        if self.recorder.recording and self.talk_source == "answer":  # you answered with a button
+            self._cancel_talk()
         if self.nudge_row and self.nudge_row.winfo_exists():
             for child in self.nudge_row.winfo_children():
                 child.destroy()
@@ -1926,6 +1941,7 @@ class Overlay:
     def _pump_buddy(self) -> None:
         if not self.quitting:
             if self.voice and shield.silent(self.cfg):  # sharing may have started mid-sentence
+                self.answer_due = False
                 self.voice.stop()
             self._voice_news()
             self._buddy_break(False)
@@ -2069,9 +2085,11 @@ class Overlay:
             self._feed_open()
             self._line("Answer the question above first.", DIM, italic=True)
             return
+        self.answer_due = False
         if self.voice:
             self.voice.stop()
-        self._feed_clear()
+        if source != "answer":  # his question stays on the screen
+            self._feed_clear()
         self._feed_open()
         try:
             self.recorder.start(*[self.wake] if source == "wake" else [])
@@ -2081,19 +2099,19 @@ class Overlay:
             self._schedule_collapse()
             return
         self.talk_source = source
-        hands_free = source == "wake"
+        hands_free = source in ("wake", "answer")
         by_itself = source == "click" and self.cfg["end_of_turn"]  # while you hold the key, letting go is the end
         if by_itself and not turn.ready():
             by_itself = False
             threading.Thread(target=turn.fetch, daemon=True, name="toby-turn-model").start()
         by_itself = by_itself or hands_free
         if by_itself:
-            skip = len(self.recorder.so_far()) if hands_free else 0  # "Hey Jarvis" itself is not the sentence
-            threading.Thread(target=self._wait_for_end, args=(self.recorder.started, skip), daemon=True,
+            skip = len(self.recorder.so_far()) if source == "wake" else 0  # "Hey Jarvis" itself is not the sentence
+            threading.Thread(target=self._wait_for_end, args=(self.recorder.started, skip, hands_free), daemon=True,
                              name="toby-turn").start()
         self.activity += 1
         self._set_bug("listening")
-        self._status("Listening… release to send" if source == "hold" else "Listening… I'll send it when you're done"
+        self._status("Listening… release to send" if source == "hold" else "Listening… just answer" if source == "answer" else "Listening… I'll send it when you're done"
                      if by_itself else "Listening… click the mic to send", theme.ACCENT)
         self.input.set_placeholder("")
         self.input.set_hint(ICON_MIC, ERR)
@@ -2104,15 +2122,15 @@ class Overlay:
         if self.wake and not shield.silent(self.cfg):
             self._on_talk_start("wake")
 
-    def _wait_for_end(self, started: float, skip: int = 0) -> None:
-        """Worker thread: listens along until you've finished your sentence."""
+    def _wait_for_end(self, started: float, skip: int = 0, may_give_up: bool = False) -> None:
+        """Worker thread: listens along until you've finished your sentence. may_give_up: close the mic if you say nothing."""
         try:
             while self.recorder.recording and self.recorder.started == started:
                 sound = self.recorder.so_far()[skip:]
                 if turn.finished(sound):
                     self._post("talk_finished", started)
                     return
-                if skip and len(sound) > WAKE_WAIT * 2 * ears.RATE and turn.quiet(sound) is None:
+                if may_give_up and len(sound) > WAKE_WAIT * 2 * ears.RATE and turn.quiet(sound) is None:
                     self._post("talk_nothing", started)
                     return
                 time.sleep(0.2)
@@ -2130,8 +2148,33 @@ class Overlay:
     def _cancel_talk(self) -> None:
         self.recorder.stop()
         self.input.set_hint(ICON_MIC)
+        if self.talk_source == "answer":  # no answer is fine: his question stays on the screen
+            self._listening_over()
+            return
         self._welcome()
         self._set_bug("idle")
+
+    def _listening_over(self) -> None:
+        self._status(READY_SUBTITLE if not self.busy else "Working on it…")
+        self._set_bug("working" if self.busy else "idle")
+        self._schedule_collapse()
+
+    def _question_asked(self) -> None:
+        """Every moment while he asks something aloud: when he's done, the mic opens, so you can just answer."""
+        if not self.answer_due or self.quitting:
+            return
+        if self.voice and self.voice.talking():
+            self.root.after(150, self._question_asked)
+        else:
+            self.root.after(ECHO, self._listen_for_answer)
+
+    def _listen_for_answer(self) -> None:
+        if not self.answer_due:  # you did something else meanwhile
+            return
+        self.answer_due = False
+        typing = self.entry.get() or self.hud_open() and self.hud.entry and self.hud.entry.get()
+        if not (typing or self.pending_confirm or self.dictating or self.muted or shield.silent(self.cfg) or winapi.mic_in_use()):
+            self._on_talk_start("answer")
 
     def _on_talk_stop(self) -> None:
         if not self.recorder.recording:
@@ -2167,6 +2210,9 @@ class Overlay:
         self.thinking_since = None
         if self.talk_source == "wake":
             text = wake.without_phrase(text)
+        if not text and self.talk_source == "answer":  # a cough, or the radio
+            self._listening_over()
+            return
         if not text:
             self._status(READY_SUBTITLE)
             self._set_bug("idle")
@@ -2221,10 +2267,13 @@ class Overlay:
             quiet = late(self.cfg)
             self.voice.say(gentle(text) if sorry else text, slower=sorry + 2 * quiet, volume=60 if quiet else 100,
                            moment=moment)
+            waiting, self.answer_due = self.answer_due, self.cfg["answer_aloud"] and text.rstrip(" \"'”’").endswith("?")
+            if self.answer_due and not waiting:
+                self._question_asked()
 
     def hush(self) -> bool:
         """Stop talking at once (any thread). True if Toby was talking."""
-        voice = self.voice
+        voice, self.answer_due = self.voice, False
         talking = bool(voice and voice.talking())
         if talking:
             voice.stop()

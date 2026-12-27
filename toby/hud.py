@@ -628,7 +628,7 @@ class Hud:
         if not ov or not self.cfg.get("voice_input", True):
             return "Mic off in the settings", DIM, None
         if ov.recorder.recording:
-            return "Mic on: listening to you", theme.ACCENT, ov._mic_clicked
+            return ("Mic on: just answer" if ov.talk_source == "answer" else "Mic on: listening to you"), theme.ACCENT, ov._mic_clicked
         if ov.wake:
             return f"Mic on: waiting for “{ov.wake.phrase}”", theme.ACCENT, ov._toggle_wake
         return "Mic off", DIM, ov._mic_clicked

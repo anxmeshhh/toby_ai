@@ -20,7 +20,7 @@ SETTINGS = {
     "Your name": "call me", "Voice": "speak sound mute male female", "Mix in": "voice blend second",
     "Phonon": "voice download zoey easton",
     "Natural voice": "install kokoro offline", "Speed": "voice faster slower", "Quiet hours": "night silent",
-    "Talk to Toby": "microphone hold key push", "Hands-free": "hey jarvis wake word listen", "Mic button": "microphone send",
+    "Talk to Toby": "microphone hold key push", "Hands-free": "hey jarvis wake word listen", "Mic button": "microphone send", "After a question": "microphone opens listen answer conversation",
     "Dictate": "type speech write", "Main screen": "hud bar dashboard", "Colors": "theme accent palette look",
     "After opening": "corner shrink mini",
     "Changes": "undo", "Messages": "ask allow before sending whatsapp countdown",
