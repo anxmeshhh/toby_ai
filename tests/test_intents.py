@@ -48,6 +48,12 @@ def test_an_app_shares_a_real_word_with_its_example(monkeypatch):
     assert intents.match("open this") is None and intents.match("open the spreadsheet")[1] == {"name": "excel"}
 
 
+@pytest.mark.parametrize("said", ["don't skip this song", "do not mute", "never mute the sound", "mute this chat", "mute the tab", "is it too loud"])
+def test_the_opposite_or_another_thing_presses_no_key(monkeypatch, said):
+    monkeypatch.setattr(intents, "ACTION_MIN", 0.0)  # however close it sounds
+    assert intents.match(said) is None
+
+
 def test_local_command_runs_without_ai(assistant, pc):
     reply, ok = assistant.handle("make it quieter")
     assert ok and reply == "Turning it down."

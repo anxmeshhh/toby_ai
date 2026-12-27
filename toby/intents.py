@@ -59,8 +59,8 @@ APPS = {
 APP_MIN = 0.80  # real model: app requests 0.84+, "open the pod bay doors" 0.75
 NOT_APPS = re.compile(r"\b(folder|file|files|tab|site|website|page|url|link)\b|\bcode at\b|\bin (vs ?code|visual studio code)\b|\.\w{2,4}\b")
 
-# Close to a key's examples, but not that key: an amount, a question, another thing than the sound, or a song to find
-NOT_A_KEY = re.compile(r"\d|%|\b(?:what|what's|which|who|when|how|add|un\w+|mic|microphone|notifications?|timer|playlist|liked?|loop|repeat|bigger|smaller|off)\b"
+# Close to a key's examples, but not that key: a "don't", an amount, a question, another thing than the sound, or a song to find
+NOT_A_KEY = re.compile(r"\d|%|^(?:is|are)\b|\b(?:don['’]?t|not|never|what|what's|which|who|when|why|how|chat|tab|call|group|text|add|un\w+|mic|microphone|notifications?|timer|playlist|liked?|loop|repeat|bigger|smaller|off)\b"
                        r"|^(?:play|start)\b(?!.*\b(?:next|previous|last|again)\b)")
 WAY = {"next": re.compile(r"\b(?:previous|back|last)\b"), "previous": re.compile(r"\b(?:next|skip)\b")}
 # Words that say nothing about which app: "open it" shares only these with an example
