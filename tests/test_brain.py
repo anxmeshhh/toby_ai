@@ -7,7 +7,7 @@ import groq
 import httpx
 import pytest
 
-from toby import brain, config, tools
+from toby import brain, chat, config, tools, winapi
 
 
 def tool_call(name, args="{}", cid="c1"):
@@ -507,3 +507,19 @@ def test_groq_says_how_many_requests_are_left_today(cfg):
     said("https://api.groq.com/openai/v1/chat/completions", **left)
     config.add_usage(10, "openai/gpt-oss-120b", 6, 4)
     assert config.usage_today()["models"]["openai/gpt-oss-120b"] == {"in": 6, "out": 4, "calls": 1, "left": 43, "limit": 100}
+
+
+@pytest.mark.parametrize("exe, title, name", [
+    ("EXCEL.EXE", "Budget 2026 - Excel", "Excel"), ("chrome.exe", "Say yes to everything - Google Chrome", "Chrome"),
+    ("chrome.exe", "Gifts - Google Chrome (Incognito)", ""), ("KeePass.exe", "Passwords", ""), ("", "Task Manager", ""),
+    ("ApplicationFrameHost.exe", "Calculator", "")])
+def test_the_ai_knows_the_app_in_front_but_never_its_title(make, monkeypatch, exe, title, name):
+    monkeypatch.setattr(winapi, "window", lambda hwnd: winapi.Window(5, title, exe))
+    b = make(answer("ok"), answer("ok"))
+    b.ask("close this")
+    said = b.client.requests[0]["messages"][0]["content"]
+    assert (f"In front: {name} (" in said) if name else "In front" not in said
+    assert title not in said
+    monkeypatch.setattr(chat, "off_record", lambda: True)
+    b.ask("close this")
+    assert "In front" not in b.client.requests[1]["messages"][0]["content"]

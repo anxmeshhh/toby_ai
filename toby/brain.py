@@ -230,7 +230,7 @@ class Brain:
         if others:
             request["others"] = True  # for trust.py, as long as this exchange is in the conversation
         messages = [{"role": "system", "content": SYSTEM.format(
-            now=now, user=config.user_name(self.cfg) or "unknown", memory=remembered)},
+            now=now, user=config.user_name(self.cfg) or "unknown", memory=in_front(self.cfg) + remembered)},
                     *self._window(convo)]
         return self._send(messages, max_tokens=ANSWER_TOKENS, earlier=_answers(convo)).message
 
@@ -405,6 +405,20 @@ def _note_left(response) -> None:
                              int(response.headers["x-ratelimit-limit-requests"]))
     except (KeyError, ValueError):  # it didn't say
         pass
+
+
+def in_front(cfg: dict) -> str:
+    """The app you were in when you asked, for "close this". Only its name: a window's title is text from others, and yours."""
+    from . import chat, clips, setups
+
+    try:
+        win = tools.current_window()
+    except tools.ToolError:
+        return ""
+    exe = win.exe.lower()
+    if not exe or exe == setups.STORE_FRAME or chat.off_record() or clips._private(win.exe, win.title, cfg):  # a Store app's name is only in its title
+        return ""
+    return f' In front: {setups.app_name(win.exe)} ("close this" means that window).'
 
 
 def memory_block(query: str = "") -> tuple[str, bool]:
