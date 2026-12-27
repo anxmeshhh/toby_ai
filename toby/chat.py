@@ -1,7 +1,7 @@
 """Casual chat between work. Toby starts one himself, as often as you choose with "Starts talking" in /settings.
 
-    when Toby opens a chat   only after a job just finished, or when you came back to the PC, and then only
-                             if you aren't typing, focusing, sharing, in full screen, in a call (another app uses the
+    when Toby opens a chat   when you sit down for the first time that day, when you come back to the PC, after a job
+                             just finished, or after two hours without a word between you. And then only if you aren't typing, focusing, sharing, in full screen, in a call (another app uses the
                              microphone) or in a meeting (if Google Calendar is on Auto), and nothing is running
     how often                Often: up to 10 times a day, half an hour apart. Sometimes: up to 4. Never from 1:00 to 8:00
                              (you can move that). It has Not now and Never (buddy.notify), but doesn't cost from the
@@ -50,10 +50,11 @@ IGNORED = 2  # chats without an answer on one day: that's a "not now"
 AWAY = 300  # seconds without a key or the mouse: you were away
 BAR = {"sometimes": 35, "often": 10}  # a reason must score at least this
 SAME_AGAIN, WEARS_OFF = 25, 2 * 86400  # less for the same kind of reason as last time, for so many seconds
-LONG_WORK, LONG_JOB = 90 * 60, 60  # seconds
+LONG_WORK, LONG_JOB, LONG_GONE, LONG_QUIET = 90 * 60, 60, 45 * 60, 2 * 3600  # seconds
 JUST_ENDED = dt.timedelta(minutes=20)
 SETTLE = 6  # seconds after the moment, so you can read the answer first
 WINDOW = 90  # seconds after which the moment has passed
+FIRST_WINDOW = 15 * 60  # but when you've just sat down, you may start typing right away
 LOOKING = 60  # seconds without a key or the mouse after which you may not be looking: a check-in waits for you
 OLD_NEWS = 3600  # but not longer than this
 OVER = 600  # seconds of silence that end a chat
@@ -101,7 +102,9 @@ _lock = threading.RLock()
 _turn = threading.Lock()  # one answer at a time
 _talk: Talk | None = None
 _idle = 0.0  # at the last look
-_moment: tuple[str, float, float] | None = None  # ("job" or "back", when, seconds the job took or you had worked)
+_moment: tuple[str, float, float] | None = None  # ("first", "back", "job" or "quiet", when, seconds the job took or you had worked)
+_gone = 0.0  # seconds you were away, the last time
+_word = 0.0  # when you and Toby last said something
 _job: tuple[str, float] | None = None  # the long job that just finished: (your words, when)
 _meeting: tuple[str, dt.datetime] | None = None  # the last one that ended: (title, when)
 _busy: list[tuple[dt.datetime, dt.datetime]] = []  # meetings going on or coming up, from the last look
@@ -111,8 +114,8 @@ _since = _left = 0.0  # you've been at the PC since then, and until then
 
 
 def reset() -> None:
-    global _talk, _idle, _moment, _since, _left, _job, _meeting, _because, _busy, _looking
-    _busy, _looking = [], False
+    global _talk, _idle, _moment, _since, _left, _job, _meeting, _because, _busy, _looking, _gone, _word
+    _busy, _looking, _gone, _word = [], False, 0.0, 0.0
     _talk, _idle, _moment, _since, _left, _job, _meeting, _because = None, 0.0, None, 0.0, 0.0, None, None, ""
 
 
@@ -181,6 +184,9 @@ def may_open(cfg: dict) -> bool:
 WHY = re.compile(r"(?:toby )?(?:why did you (?:say|ask|bring up|mention)(?: me)?(?: that| this)?|what made you (?:say|ask)(?: that| this)?"
                  r"|where did (?:that|this) come from)")
 BECAUSE = {"curious": "nothing special: it was a quiet moment, and I was curious. No memory was involved.",
+           "first": "you had just sat down for the first time today. I only looked at when you last touched the keyboard or mouse.",
+           "back": "you had been away for a while. I only looked at when you last touched the keyboard or mouse.",
+           "quiet": "we hadn't said a word for hours, and you took a short pause.",
            "break": "you came back after a long stretch of work. I only looked at when you last touched the keyboard or mouse.",
            "long job": "the job you gave me took a while, and I wanted to know if it turned out right.",
            "meeting": "your calendar said that meeting had just ended.",
@@ -264,7 +270,7 @@ def in_meeting() -> bool:
 
 def tick(cfg: dict, working: bool) -> None:
     """The bar calls this every second. working: Toby is busy with a task, listening or talking."""
-    global _idle, _moment, _since, _left, _job
+    global _idle, _moment, _since, _left, _job, _gone
     was, _idle, now = _idle, winapi.idle_seconds(), time.time()
     _since = _since or now
     if _talk and _talk.mine and len(_talk.lines) == 1 and not talking():  # you never answered
@@ -274,13 +280,18 @@ def tick(cfg: dict, working: bool) -> None:
             if state.get("ignored", 0) + 1 >= IGNORED:
                 buddy.quiet_today("chat")
         close()
-    if _idle < AWAY:
-        good_morning(cfg)
+    planned = _idle < AWAY and good_morning(cfg)
+    first = _idle < AWAY and _first_today(cfg) and not planned
     if was >= AWAY > _idle:
+        _gone = was
         _start_moment("back", _left - _since, cfg)
         _since = now
     elif _idle < AWAY:
         _left = now - _idle
+        if was >= LOOKING > _idle and now - max(_word, _since) >= LONG_QUIET and not _moment:
+            _start_moment("quiet", 0, cfg)
+    if first:
+        _start_moment("first", 0, cfg)
     if not _moment:
         return
     kind, when, seconds = _moment
@@ -288,13 +299,27 @@ def tick(cfg: dict, working: bool) -> None:
         _job = None
     if _job and _idle >= LOOKING:
         _moment = kind, now, seconds
-    elif now - when > WINDOW or not may_open(cfg):
+    elif now - when > (FIRST_WINDOW if kind == "first" else WINDOW) or not may_open(cfg):
         _moment = _job = None
     elif now - when >= SETTLE and _calm(working):
         best = best_reason(kind, seconds, cfg)
         _moment = _job = None
         if best:
             _open(best, cfg)
+
+
+def _night(cfg: dict) -> bool:
+    """Past midnight you're still in yesterday: the new day starts when the quiet hours end."""
+    return f"{dt.datetime.now():%H:%M}" < cfg["chat_quiet_to"]
+
+
+def _first_today(cfg: dict) -> bool:
+    """You're at the PC: True only the first time that day."""
+    today = dt.date.today().isoformat()
+    if config.cached_json(CHAT_FILE).get("sat") == today or _night(cfg):
+        return False
+    _save({**_state(), "sat": today})
+    return True
 
 
 def _calm(working: bool) -> bool:
@@ -308,9 +333,25 @@ CURIOUS = ["What's something small that went well today?", "Learned anything int
            "Seen or read anything good lately?", "What would make tomorrow a good day?"]
 
 
+def _sat_down() -> list[str]:
+    now = dt.datetime.now()
+    day = f"{now:%A}"
+    if now.hour < 12:
+        return ["What's the one thing you want to get done today?", f"What does your {day} look like?"]
+    if now.hour < 17:
+        return [f"How's your {day} going so far?", "What's left for today?"]
+    return [f"How was your {day}?", f"What was the best part of your {day}?"]
+
+
 def reasons(moment: str, seconds: float) -> list[tuple[int, str, list[str]]]:
     """What Toby could start a chat about now: (score, kind, ways to say it)."""
     day, found = f"{dt.datetime.now():%A}", [(35, "curious", CURIOUS)]
+    if moment == "first":
+        found.append((65, "first", _sat_down()))
+    if moment == "back" and _gone >= LONG_GONE:
+        found.append((50, "back", ["Welcome back. Anything interesting happen?", f"Welcome back. How's the rest of your {day} looking?"]))
+    if moment == "quiet":
+        found.append((45, "quiet", ["It's been quiet for a few hours. How's it going?", "What have you been working on?"]))
     if moment == "back" and seconds >= LONG_WORK:
         found.append((60, "break", [f"Welcome back. That was a long stretch before your break. How's your {day}?",
                                     f"Good that you took a break after all that. How's your {day} going?"]))
@@ -345,11 +386,11 @@ def best_reason(moment: str, seconds: float, cfg: dict) -> tuple[str, str] | Non
 
 
 def _open(reason: tuple[str, str], cfg: dict) -> None:
-    global _talk, _because
+    global _talk, _because, _word
     kind, text = reason
     # until: it's for this moment only, never held for a later one
     if buddy.notify(text, "chat", until=time.time() + 1):
-        _talk, _because = Talk(True, [{"who": "toby", "said": text}]), BECAUSE[kind]
+        _talk, _because, _word = Talk(True, [{"who": "toby", "said": text}]), BECAUSE[kind], time.time()
         if kind == "follow-up":
             memory.followed_up(memory.to_follow_up()["fact"])
         state = _state()
@@ -402,36 +443,37 @@ def end_of_day() -> None:
     buddy.notify(END_OF_DAY, "day chat", asked=True)
 
 
-def good_morning(cfg: dict) -> None:
-    """Say once what you wanted to start with today. Later than the next day, it's just forgotten."""
+def good_morning(cfg: dict) -> bool:
+    """Say once what you wanted to start with today. Later than the next day, it's just forgotten. True if it was said."""
     plan = config.cached_json(CHAT_FILE).get("tomorrow")
     today = dt.date.today()
-    # past midnight you're still in yesterday: the new day starts when the quiet hours end
-    if not plan or plan["said"] == today.isoformat() or f"{dt.datetime.now():%H:%M}" < cfg["chat_quiet_to"]:
-        return
+    if not plan or plan["said"] == today.isoformat() or _night(cfg):
+        return False
     state = _state()
     state.pop("tomorrow", None)
     _save(state)
     if cfg.get("day_chat") and plan["said"] == (today - dt.timedelta(days=1)).isoformat():
         buddy.notify(f"Yesterday you said you'd start today with this: {plan['what']}.", "day chat", asked=True, quiet=True)
+        return True
+    return False
 
 
 def said_something_else() -> None:
     """Toby answered something new, so "why did you say that?" isn't about the opener any more."""
-    global _because
-    _because = ""
+    global _because, _word
+    _because, _word = "", time.time()
 
 
 def reply(text: str, brain) -> str | None:
     """Toby's answer in the open chat. None: you asked for something, so it's a normal request.
     "" when the chat ended while Toby was thinking."""
-    global _because
+    global _because, _word
     with _turn:
         talk = talking()
         if not talk:
             return None
         buddy.replied()
-        talk.last = time.time()
+        talk.last = _word = time.time()
         lines = [*talk.lines, {"who": "user", "said": text}]
         brain.check_budget()
         about = {**_about(lines, brain.cfg, talk.private), "day_over": talk.day_over}

@@ -19,6 +19,7 @@ from toby.overlay import find_related
 from toby.tasks import Runner, Task
 
 NOON = dt.datetime(2030, 3, 5, 12, 0)
+MOMENTS = ("first", "back", "job", "quiet")
 
 
 @pytest.fixture
@@ -51,6 +52,13 @@ def desk(monkeypatch):
     monkeypatch.setattr(winapi, "front_window", lambda: winapi.Front(1, desk.front, False))
     monkeypatch.setattr(buddy, "sharing_screen", lambda: desk.sharing)
     return desk
+
+
+@pytest.fixture(autouse=True)
+def sat_down(monkeypatch, request):
+    """You've been at the PC today already, except in the tests about sitting down."""
+    if "sitting" not in request.keywords:
+        monkeypatch.setattr(chat, "_first_today", lambda cfg: False)
 
 
 @pytest.fixture
@@ -126,6 +134,62 @@ def test_only_after_a_job_or_when_you_come_back(cfg, desk, shown):
     chat.tick(cfg, False)
     assert [m.kind for m in shown] == ["chat"] and not shown[0].asked
     assert buddy.nudges_today() == 0  # the useful suggestions keep their own number
+
+
+def seconds(cfg, desk, n):
+    for _ in range(n):
+        desk.later(1)
+        chat.tick(cfg, False)
+
+
+@pytest.mark.sitting
+@pytest.mark.parametrize("hour, says", [(9, ("today", "Tuesday look like")), (14, ("so far", "left")), (21, ("Tuesday",))])
+def test_when_you_sit_down_for_the_first_time_that_day(cfg, desk, shown, hour, says):
+    desk.now = NOON.replace(hour=hour)
+    seconds(cfg, desk, 20)
+    assert len(shown) == 1 and any(s in shown[0].text for s in says)
+    chat.reset()  # Toby starts again
+    desk.later(4 * 3600)
+    seconds(cfg, desk, 20)
+    assert len(shown) == 1
+
+
+@pytest.mark.sitting
+def test_past_midnight_is_not_a_new_day(cfg, desk, shown):
+    desk.now = NOON.replace(hour=0, minute=20)
+    seconds(cfg, desk, 20)
+    assert shown == []
+    desk.now = NOON.replace(hour=8, minute=30)
+    desk.front, desk.idle = "winword.exe", 1.0  # you start typing at once
+    seconds(cfg, desk, 200)
+    assert shown == []
+    desk.idle = 8.0
+    seconds(cfg, desk, 1)
+    assert len(shown) == 1
+
+
+@pytest.mark.parametrize("asked_him, says", [(False, 1), (True, 0)])
+def test_after_hours_without_a_word_at_a_pause(cfg, desk, shown, asked_him, says):
+    seconds(cfg, desk, 1)
+    desk.later(chat.LONG_QUIET)
+    seconds(cfg, desk, 20)
+    assert shown == []  # you're in the middle of something
+    if asked_him:
+        chat.said_something_else()
+    desk.idle = 70.0
+    seconds(cfg, desk, 1)
+    desk.idle = 1.0
+    seconds(cfg, desk, 20)
+    assert len(shown) == says
+
+
+def test_welcome_back_after_a_long_time_away(cfg, desk, shown):
+    seconds(cfg, desk, 1)
+    desk.idle = 3600.0
+    seconds(cfg, desk, 1)
+    desk.idle = 1.0
+    seconds(cfg, desk, 20)
+    assert shown[0].text.startswith("Welcome back")
 
 
 @pytest.mark.parametrize("bad", [
@@ -668,7 +732,8 @@ def test_other_suggestions_are_still_made_only_once_ever(cfg, desk, shown):
 
 
 def test_no_opener_mentions_leaving_or_missing_you():
-    texts = [t for moment in ("back", "job") for _, _, ways in chat.reasons(moment, 1e6) for t in ways]
+    chat._gone = 1e6
+    texts = [t for moment in MOMENTS for _, _, ways in chat.reasons(moment, 1e6) for t in ways]
     assert not re.search(r"miss|lonely|don't go|stay|where were you|long time", " ".join(texts), re.I)
 
 
@@ -896,7 +961,8 @@ def test_every_reason_can_be_explained(desk, monkeypatch):
     monkeypatch.setattr(chat.memory, "facts", lambda: [{"fact": "x", "on": "2030-03-05", "added": "2030-03-01"},
                                                        {"fact": "y", "on": "2030-03-04", "added": "2030-03-01"}])
     chat._meeting, chat._job = ("Budget", NOON), ("sort my downloads", 0.0)
-    kinds = {kind for moment in ("back", "job") for _, kind, _ in chat.reasons(moment, 1e6)}
+    chat._gone = 1e6
+    kinds = {kind for moment in MOMENTS for _, kind, _ in chat.reasons(moment, 1e6)}
     assert kinds == set(chat.BECAUSE)
 
 
