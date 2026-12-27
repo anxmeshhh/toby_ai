@@ -27,9 +27,11 @@ class Ready(NamedTuple):
 
 
 _MESSENGER = "|".join(map(re.escape, APPS))
-# one more job, or one more person: "hi and rahul hello", "I'm late and dad too"
-_MORE_JOBS = re.compile(r"\b(and|then) (then |also )?((open|close|play|set|turn|message|email|remind|start|search|tell|text|ask|call)\b"
-                        r"|\w+ (too|as well|also)\W*$|\w+ (that |saying )?(hi+|hello|hey|bye|the same|good (morning|night)|happy birthday)\b)", re.I)
+# one more job, or one more person: "hi and rahul hello", "I'm late and dad too", "I'm late and lock my pc". The AI sorts out what's for whom
+_HELLO = r"(hi+|hello|hey|bye|the same|good (morning|night)|happy birthday)"
+_MORE_JOBS = re.compile(r"\b(and|then) (then |also )?((open|close|play|pause|stop|mute|lock|shut|set|turn|send|msg|whatsapp|mail|message|e-?mail|remind|start|search|tell|text"
+                        rf"|ask|call)\b|(my )?\w+ (too|as well|also)\W*$|(my )?\w+ (that|saying|i|i['’]m|i['’]ll)\b|(my )?\w+ {_HELLO}\b|{_HELLO} to\b)"
+                        rf"|, ?(my )?\w+ {_HELLO}\W*$|\balso (to )?(my )?\w+\W*$|^{_HELLO} and (?!how\b)", re.I)
 
 
 def _message(w: dict, cfg: dict) -> list | None:

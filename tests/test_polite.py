@@ -60,13 +60,19 @@ def test_a_message_keeps_your_words(steps):
 
 
 @pytest.mark.parametrize("text", ["message mom hi and rahul hello", "message mom hi and tell rahul hello", "message mom that I'm late and dad too",
+                                  "message mom hi and rahul I'm late", "message mom that I'm late and dad that I'm early", "message mom hi, rahul hello",
+                                  "message mom that I'm late and my dad too", "message mom that I'm late and lock my pc",
+                                  "tell mom on whatsapp that I'm late and send rahul hello", "message mom hi and hello to rahul",
+                                  "message mom that I'm late also rahul", "message mom hi and sam and dad",
                                   "play lofi beats on yt", "play reels on insta"])
 def test_two_people_and_other_places_need_the_ai(steps, text):
     assert steps(text) is None
 
 
-def test_one_message_with_and_in_it_is_still_one(steps):
-    assert steps("message mom that I'm late and dinner is cold")[0][1]["text"] == "I'm late and dinner is cold"
+@pytest.mark.parametrize("words", ["I'm late and dinner is cold", "hi and how are you", "I'm at the shop, back soon", "I also bought milk",
+                                   "I'm tired and going home", "sorry, the bus was late and full"])
+def test_one_message_with_and_in_it_is_still_one(steps, words):
+    assert steps(f"message mom that {words}")[0][1]["text"] == words
 
 
 # ---- music and volume, without the AI ------------------------------------------------------------
