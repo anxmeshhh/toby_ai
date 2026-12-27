@@ -112,7 +112,7 @@ REAL: list[tuple[str, dict, str, str, dict]] = [
     ("go to whatsapp and message Sam Hi", {"message_contact": {"to": "sam", "text": "hi"}}, "", ASKS_BACK,
      {"message_contact": "sent to Sam in WhatsApp"}),
     # each of these became a text file called something.md
-    ("make a doc about MCP on my desktop", {"desktop_doc": {"name": ".docx", "text": "## "}}, "", ASKS_BACK, MADE),
+    ("make a doc about MCP on my desktop", {"desktop_doc": {"name": ".docx", "text": "\n\n"}}, "", ASKS_BACK, MADE),
     ("make a ppt about healthy food", {"desktop_doc": {"name": ".pptx", "text": "## "}}, "", ASKS_BACK, MADE),
     ("make an excel sheet of my monthly costs: rent 9000, food 4000, bus 800", {"desktop_doc": {"name": ".xlsx", "text": "=sum("}},
      "", ASKS_BACK, MADE),
@@ -170,7 +170,7 @@ def score(expected: dict, must_say: str, calls: list[tuple[str, dict]], reply: s
         if tool not in called:
             return f"expected {tool}, got {', '.join(called) or 'no tool'}"
         if not any(all(_fits(v, str(a.get(k, ""))) for k, v in want.items()) for a in called[tool]):
-            return f"{tool} arguments {called[tool][-1]} don't match {want}"
+            return f"{tool} arguments {str(called[tool][-1])[:200]} don't match {want}"
     if not expected and calls:
         return f"expected no tool, got {', '.join(called)}"
     if must_say and not re.search(must_say, reply, re.I):

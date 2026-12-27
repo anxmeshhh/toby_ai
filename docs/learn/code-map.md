@@ -40,7 +40,7 @@ Which file does what, and where your data is.
 | `toby/semantic.py` | local embeddings and the vector store (search by meaning) |
 | `toby/intents.py` | common commands understood by meaning, without the AI |
 | `toby/knowledge.py` | indexing your documents and Toby's own code |
-| `toby/doctor.py`, `toby/evals.py` | `toby doctor` and `toby eval` |
+| `toby/doctor.py`, `toby/evals.py` | `toby doctor` and `toby eval`. Run `toby eval` before and after a change to what the AI is told; when it says "worse than before", the change doesn't go in |
 | `toby/onboarding.py`, `toby/ui.py` | first-run setup and the terminal scenes |
 | `toby/bug.py`, `toby/widgets.py` | the beetle (small bar only) and bar widgets |
 | `docs/learn/` | how it all works, step by step |

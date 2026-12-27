@@ -492,15 +492,42 @@ Toby gets to know you, in one file that you can read and change, and starts conv
   - [ ] KY5.4: More often by default, and one setting for how often. Still never while you type, talk, focus, share your screen or are in full screen
   - [ ] KY5.5: He goes on with what you talked about before
 
+## Phase BH: Bug hunting
+
+Two check cells go through the whole system. They only look and prove; every problem comes with a test that fails because of it.
+
+- [ ] BH1: Cell 1, safety and your data (#253)
+  - [ ] BH1.1: Files and settings survive a full disk, a crash or a damaged file
+  - [ ] BH1.2: A damaged search index no longer stops every request
+  - [ ] BH1.3: A full disk never costs you a document
+  - [ ] BH1.4: Programs and scripts always ask before they open
+  - [ ] BH1.5: A link the AI makes itself asks first
+  - [ ] BH1.6: Window titles and file names count as text from others
+  - [ ] BH1.7: Typing in a chat: the question names the chat, and it's checked again
+  - [ ] BH1.8: A message goes to the person you named, or he asks
+  - [ ] BH1.9: "Forget" takes only what you meant, and undo brings it back whole
+  - [ ] BH1.10: "Yes for good" only for commands that just look
+  - [ ] BH1.11: Private windows and password managers are never read
+  - [ ] BH1.12: A forwarded mail is not your own request
+  - [ ] BH1.13: One Enter answers one question
+  - [ ] BH1.14: A question about a rule or a plan shows the text that will be written
+  - [ ] BH1.15: A command stops at its time limit
+  - [ ] BH1.16: The log keeps no text of your messages
+  - [ ] BH1.17: `toby stop` only ever stops Toby
+- [ ] BH2: Cell 2, every feature, speed and intelligence (#254)
+  - [x] BH2.1: Songs with a typo in the name started 2 seconds late
+  - [x] BH2.2: `toby logs` showed broken signs
+  - [x] BH2.3: Word and PDF files: headings without a # looked like plain text
+
 ## Phase IM: Improvements
 
 Smarter, better with Claude Code, a work mode, and a real conversation. Accuracy is measured, not guessed.
 
-- [ ] IM1: Thinks before he acts, and tries another way (#238)
-  - [ ] IM1.1: Easy requests stay fast; hard ones get more thinking
-  - [ ] IM1.2: When a step fails, he tries another way before he gives up, and never the same call again
-  - [ ] IM1.3: Several moves in one answer, so a job takes fewer requests
-  - [ ] IM1.4: The Usage page shows how many requests are left today
+- [x] IM1: Thinks before he acts, and tries another way (#238)
+  - [x] IM1.1: Easy requests stay fast; hard ones get more thinking
+  - [x] IM1.2: When a step fails, he tries another way before he gives up, and never the same call again
+  - [x] IM1.3: Several moves in one answer, so a job takes fewer requests
+  - [x] IM1.4: The Usage page shows how many requests are left today
 - [ ] IM2: Works with Claude Code (#239)
   - [ ] IM2.1: 'Open a terminal and run claude' just works, in the project used last
   - [ ] IM2.2: From a rough idea to a clear prompt: the goal, the rules, how to check it. Two questions at most
@@ -516,12 +543,12 @@ Smarter, better with Claude Code, a work mode, and a real conversation. Accuracy
   - [ ] IM4.1: After a spoken question the mic opens by itself for a few seconds, with a sign on the screen, and a setting to turn it off
   - [ ] IM4.2: 'No, I meant the other one' fixes it now, and he gets it right next time
   - [ ] IM4.3: 'It', 'that one' and 'the second one' mean what you mean
-- [ ] IM5: More accurate, measured with real requests (#242)
-  - [ ] IM5.1: Every request that failed on the owner's PC becomes a permanent test, with made-up names
-  - [ ] IM5.2: A score before and after each change, run in small parts within Groq's free limit
-  - [ ] IM5.3: A change that makes the score worse does not go in
-  - [ ] IM5.4: At the start he checks voice, mic and AI, with a 'Fix it' button
-  - [ ] IM5.5: Songs start faster
+- [x] IM5: More accurate, measured with real requests (#242)
+  - [x] IM5.1: Every request that failed on the owner's PC becomes a permanent test, with made-up names
+  - [x] IM5.2: A score before and after each change, run in small parts within Groq's free limit
+  - [x] IM5.3: A change that makes the score worse does not go in
+  - [x] IM5.4: At the start he checks voice, mic and AI, with a 'Fix it' button
+  - [x] IM5.5: Songs start faster
 
 ## Phase SB: Second brain
 
