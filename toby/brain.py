@@ -174,14 +174,15 @@ class Brain:
                               "content": tool_message(result, LONG_OUTPUT.get(call.function.name, MAX_TOOL_OUTPUT))})
         raise BrainError("That took more steps than I expected, so I stopped there.")
 
-    def heard(self, *lines: tuple[str, str]) -> None:
+    def heard(self, *lines: tuple[str, str], others: bool = False) -> None:
         """What was said and done without this AI, as (role, text): a quick command, a chat. So "it" and "the other one"
-        can be about that too. It doesn't count as a turn, or a list you still point at would drop out of sight."""
+        can be about that too. It doesn't count as a turn, or a list you still point at would drop out of sight.
+        others: it may repeat text from others (trust.py)."""
         with self.lock:
             old = [m for m in self.history if m.get("heard")]
             drop = {id(m) for m in old[:max(0, len(old) + len(lines) - KEEP_HEARD)]}
             self.history[:] = [m for m in self.history if id(m) not in drop]
-            self.history += [{"role": role, "content": text, "heard": True} for role, text in lines[-KEEP_HEARD:]]
+            self.history += [{"role": role, "content": text, "heard": True, **({"others": True} if others else {})} for role, text in lines[-KEEP_HEARD:]]
 
     def reads_from(self) -> list[dict]:
         """The conversation this thread's request works from, as far back as Groq still sees any of it."""

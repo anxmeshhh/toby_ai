@@ -121,7 +121,8 @@ class Assistant:
         self.last_request = ""
         self._asked = ("", 0.0)  # Toby's last question or offer, if that was the last thing it said, and when
         self._fixable = ("", "", 0.0)  # what you can correct: your last request, what you corrected so far, and when
-        self._did = threading.local()  # .steps, .answer: what the AI did and said for this thread's request, to learn from; .note: about the last one
+        self._did = threading.local()  # .steps, .answer: what the AI did and said for this thread's request, to learn from; .note: about the last one;
+        # .done: what worked, in words
         tools.rewrite_text = self.brain.rewrite
         tools.look_up = self.brain.look_up
         tools.see = self.brain.see
@@ -142,6 +143,7 @@ class Assistant:
                 return chat.why(normalize(text)) or chat.reply(text, self.brain) or "", True
             except BrainError as exc:
                 return str(exc), False
+        self._did.done = []
         t = normalize(text).replace("’", "'")
         if (chat.YES.fullmatch(t) or chat.NO.fullmatch(t)) and not chat.talking():
             return self._answer(text)
@@ -185,7 +187,7 @@ class Assistant:
                 return learned, True
             reply = self._ask_ai(left or f"{text}\n{meant}".strip(), said=text)
         except (BrainError, limits.GaveUp) as exc:
-            return str(exc), False
+            return self._stopped(exc, text)
         if not left and not asked_back:  # "chrome", as the answer to "which one?", means nothing by itself
             recipes.learn(text, self._did.steps, self._did.answer)
         chat.answered(text, reply)
@@ -208,7 +210,7 @@ class Assistant:
             reply = self._ask_ai(f"{text}\n(I'm correcting what you did when I said \"{about}\". Do what I meant instead, and first put "
                                  "right what is in the way of that. If you can't tell what I meant, ask me.)", said=f"{about}\n{text}")
         except (BrainError, limits.GaveUp) as exc:
-            return str(exc), False
+            return self._stopped(exc, text)
         self._note_question(reply)
         self._fixable = (about, said if self._asked[0] else "", time.time())
         if not self._asked[0]:
@@ -219,6 +221,15 @@ class Assistant:
     def _tell_the_ai(self, text: str, reply: str) -> None:
         if getattr(self._did, "last", "") in SHOWN:
             self.brain.heard(("user", text), ("assistant", reply))
+
+    def _stopped(self, exc: Exception, text: str) -> tuple[str, bool]:
+        """The AI couldn't go on. What is done already is said, and kept for the AI: done again, it could send something twice."""
+        why, done = str(exc), self._did.done
+        if done:
+            if "Already done: " not in why and "Done so far: " not in why:  # some say it themselves
+                why += f" Already done: {'; '.join(done)}. Say \"do the rest\" when I can go on."
+            self.brain.heard(("user", text), ("assistant", why), others=trust.has_read(self.brain.reads_from()))
+        return why, False
 
     def _note_question(self, reply: str) -> None:
         self._asked = (reply, time.time()) if memory.ASKS.search(reply.replace("’", "'")) else ("", 0.0)
@@ -232,7 +243,7 @@ class Assistant:
         try:
             reply = self._ask_ai(f"{text}\n(That's my answer to your last question: \"{question[-300:]}\")", said=text)
         except (BrainError, limits.GaveUp) as exc:
-            return str(exc), False  # the question stays open, so you can say it again
+            return self._stopped(exc, text)  # the question stays open, so you can say it again
         chat.answered(text, reply)
         self._note_question(reply)
         return reply, True
@@ -249,12 +260,13 @@ class Assistant:
     def go_on(self, text: str) -> tuple[str, bool]:
         """More of a request that was just answered. Straight to the AI: these aren't your words, so they are
         never a command, a recipe or a memory."""
+        self._did.done = []
         try:
             reply = self._ask_ai(text)
             self._note_question(reply)
             return reply, True
         except (BrainError, limits.GaveUp) as exc:
-            return str(exc), False
+            return self._stopped(exc, text)
 
     # ---- recipes: jobs that worked before ------------------------------------------
 
@@ -762,6 +774,8 @@ class Assistant:
             log.warning("tool %s failed: %s", name, reason, exc_info=True)
             self.events.action_end(action, False, reason)
             return f"error: {reason}"
+        else:
+            getattr(self._did, "done", []).append(desc)
         finally:
             undo = buddy.take_undo() if ok else None
             if ok or changes:  # a change that failed may have half happened, so it's logged too

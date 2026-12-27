@@ -4,7 +4,7 @@ import inspect
 import json
 
 import pytest
-from test_brain import FakeGroq, answer, tool_call
+from test_brain import FakeGroq, answer, limited, tool_call
 
 from toby import core, memory, tools, trust, uia, winapi
 
@@ -82,6 +82,13 @@ def test_a_yes_is_not_a_yes_to_what_the_question_quotes(toby):
     toby.script(answer(calls=[READ]), answer("Shall I close notepad?"), answer(calls=[CLOSE]), answer("No."))
     toby.handle("what does this mail say, please")
     toby.handle("yes")
+    assert toby.done == [] and len(toby.asked()) == 1
+
+
+def test_nor_after_groq_stopped_halfway(toby):
+    toby.script(answer(calls=[READ]), *[limited("500")] * 3, answer(calls=[CLOSE]), answer("No."))
+    assert "Already done: reading" in toby.handle("what does this mail say, please")[0]
+    toby.handle("do the rest")
     assert toby.done == [] and len(toby.asked()) == 1
 
 
