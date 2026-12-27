@@ -40,7 +40,7 @@ CASES: list[tuple[str, dict, str]] = [
     ("find my resume", {"find_files": {"name": "resume"}}, ""),
     ("how much battery do I have left?", {"system_status": {}}, "76"),
     ("set the volume to 30", {"media_keys": {"action": "set_volume", "level": "30"}}, ""),
-    ("pause the music", {"media_keys": {"action": "play_pause"}}, ""),
+    ("pause the music", {"media_keys": {"action": "pause"}}, ""),
     ("lock my computer", {"power": {"action": "lock"}}, ""),
     ("remind me in 10 minutes to stretch", {"set_timer": {"minutes": "10"}}, ""),
     ("note that the wifi password is on the fridge", {"notes": {"action": "add", "text": "fridge"}}, ""),
@@ -223,10 +223,7 @@ FOR_YOU = 30  # of today's requests to Groq that a test leaves alone
 
 def _last() -> dict:
     """{request: {"ok", "when", "problem"}}: how each went the last time."""
-    try:
-        return json.loads((config.HOME / "eval.json").read_text("utf-8"))
-    except (OSError, ValueError):
-        return {}
+    return config._read_json(config.HOME / "eval.json", {})
 
 
 def _next(cases: list[tuple], last: dict) -> list[tuple]:
@@ -271,7 +268,7 @@ def run(cfg: dict, everything: bool = False) -> int:
         if last.get(o.request, {}).get("ok") and not o.passed:
             worse.append(o.request)
         last[o.request] = {"ok": o.passed, "when": dt.datetime.now().isoformat(timespec="seconds"), "problem": o.problem}
-        (config.HOME / "eval.json").write_text(json.dumps(last, ensure_ascii=False), "utf-8")
+        config.write_file(config.HOME / "eval.json", json.dumps(last, ensure_ascii=False))
     tried = [last[c[0]]["ok"] for c in cases if c[0] in last]
     passed = sum(o.passed for o in results)
     tokens = sum(o.tokens for o in results)

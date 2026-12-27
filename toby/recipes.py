@@ -8,6 +8,7 @@
 Only jobs that mean the same thing every time are saved. Nothing about "today", "it" or
 "the second one", nothing where the answer is something Toby looked up, and no text the
 AI wrote itself. When in doubt, no recipe: a wrong one is worse than one more AI call.
+One step ("close notepad") is saved too, unless the AI's answer told you more than that step.
 
 If a step fails, the AI finishes the job. After two failures a recipe is retired. Asking
 the same again right away means it wasn't what you wanted, so then the AI does it afresh.
@@ -22,7 +23,7 @@ import re
 import threading
 import time
 
-from . import buddy, config, tools
+from . import buddy, config, polite, tasks, tools, verify
 
 RECIPES_FILE = config.HOME / "recipes.json"
 FIXES_FILE = config.HOME / "corrections.json"  # {key: {"text", "said": your correction, "did": what was right then}}
@@ -39,7 +40,11 @@ PLACES = {"path", "target", "project"}  # must be said by you, or found by a loo
 UNSTABLE = re.compile(
     r"\b(it|its|that|this|these|those|them|they|he|she|him|her|there|here|again|same|other|another|one|ones|both|more"
     r"|instead|first|second|third|latest|newest|oldest|last|recent|recently|current|today|tonight|tomorrow"
-    r"|yesterday|(mon|tues|wednes|thurs|fri|satur|sun)day)\b")
+    r"|rest|remaining|continue|go on|carry on|yesterday|(mon|tues|wednes|thurs|fri|satur|sun)day)\b")
+LOOKS = {"whats_playing", "list"}  # actions whose result is the answer itself
+# one step can't be all of these: a question, a second job, or words that lean on what was said before ("chrome too")
+MORE_THAN_A_STEP = re.compile(r"\b(what|who|whose|when|where|which|why|how|tell|say|explain|and|then|also|too|well)\b")
+MINUTES = re.compile(r"(\d+(?:\.\d+)?)[ -]?m(?:in(?:ute)?s?)?\b", re.I)
 FILLER = {"please", "the", "a", "an", "my", "and", "then", "also", "can", "could", "you", "for", "me", "now", "just"}
 
 _lock = threading.Lock()
@@ -52,8 +57,7 @@ def saved() -> dict[str, dict]:
 
 def _save(data: dict[str, dict]) -> None:
     newest = sorted(data, key=lambda k: data[k]["last"])[-KEEP:]
-    config.ensure_home()
-    RECIPES_FILE.write_text(json.dumps({k: data[k] for k in newest}, indent=1, ensure_ascii=False), "utf-8")
+    config.write_file(RECIPES_FILE, json.dumps({k: data[k] for k in newest}, indent=1, ensure_ascii=False))
 
 
 def _words(text: str) -> list[str]:
@@ -63,7 +67,7 @@ def _words(text: str) -> list[str]:
 def _key(text: str) -> str:
     """The same request in slightly different words: "please open Spotify" is "open spotify".
     Numbers and names count, so "volume 30" never runs the recipe for "volume 50"."""
-    return " ".join(w for w in _words(re.sub(r"^\s*(hey |ok )?toby\b", "", text.lower())) if w not in FILLER)
+    return " ".join(w for w in _words(polite.bare(text).lower()) if w not in FILLER)
 
 
 def retired(recipe: dict) -> bool:
@@ -72,11 +76,13 @@ def retired(recipe: dict) -> bool:
 
 # ---- learning -------------------------------------------------------------------------------
 
-def _steps(text: str, trace: list[tuple[str, dict, str]]) -> list[list] | None:
+def _steps(text: str, trace: list[tuple[str, dict, str]], reply: str = "") -> list[list] | None:
     """The steps worth repeating from what the AI did, or None if this job isn't safe to replay."""
     trace = [t for t in trace if not t[2].startswith("error: invalid arguments")  # the AI corrected itself
              and not (t[0] == "plan" and t[2].startswith("go ahead."))]  # you agreed to all of it
-    if len(trace) < 2 or UNSTABLE.search(text.lower()) or any(r.startswith("error") for _, _, r in trace):
+    if not trace or UNSTABLE.search(text.lower()) or any(r.startswith(("error", tasks.CHANGED)) for _, _, r in trace):
+        return None
+    if len(trace) == 1 and _more_than(text, reply, *trace[0]):
         return None
     asked, seen, steps = f" {' '.join(_words(text))} ", "", []
     for i, (name, args, result) in enumerate(trace):
@@ -86,18 +92,31 @@ def _steps(text: str, trace: list[tuple[str, dict, str]]) -> list[list] | None:
                 return None  # what it found was the answer itself
             seen += "\n" + result.lower()
             continue
-        if name not in ACTS or tools.risk_of(name, args) == "sensitive":
+        if name not in ACTS or tools.risk_of(name, args) == "sensitive" or args.get("action") in LOOKS:
             return None
+        if name == "set_timer" and float(args.get("minutes", 0)) not in map(float, MINUTES.findall(text)):
+            return None  # "at 8 pm" is another number of minutes tomorrow
         for key, value in args.items():
             said = f" {' '.join(_words(str(value)))} " in asked
             if key in PLACES and name != "compose" and not said and str(value).lower() not in seen:
                 return None
-            if key in WORDS and name not in ("open_app", "close_app") and value and not said:
+            if key in WORDS and name != "open_app" and value and not said:
                 return None
             if key == "url" and not set(re.findall(r"\w{3,}", str(value).lower())) & set(re.findall(r"\w{3,}", asked)):
                 return None
         steps.append([name, args])
     return steps or None
+
+
+def _more_than(text: str, reply: str, name: str, args: dict, result: str) -> bool:
+    """You asked for more than this one step, or the answer told you more than that it's done."""
+    if name not in ACTS or MORE_THAN_A_STEP.search(text.lower()) or verify.OPEN_ABOUT_IT.search(reply):
+        return True
+    step = {w[:4] for w in _words(f"{tools.TOOLS[name]['describe'](args)} {result}")}
+    if not {w[:4] for w in _key(text).split()} - {w[:4] for v in args.values() for w in _words(str(v))}:
+        return True  # just a name: what to do with it came from the conversation
+    new = [w for w in _words(reply) if w[:4] not in step | {w[:4] for w in _words(text)}]
+    return any(re.search(r"\d", w) for w in new) or sum(len(w) > 3 for w in new) > 2
 
 
 def _found(result: str) -> list[str]:
@@ -125,12 +144,12 @@ def _put_back(key: str, old: dict | None) -> None:
         _save({**data, key: old} if old else data)
 
 
-def learn(text: str, trace: list[tuple[str, dict, str]]) -> None:
-    """The AI just finished this request, with these (tool, arguments, result) steps."""
+def learn(text: str, trace: list[tuple[str, dict, str]], reply: str = "") -> None:
+    """The AI just finished this request, with these (tool, arguments, result) steps, and said `reply`."""
     key = _key(text)
     if not key:
         return
-    steps = _steps(text, trace)
+    steps = _steps(text, trace, reply)
     with _lock:
         data = saved()
         old = data.get(key)
@@ -159,8 +178,7 @@ def correct(text: str, said: str, trace: list[tuple[str, dict, str]]) -> None:
     with _lock:
         fixes = config.cached_json(FIXES_FILE)
         fixes = {**{k: v for k, v in fixes.items() if k != key}, key: {"text": text, "said": said[:300], "did": "; ".join(did)[:300]}}
-        config.ensure_home()
-        FIXES_FILE.write_text(json.dumps({k: fixes[k] for k in list(fixes)[-KEEP:]}, indent=1, ensure_ascii=False), "utf-8")
+        config.write_file(FIXES_FILE, json.dumps({k: fixes[k] for k in list(fixes)[-KEEP:]}, indent=1, ensure_ascii=False))
         data = saved()
         if key in data and not data[key].get("shown"):  # it did the wrong thing
             _save({k: v for k, v in data.items() if k != key})

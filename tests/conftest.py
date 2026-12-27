@@ -87,6 +87,7 @@ def clean_home():
     """Every test starts with an empty settings folder."""
     shutil.rmtree(_HOME, ignore_errors=True)
     os.makedirs(_HOME, exist_ok=True)
+    config.damaged.clear()
     yield
 
 
@@ -100,7 +101,12 @@ def pc(monkeypatch):
     monkeypatch.setattr(tools.webbrowser, "open", lambda url: log.browser.append(url))
     monkeypatch.setattr(tools.os, "startfile", lambda p: log.opened.append(str(p)))
     monkeypatch.setattr(tools, "_press", lambda vk, times=1: log.keys.append((vk, times)))
-    monkeypatch.setattr(tools.subprocess, "Popen", lambda *a, **k: log.popen.append(a[0]))
+
+    def fake_popen(cmd, *a, **k):
+        log.popen.append(cmd)
+        return SimpleNamespace(pid=0, returncode=0, communicate=lambda timeout=None: (b"fake output", b""))
+
+    monkeypatch.setattr(tools.subprocess, "Popen", fake_popen)
 
     def fake_run(cmd, **kwargs):
         log.run.append(cmd)
@@ -162,6 +168,7 @@ def pc(monkeypatch):
     monkeypatch.setattr(work, "_waiting", None)
     monkeypatch.setattr(work, "_loop", lambda session: None)
     monkeypatch.setattr(buddy, "at_break", None)
+    monkeypatch.setattr(buddy, "asked_at", None)
     monkeypatch.setattr(focus, "_loop", lambda session: None)
     monkeypatch.setattr(buddy, "focus_until", 0.0)
     shield.reset()

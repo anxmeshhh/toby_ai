@@ -44,16 +44,11 @@ def current() -> Session | None:
 
 
 def usual() -> list[str]:
-    try:
-        found = json.loads(USUAL_FILE.read_text("utf-8"))
-    except (OSError, ValueError):
-        return []
-    return found if isinstance(found, list) else []
+    return config._read_json(USUAL_FILE, [])
 
 
 def save_usual(names: list[str]) -> None:
-    config.ensure_home()
-    USUAL_FILE.write_text(json.dumps(names), "utf-8")
+    config.write_file(USUAL_FILE, json.dumps(names))
 
 
 def _site(name: str) -> str:

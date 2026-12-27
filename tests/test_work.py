@@ -95,7 +95,7 @@ def test_a_request_right_after_the_question_is_not_the_goal(desk):
 
 
 @pytest.mark.parametrize("said", ["start a timer for 10 minutes", "add milk to my list", "read my mail", "stop the music",
-                                  "I want to message Sam", "next song", "check my mail"])
+                                  "I want to message Sam", "next song", "check my mail", "find my resume"])
 def test_a_job_after_his_question_is_done_not_noted(desk, said):
     desk.assistant.brain.ask = lambda text: "Did it."
     for end in ((), ("stop working",)):  # "What's today's goal?", then "What's next?"
@@ -123,6 +123,7 @@ def test_suggestions_wait_for_a_break_but_claude_does_not(desk, monkeypatch):
     buddy.start(lambda m: shown.append(m.text))
     monkeypatch.setattr(winapi, "idle_seconds", lambda: idle[0])
     desk.said("let's work on my app")
+    desk.said("fix the menu")
     work.tick()
     buddy.notify("A tip", "tips")
     buddy.pump(natural_break=True)
@@ -163,6 +164,7 @@ def test_no_chat_is_written_while_you_work(desk, monkeypatch):
     monkeypatch.setattr(winapi, "idle_seconds", lambda: 1.0)
     assert chat._calm(False)
     desk.said("let's work on my app")
+    desk.said("fix the menu")
     assert not chat._calm(False)  # so no AI request is spent on words that would only be held back
     monkeypatch.setattr(work, "_back", time.time())
     assert chat._calm(False)
@@ -196,3 +198,38 @@ def test_a_short_name_finds_a_known_project_and_asks_between_two(desk, monkeypat
                                   "block discord", "stop the music", "let's work out the budget"])
 def test_ordinary_sentences_start_and_end_nothing(said):
     assert work.handle(said, core.normalize(said), None) is None
+
+
+def test_toby_asks_one_thing_at_a_time(desk, monkeypatch):
+    shown = []
+    buddy.start(lambda message: shown.append(message.text), desk.assistant.cfg)
+    monkeypatch.setattr(winapi, "idle_seconds", lambda: 5.0)
+    desk.said("let's work on my app")
+    desk.said("fix the menu")
+    assert "next" in desk.said("stop working")
+    assert not chat._calm(False) and not buddy.notify("Shall I tidy up?", "tidy")
+    desk.assistant.brain.ask = lambda text: "I found two. Shall I open the newest?"
+    desk.said("tell me about my resume")
+    assert not chat._calm(False)
+    buddy.pump(True)
+    assert shown == []
+    later = time.time() + buddy.NUDGE_SECONDS + 1
+    monkeypatch.setattr(time, "time", lambda: later)  # you didn't answer
+    assert chat._calm(False)
+    buddy.pump(True)
+    assert shown == ["Shall I tidy up?"]
+
+
+def test_what_you_allow_may_stay_in_a_focus_session_too(desk, monkeypatch):
+    away = []
+    focus.save_usual(["Discord"])
+    desk.said("let's work on my app")
+    session = focus.Session(45, ["Discord", "reddit"], time.time() + 2700)
+    monkeypatch.setattr(focus, "_session", session)
+    monkeypatch.setattr(winapi, "windows", lambda: [SimpleNamespace(hwnd=1, exe="Discord.exe", title="x")])
+    monkeypatch.setattr(winapi, "minimized", lambda hwnd: False)
+    monkeypatch.setattr(winapi, "show", lambda hwnd, how: away.append(hwnd))
+    assert "Discord may stay" in desk.said("i need discord")
+    focus.tick(session)
+    work.tick()
+    assert not away and session.block == ["reddit"]

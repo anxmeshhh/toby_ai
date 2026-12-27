@@ -2,10 +2,12 @@
 
     "what are you working on?"            → status, read from the task table
     "cancel task 2" / "stop everything"   → cancel
+    "wait, stop" / "stop the first one"   → cancel
     "pause everything except task 2"      → the same, for all but those
     "pause 3" / "resume the mail one"     → pause, resume
     "task 2: don't answer them"           → redirect: the note reaches the AI at its next step
     "also CC Sam", "actually skip the PDF" → the same, for the one task that's going
+    "make it shorter", "change it to snow" → the same
     "what did you do today?"              → a summary of the action log
     "do task 3 first"                     → priority
     "do task 4 before task 2"             → before, after, last: the order of what's waiting
@@ -23,8 +25,9 @@ from __future__ import annotations
 
 import re
 import textwrap
+import time
 
-from . import buddy, chat
+from . import buddy, chat, coding, polite, timers
 from .core import normalize
 from .tasks import Runner, Task
 
@@ -42,8 +45,9 @@ UNDO = re.compile(r"(?:(?:oops|no|wait),? )?(?:undo(?: (?:that|it|this|the last 
 UNDO_STEP = re.compile(rf"(?:(?:oops|no|wait|actually),? )*undo (?:that|this|the|your)(?: last)? step(?: (?:of|in|for|from) (?P<a>{REF}))?")
 ALL = r"everything|all|(?:all|both)(?: of)? (?:them|(?:the |my |your )?tasks)|both"
 EXCEPT = re.compile(rf"(?:{ALL})(?:,? (?:except|but|other than|apart from)(?: for)? (?P<keep>.+))?")
-VERB = re.compile(r"(cancel|stop|abort|pause|hold|resume|unpause|continue(?: with)?|carry on with)(?: (.+?))??"
+VERB = re.compile(r"(?:(?:oh|no|wait|actually),? )*(cancel|stop|abort|pause|hold|resume|unpause|continue(?: with)?|carry on with)(?: (.+?))??"
                   r"(?:,? (?:please|now|right now|for now))?")
+NTH = re.compile(r"(?:the )?(first|second|third) (?:one|task)")
 FIRST = re.compile(rf"(?:do|run|start) (?P<a>{REF}|\d+) (?:first|next)|(?P<b>{REF}) (?:is (?:more )?(?:urgent|important)|first)"
                    rf"|prioriti[sz]e (?P<c>{REF}|\d+)")
 MOVE = re.compile(rf"(?:do|run|start|put|move) (?P<a>{REF}|\d+) (?:(?P<how>before|ahead of|after|behind) (?P<b>{REF}|\d+)"
@@ -52,19 +56,30 @@ MOVE = re.compile(rf"(?:do|run|start|put|move) (?P<a>{REF}|\d+) (?:(?P<how>befor
 NOTE = re.compile(rf"(?:for )?(?:(?P<a>{REF})\s*[:,;–—-]\s*|(?P<b>{NUM}) (?=(?:don't|do not|just|only|instead|skip)\b))(?P<note>.+)",
                   re.S)
 DROP = re.compile(r"(?:(?:oh|no|wait|sorry|actually|and),? )*(?:skip|leave out|drop|don't|do not|never mind|no need|without|not )\b")
-ADD = re.compile(r"(?:(?:oh|wait|and),? )*(?:also|plus|add|include|as well)\b|.*\b(?:too|as well)$", re.S)
+ADD = re.compile(r"(?:(?:oh|wait|and),? )*(?:also|plus|add|include|as well)\b|.*\b(?:too|as well|also)$", re.S)
 # A change that doesn't name the task. "Also open Spotify" is a new request: it isn't about the task's own work.
 ABOUT_IT = r"(?:b?cc|include|add|mention|attach|copy|put|write|say) .+|(?:.* )?(?:it|them|that|there)(?: .*)?"
-ASIDE = re.compile(rf"(?:(?:oh|wait|and),? )*(?:(?:also|plus),? (?:{ABOUT_IT})|(?:{ABOUT_IT}) (?:too|as well)|b?cc .+)"
+ASIDE = re.compile(rf"(?:(?:oh|wait|and),? )*(?:(?:also|plus),? (?:{ABOUT_IT})|(?:{ABOUT_IT}) (?:too|as well|also)|b?cc .+)"
                    r"|(?:(?:oh|no|wait),? )*(?:actually|i meant|on second thought|no,? wait),? .+"
                    r"|(?:(?:oh|no|wait),? )*(?:skip|leave out|never mind) the .+"
                    r"|(?:(?:oh|no|wait),? )*(?:skip|leave out|(?:don't|do not) (?:include|add|attach|mention|send|b?cc)) .+"
-                   r"|(?:use|make it|send|write|say|put) .+ instead", re.S)
+                   r"|(?:use|send|write|say|put) .+ instead|(?:make it|change it (?:in)?to) .+"
+                   r"|keep it (?:(?:very|more|nice and) )?(?:short|brief|simple|formal|casual|friendly|polite|under|below)\b.*", re.S)
+# "also message Mom that I'll be late": a job of its own, not an extra for the task that's going. "Also open it" isn't
+OWN_JOB = re.compile(r"(?:(?:oh|no|wait|and|also|plus|actually),? )*(?:remind me|add an? (?:\S+ )?(?:reminder|timer|alarm)"
+                     r"|send (?!them|him|her)(?:\S+ )?an? (?:message|text|e?-?mail)"
+                     r"|(?:message|msg|text|whatsapp|e?-?mail|call|tell(?! me)|find(?: me)?|open|play)"
+                     r"(?! (?:it|them|him|her|that|this|those|these|the (?:\S+ )?ones?)\b))\b"
+                     r"(?!.*(?:\binstead|\bthere$|\bwhen (?:it|you|that)\b)).+", re.S)
 QUESTION = re.compile(r"(?:.*\b(?:actually|also|plus|and|wait),? )?(?:what|who|when|where|why|how|which|is|are|was|do|does|did"
                       r"|can|could|will|would|should)(?:'s|'re)? (?!not\b)")
-MEDIA = re.compile(r"\b(?:music|songs?|tracks?|playlist|video|sound|audio|volume)\b")
+# the music, a timer, or the PC itself: "make it louder", "make it full screen"
+MEDIA = re.compile(r"\b(?:music|songs?|tracks?|playlist|video|sound|audio|volume|timers?|reminders?|alarms?)\b"
+                   r"|\bmake it (?:(?:a|bit|little|much|way|more|less|even|too) )*(?:quiet|loud|soft|bright|dark|dim|big|small|full|stop|play|pause)")
 KINDS = {"abort": "cancel", "stop": "cancel", "hold": "pause", "unpause": "resume", "continue": "resume",
          "continue with": "resume", "carry on with": "resume"}
+
+_offered: list[Task] = []  # the tasks in the last "Which task do you mean?": "the second one" counts in those
 
 
 def route(text: str, runner: Runner) -> tuple[str, str | None]:
@@ -72,6 +87,8 @@ def route(text: str, runner: Runner) -> tuple[str, str | None]:
     "undo <id>": undo that change. Those have no reply yet (None)."""
     t = normalize(text).replace("’", "'")
     live = [x for x in runner.active() if not x.cancelled.is_set()]
+    offered = [x for x in _offered if x in live] or live
+    _offered.clear()
     private = chat.off_record()
     said = chat.record(t) or chat.answer(t) or chat.leave(t)
     if said:
@@ -109,15 +126,21 @@ def route(text: str, runner: Runner) -> tuple[str, str | None]:
             return _undo_step(m["a"] or m["b"], live)
         if STATUS.fullmatch(m["note"]):
             return "status", status(live)
-        note = text.strip().rstrip(".!?")[-len(m["note"]):]  # as you wrote it: normalize() lowercases
+        note = polite.front(text)[m.start("note"):].rstrip(" .!?")  # as you wrote it, to the end: it may hold a message
         return _steer("redirect", m["a"] or m["b"], live, runner, note)
     m = VERB.fullmatch(t)
     if m:
-        return _steer(KINDS.get(m[1], m[1]), m[2] or "it", live, runner)
+        ref = m[2] or "it"
+        nth = NTH.fullmatch(ref)
+        at = ("first", "second", "third").index(nth[1]) if nth else 0
+        if nth and at < len(offered) and not any(_matches(ref, x) for x in live):
+            ref = f"task {offered[at].id}"
+        return _steer(KINDS.get(m[1], m[1]), ref, live, runner)
     yours = [x for x in live if not x.work]  # a rule's steps are fixed: there's nothing in it to change
-    if yours and ASIDE.fullmatch(t) and not (text.rstrip().endswith("?") or QUESTION.match(t) or MEDIA.search(t)
-                                             or chat.talking()):
-        note = text.strip().rstrip(".!?")[-len(t):]
+    if yours and ASIDE.fullmatch(t) and not (OWN_JOB.fullmatch(t) or timers.understand(t) or text.rstrip().endswith("?")
+                                             or QUESTION.match(t) or MEDIA.search(t) or chat.talking()
+                                             or time.time() - coding.asked_at() < coding.DRAFT_SECONDS):  # it's about that prompt
+        note = polite.front(text).rstrip(" .!?")
         if len(yours) == 1:
             return "redirect", _act("redirect", yours, runner, note)
         return "ask", (f"Which task is that for? {'; '.join(_label(x) for x in yours)}. "
@@ -168,6 +191,7 @@ def _find(kind: str, ref: str, live: list[Task], fits: list[Task]) -> list[Task]
         if not found and not named:
             return "new", None
     if len(found) != 1:
+        _offered[:] = found or live
         return "ask", (f"Which task do you mean? {'; '.join(_label(t) for t in found or live)}. "
                        "Say its number, like \"cancel task 2\".")
     return found
@@ -192,7 +216,10 @@ def _act(kind: str, found: list[Task], runner: Runner, note: str | Task) -> str:
     if kind == "redirect":
         t = found[0]
         return f"Okay, changing {_label(t)}." if runner.redirect(t.id, note, _kind(note)) else f"Task {t.id} isn't running."
-    done = [t for t in found if not (kind == "pause" and _paused(t)) and getattr(runner, kind)(t.id)]
+    # what's in line goes first, or each task you stop would let the next one start
+    order = sorted(found, key=lambda t: bool(t.started)) if kind == "cancel" else found
+    hit = {t.id for t in order if not (kind == "pause" and _paused(t)) and getattr(runner, kind)(t.id)}
+    done = [t for t in found if t.id in hit]
     if not done:
         return {"pause": "That's already paused.", "resume": "That isn't paused."}.get(kind, "That isn't running.")
     word = {"cancel": "Cancelled", "pause": "Paused", "resume": "Carrying on with"}[kind]

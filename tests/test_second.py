@@ -374,7 +374,7 @@ def test_what_it_did_is_no_recipe_yet(assistant, ollama, monkeypatch):
         assistant.brain.client = FakeGroq(answer("Done"))
         ollama.says = [says("Done")]
         assistant.handle(f"do the {mode} thing for me")
-    assert [text for text, _ in learned] == ["do the smart thing for me"]
+    assert [text for text, *_ in learned] == ["do the smart thing for me"]
 
 
 def memory_free(monkeypatch, card, ram):
@@ -486,7 +486,7 @@ def test_the_web_and_pictures_stop_at_todays_budget_too(make, ollama, mode):
 
 def test_a_job_it_only_helped_with_is_no_recipe_either(assistant, ollama, monkeypatch):
     learned = []
-    monkeypatch.setattr(core.recipes, "learn", lambda text, steps: learned.append(text))
+    monkeypatch.setattr(core.recipes, "learn", lambda text, *_: learned.append(text))
     a = assistant
     del a.brain.ask
     ollama.says = [says("", ("system_status", {}))]
@@ -562,3 +562,16 @@ def test_it_asks_before_it_presses_enter(assistant, events, ollama, monkeypatch,
     a.handle("look up lofi in there for me")
     questions = [e[1] for e in events.log if e[0] == "confirm"]
     assert len(questions) == asks and all("brain on this PC" in q for q in questions) and typed == ["lofi"] * (not asks)
+
+
+def test_cancelling_an_answer_from_here_does_not_send_the_next_one_to_groq(make, ollama, monkeypatch):
+    task = core.tasks.Task(1, "x", status="running")
+    monkeypatch.setattr(core.tasks._local, "task", task, raising=False)
+    ollama.says = [says("a long text"), says("here")]
+    b = make()
+    b.away_until = brain.time.time() + 600
+    task.cancelled.set()
+    with pytest.raises(brain.BrainError, match="Cancelled"):
+        b.ask("x")
+    task.cancelled.clear()
+    assert b.ask("y") == "here" and b.client.requests == []

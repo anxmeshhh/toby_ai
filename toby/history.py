@@ -27,8 +27,7 @@ def past() -> list[dict]:
 
 
 def _save(found: list[dict]) -> None:
-    config.ensure_home()
-    TASKS_FILE.write_text(json.dumps({"tasks": found[:KEEP]}, ensure_ascii=False), "utf-8")
+    config.write_file(TASKS_FILE, json.dumps({"tasks": found[:KEEP]}, ensure_ascii=False))
 
 
 def remember(task) -> None:

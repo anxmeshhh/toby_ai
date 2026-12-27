@@ -55,8 +55,7 @@ def _change(new: dict[str, dict | None]) -> None:
 
     def put(values):
         now = {**saved(), **values}
-        config.ensure_home()
-        SETUPS_FILE.write_text(json.dumps({k: v for k, v in now.items() if v}, indent=1, ensure_ascii=False), "utf-8")
+        config.write_file(SETUPS_FILE, json.dumps({k: v for k, v in now.items() if v}, indent=1, ensure_ascii=False))
 
     put(new)
     buddy.can_undo(lambda: put(old))

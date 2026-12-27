@@ -1,8 +1,15 @@
 """The assistant: local quick commands and running tools safely."""
 
-import pytest
+import functools
+import threading
+import time
 
-from toby import config, core, recipes, tasks, tools
+import groq
+import httpx
+import pytest
+from test_brain import FakeGroq, answer, limited, tool_call
+
+from toby import config, core, memory, recipes, tasks, tools
 
 
 @pytest.mark.parametrize("text", ["what time is it", "Hey Toby, what's the time?", "time"])
@@ -323,6 +330,30 @@ def test_what_was_done_before_it_gave_up_is_not_done_again(assistant, monkeypatc
     assert "again" not in str(told.value)
 
 
+GONE = [groq.APIConnectionError(request=httpx.Request("POST", "https://x"))] * 2
+
+
+@pytest.mark.parametrize("problem, why", [([limited("500")] * 3, "limit"), (GONE, "I can't reach Groq")])
+def test_groq_stops_halfway_and_nothing_is_done_twice(cfg, events, pc, monkeypatch, problem, why):
+    monkeypatch.setattr(core.time, "sleep", lambda s: None)
+    a = core.Assistant(cfg, events)
+    a.brain.client = FakeGroq(answer(calls=[tool_call("open_app", '{"name": "Spotify"}')]), *problem, answer("The rest is done."))
+    said, ok = a.handle("open spotify and tell me about my battery please")
+    assert not ok and why in said and "Already done: opening Spotify." in said and '"do the rest"' in said
+    assert a.handle("do the rest") == ("The rest is done.", True) and len(pc.launched) == 1
+    sent = a.brain.client.requests[-1]["messages"]
+    assert [m["role"] for m in sent] == ["system", "user", "assistant", "user"]
+    assert "battery" in sent[1]["content"] and "Already done: opening Spotify" in sent[2]["content"]
+    assert set(sent[2]) == {"role", "content"} and not recipes.saved()  # "do the rest" is something else next time
+
+
+def test_nothing_done_yet_is_not_called_done(cfg, events):
+    a = core.Assistant(cfg, events)
+    a.brain.client = FakeGroq(answer(calls=[tool_call("open_app", '{"name": "nowhere"}')]), *[limited("500")] * 3)
+    said, ok = a.handle("open nowhere and tell me about my battery please")
+    assert not ok and "done" not in said.lower() and a.brain.history == []
+
+
 # ---- a bare "yes" or "no" -------------------------------------------------------------------------
 
 @pytest.fixture
@@ -368,6 +399,48 @@ def test_a_yes_after_something_else_or_much_later_is_not_an_answer(asking, monke
     assert "I did nothing" in asking.handle("yes")[0]
 
 
+def test_another_task_that_ends_leaves_the_question_open(asking):
+    """You ask for two things; the first one asks you something, and then the second one is done."""
+    asked, go = threading.Event(), threading.Event()
+
+    def ask(text):
+        asking.sent.append(text)
+        if text == "read my notes":
+            go.wait(10)
+            return "They're about foxes."
+        return "Shall I open the newest?" if text == "find my resume" else "Opened."
+
+    asking.brain.ask = ask
+    runner = tasks.Runner(asking.handle, lambda t: asked.set() if t.text == "find my resume" else None)
+
+    def done(task):
+        end = time.time() + 10
+        while task.active and time.time() < end:
+            time.sleep(0.01)
+        return task.reply
+
+    slow = runner.submit("read my notes")
+    time.sleep(0.05)
+    runner.submit("find my resume")
+    assert asked.wait(10)
+    go.set()
+    assert done(slow) == "They're about foxes."
+    time.sleep(0.05)
+    assert done(runner.submit("yes")) == "Opened." and "Shall I open the newest?" in asking.sent[-1]
+    time.sleep(0.05)
+    assert "I did nothing" in done(runner.submit("yes"))  # it was answered
+
+
+def test_a_yes_from_before_the_question_is_not_the_answer(asking, monkeypatch):
+    asking.reply = "Shall I delete the old ones?"
+    asking.handle("tidy my notes")
+    monkeypatch.setattr(tasks._local, "task", tasks.Task(9, "yes", created=time.time() - 5), raising=False)
+    assert "I did nothing" in asking.handle("yes")[0] and asking.sent == ["tidy my notes"]
+    monkeypatch.setattr(tasks._local, "task", None)
+    asking.reply = "Deleted."
+    assert asking.handle("yes")[0] == "Deleted."  # it's still open
+
+
 def test_the_question_stays_open_when_the_ai_was_out_of_reach(asking):
     asking.reply = "Shall I delete the old ones?"
     asking.handle("tidy my notes")
@@ -411,6 +484,28 @@ def test_the_ai_hears_what_was_done_without_it(assistant):
     assistant.handle("open spotify")
     assistant.handle("what time is it")  # nothing you can point at
     assert [(m["role"], m["content"]) for m in assistant.brain.history] == [("user", "open spotify"), ("assistant", "Opening Spotify.")]
+
+
+@pytest.mark.parametrize("said, tool, word", [
+    ("play starboy", "play_song", "starboy"), ("message Sam on WhatsApp that I'll be late", "message_contact", "sam"),
+    ("set a 10 minute timer for tea", "set_timer", "tea"), ("play", "media_keys", "play"), ("open downloads", "open_path", "downloads"),
+    ("start my work", "click_button", "start my work"), ("coding mode", "window_setup", "coding")])
+def test_the_ai_hears_every_kind_of_shortcut(assistant, monkeypatch, said, tool, word):
+    did = functools.wraps(tools.TOOLS[tool]["fn"])(lambda **a: "Did it.")  # with its real argument names
+    look = (lambda a: {**a, "alone": True, "draft": ""}) if tool == "message_contact" else None
+    monkeypatch.setitem(tools.TOOLS, tool, {**tools.TOOLS[tool], "fn": did, "prepare": look})
+    monkeypatch.setattr(core.driving, "last_chance", lambda *a: None)
+    monkeypatch.setattr(core.setups, "understand", lambda t: {"action": "restore", "name": "coding"} if t == "coding mode" else None)
+    recipes.keep("start my work", [["click_button", {"button": "Export", "window": "word", "shown": True}]])
+    assert assistant.handle(said)[1]
+    assert word in str(assistant.brain.history).lower()
+
+
+def test_what_is_off_the_record_is_never_told(assistant, monkeypatch):
+    monkeypatch.setattr(core.chat, "off_record", lambda: True)
+    monkeypatch.setattr(core.chat, "reply", lambda text, brain: "Okay.")
+    assistant.handle("open spotify")
+    assert not assistant.brain.history
 
 
 def test_a_command_that_failed_is_not_told_as_done(assistant, monkeypatch):
@@ -497,3 +592,45 @@ def test_too_late_or_with_nothing_before_it_is_just_a_request(assistant, wrong):
     assistant._fixable = (*assistant._fixable[:2], 0.0)
     assistant.handle("I meant Firefox")
     assert wrong.asked == ["I meant Firefox"]
+
+
+@pytest.mark.parametrize("bare", ["remember this", "Remember that.", "please remember it!", "Toby, remember this please"])
+def test_remember_this_alone_asks_what(assistant, bare):
+    assistant.brain.ask = lambda text: pytest.fail("no AI needed")
+    said, ok = assistant.handle(bare)
+    assert ok and said.startswith("What should I remember?") and memory.facts() == []
+
+
+@pytest.mark.parametrize("said, fact", [
+    ("can you remember my birthday?", None), ("could you please remember what I told you", None), ("can you remember that party?", None),
+    ("remember when we met", None), ("remember me", None), ("can u remember that I like tea pls", "I like tea"),
+    ("remember that the magic word is please", "the magic word is please"), ("bro remember I call him bro", "I call him bro")])
+def test_only_a_fact_is_saved_and_all_of_it(assistant, said, fact):
+    said = assistant.memory_intent(said)
+    assert [f["fact"] for f in memory.facts()] == ([fact] if fact else []) and bool(said) == bool(fact)
+
+
+@pytest.mark.parametrize("said", ["forget about toby", "forget this", "forget about", "forget that Sam called me bro"])
+def test_forget_never_takes_what_you_did_not_name(assistant, said):
+    facts = ["I care about privacy", "This laptop is new", "Sam called me yesterday"]
+    for fact in facts:
+        memory.remember(fact)
+    assistant.memory_intent(said)
+    assert sorted(f["fact"] for f in memory.facts()) == sorted(facts)
+
+
+def test_remember_this_with_the_fact_after_it(assistant):
+    assistant.handle("remember this: my locker is number 12")
+    assert [f["fact"] for f in memory.facts()] == ["my locker is number 12"]
+
+
+def test_a_yes_is_not_for_an_older_question_when_a_suggestion_came_after_it(asking, monkeypatch):
+    from toby import buddy
+
+    asking.reply = "Shall I delete the old ones?"
+    asking.handle("tidy my notes")
+    later = time.time() + buddy.NUDGE_SECONDS + 1
+    monkeypatch.setattr(time, "time", lambda: later)
+    buddy.start(lambda message: None, asking.cfg)
+    assert buddy.notify("You promised Sam a call. Shall I remind you?", "promise", button=("Yes", lambda: "Okay."))
+    assert "use its buttons" in asking.handle("yes")[0] and asking.sent == ["tidy my notes"]

@@ -115,6 +115,7 @@ ECHO = 300  # milliseconds after his last word, so the mic doesn't hear himself
 COLLAPSE_AFTER = 40  # seconds of quiet before the bar goes back to its welcome state
 WINDOW_FILE = config.HOME / "window.json"
 READY_SUBTITLE = "What can I do for you?"
+READ_FIRST = 0.5  # seconds a question is on screen before Enter can say yes to it
 
 # Shown on the welcome screen: (label, what it runs). All work without the AI.
 SUGGESTIONS = (
@@ -193,6 +194,8 @@ class Overlay:
         self.visible = True
         self.quitting = False
         self.pending_confirm = None  # (event, box, row) while asking allow/deny
+        self.confirm_since = 0.0  # when that question came up
+        self.enter_down, self.enter_at = False, 0.0  # Enter is held; when it was last pressed
         self.actions: dict[int, dict] = {}
         self.action_ids = itertools.count(1)
         self.turn_ok = True
@@ -209,7 +212,7 @@ class Overlay:
         self.decisions: list[dict] = config.decisions()  # answered ones
         self.related: list[list[tuple[str, str, str]]] = []  # recall results per request, read by the HUD
         self.runner = tasks.Runner(lambda text: self.assistant.handle(text), lambda t: self._post("task_done", t),
-                                   again=lambda text: self.assistant.go_on(text))
+                                   again=lambda text: self.assistant.go_on(text), ahead=True)
         self.confirm_lock = threading.Lock()  # Allow/Deny prompts from different tasks take turns
         self.driving: tuple | None = None  # what the "Toby is driving" row shows: (the job or recording, why it's your turn)
         self.shown_steps: showme.Recording | None = None  # what you're showing Toby, or just showed it
@@ -354,6 +357,7 @@ class Overlay:
     def _bind(self) -> None:
         e = self.entry
         e.bind("<Return>", self._on_enter)
+        e.bind("<KeyRelease-Return>", self._enter_up)
         e.bind("<Escape>", self._on_escape)
         e.bind("<Up>", lambda ev: self._recall(-1))
         e.bind("<Down>", lambda ev: self._recall(1))
@@ -731,10 +735,22 @@ class Overlay:
             self.hide()
         return "break"
 
+    def _enter_up(self, _ev=None) -> None:
+        self.enter_down = False
+
+    def fresh_enter(self, ev=None) -> bool:
+        """Whether this Enter can be a yes: pressed for this question, not still held or tapped twice for what came before."""
+        now = time.monotonic()
+        held = self.enter_down and now - self.enter_at < 1.1  # Windows repeats a held key within a second; a release can get lost
+        if ev is not None:
+            self.enter_down, self.enter_at = True, now
+        return not held and now - self.confirm_since >= READ_FIRST
+
     def _on_enter(self, _ev=None) -> str:
-        text = self.entry.get().strip()
+        text, fresh = self.entry.get().strip(), self.fresh_enter(_ev)
         if self.pending_confirm and not text:  # typed words ("cancel task 1") are never an Allow
-            self._answer_confirm(True)
+            if fresh:
+                self._answer_confirm(True)
             return "break"
         if not text:
             return "break"
@@ -1713,6 +1729,7 @@ class Overlay:
         self._undo(action_id)
 
     def _on_confirm(self, question: str, done: threading.Event, box: dict, entry: dict | None = None) -> None:
+        self.confirm_since = time.monotonic()
         keys = self._come_by()
         self._feed_open()
         self._line(question, FG, icon="?", icon_color=WARN)
@@ -2076,6 +2093,9 @@ class Overlay:
         try:
             status, detail = check_connection(self.cfg)
             self._post("brain_status", status, detail)
+            for name in config.damaged:
+                buddy.notify(f"One of my files was damaged, so I began a new one. The old one is still in my folder, as {name}.",
+                             "problem", asked=True, quiet=True)
             for problem, where in doctor.to_fix(self.cfg, detail):
                 buddy.notify(problem, "problem", urgent=True, quiet=True, button=("Fix it", functools.partial(self._fix, where)))
         except Exception:

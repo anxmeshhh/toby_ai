@@ -14,7 +14,7 @@ and with a natural voice.
 
 ## Status
 
-- **Version 0.4.0**, 2732 automated tests.
+- **Version 0.4.0**, 3402 automated tests.
 - What is done and what comes next: [the tree](#roadmap).
 - The newest features have only been tested with stand-ins, not yet with a real microphone, real apps or
   real mail.
@@ -178,30 +178,30 @@ TOBY
 │
 └── ⏳ TO DO
     │
-    ├── Phase BH  BUG HUNTING                    🔨 two check cells go through the whole system
-    │   ├── 🔨 BH1 Cell 1, safety and your data: 17 found, being fixed          #253
-    │   └── 🔨 BH2 Cell 2, every feature, speed and intelligence: 23 found     #254
+    ├── Phase BH  BUG HUNTING                    ✅ two check cells went through the whole system
+    │   ├── ✅ BH1 Cell 1, safety and your data: 17 found, all fixed            #253
+    │   └── ✅ BH2 Cell 2, features, speed, intelligence: 24 found, all fixed   #254
     │
-    ├── Phase KY  KNOWS YOU                      🔨 being built
-    │   ├── 🔨 KY1 One file about you, kept up to date by Toby                  #233
-    │   ├── 🔨 KY2 Learns by himself from what you say and do                   #234
-    │   ├── 🔨 KY3 Uses what he knows                                           #235
-    │   ├── 🔨 KY4 Curious: asks about what he doesn't know yet                 #236
-    │   └── 🔨 KY5 Starts the conversation himself                              #237
+    ├── Phase KY  KNOWS YOU                      👀 built, not yet tried by hand
+    │   ├── 👀 KY1 One file about you, kept up to date by Toby                  #233
+    │   ├── 👀 KY2 Learns by himself from what you say and do                   #234
+    │   ├── 👀 KY3 Uses what he knows                                           #235
+    │   ├── 👀 KY4 Curious: asks about what he doesn't know yet                 #236
+    │   └── 👀 KY5 Starts the conversation himself                              #237
     │
-    ├── Phase IM  IMPROVEMENTS                   🔨 being built
+    ├── Phase IM  IMPROVEMENTS                   👀 built, not yet tried by hand
     │   ├── 👀 IM1 Thinks before it acts, and tries another way                 #238
-    │   ├── 🔨 IM2 Works with Claude Code: writes the prompt, reads the answer  #239
-    │   ├── 🔨 IM3 Work mode: "let's work on Toby"                              #240
-    │   ├── 🔨 IM4 A real conversation: just answer, and corrections stick      #241
+    │   ├── 👀 IM2 Works with Claude Code: writes the prompt, reads the answer  #239
+    │   ├── 👀 IM3 Work mode: "let's work on Toby"                              #240
+    │   ├── 👀 IM4 A real conversation: just answer, and corrections stick      #241
     │   └── 👀 IM5 More accurate, measured with real requests                   #242
     │
-    ├── Phase SB  SECOND BRAIN                   🔨 being built
-    │   ├── 🔨 SB1 Brain setting in the Config tab: Smart, Unlimited or Auto    #243
-    │   ├── 🔨 SB2 Pick the Ollama model inside Toby                            #244
-    │   ├── 🔨 SB3 Groq's limit reached? The job goes on, on this PC            #245
-    │   ├── 🔨 SB4 Light on the PC: loads only when needed                      #246
-    │   └── 🔨 SB5 Tested with real requests before it is trusted               #247
+    ├── Phase SB  SECOND BRAIN                   👀 built, not yet tried with a real Ollama
+    │   ├── 👀 SB1 Brain setting in the Config tab: Smart, Unlimited or Auto    #243
+    │   ├── 👀 SB2 Pick the Ollama model inside Toby                            #244
+    │   ├── 👀 SB3 Groq's limit reached? The job goes on, on this PC            #245
+    │   ├── 👀 SB4 Light on the PC: loads only when needed                      #246
+    │   └── ⬜ SB5 Tested with real requests before it is trusted               #247
     │
     ├── Phase PH  TOBY ON YOUR PHONE             ⬜ planned, not started
     │   ├── ⬜ PH1 Connect once: scan a QR code, say yes on the PC

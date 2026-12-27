@@ -17,7 +17,7 @@ from typing import NamedTuple
 
 import psutil
 
-from . import recipes, uia, winapi
+from . import polite, recipes, uia, winapi
 
 log = logging.getLogger("toby.showme")
 
@@ -96,7 +96,7 @@ def as_steps(rec: Recording) -> list[list]:
 def understand(text: str) -> str | None:
     """"save these steps as export report" and "forget these steps": the answer, or None if it's neither."""
     global _now
-    said = re.sub(r"^\s*((hey |ok )?toby\b[, ]*)?(please )?", "", text, flags=re.I).strip().rstrip(".!")
+    said = polite.front(text).rstrip(" .!")
     save = re.fullmatch(r"(?:save|keep) (?:these|those|the|my) steps as (.+)", said, re.I)
     if not save and not re.fullmatch(r"(forget|delete|drop|throw away) (these|those|the|my) steps", said, re.I):
         return None

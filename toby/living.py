@@ -76,7 +76,7 @@ def add_part(path: Path, id: str, new: str) -> str:
     new = _clean(new)
     block = f"{START.format(id=id)}\n{new}\n{END.format(id=id)}\n"
     line = "\r\n" if "\r\n" in old else "\n"
-    path.write_bytes((old.rstrip("\r\n") + line * 2 + block.replace("\n", line)).encode())
+    config.write_file(path, old.rstrip("\r\n") + line * 2 + block.replace("\n", line))
     return _hash(new)
 
 
@@ -92,7 +92,7 @@ def write_part(path: Path, id: str, new: str, was: str) -> str:
         raise Yours(f"you changed my part in {path.name}")
     new = _clean(new)
     line = "\r\n" if "\r\n" in text else "\n"
-    path.write_bytes((text[:part.start(2)] + new.replace("\r\n", "\n").replace("\n", line) + text[part.end(2):]).encode())
+    config.write_file(path, text[:part.start(2)] + new.replace("\r\n", "\n").replace("\n", line) + text[part.end(2):])
     return _hash(new)
 
 
@@ -172,8 +172,7 @@ def items() -> list[dict]:
 
 
 def _save(found: list[dict]) -> None:
-    config.ensure_home()
-    LIVING_FILE.write_text(json.dumps({"items": found}, indent=1), "utf-8")
+    config.write_file(LIVING_FILE, json.dumps({"items": found}, indent=1))
 
 
 def _store(item: dict) -> None:

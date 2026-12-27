@@ -13,7 +13,7 @@ from types import SimpleNamespace
 import pytest
 from test_overlay import hud_ov, ov, stub_window_manager, submit, texts, wait_until  # noqa: F401  (ov, hud_ov: fixtures)
 
-from toby import buddy, chat, config, memory, orchestrator, winapi, wrap
+from toby import buddy, chat, config, memory, orchestrator, semantic, winapi, wrap
 from toby.brain import memory_block
 from toby.overlay import find_related
 from toby.tasks import Runner, Task
@@ -650,7 +650,7 @@ def test_earlier_conversations_can_be_deleted(hud_ov, monkeypatch, desk):  # noq
     assert "find a pasta recipe" in page_text(h) and "3 SAVED" in page_text(h).replace("\u200a", "").replace("\u2009", "")
     text = memory.chats()[1]["text"]
     clicks["chatdel_" + hashlib.sha1(text.encode()).hexdigest()]()
-    assert len(memory.chats()) == 2 and "pasta" not in (config.HOME / "vectors" / "memory.json").read_text("utf-8")
+    assert len(memory.chats()) == 2 and "pasta" not in str(semantic.Index("memory").items)
     clicks["chatdel_all"]()
     assert len(memory.chats()) == 2  # one click isn't enough
     desk.later(10)
@@ -1226,7 +1226,7 @@ def test_nothing_said_off_the_record_is_kept(ov, desk, ai, pc):  # noqa: F811
 
 def test_words_still_on_their_way_when_it_ends_stay_private(desk, assistant, monkeypatch):
     chat.record("just between us")
-    task = SimpleNamespace(secret="my secret", text=chat.HIDDEN)
+    task = SimpleNamespace(secret="my secret", text=chat.HIDDEN, slot=True)
     monkeypatch.setattr("toby.tasks.current", lambda: task)
     chat.record("back on the record")
     assert assistant.handle("my secret") == ("", True)  # not a normal request: the AI isn't asked, nothing is saved

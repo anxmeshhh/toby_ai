@@ -29,10 +29,11 @@ import urllib.parse
 import webbrowser
 import winreg
 from pathlib import Path
+from types import SimpleNamespace
 
 import psutil
 
-from . import buddy, config, driving, office, tasks, timing, uia, verify, winapi
+from . import buddy, config, driving, office, reminders, tasks, timing, uia, verify, winapi
 
 log = logging.getLogger("toby.tools")
 NO_WINDOW = subprocess.CREATE_NO_WINDOW
@@ -174,20 +175,40 @@ CORE = ("open_app", "run_command", "plan")  # sent with every request
 MORE = "more_skills"  # how the AI asks for a skill that wasn't sent; the brain answers it
 REQUEST_TOKENS = 1350  # about what the skills in one request may cost
 _skill_vectors: tuple = ((), None)  # (skill texts, their embeddings)
+# How people ask for a skill whose description sounds different. Only to pick the skills: Groq never gets these.
+SAYS = {
+    "compose": ("send an email to my teacher", "mail the invoice to sam", "write a mail to my boss that I'm on leave",
+                "add a meeting to my calendar", "schedule a call for monday", "how do I get to the station", "directions to the mall"),
+    "message_contact": ("msg alex hello", "tell mom I'm on my way", "let dad know that I reached", "wish my friend good luck"),
+    "desktop_doc": ("write a letter to the principal", "write an application for leave", "write a report about space"),
+    "find_files": ("where is my marksheet", "where did I save that file"),
+    "open_web": ("open instagram", "open amazon", "open netflix"),
+    "web_answer": ("cricket match score", "who won the game", "gold price today", "what is the newest version of node"),
+    "media_keys": ("volume 20", "unmute the sound"),
+    "notes": ("write down that the fees are due", "jot down what I say"),
+    "tidy_folder": ("clean up my downloads", "clear the mess on the desktop"),
+    "set_timer": ("remind me in an hour", "wake me at 7"),
+    "automation": ("remind me every monday to water the plants",),
+    "close_app": ("quit chrome",),
+}
+SAYS_LESS = 0.1  # a short sentence is always closer to yours than a description is: without this, skills with none here lose their place
 
 
 _WRITES = re.compile(r"\b(?:write|type|draft|put)\b", re.I)
+_NOTE = re.compile(r"\s*(?:please\s+)?note\b", re.I)  # "note: call mom at 8" sounds like a reminder
 _TEXT_APP = re.compile(r"\b(?:in|into|to|open)\s+(?:(?:my|the|a|an|new|microsoft|ms)\s+)*(?:notepad|wordpad|vs ?code)\b", re.I)
 
 
-def relevant(cfg: dict, request: str, named: str = "") -> list[dict]:
+def relevant(cfg: dict, request: str, named: str = "", earlier: str = "") -> list[dict]:
     """The skills to send with this request: the core, those quoted in `named` (what the AI
-    called or asked for), then the closest in meaning while they fit. MORE lists the rest."""
+    called or asked for), then the closest in meaning while they fit. MORE lists the rest.
+    earlier: the request it goes on with and this one, if it's a short answer to Toby's question."""
     offered = {s["function"]["name"]: s for s in schemas(cfg)}
     in_app = "type_into" in offered and _WRITES.search(request) and _TEXT_APP.search(request)  # small models made a file on the Desktop instead
-    send = [n for n in offered if n in CORE or in_app and n == "type_into" or re.search(rf"""["']{n}["'\\]""", named)]
+    always = {*CORE, *(["type_into"] if in_app else []), *(["notes"] if _NOTE.match(request) else [])}
+    send = [n for n in offered if n in always or re.search(rf"""["']{n}["'\\]""", named)]
     size = sum(_tokens(offered[n]) for n in send) + _tokens(_more(list(offered)))
-    for name in _closest(request, offered):
+    for name in _closest([request, earlier] if earlier else [request], offered):
         if in_app and name == "desktop_doc":
             continue
         if name not in send and size + _tokens(offered[name]) <= REQUEST_TOKENS:
@@ -209,12 +230,14 @@ def _more(names: list[str]) -> dict:
             "names": {"type": "array", "items": {"type": "string", "enum": names}}}}}}
 
 
-def _closest(request: str, offered: dict[str, dict]) -> list[str]:
-    """Skill names, best match for the request first: by meaning, or by shared words without the model."""
+def _closest(requests: list[str], offered: dict[str, dict]) -> list[str]:
+    """Skill names, best match for any of the requests first: by meaning, or by shared words without the model."""
     global _skill_vectors
     from . import semantic
 
-    texts = tuple(f"{n.replace('_', ' ')}: {s['function']['description']}" for n, s in offered.items())
+    pairs = [(n, f"{n.replace('_', ' ')}: {s['function']['description']}") for n, s in offered.items()]
+    pairs += [(n, said) for n in offered for said in SAYS.get(n, ())]
+    texts = tuple(text for _, text in pairs)
     try:
         if not texts or not semantic.available():
             raise semantic.SemanticUnavailable
@@ -222,11 +245,14 @@ def _closest(request: str, offered: dict[str, dict]) -> list[str]:
         if known != texts:
             vectors = semantic.embed(list(texts))
             _skill_vectors = (texts, vectors)
-        scores = vectors @ semantic.embed([request])[0]
+        scores = (vectors @ semantic.embed(requests).T).max(axis=1)
     except semantic.SemanticUnavailable:
-        words = set(re.findall(r"\w{3,}", request.lower()))
+        words = set(re.findall(r"\w{3,}", " ".join(requests).lower()))
         scores = [len(words & set(re.findall(r"\w{3,}", t.lower()))) for t in texts]
-    return [n for _, n in sorted(zip(scores, offered), key=lambda pair: -pair[0])]
+    best = {}
+    for (n, _), score in zip(pairs, scores):  # the description comes first
+        best[n] = max(best[n], score - SAYS_LESS) if n in best else score
+    return sorted(offered, key=lambda n: -best[n])
 
 
 def check_args(name: str, args: dict) -> tuple[dict, list[str]]:
@@ -432,7 +458,7 @@ def start(way: tuple[str, str, str]) -> str:
 
 
 _launched = float("-inf")  # when Toby last opened an app
-APPEARS = 8  # seconds an app gets to show its window
+APPEARS = 20  # seconds an app gets to show its window: Word needs 12 on a busy PC
 
 
 def find_window_soon(name: str) -> winapi.Window:
@@ -496,6 +522,9 @@ def close_app(name: str) -> str:
 
 # ==== windows =======================================================================
 
+NO_WINDOW_YET = "there is no open window matching"  # brain.py lets the AI try that once more
+
+
 def find_window(name: str) -> winapi.Window:
     """The most recently used window of the app `name`, else one with `name` in its title or app."""
     q = re.sub(r"\s+window$", "", _normal(name))
@@ -503,7 +532,7 @@ def find_window(name: str) -> winapi.Window:
     found = winapi.windows()
     hits = [w for w in found if w.exe.lower() == exe] or [w for w in found if q in f"{w.title}\n{w.exe}".lower()]
     if not q or not hits:
-        raise ToolError(f"there is no open window matching '{name}'")
+        raise ToolError(f"{NO_WINDOW_YET} '{name}'")
     return min(hits, key=lambda w: w.exe.lower() == PAGE)  # the app's own window rather than the page in it
 
 
@@ -517,23 +546,24 @@ def find_window(name: str) -> winapi.Window:
       + f" the {a.get('name', '')} window", risk="read")
 def window_control(action: str, name: str) -> str:
     win = find_window(name)
+    app = _app_name(win)  # not its title: that can be the words of a web page, and the AI reads this (trust.py)
     if action == "focus":
         if not winapi.focus(win.hwnd):
-            raise ToolError(f"Windows wouldn't let me bring '{shown_as(win)}' to the front")
-        return f"switched to '{shown_as(win)}'"
+            raise ToolError(f"Windows wouldn't let me bring {app} to the front")
+        return f"switched to {app}"
     if action == "close":
         if win.exe.lower() in NEVER_CLOSE:
             raise ToolError(f"I don't close {win.exe} windows")
         winapi.close(win.hwnd)
-        return f"asked '{shown_as(win)}' to close; {MAY_STAY}"
+        return f"asked {app} to close; {MAY_STAY}"
     before = winapi.placement(win.hwnd)
     buddy.can_undo(lambda: winapi.put_back(win.hwnd, before))
     if action.startswith("snap_"):
         side = action.removeprefix("snap_")
         winapi.snap(win.hwnd, side)
-        return f"snapped '{shown_as(win)}' to the {side}"
+        return f"snapped {app} to the {side}"
     winapi.show(win.hwnd, action)
-    return f"{action.removesuffix('e')}ed '{shown_as(win)}'"
+    return f"{action.removesuffix('e')}ed {app}"
 
 
 # ==== typing into apps ==============================================================
@@ -889,7 +919,7 @@ def _write_in(win: winapi.Window, box: int, text: str) -> None:
 
 
 def _prepare_typing(a: dict) -> dict:
-    a = {**a, "text": _typable(a["text"]), "win": find_window_soon(a["window"]), "search": ""}
+    a = {**a, "text": _typable(a["text"]), "win": find_window_soon(a["window"]), "search": "", "to": ""}
     a["box"] = 0 if _messenger(a["win"]) else winapi.text_box(a["win"].hwnd)
     if not a["text"]:
         raise ToolError("there is nothing to type")
@@ -902,9 +932,17 @@ def _prepare_typing(a: dict) -> dict:
             a["search"] = _search_box(a["win"])
             if not a["search"] and before != a["win"].hwnd:
                 winapi.focus(before)  # you'll be asked first, so stay where you were
+    if a.get("press_enter") and not a["search"] and _messenger(a["win"]):
+        a["to"] = _chat_in(a["win"])
     if _typing_is_risky(a) and len(a["text"]) > SHOWN_IN_FULL:
         raise ToolError(f"that's too long to show in full for approval; keep it under {SHOWN_IN_FULL} characters")
     return a
+
+
+def _chat_in(win: winapi.Window) -> str:
+    """Who gets it if Enter is pressed there. "" when that isn't clear."""
+    boxes = uia.message_boxes(read_through(win))
+    return _open_chat(_messenger(win), win._replace(title=winapi.title(win.hwnd)), boxes[0]) if len(boxes) == 1 else ""
 
 
 def _typing_is_risky(a: dict) -> bool:
@@ -917,7 +955,9 @@ def _typing_is_risky(a: dict) -> bool:
 def _typing_line(a: dict) -> str:
     text, win = a.get("text", ""), a.get("win")
     shown = text if len(text) <= SHOWN_IN_FULL else f"{text[:SHOWN_IN_FULL]}… ({len(text)} characters)"
+    sends = a.get("press_enter") and win and not a.get("search") and _messenger(win)
     return (f"typing “{shown}” into “{shown_as(win) if win else a.get('window', '')}”"
+            + (f", to “{a['to']}”" if a.get("to") else " (I can't see which chat is open, so check it first)" if sends else "")
             + (" to search" if SEARCH_BOX.search(a.get("search", "")) else " and pressing Enter" if a.get("press_enter") and not a.get("box") else ""))
 
 
@@ -926,8 +966,9 @@ def _typing_line(a: dict) -> str:
        "press_enter": {"type": "boolean"}}, ["window", "text"],
       confirm=_typing_is_risky, describe=_typing_line, risk="write", prepare=_prepare_typing)
 def type_into(window: str, text: str, press_enter: bool = False, win: winapi.Window | None = None, search: str = "",
-              box: int = 0) -> str:
+              box: int = 0, to: str = "") -> str:
     """search: the search box it was in when this was allowed. Enter anywhere else could send something.
+    to: the chat that was open then.
     box: the app's own text box, which needs no keyboard."""
     win = win or find_window(window)
     if box:
@@ -947,6 +988,8 @@ def type_into(window: str, text: str, press_enter: bool = False, win: winapi.Win
         if search and _search_box(win) != search:
             raise ToolError("the cursor isn't in the search box any more, so I typed nothing")
         if app and press_enter and not search:
+            if _chat_in(win) != to:
+                raise ToolError("another chat is open now, so I typed nothing")
             boxes = uia.message_boxes(read_through(win))
             name = boxes[0].name if len(boxes) == 1 else None
             held = _type_and_send(win, text, app, ("enter",), same_box)
@@ -1197,13 +1240,15 @@ WINDOW_CHARS = 4000
 
 
 @tool("Read the text in the window the user is in, for 'what's this error?', 'fix this', 'what does this say?'. "
-      "Explain it simply; suggest a fix and wait for their yes before changing anything.",
+      "Explain it simply and name the fix; change something only if they asked for that.",
       describe=lambda a: f"reading the text in “{shown_as(a['win']) if a.get('win') else 'the window you are in'}”",
       risk="read", prepare=lambda a: {**a, "win": current_window()})
 def read_window(win: winapi.Window | None = None) -> str:
-    from . import setups
+    from . import clips, setups
 
     win = win or current_window()
+    if clips._private(win.exe, win.title, config.load()):
+        raise ToolError("that window is private, so I don't read it")
     hidden = win.exe.lower() in setups.BROWSERS and not uia.shares_page(win.hwnd)
     text = "" if hidden else uia.read(win.hwnd)  # hidden: it would be the browser's own buttons
     if not text and not is_terminal(win):  # the app doesn't share its text
@@ -1385,6 +1430,8 @@ SITES = {
     "drive": "https://drive.google.com", "whatsapp web": "https://web.whatsapp.com", "wikipedia": "https://wikipedia.org",
     "docs": "https://docs.google.com/document/", "sheets": "https://docs.google.com/spreadsheets/",
     "calendar": "https://calendar.google.com",
+    "yt": "https://www.youtube.com", "you tube": "https://www.youtube.com", "insta": "https://www.instagram.com",
+    "fb": "https://www.facebook.com", "facebook": "https://www.facebook.com", "flipkart": "https://www.flipkart.com",
 }
 APP_SITES = {  # what many people have as an app
     "Slack": "https://app.slack.com", "Notion": "https://www.notion.so", "Zoom": "https://app.zoom.us/wc",
@@ -1445,7 +1492,10 @@ def open_web(url: str = "", query: str = "", site: str = "google") -> str:
 
 _SHELL_FOLDERS = {"desktop": "Desktop", "documents": "Personal", "pictures": "My Pictures", "music": "My Music",
                   "videos": "My Video", "downloads": "{374DE290-123F-4565-9164-39C4925E467B}"}
-RUNNABLE = {".exe", ".bat", ".cmd", ".ps1", ".vbs", ".js", ".msi", ".scr", ".com", ".lnk", ".reg", ".jar"}
+# Their app only shows or plays these. Anything else may run something, so Toby asks first.
+JUST_SHOWN = set(".txt .md .log .csv .tsv .rtf .pdf .doc .docx .odt .xls .xlsx .ods .ppt .pptx .odp .epub .srt .json .yaml .yml "
+                 ".toml .png .jpg .jpeg .gif .bmp .webp .heic .tif .tiff .ico .mp3 .wav .m4a .flac .ogg .opus .aac .wma "
+                 ".mp4 .mkv .mov .avi .webm .wmv .m4v .zip .7z .rar".split())
 
 
 def known_folder(name: str) -> Path | None:
@@ -1474,12 +1524,19 @@ def _resolve(path: str) -> Path:
     return known_folder(path) or Path(os.path.expandvars(os.path.expanduser(path.strip().strip('"'))))
 
 
+def _may_run(path: Path) -> bool:
+    """Whether opening this could start a program. Not when there is nothing to open."""
+    return path.suffix.lower() not in JUST_SHOWN and not path.is_dir() and (bool(path.suffix) or path.exists())
+
+
 @tool("Open a file or folder. Accepts 'downloads', 'desktop', 'documents' etc., or a full path.",
       {"path": _str("Folder name or full path")}, ["path"],
-      confirm=lambda a: _resolve(a.get("path", "")).suffix.lower() in RUNNABLE,
+      confirm=lambda a: _may_run(_resolve(a.get("path", ""))),
       describe=lambda a: f"opening {a.get('path', '')}", risk="read")
 def open_path(path: str) -> str:
     target = _resolve(path)
+    if ":" in str(target)[2:]:  # "report.exe:x.pdf": a second file hidden behind the first
+        raise ToolError(f"{target} isn't a normal path")
     if not target.exists():
         raise ToolError(f"{target} doesn't exist")
     os.startfile(target)
@@ -1512,7 +1569,7 @@ def _undo_file(path: Path, before: bytes | None) -> None:
     def back():
         if not path.exists() or path.read_bytes() != after:
             raise ToolError(f"{path.name} has changed since, so I left it alone")
-        path.unlink() if before is None else path.write_bytes(before)
+        path.unlink() if before is None else config.write_file(path, before)
 
     buddy.can_undo(back)
 
@@ -1552,7 +1609,7 @@ def _write_office(path: Path, action: str, text: str) -> str:
         return f"that is in {path} already, once. It's done: don't add it again"
     try:
         before = path.read_bytes() if path.exists() else None
-        path.write_bytes(office.make(path, text, before if action == "append" else None))
+        config.write_file(path, office.make(path, text, before if action == "append" else None))
     except PermissionError:  # Word and PowerPoint lock what they show
         raise ToolError(f"{path.name} is open in {office.KINDS[path.suffix.lower()]}, so I changed nothing. Close it there first") from None
     _undo_file(path, before)
@@ -1597,7 +1654,7 @@ def desktop_doc(action: str, name: str, text: str) -> str:
         raise ToolError(f"there is no {path.name} on the Desktop; use create")
     before = path.read_bytes()
     if action == "replace":
-        path.write_text(text, "utf-8")
+        config.write_file(path, text.replace("\n", os.linesep))
         _undo_file(path, before)
         verify.later(lambda: verify.file_has(path, text))
         return f"replaced the text in {path}"
@@ -1663,8 +1720,7 @@ PROJECT_FILE = config.HOME / "project.txt"  # the same, for after a restart
 def use_project(folder: Path) -> None:
     global _project
     _project = folder
-    config.ensure_home()
-    PROJECT_FILE.write_text(str(folder), "utf-8")
+    config.write_file(PROJECT_FILE, str(folder))
 
 
 def last_project() -> Path | None:
@@ -1826,7 +1882,7 @@ def _press(vk: int, times: int = 1) -> None:
 
 
 @tool("Press a volume or media key (can't pick what plays), or say what's playing in Spotify.",
-      {"action": _str("What to do", enum=["set_volume", "whats_playing", *_VK]),
+      {"action": _str("What to do", enum=["play", "pause", "set_volume", "whats_playing", *_VK]),
        "level": {"type": "integer", "description": "0-100, for set_volume"}}, ["action"],
       describe=lambda a: (f"setting volume to {a.get('level')}%" if a.get("action") == "set_volume"
                           else "looking what's playing" if a.get("action") == "whats_playing"
@@ -1839,6 +1895,18 @@ def media_keys(action: str, level: int = 50) -> str:
         return f"pressed the volume keys, to about {level}%; I can't read the volume back"
     if action == "whats_playing":
         return apps.spotify.whats_playing()
+    if action == "play":  # the key would pause a song that's playing
+        playing = apps.spotify.now()
+        if playing:
+            return f"{playing.name} by {playing.artist} is playing already in Spotify."
+        action = "play_pause"
+    if action == "pause":  # the same key starts a song when none plays
+        silent = apps.spotify.window() and not apps.spotify.now()
+        said = media_keys("play_pause")
+        if silent and apps.spotify.now():
+            _press(_VK["play_pause"])
+            return "No music was playing in Spotify, so there was nothing to stop."
+        return said
     if action not in _VK:
         raise ToolError(f"unknown action {action}")
     if action in ("next", "previous", "play_pause"):
@@ -1884,6 +1952,9 @@ ONLY_LOOKS = re.compile(rf"(?:tasklist|(?:get-process|get-service)(?: +(?:-Name 
                         rf"(?: *\| *{_PART})*", re.I | re.A)
 
 
+COMMAND_SECONDS = 60
+
+
 def only_looks(command: str) -> bool:
     return bool(ONLY_LOOKS.fullmatch(command.strip(" ")))
 
@@ -1892,15 +1963,17 @@ def only_looks(command: str) -> bool:
       {"command": _str("PowerShell command")}, ["command"], confirm=lambda a: not only_looks(a.get("command", "")),
       describe=lambda a: f"running: {a.get('command', '')}", risk="read")
 def run_command(command: str) -> str:
+    shell = subprocess.Popen(
+        ["powershell", "-NoProfile", "-NonInteractive", "-Command",
+         "[Console]::OutputEncoding=[Text.Encoding]::UTF8;" + command],
+        stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, creationflags=NO_WINDOW)
     try:
-        out = subprocess.run(
-            ["powershell", "-NoProfile", "-NonInteractive", "-Command",
-             "[Console]::OutputEncoding=[Text.Encoding]::UTF8;" + command],
-            capture_output=True, timeout=60, creationflags=NO_WINDOW)
-    except subprocess.TimeoutExpired:
-        raise ToolError("timed out after 60s") from None
-    text = (out.stdout + out.stderr).decode("utf-8", "replace").strip()
-    return f"exit code {out.returncode}\n{text[-2500:] or '(no output)'}"
+        out, errors = shell.communicate(timeout=COMMAND_SECONDS)
+    except subprocess.TimeoutExpired:  # with what it started: killing only PowerShell leaves that running
+        subprocess.run(["taskkill", "/T", "/F", "/PID", str(shell.pid)], capture_output=True, creationflags=NO_WINDOW)
+        raise ToolError(f"timed out after {COMMAND_SECONDS}s, so I stopped it") from None
+    text = (out + errors).decode("utf-8", "replace").strip()
+    return f"exit code {shell.returncode}\n{text[-2500:] or '(no output)'}"
 
 
 # ==== timers & notes ================================================================
@@ -1910,8 +1983,17 @@ _timers: list[threading.Timer] = []
 
 def active_timers() -> list[threading.Timer]:
     """Timers still counting down (each has .label, .ends and .total)."""
-    _timers[:] = [t for t in _timers if t.is_alive()]
+    _timers[:] = [t for t in _timers if t.is_alive() and not t.finished.is_set()]
     return list(_timers)
+
+
+def which_timers(which: str = "", later: bool = False) -> list:
+    """Those you mean, next one first: by what they're for ("tea") or how long ("10 minute"); without a word, all.
+    later: also the reminders for another day."""
+    have = active_timers() + ([SimpleNamespace(label=i["text"], ends=i["at"], total=0, item=i) for i in reminders.saved()] if later else [])
+    words = [w.rstrip("s") for w in re.findall(r"\w+", which.lower()) if not re.fullmatch(r"all|the|my|timers?|reminders?|alarms?", w)]
+    return sorted((t for t in have if all(re.search(rf"\b{w}", f"{t.label} {_nice_minutes(t.total / 60)}".lower()) for w in words)),
+                  key=lambda t: t.ends)
 
 
 def _nice_minutes(minutes) -> str:
@@ -1926,22 +2008,92 @@ def _nice_minutes(minutes) -> str:
     return f"{m:g}-minute"
 
 
-@tool("Set a timer or reminder; Toby announces it when time is up.",
-      {"minutes": {"type": "number", "description": "Minutes from now"},
-       "label": _str("What it's for")}, ["minutes"],
-      describe=lambda a: f"setting a {_nice_minutes(a.get('minutes', 0))} timer", risk="read")
-def set_timer(minutes: float, label: str = "timer") -> str:
-    minutes = float(minutes)
-    if not 0 < minutes <= 24 * 60:
-        raise ToolError("timers can be 1 second to 24 hours")
-    t = threading.Timer(minutes * 60, lambda: notify(f"Time's up: {label}"))
+def _start_timer(label: str, ends: float, total: float) -> threading.Timer:
+    t = threading.Timer(ends - time.time(), lambda: notify(f"Time's up: {label}"))
     t.daemon = True
-    t.label, t.total, t.ends = label, minutes * 60, time.time() + minutes * 60  # for the live timer card
+    t.label, t.total, t.ends = label, total, ends  # for the live timer card
     t.start()
     _timers.append(t)
+    return t
+
+
+def _timer_name(t) -> str:
+    return f"the {t.label} {'reminder' if hasattr(t, 'item') else 'timer'}" if t.label != "timer" else f"the {_nice_minutes(t.total / 60)} timer"
+
+
+def _clock(at: float) -> str:
+    return f"{dt.datetime.fromtimestamp(at):%I:%M %p}".lstrip("0")
+
+
+def _left(t) -> str:
+    """"4 minutes", or the day for a reminder."""
+    if hasattr(t, "item"):
+        return f"{dt.datetime.fromtimestamp(t.ends):%A %d %B}, {_clock(t.ends)}"
+    seconds = max(0, round(t.ends - time.time()))
+    hours, minutes = divmod(round(seconds / 60), 60)
+    parts = [(hours, "hour"), (minutes, "minute")] if seconds >= 90 else [(seconds, "second")]
+    return " ".join(f"{n} {unit}{'s' * (n != 1)}" for n, unit in parts if n) or "0 seconds"
+
+
+def _back_again(t) -> None:
+    reminders.put(t.item) if hasattr(t, "item") else _start_timer(t.label, t.ends, t.total)
+
+
+def _timer_desc(a: dict) -> str:
+    which = f"{a.get('label') or ''} timer".removeprefix("timer ").strip()
+    return {"cancel": f"cancelling the {which}", "add": f"changing the {which}", "change": f"changing the {which}",
+            "list": "looking at your timers"}.get(a.get("action"), f"setting a {_nice_minutes(a.get('minutes', 0))} timer")
+
+
+@tool("Set a timer or reminder; Toby announces it when time is up. Or add minutes to one, change its length, cancel or list them.",
+      {"minutes": {"type": "number", "description": "Minutes from now; for add: how many more, or fewer (-5)"},
+       "label": _str("What it's for; else which one: 'tea', 'rent reminder' or 'all'"),
+       "action": _str("Default: set", enum=["set", "add", "change", "cancel", "list"])},
+      describe=_timer_desc, risk="read")
+def set_timer(minutes: float = 0, label: str = "", action: str = "set") -> str:
+    minutes = float(minutes)
+    if action != "set":
+        return _change_timers(action, minutes, label)
+    label = label or "timer"
+    if not 0 < minutes <= 366 * 24 * 60:
+        raise ToolError("a timer needs minutes: more than 0, and at most a year")
+    if minutes > 24 * 60:  # a timer is gone when Toby restarts
+        at = dt.datetime.now() + dt.timedelta(minutes=minutes)
+        buddy.can_undo(reminders.put({"at": at.timestamp(), "text": label}))
+        return f"reminder '{label}' set for {at:%A %d %B}, {_clock(at.timestamp())}; it's saved, so a restart is fine"
+    t = _start_timer(label, time.time() + minutes * 60, minutes * 60)
     buddy.can_undo(t.cancel)
-    ends = (dt.datetime.now() + dt.timedelta(minutes=minutes)).strftime("%I:%M %p").lstrip("0")
-    return f"timer '{label}' set, ends at {ends} (only while Toby is running)"
+    return f"timer '{label}' set, ends at {_clock(t.ends)} (only while Toby is running)"
+
+
+def _change_timers(action: str, minutes: float, which: str) -> str:
+    """Cancel, list, or make one longer or shorter. What it says is for you as it is."""
+    every = "all" in which.split()
+    found = which_timers(which, later=action == "list" or action == "cancel" and "reminder" in which)  # "all timers" spares the reminders
+    if not found:
+        have = ", ".join(map(_timer_name, which_timers(later=True)))
+        raise ToolError(f"there is no such timer, only {have}" if have else "no timer is running")
+    if action == "list":
+        return " ".join(f"{_timer_name(t).capitalize()}: {_left(t)}{'' if hasattr(t, 'item') else ' left'}." for t in found)
+    if len(found) > 1 and not every:
+        raise ToolError(f"which one: {', or '.join(f'{_timer_name(t)} ({_left(t)})' for t in found)}")
+    if action == "cancel":
+        for t in found:
+            t.cancel() if not hasattr(t, "item") else reminders.drop(t.item)
+        buddy.can_undo(lambda: [_back_again(t) for t in found])
+        return f"Cancelled {', '.join(map(_timer_name, found))}."
+    ends = {}
+    for t in found:
+        more = minutes * 60 - (t.total if action == "change" else 0)
+        if not minutes or not 0 < t.ends + more - time.time() <= 24 * 3600:
+            raise ToolError(f"{_timer_name(t)} has {_left(t)} left, so I can't make it that. A timer can be up to 24 hours")
+        ends[t] = more
+    new = []
+    for t, more in ends.items():
+        t.cancel()
+        new.append(_start_timer(t.label, t.ends + more, t.total + more))
+    buddy.can_undo(lambda: ([t.cancel() for t in new], [_back_again(t) for t in found]))
+    return " ".join(f"{_timer_name(t).capitalize()} now ends at {_clock(t.ends)}, in {_left(t)}." for t in new)
 
 
 @tool("Remember a lasting fact about the user (preferences, paths, names), forget one, or list them. "

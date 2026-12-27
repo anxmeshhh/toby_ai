@@ -184,6 +184,24 @@ def memory_hog() -> tuple[str, float] | None:
     return (best[0].removesuffix(".exe").capitalize(), best[1] / 2**30) if best else None
 
 
+HOG = {"app": None, "looking": False}
+
+
+def look_for_hog() -> None:
+    """Find it in the background: asking every process takes a second or more. Like watch_internet, it holds no window."""
+    if HOG["looking"]:
+        return
+    HOG["looking"] = True
+
+    def look():
+        try:
+            HOG["app"] = memory_hog()
+        finally:
+            HOG["looking"] = False
+
+    threading.Thread(target=look, daemon=True, name="toby-memory").start()
+
+
 user32 = ctypes.windll.user32
 ONLINE = {"ok": True, "watching": False}
 
@@ -342,7 +360,8 @@ class Hud:
         self.win.attributes("-fullscreen", True)
         self.win.bind("<Escape>", self._on_escape)
         self.win.bind("<Control-m>", lambda e: self.toggle_mini())
-        self.win.bind("<Return>", lambda e: self.approve())
+        self.win.bind("<Return>", lambda e: self.ov and self.ov.fresh_enter(e) and self.approve())
+        self.win.bind("<KeyRelease-Return>", lambda e: self.ov and self.ov._enter_up())
         for n, page in enumerate(PAGE_KEYS, 1):  # the tenth is Ctrl+0, as on the keyboard
             self.win.bind(f"<Control-Key-{n % 10}>", lambda e, page=page: self.set_page(page))
         for key in ("<Control-k>", "<Control-K>"):  # the second one: with Caps Lock on
@@ -384,7 +403,7 @@ class Hud:
         self.results_seen = len(ov.results) if ov is not None else 0
         self.related_seen = len(ov.related) if ov is not None else 0
         self.online = None  # None = use the shared watcher; tests can force True/False
-        self.hog, self.playing, self.ticks = None, "", 0
+        self.playing, self.ticks = "", 0
         self.size = (0, 0)
         self.mouse = (-1, -1)
         self.moved = self.mouse, 0.0  # where the mouse was, and when it last moved
@@ -481,12 +500,12 @@ class Hud:
                 self.history = config.usage_history()
         self.token_hist.append(self.usage.get("tokens", 0))
         if d["mem"] >= 90 and self.ticks % 10 == 1:
-            self.hog = memory_hog()
+            look_for_hog()
         if self.ticks % 2 == 1:
             self.playing = now_playing()
         live = set()
         online = ONLINE["ok"] if self.online is None else self.online
-        for key, title, detail in alerts(d, online, self.hog):
+        for key, title, detail in alerts(d, online, HOG["app"]):
             live.add(f"alert:{key}")
             self.upsert(Card(f"alert:{key}", "alert", title, [detail], ttl=None))
         if self.playing:
@@ -767,9 +786,10 @@ class Hud:
     def _on_enter(self, _ev=None) -> str:
         """Hand what was typed to the bar, exactly as if typed there."""
         ov = self.ov
-        text = self.entry.get().strip()
+        text, fresh = self.entry.get().strip(), ov.fresh_enter(_ev)
         if ov.pending_confirm and not text:
-            self.approve()
+            if fresh:
+                self.approve()
             return "break"
         if text:
             self.entry.delete(0, "end")
@@ -1811,7 +1831,7 @@ class Hud:
         order = active + sorted((x for x in all_tasks if x.status in ("queued", "paused") and not x.holds_slot),
                                  key=tasks.place) + \
             [x for x in reversed(all_tasks) if not x.active]
-        self._badge(box, f"{sum(x.working for x in active)} / {tasks.MAX_PARALLEL} WORKING", theme.ACCENT)
+        self._badge(box, f"{sum(x.takes_slot for x in active)} / {tasks.MAX_PARALLEL} WORKING", theme.ACCENT)
         rem = -self.px(1)
         left, right, y, row = x1 + 0.95 * rem, x2 - 0.95 * rem, y1 + 2.6 * rem, 1.8 * rem
         if not all_tasks:
@@ -2001,7 +2021,7 @@ class Hud:
                  ("IN QUEUE", sorted((x for x in all_tasks if x.status in ("queued", "paused") and not x.holds_slot),
                                      key=tasks.place), DIM),
                  ("READY", [x for x in reversed(all_tasks) if not x.active], MINT)]
-        busy = sum(x.working for x in lanes[0][1])
+        busy = sum(x.takes_slot for x in lanes[0][1])
         self._badge(box, f"{busy} / {tasks.MAX_PARALLEL} SLOTS BUSY" if busy else MOOD_WORD.get(self.mood, "READY"),
                     theme.ACCENT)
         rem = -self.px(1)

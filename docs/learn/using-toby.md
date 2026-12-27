@@ -54,7 +54,8 @@ Type in the box at the bottom of the screen, or **hold Ctrl+Space and say it**, 
 - `make it quieter` · `skip this song` · `open the thing I write code in` (understood by
   meaning, instantly, without the AI)
 - `find my resume` · `find my notes about neural networks` (searches inside your files)
-- `set a 10 minute timer for tea` · `note: call mom at 8`
+- `set a 10 minute timer for tea` · `add 5 minutes` · `how long is left` · `cancel the tea timer`
+- `remind me in 3 days to pay the rent` · `note: call mom at 8`
 - `draft me a message to the team that the demo moves to Friday` (saved in your notes, never sent), later `locate it`
   or `find my draft to the team`
 - `remember that my project folder is D:\work` · `what do you know about me?` · `forget my project folder`

@@ -31,7 +31,7 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from . import buddy, config, driving, tasks, tools, uia, winapi
+from . import buddy, config, driving, polite, tasks, tools, uia, winapi
 from .tools import ToolError
 
 log = logging.getLogger("toby.coding")
@@ -353,7 +353,7 @@ DROP = re.compile(r"(?:no,? )?(?:never ?mind|forget it|drop it|don'?t send (?:it
 
 def idea_in(text: str) -> dict | None:
     """The claude_prompt arguments for "I want Claude to …", or None if it's about something else."""
-    plain = " ".join(text.split()).rstrip(".!? ").replace("’", "'")
+    plain = " ".join(polite.bare(text).split()).replace("’", "'")
     m = PROMPT.search(plain.lower())
     if not m or not re.fullmatch(r"(?:(?:hey|ok|toby|please|can you|could you|and)[, ]*)*", plain[:m.start()].lower()):
         return None
@@ -383,6 +383,11 @@ def heard(t: str, chatted: float = 0.0) -> str:
         _draft.last = True
         return "what"
     return "change" if (last or "prompt" in t) and CHANGE.fullmatch(t) else ""
+
+
+def asked_at() -> float:
+    """When Toby showed you the prompt, or asked about it, if nothing was said since; else 0."""
+    return _draft.when if _draft and _draft.last else 0.0
 
 
 def ask_first() -> None:
@@ -506,16 +511,11 @@ def _git(folder: str | Path, *args: str) -> str:
 
 def agents() -> list[dict]:
     """{branch, path, base, brief, started} for each agent, oldest first."""
-    try:
-        found = json.loads(AGENTS_FILE.read_text("utf-8"))
-    except (OSError, ValueError):
-        return []
-    return found if isinstance(found, list) else []
+    return config._read_json(AGENTS_FILE, [])
 
 
 def _save(found: list[dict]) -> None:
-    config.ensure_home()
-    AGENTS_FILE.write_text(json.dumps(found), "utf-8")
+    config.write_file(AGENTS_FILE, json.dumps(found))
 
 
 def forget_agent(path: str) -> None:

@@ -32,12 +32,18 @@ from __future__ import annotations
 
 import copy
 import datetime as dt
+import functools
 import json
+import logging
 import os
+import re
+import threading
 import time
 from pathlib import Path
 
 import psutil
+
+log = logging.getLogger("toby.config")
 
 HOME = Path(os.environ.get("TOBY_HOME", Path.home() / ".toby"))
 CONFIG_FILE = HOME / "config.json"
@@ -115,18 +121,80 @@ def ensure_home() -> None:
 
 def load() -> dict:
     ensure_home()
-    cfg = dict(DEFAULTS)
-    if CONFIG_FILE.exists():
-        try:
-            cfg.update(json.loads(CONFIG_FILE.read_text("utf-8")))
-        except (OSError, ValueError):
-            pass
-    return cfg
+    saved = _read_json(CONFIG_FILE, {})
+    # texts and numbers: not True and False, which are ints too. Nor write_actions: its default doesn't ask, so a typo stays an "ask"
+    kinds = {k: (str,) if type(v) is str else (int, float) for k, v in DEFAULTS.items()
+             if type(v) in (str, int, float) and k != "write_actions"}
+    wrong = {k for k in kinds.keys() & saved.keys() if type(saved[k]) not in kinds[k]}  # changed by hand: "lots", null
+    if wrong:
+        log.warning("a wrong value in config.json, so the default counts: %s", ", ".join(sorted(wrong)))
+    return {**DEFAULTS, **{k: v for k, v in saved.items() if k not in wrong}}
 
 
 def save(cfg: dict) -> None:
-    ensure_home()
-    CONFIG_FILE.write_text(json.dumps(cfg, indent=2), "utf-8")
+    write_file(CONFIG_FILE, json.dumps(cfg, indent=2))
+
+
+# ---- files ---------------------------------------------------------------------------
+
+damaged: list[str] = []  # files set aside since the start; overlay.py tells you
+_lock = threading.RLock()
+
+
+def write_file(path: Path, data: str | bytes) -> None:
+    """All of it or nothing: when the disk is full or the PC goes off halfway, the old file is still there."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    new = path.with_name(f"{path.name}.{threading.get_ident()}.new")
+    try:
+        new.write_bytes(data.encode() if isinstance(data, str) else data)
+        with new.open("r+b") as f:
+            os.fsync(f.fileno())  # really on the disk, before it takes the old one's place
+        _patiently(lambda: os.replace(new, path))
+    except OSError:
+        new.unlink(missing_ok=True)
+        raise
+
+
+def _patiently(do):
+    """Windows says no for a moment while another thread or program has the file open."""
+    for wait in (0.01, 0.02, 0.05, 0.1, 0.2, 0.4):
+        try:
+            return do()
+        except PermissionError:
+            time.sleep(wait)
+    return do()
+
+
+def _saved(path: Path, kind: type):
+    """What's in this file. OSError when there is none, or it can't be read now. A damaged one is set aside, so that
+    the next save doesn't wipe what's in it."""
+    try:
+        found = json.loads(_patiently(lambda: path.read_text("utf-8-sig")))
+        if isinstance(found, kind):
+            return found
+    except ValueError:
+        pass
+    aside = path.with_name(f"{path.stem}.damaged-{dt.datetime.now():%Y%m%d-%H%M%S}{path.suffix}")
+    _patiently(lambda: os.replace(path, aside))
+    log.error("%s was damaged; it's kept as %s", path.name, aside.name)
+    damaged.append(aside.name)
+    raise FileNotFoundError(path)
+
+
+def _read_json(path: Path, default):
+    try:
+        return _saved(path, type(default))
+    except OSError:
+        return default
+
+
+def _one_at_a_time(do):
+    """Read, change and save as one step: several tasks count at the same time."""
+    @functools.wraps(do)
+    def locked(*args, **options):
+        with _lock:
+            return do(*args, **options)
+    return locked
 
 
 def api_key(cfg: dict) -> str:
@@ -152,8 +220,9 @@ def running_pid() -> int | None:
     except (OSError, ValueError):
         return None
     try:
-        proc = psutil.Process(pid)
-        if "toby" in " ".join(proc.cmdline()).lower():
+        program, *words = psutil.Process(pid).cmdline() or [""]
+        # Windows gives an old number to another program, and an editor can have a folder with "toby" in its name open
+        if re.match(r"(python|toby)", Path(program).stem, re.I) and any(Path(w).stem.lower() == "toby" for w in (program, *words)):
             return pid
     except psutil.Error:
         pass
@@ -177,20 +246,10 @@ def clear_pid() -> None:
 
 def usage_today() -> dict:
     today = dt.date.today().isoformat()
-    try:
-        u = json.loads(USAGE_FILE.read_text("utf-8"))
-    except (OSError, ValueError):
-        u = {}
+    u = _read_json(USAGE_FILE, {})
     if u.get("date") != today:
         u = {"date": today, "tokens": 0, "calls": 0, "audio_seconds": 0.0}
     return u
-
-
-def _read_json(path: Path, default):
-    try:
-        return json.loads(path.read_text("utf-8"))
-    except (OSError, ValueError):
-        return default
 
 
 _cache: dict[Path, tuple] = {}
@@ -206,29 +265,27 @@ def cached_json(path: Path) -> dict:
         version = stat.st_mtime_ns, stat.st_size
         if _cache.get(path, (None,))[0] != version:
             settled = time.time_ns() - stat.st_mtime_ns > 1_000_000_000
-            data = json.loads(path.read_text("utf-8"))
-            _cache[path] = version if settled else None, data if isinstance(data, dict) else {}
-    except (OSError, ValueError):
+            _cache[path] = version if settled else None, _saved(path, dict)
+    except OSError:
         return {}
     return copy.deepcopy(_cache[path][1])
 
 
 def usage_history() -> dict:
     """{date: today's usage dict as it was at the end of that day}."""
-    hist = _read_json(HISTORY_FILE, {})
-    return hist if isinstance(hist, dict) else {}
+    return _read_json(HISTORY_FILE, {})
 
 
 def _save_usage(u: dict) -> dict:
-    ensure_home()
-    USAGE_FILE.write_text(json.dumps(u), "utf-8")
+    write_file(USAGE_FILE, json.dumps(u))
     hist = usage_history()
     hist[u["date"]] = u
     keep = sorted(hist)[-400:]
-    HISTORY_FILE.write_text(json.dumps({d: hist[d] for d in keep}), "utf-8")
+    write_file(HISTORY_FILE, json.dumps({d: hist[d] for d in keep}))
     return u
 
 
+@_one_at_a_time
 def add_usage(tokens: int, model: str = "", prompt: int = 0, completion: int = 0) -> dict:
     u = usage_today()
     u["tokens"] += int(tokens or 0)
@@ -245,6 +302,7 @@ def _of_model(u: dict, model: str) -> dict:
     return u.setdefault("models", {}).setdefault(model, {"in": 0, "out": 0, "calls": 0})
 
 
+@_one_at_a_time
 def note_left(model: str, left: int, limit: int) -> dict:
     """What Groq said: how many of today's free requests this model has left."""
     u = usage_today()
@@ -252,6 +310,7 @@ def note_left(model: str, left: int, limit: int) -> dict:
     return _save_usage(u)
 
 
+@_one_at_a_time
 def add_speech(requests: int) -> dict:
     """Count what the online voice was asked for today."""
     u = usage_today()
@@ -259,6 +318,7 @@ def add_speech(requests: int) -> dict:
     return _save_usage(u)
 
 
+@_one_at_a_time
 def once_today(what: str) -> bool:
     """True the first time today, also after a restart."""
     u = usage_today()
@@ -271,15 +331,15 @@ def once_today(what: str) -> bool:
 
 def decisions() -> list[dict]:
     """Recent Allow/Deny answers: {asked, answered, ok, question, tool, task}."""
-    found = _read_json(DECISIONS_FILE, [])
-    return found if isinstance(found, list) else []
+    return _read_json(DECISIONS_FILE, [])
 
 
+@_one_at_a_time
 def add_decision(d: dict) -> None:
-    ensure_home()
-    DECISIONS_FILE.write_text(json.dumps((decisions() + [d])[-500:]), "utf-8")
+    write_file(DECISIONS_FILE, json.dumps((decisions() + [d])[-500:]))
 
 
+@_one_at_a_time
 def add_audio(seconds: float) -> dict:
     """Count seconds of speech sent for transcription today."""
     u = usage_today()

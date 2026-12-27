@@ -107,8 +107,8 @@ def test_enter_always_asks_with_the_exact_text_and_window(toby, desk, events):
     tools.set_permission("type_into", "auto", toby.cfg)
     assert toby.run_tool("type_into", {"window": "mom", "text": "on my way", "press_enter": "true"}) == \
         "Sent in WhatsApp."
-    assert asked(events) == ["Toby wants to: typing “on my way” into “Mom - WhatsApp” and pressing Enter. "
-                             "I can't undo this. Allow?"]
+    assert asked(events) == ["Toby wants to: typing “on my way” into “Mom - WhatsApp” (I can't see which chat is open, "
+                             "so check it first) and pressing Enter. I can't undo this. Allow?"]
     assert desk.got[CHAT] == "on my way<enter>"
 
 

@@ -317,7 +317,7 @@ def keys(player, monkeypatch):
 def test_media_keys_say_what_spotify_shows(assistant, player, keys, monkeypatch, said, before, then, reply):
     from toby import intents
 
-    found = {"next song": "next", "pause the music": "play_pause"}
+    found = {"next song": "next", "pause the music": "pause"}
     monkeypatch.setattr(intents, "match", lambda t: ("media_keys", {"action": found[t]}, "Skipping.", 0.9))
     player.title = before
     keys(then)

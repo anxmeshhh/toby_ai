@@ -17,11 +17,13 @@ Everything here is optional: if fastembed isn't installed or the model can't loa
 from __future__ import annotations
 
 import importlib.util
+import io
 import json
 import logging
 import os
 import threading
 import time
+import zipfile
 
 import numpy as np
 
@@ -122,23 +124,31 @@ class Index:
 
     def __init__(self, name: str):
         self.path = DIR / f"{name}.npz"
-        self.meta_path = DIR / f"{name}.json"
+        self.old = DIR / f"{name}.json"  # the items had their own file before; the next save moves them
         self.lock = threading.Lock()
         try:
-            self.vectors = np.load(self.path)["v"]
-            self.items = json.loads(self.meta_path.read_text("utf-8"))
+            with np.load(io.BytesIO(config._patiently(self.path.read_bytes))) as saved:
+                self.vectors = saved["v"]
+                self.items = json.loads(bytes(saved["items"]) if "items" in saved else self.old.read_bytes())
             if len(self.items) != len(self.vectors):
                 raise ValueError("vectors and items out of step")
-        except (OSError, ValueError, KeyError):
+        except FileNotFoundError:
+            self.vectors, self.items = np.zeros((0, DIMS), np.float32), []
+        except OSError as exc:  # in use: not damaged, so the next search tries again
+            raise SemanticUnavailable(f"can't read the index {name} now: {exc}") from exc
+        except (ValueError, KeyError, EOFError, zipfile.BadZipFile):
+            log.error("the index %s was damaged; it's kept as %s.damaged", name, self.path.name)
+            os.replace(self.path, self.path.with_name(self.path.name + ".damaged"))
             self.vectors, self.items = np.zeros((0, DIMS), np.float32), []
 
     def __len__(self) -> int:
         return len(self.items)
 
     def _save(self) -> None:
-        DIR.mkdir(parents=True, exist_ok=True)
-        np.savez(self.path, v=self.vectors)
-        self.meta_path.write_text(json.dumps(self.items, ensure_ascii=False), "utf-8")
+        out = io.BytesIO()
+        np.savez(out, v=self.vectors, items=np.frombuffer(json.dumps(self.items, ensure_ascii=False).encode(), np.uint8))
+        config.write_file(self.path, out.getvalue())
+        self.old.unlink(missing_ok=True)
 
     def add(self, texts: list[str], metas: list[dict] | None = None, background: bool = False, wanted=None) -> None:
         """wanted(): asked right before they go in; False when they were deleted while the model was busy."""

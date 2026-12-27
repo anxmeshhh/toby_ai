@@ -465,79 +465,80 @@ Toby from your phone is Phase PH.
 
 Toby gets to know you, in one file that you can read and change, and starts conversations himself.
 
-- [ ] KY1: One file about you, that Toby keeps up to date (#233)
-  - [ ] KY1.1: The file: plain lines under headings (basics, work and projects, people, likes, habits, how Toby should be). It replaces memory.json, so there is one memory, not two
-  - [ ] KY1.2: What you change in the file by hand counts at once; a line you delete is not learned again
-  - [ ] KY1.3: Old memories move over, and nothing is lost
-  - [ ] KY1.4: On the MEMORY page: the headings, and a button that opens the file
-- [ ] KY2: Learns by himself from what you say and do (#234)
-  - [ ] KY2.1: From your own words: after a few requests, one small AI call at a quiet moment finds what is worth knowing
-  - [ ] KY2.2: From what you do, without AI: apps, music, projects and hours you often use
-  - [ ] KY2.3: Ordinary things are saved by themselves, with a short 'Learned: ...' and Undo. Health, money, beliefs and other people's private things: he asks first. Passwords and numbers of cards or IDs: never
-  - [ ] KY2.4: Never from text by others (mail, web pages, files), and never off the record
-  - [ ] KY2.5: A setting in the Config tab to turn it off
-- [ ] KY3: Uses what he knows (#235)
-  - [ ] KY3.1: Only the lines that fit a request are sent with it, within the token limit
-  - [ ] KY3.2: He writes messages and texts the way you write
-  - [ ] KY3.3: New replaces old: 'I moved to Pune' changes the line about where you live, with Undo
-  - [ ] KY3.4: 'What do you know about me?' and 'why did you say that?' name the lines he used
-- [ ] KY4: Curious: asks about what he doesn't know yet (#236)
-  - [ ] KY4.1: One question about an empty part of the file, at a good moment, at most one a day
-  - [ ] KY4.2: Your answer goes into the file, in the right place
-  - [ ] KY4.3: 'Not now' and 'Never' count for that question
-- [ ] KY5: Starts the conversation himself (#237)
-  - [ ] KY5.1: What he says is made for you: from the file, the time of the day and what you did today, and never the same twice
-  - [ ] KY5.2: More moments: the first time you sit down that day, after a break, when a job is done, and after a long quiet time
-  - [ ] KY5.3: Short remarks that need no answer, in the small Toby
-  - [ ] KY5.4: More often by default, and one setting for how often. Still never while you type, talk, focus, share your screen or are in full screen
-  - [ ] KY5.5: He goes on with what you talked about before
+- [x] KY1: One file about you, that Toby keeps up to date (#233)
+  - [x] KY1.1: The file: plain lines under headings (basics, work and projects, people, likes, habits, how Toby should be). It replaces memory.json, so there is one memory, not two
+  - [x] KY1.2: What you change in the file by hand counts at once; a line you delete is not learned again
+  - [x] KY1.3: Old memories move over, and nothing is lost
+  - [x] KY1.4: On the MEMORY page: the headings, and a button that opens the file
+- [x] KY2: Learns by himself from what you say and do (#234)
+  - [x] KY2.1: From your own words: after a few requests, one small AI call at a quiet moment finds what is worth knowing
+  - [x] KY2.2: From what you do, without AI: apps, music, projects and hours you often use
+  - [x] KY2.3: Ordinary things are saved by themselves, with a short 'Learned: ...' and Undo. Health, money, beliefs and other people's private things: he asks first. Passwords and numbers of cards or IDs: never
+  - [x] KY2.4: Never from text by others (mail, web pages, files), and never off the record
+  - [x] KY2.5: A setting in the Config tab to turn it off
+- [x] KY3: Uses what he knows (#235)
+  - [x] KY3.1: Only the lines that fit a request are sent with it, within the token limit
+  - [x] KY3.2: He writes messages and texts the way you write
+  - [x] KY3.3: New replaces old: 'I moved to Pune' changes the line about where you live, with Undo
+  - [x] KY3.4: 'What do you know about me?' and 'why did you say that?' name the lines he used
+- [x] KY4: Curious: asks about what he doesn't know yet (#236)
+  - [x] KY4.1: One question about an empty part of the file, at a good moment, at most one a day
+  - [x] KY4.2: Your answer goes into the file, in the right place
+  - [x] KY4.3: 'Not now' and 'Never' count for that question
+- [x] KY5: Starts the conversation himself (#237)
+  - [x] KY5.1: What he says is made for you: from the file, the time of the day and what you did today, and never the same twice
+  - [x] KY5.2: More moments: the first time you sit down that day, after a break, when a job is done, and after a long quiet time
+  - [x] KY5.3: Short remarks that need no answer, in the small Toby
+  - [x] KY5.4: More often by default, and one setting for how often. Still never while you type, talk, focus, share your screen or are in full screen
+  - [x] KY5.5: He goes on with what you talked about before
 
 ## Phase BH: Bug hunting
 
 Two check cells go through the whole system. They only look and prove; every problem comes with a test that fails because of it.
 
-- [ ] BH1: Cell 1, safety and your data (#253)
-  - [ ] BH1.1: Files and settings survive a full disk, a crash or a damaged file
-  - [ ] BH1.2: A damaged search index no longer stops every request
-  - [ ] BH1.3: A full disk never costs you a document
-  - [ ] BH1.4: Programs and scripts always ask before they open
-  - [ ] BH1.5: A link the AI makes itself asks first
-  - [ ] BH1.6: Window titles and file names count as text from others
-  - [ ] BH1.7: Typing in a chat: the question names the chat, and it's checked again
-  - [ ] BH1.8: A message goes to the person you named, or he asks
-  - [ ] BH1.9: "Forget" takes only what you meant, and undo brings it back whole
-  - [ ] BH1.10: "Yes for good" only for commands that just look
-  - [ ] BH1.11: Private windows and password managers are never read
-  - [ ] BH1.12: A forwarded mail is not your own request
-  - [ ] BH1.13: One Enter answers one question
-  - [ ] BH1.14: A question about a rule or a plan shows the text that will be written
-  - [ ] BH1.15: A command stops at its time limit
-  - [ ] BH1.16: The log keeps no text of your messages
-  - [ ] BH1.17: `toby stop` only ever stops Toby
-- [ ] BH2: Cell 2, every feature, speed and intelligence (#254)
+- [x] BH1: Cell 1, safety and your data (#253)
+  - [x] BH1.1: Files and settings survive a full disk, a crash or a damaged file
+  - [x] BH1.2: A damaged search index no longer stops every request
+  - [x] BH1.3: A full disk never costs you a document
+  - [x] BH1.4: Programs and scripts always ask before they open
+  - [x] BH1.5: A link the AI makes itself asks first
+  - [x] BH1.6: Window titles and file names count as text from others
+  - [x] BH1.7: Typing in a chat: the question names the chat, and it's checked again
+  - [x] BH1.8: A message goes to the person you named, or he asks
+  - [x] BH1.9: "Forget" takes only what you meant, and undo brings it back whole
+  - [x] BH1.10: "Yes for good" only for commands that just look
+  - [x] BH1.11: Private windows and password managers are never read
+  - [x] BH1.12: A forwarded mail is not your own request
+  - [x] BH1.13: One Enter answers one question
+  - [x] BH1.14: A question about a rule or a plan shows the text that will be written
+  - [x] BH1.15: A command stops at its time limit
+  - [x] BH1.16: The log keeps no text of your messages
+  - [x] BH1.17: `toby stop` only ever stops Toby
+- [x] BH2: Cell 2, every feature, speed and intelligence (#254)
   - [x] BH2.1: Songs with a typo in the name started 2 seconds late
   - [x] BH2.2: `toby logs` showed broken signs
   - [x] BH2.3: Word and PDF files: headings without a # looked like plain text
-  - [ ] BH2.4: "Play music" plays, "volume 50" sets 50, "open yt" opens YouTube: no wrong key or app
-  - [ ] BH2.5: The AI knows what Toby just did without it: "open Spotify", then "close it"
-  - [ ] BH2.6: "Stop pls", "wait stop" and "stop the first one" stop
-  - [ ] BH2.7: pls, bro, kindly, can u: friendly words cost no AI request and don't end up in a song's name
-  - [ ] BH2.8: When Groq stops halfway, he says what is already done
-  - [ ] BH2.9: An empty answer is never "Done."
-  - [ ] BH2.10: A short answer to his question keeps the right skill
-  - [ ] BH2.11: One-step jobs are learned too, so the next time needs no AI
-  - [ ] BH2.12: "Also message Mom" during a job is a new job; "make it shorter" changes the running one
-  - [ ] BH2.13: The screen no longer freezes for a second when memory is nearly full
-  - [ ] BH2.14: The right skill is sent along for mail, directions, insta and scores
-  - [ ] BH2.15: Limit and model errors say what is true, and the next model takes over
-  - [ ] BH2.16: A slow app gets a second try
-  - [ ] BH2.17: Another task ending doesn't wipe his question
-  - [ ] BH2.18: "Message mom hi and rahul hello" is two messages
-  - [ ] BH2.19: "Play … on yt" is YouTube
-  - [ ] BH2.20: A stopped task makes room at once, and quick commands never wait in line
-  - [ ] BH2.21: Timers can be cancelled, changed and listed by words
-  - [ ] BH2.22: "Close this": he knows which app is in front
-  - [ ] BH2.23: Small ones: "remember this", and the AI's instructions no longer contradict each other
+  - [x] BH2.4: "Play music" plays, "volume 50" sets 50, "open yt" opens YouTube: no wrong key or app
+  - [x] BH2.5: The AI knows what Toby just did without it: "open Spotify", then "close it"
+  - [x] BH2.6: "Stop pls", "wait stop" and "stop the first one" stop
+  - [x] BH2.7: pls, bro, kindly, can u: friendly words cost no AI request and don't end up in a song's name
+  - [x] BH2.8: When Groq stops halfway, he says what is already done
+  - [x] BH2.9: An empty answer is never "Done."
+  - [x] BH2.10: A short answer to his question keeps the right skill
+  - [x] BH2.11: One-step jobs are learned too, so the next time needs no AI
+  - [x] BH2.12: "Also message Mom" during a job is a new job; "make it shorter" changes the running one
+  - [x] BH2.13: The screen no longer freezes for a second when memory is nearly full
+  - [x] BH2.14: The right skill is sent along for mail, directions, insta and scores
+  - [x] BH2.15: Limit and model errors say what is true, and the next model takes over
+  - [x] BH2.16: A slow app gets a second try
+  - [x] BH2.17: Another task ending doesn't wipe his question
+  - [x] BH2.18: "Message mom hi and rahul hello" is two messages
+  - [x] BH2.19: "Play … on yt" is YouTube
+  - [x] BH2.20: A stopped task makes room at once, and quick commands never wait in line
+  - [x] BH2.21: Timers can be cancelled, changed and listed by words
+  - [x] BH2.22: "Close this": he knows which app is in front
+  - [x] BH2.23: Small ones: "remember this", and the AI's instructions no longer contradict each other
+  - [x] BH2.24: All parts together: he asks one thing at a time, and "yes" is for the question on the screen
 
 ## Phase IM: Improvements
 
@@ -548,21 +549,21 @@ Smarter, better with Claude Code, a work mode, and a real conversation. Accuracy
   - [x] IM1.2: When a step fails, he tries another way before he gives up, and never the same call again
   - [x] IM1.3: Several moves in one answer, so a job takes fewer requests
   - [x] IM1.4: The Usage page shows how many requests are left today
-- [ ] IM2: Works with Claude Code (#239)
-  - [ ] IM2.1: 'Open a terminal and run claude' just works, in the project used last
-  - [ ] IM2.2: From a rough idea to a clear prompt: the goal, the rules, how to check it. Two questions at most
-  - [ ] IM2.3: You see the prompt first, then 'send it' or 'change this'
-  - [ ] IM2.4: He tells you when Claude is finished, with a short version of the answer
-  - [ ] IM2.5: He tells you when Claude asks something, and never answers it for you
-- [ ] IM3: Work mode: "let's work on Toby" (#240)
-  - [ ] IM3.1: One sentence opens the project, Claude and your music, and puts distracting apps away
-  - [ ] IM3.2: He asks for today's goal, thinks along, and notes what you decide
-  - [ ] IM3.3: Quiet while you type; he speaks at breaks, when Claude is finished, or when you ask
-  - [ ] IM3.4: At the end: what we did, what we decided, what is next. Next time he starts from there
-- [ ] IM4: A real conversation: just answer, and corrections stick (#241)
-  - [ ] IM4.1: After a spoken question the mic opens by itself for a few seconds, with a sign on the screen, and a setting to turn it off
-  - [ ] IM4.2: 'No, I meant the other one' fixes it now, and he gets it right next time
-  - [ ] IM4.3: 'It', 'that one' and 'the second one' mean what you mean
+- [x] IM2: Works with Claude Code (#239)
+  - [x] IM2.1: 'Open a terminal and run claude' just works, in the project used last
+  - [x] IM2.2: From a rough idea to a clear prompt: the goal, the rules, how to check it. Two questions at most
+  - [x] IM2.3: You see the prompt first, then 'send it' or 'change this'
+  - [x] IM2.4: He tells you when Claude is finished, with a short version of the answer
+  - [x] IM2.5: He tells you when Claude asks something, and never answers it for you
+- [x] IM3: Work mode: "let's work on Toby" (#240)
+  - [x] IM3.1: One sentence opens the project, Claude and your music, and puts distracting apps away
+  - [x] IM3.2: He asks for today's goal, thinks along, and notes what you decide
+  - [x] IM3.3: Quiet while you type; he speaks at breaks, when Claude is finished, or when you ask
+  - [x] IM3.4: At the end: what we did, what we decided, what is next. Next time he starts from there
+- [x] IM4: A real conversation: just answer, and corrections stick (#241)
+  - [x] IM4.1: After a spoken question the mic opens by itself for a few seconds, with a sign on the screen, and a setting to turn it off
+  - [x] IM4.2: 'No, I meant the other one' fixes it now, and he gets it right next time
+  - [x] IM4.3: 'It', 'that one' and 'the second one' mean what you mean
 - [x] IM5: More accurate, measured with real requests (#242)
   - [x] IM5.1: Every request that failed on the owner's PC becomes a permanent test, with made-up names
   - [x] IM5.2: A score before and after each change, run in small parts within Groq's free limit
@@ -574,23 +575,23 @@ Smarter, better with Claude Code, a work mode, and a real conversation. Accuracy
 
 When Groq's free limit is reached, or the internet is gone, a model on this PC goes on.
 
-- [ ] SB1: Brain setting in the Config tab: Smart, Unlimited or Auto (#243)
-  - [ ] SB1.1: SMART: Groq. UNLIMITED: a model on this PC, with Ollama. AUTO: Smart first, and Unlimited when the limit or the internet is gone
-  - [ ] SB1.2: The page shows which brain thinks now, and what is left of today's limit
-  - [ ] SB1.3: The choice counts at once, without a restart
-- [ ] SB2: Pick the Ollama model inside Toby (#244)
-  - [ ] SB2.1: A list with name, size, and 'fits this PC' or 'too big'
-  - [ ] SB2.2: Get, with progress and Stop; Use; Remove, which asks first
-  - [ ] SB2.3: Without Ollama: one clear line, and a button that opens its download page
-- [ ] SB3: Groq's limit reached? The job goes on, on this PC (#245)
-  - [ ] SB3.1: The job goes on where it was, also when the internet drops
-  - [ ] SB3.2: Toby says it once, and goes back to Smart by himself
-  - [ ] SB3.3: All safety rules stay. Until it is proven (SB5) he also asks before he sends or deletes anything
-  - [ ] SB3.4: Web answers and looking at a window need Groq: he says so
-- [ ] SB4: Light on the PC: loads only when needed (#246)
-  - [ ] SB4.1: It loads when it is needed, and leaves the memory after a few quiet minutes
-  - [ ] SB4.2: Too little memory free: he says so, and the PC stays fast
-  - [ ] SB4.3: Never loaded while you play in full screen
+- [x] SB1: Brain setting in the Config tab: Smart, Unlimited or Auto (#243)
+  - [x] SB1.1: SMART: Groq. UNLIMITED: a model on this PC, with Ollama. AUTO: Smart first, and Unlimited when the limit or the internet is gone
+  - [x] SB1.2: The page shows which brain thinks now, and what is left of today's limit
+  - [x] SB1.3: The choice counts at once, without a restart
+- [x] SB2: Pick the Ollama model inside Toby (#244)
+  - [x] SB2.1: A list with name, size, and 'fits this PC' or 'too big'
+  - [x] SB2.2: Get, with progress and Stop; Use; Remove, which asks first
+  - [x] SB2.3: Without Ollama: one clear line, and a button that opens its download page
+- [x] SB3: Groq's limit reached? The job goes on, on this PC (#245)
+  - [x] SB3.1: The job goes on where it was, also when the internet drops
+  - [x] SB3.2: Toby says it once, and goes back to Smart by himself
+  - [x] SB3.3: All safety rules stay. Until it is proven (SB5) he also asks before he sends or deletes anything
+  - [x] SB3.4: Web answers and looking at a window need Groq: he says so
+- [x] SB4: Light on the PC: loads only when needed (#246)
+  - [x] SB4.1: It loads when it is needed, and leaves the memory after a few quiet minutes
+  - [x] SB4.2: Too little memory free: he says so, and the PC stays fast
+  - [x] SB4.3: Never loaded while you play in full screen
 - [ ] SB5: Tested with real requests before it is trusted (#247)
   - [ ] SB5.1: The same real requests as IM5, on two or three models
   - [ ] SB5.2: The best one becomes the first choice, with its score next to its name

@@ -5,7 +5,7 @@ import os
 import pytest
 from test_overlay import hud_ov, ov, stub_window_manager  # noqa: F401  (ov, hud_ov: fixtures)
 
-from toby import buddy, config, core, recipes, tools
+from toby import buddy, config, core, recipes, tasks, tools
 
 ASK = "open spotify and turn the volume to 30"
 STEPS = [("open_app", {"name": "spotify"}), ("media_keys", {"action": "set_volume", "level": 30})]
@@ -100,7 +100,6 @@ def test_the_ai_finishes_what_fails_and_two_failures_retire_it(toby, monkeypatch
 
 
 @pytest.mark.parametrize("ask, trace", [
-    ("open spotify", [("open_app", {"name": "spotify"}, "opened")]),  # one step: nothing to gain
     ("open spotify and close it", [("open_app", {"name": "spotify"}, "ok"), ("close_app", {"name": "spotify"}, "ok")]),
     ("open spotify and tell me my battery", [("open_app", {"name": "spotify"}, "ok"), ("system_status", {}, "76%")]),
     ("open spotify and word", [("open_app", {"name": "spotify"}, "ok"), ("open_app", {"name": "word"}, "error: no")]),
@@ -114,6 +113,53 @@ def test_the_ai_finishes_what_fails_and_two_failures_retire_it(toby, monkeypatch
      [("open_web", {"url": "https://vit.ac.in"}, "ok"), ("media_keys", {"action": "mute"}, "")])])
 def test_jobs_that_are_not_safe_to_repeat(ask, trace):
     recipes.learn(ask, trace)
+    assert recipes.saved() == {}
+
+
+def test_one_step_needs_the_ai_only_once_too(toby, monkeypatch):
+    closed = []
+    monkeypatch.setitem(tools.TOOLS["close_app"], "fn", lambda name: closed.append(name) or "asked notepad.exe to close")
+    toby.plan = [("close_app", {"name": "notepad"})]
+    assert "from the AI" in toby.later("close notepad")[0]
+    assert toby.later("close notepad please")[0] == "Done, the same way as last time: closing notepad."
+    assert closed == ["notepad"] * 2 and len(toby.asked) == 1
+
+
+def test_an_answer_to_tobys_question_is_no_request(toby):
+    toby.plan = [("open_app", {"name": "spotify"})]
+    toby._note_question("Which one do you mean?")
+    toby.handle("run spotify")
+    assert toby.asked and recipes.saved() == {}
+
+
+CLOSE = ("close_app", {"name": "notepad"}, "asked notepad.exe to close; it may still be open, for example to ask about saving")
+
+
+@pytest.mark.parametrize("ask, step, reply", [
+    ("close notepad", CLOSE, "I've asked Notepad to close; it may still be open to ask about saving."),
+    ("volume 50", ("media_keys", {"action": "set_volume", "level": 50}, "pressed the volume keys"), "Volume's at 50. Enjoy!"),
+    ("search youtube for lofi", ("open_web", {"query": "lofi", "site": "youtube"}, "opened it"), "Searching YouTube for lofi."),
+    ("remind me to call mom in 10 min", ("set_timer", {"minutes": 10, "label": "call mom"}, "timer set, ends at 7:40 PM"),
+     "I'll remind you at 7:40 PM to call mom.")])
+def test_one_step_is_learned(ask, step, reply):
+    recipes.learn(ask, [step], reply)
+    assert [r["steps"] for r in recipes.saved().values()] == [[list(step[:2])]]
+
+
+@pytest.mark.parametrize("ask, step, reply", [
+    ("close notepad what is 5 times 5", CLOSE, "Closed. That's 25."),  # a question
+    ("close notepad with a joke", CLOSE, "Closed. Why did the scarecrow win an award? He was outstanding."),
+    ("close notepad and mute", CLOSE, "Closed."),  # a second job
+    ("close notepad", CLOSE, "I couldn't close Notepad."),
+    ("close notepad", ("close_app", {"name": "notepad"}, f"{tasks.CHANGED}: \"no, word\"."), "Closed."),  # it never ran
+    ("now notepad", CLOSE, "Closed."),  # "close" came from the conversation
+    ("notepad too", CLOSE, "Closed."),
+    ("close the window", CLOSE, "Closed."),  # another one next time
+    ("song name", ("media_keys", {"action": "whats_playing"}, "That's Believer"), "Believer."),
+    ("remind me at 8 pm to call mom", ("set_timer", {"minutes": 95, "label": "call mom"}, "ends at 8:00 PM"), "Okay."),
+    ("remind me at 5 to call mom", ("set_timer", {"minutes": 5, "label": "call mom"}, "ends at 5:00 PM"), "Okay.")])
+def test_one_step_that_is_not_safe_to_repeat(ask, step, reply):
+    recipes.learn(ask, [step], reply)
     assert recipes.saved() == {}
 
 

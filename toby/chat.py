@@ -53,7 +53,7 @@ import time
 from dataclasses import dataclass, field
 from types import SimpleNamespace
 
-from . import buddy, config, memory, tools, winapi
+from . import buddy, config, memory, tasks, tools, winapi
 
 log = logging.getLogger("toby.chat")
 CHAT_FILE = config.HOME / "chat.json"  # when Toby last opened a chat, how many today, your plan for tomorrow, earlier topics
@@ -215,8 +215,7 @@ def _state() -> dict:
 
 
 def _save(state: dict) -> None:
-    config.ensure_home()
-    CHAT_FILE.write_text(json.dumps(state, ensure_ascii=False), "utf-8")
+    config.write_file(CHAT_FILE, json.dumps(state, ensure_ascii=False))
 
 
 def may_open(cfg: dict) -> bool:
@@ -414,8 +413,8 @@ def _first_today(cfg: dict) -> bool:
 def _calm(working: bool) -> bool:
     if buddy.at_break and not buddy.at_break():  # work mode: before the AI writes something that would only be held back
         return False
-    return not (working or _writing or talking() or buddy.current() or winapi.idle_seconds() >= AWAY or in_meeting() or buddy.is_busy()
-                or winapi.mic_in_use())
+    return not (working or _writing or talking() or buddy.current() or buddy.question_open() or winapi.idle_seconds() >= AWAY
+                or in_meeting() or buddy.is_busy() or winapi.mic_in_use())
 
 
 CURIOUS = ["What's something small that went well today?", "Learned anything interesting lately?",
@@ -619,6 +618,7 @@ def reply(text: str, brain) -> str | None:
     """Toby's answer in the open chat. None: you asked for something, so it's a normal request.
     "" when the chat ended while Toby was thinking."""
     global _because, _word
+    tasks.need_ai()  # not inside _turn: the chat that's being answered may be what it waits for
     with _turn:
         talk = talking()
         if not talk:

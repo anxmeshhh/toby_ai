@@ -29,7 +29,7 @@ import time
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
-from . import buddy, chat, coding, config, focus, tasks, tools, winapi
+from . import buddy, chat, coding, config, focus, polite, tasks, tools, winapi
 from .apps import spotify
 from .tools import ToolError
 
@@ -77,8 +77,7 @@ def _all() -> dict[str, list]:
 def _save(s: Session) -> None:
     data = _all()
     before = [x for x in data.get(s.folder, []) if x.get("started") != s.started]
-    config.ensure_home()
-    WORK_FILE.write_text(json.dumps({**data, s.folder: [*before, asdict(s)][-KEEP:]}, indent=1, ensure_ascii=False), "utf-8")
+    config.write_file(WORK_FILE, json.dumps({**data, s.folder: [*before, asdict(s)][-KEEP:]}, indent=1, ensure_ascii=False))
 
 
 def _last(folder: str) -> dict:
@@ -286,7 +285,7 @@ BLOCK = re.compile(r"block (?P<what>.+)")
 ALLOW = re.compile(r"(?:allow|unblock|stop blocking|i need) (?P<what>.+?)(?: (?:now|again|for a (?:bit|moment|minute)))?")
 SKIP = re.compile(rf"{_SO}(?:no(?:pe|ne)?|skip(?: it| that)?|not? (?:sure|goal|idea)(?: yet)?|nothing|i don'?t know(?: yet)?|no idea)(?:,? (?:thanks|today|yet))?")
 # after a question of Toby's: this is a request, not the answer. _JOB also after "I want to": there "open" or "set up" may be the goal
-_JOB = (r"play|pause|resume|skip|stop|send|message|text|mail|email|call|remind|listen|watch|(?:next|previous) (?:song|track|video)"
+_JOB = (r"play|find my|pause|resume|skip|stop|send|message|text|mail|email|call|remind|listen|watch|(?:next|previous) (?:song|track|video)"
         r"|(?:start|set|add|make|create|write|take) (?:(?:an?|another|new|the) )*(?:[\w.]+[ -]?(?:sec|second|min|minute|hour|hr)s? )?"
         r"(?:timer|alarm|reminder|note|meeting|appointment)|(?:read|check) (?:(?:my|the|new|latest|last|unread) )*"
         r"(?:e?-?mails?|inbox|messages|calendar|notifications|news|weather)|\w+ .+ (?:to|on|in|from|off) my (?:\w+ )?(?:list|calendar|notes)")
@@ -303,7 +302,12 @@ def _distracts(name: str) -> bool:
 
 def _yours(text: str, what: str) -> str:
     """The end of the request as you wrote it: "SQLite", not "sqlite"."""
-    return " ".join(text.strip().rstrip(".!? ")[-len(what):].split())
+    return " ".join(polite.bare(text)[-len(what):].split())
+
+
+def asked_at() -> float:
+    """When Toby asked for your goal, what's next, or your OK for a prompt, and you haven't said anything yet; else 0."""
+    return max(_waiting[3] if _waiting else 0.0, coding.asked_at())
 
 
 def handle(text: str, t: str, run_tool, chatted: float = 0.0) -> str | None:
@@ -354,8 +358,12 @@ def handle(text: str, t: str, run_tool, chatted: float = 0.0) -> str | None:
         focus.save_usual(list({n.lower(): n for n in [*focus.usual(), *new]}.values()))  # "allow" was only for today
         _waiting = asked  # Toby's greeting suggests this, so his question for the goal still stands
         return f"Okay, I keep {_and(_block)} away while we work."
-    if (m := ALLOW.fullmatch(t)) and (free := [n for n in _block if focus._site(n) == focus._site(m["what"])]):
-        _block[:], _waiting = [n for n in _block if n not in free], asked
+    lists = [_block, *([focus.current().block] if focus.current() else [])]  # a focus session has its own
+    if (m := ALLOW.fullmatch(t)) and (free := list(dict.fromkeys(
+            n for names in lists for n in names if focus._site(n) == focus._site(m["what"])))):
+        for names in lists:
+            names[:] = [n for n in names if n not in free]
+        _waiting = asked
         return f"Okay, {_and(free)} may stay open today."
     return None
 

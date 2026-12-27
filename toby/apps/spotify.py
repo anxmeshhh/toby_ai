@@ -76,12 +76,16 @@ def playing(win: winapi.Window) -> Song | None:
     return Song(name.strip(), artist.strip()) if dash else None
 
 
-def whats_playing() -> str:
+def now() -> Song | None:
     win = window()
-    if not win:
+    return playing(win) if win else None
+
+
+def whats_playing() -> str:
+    if not window():
         return "Spotify isn't open, and I can't see what other players play."
-    now = playing(win)
-    return f"That's {now.name} by {now.artist}, in Spotify." if now else \
+    song = now()
+    return f"That's {song.name} by {song.artist}, in Spotify." if song else \
         "Spotify isn't playing anything, and I can't see what other players play."
 
 

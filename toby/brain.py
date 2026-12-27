@@ -37,12 +37,12 @@ from types import SimpleNamespace
 
 import groq
 
-from . import config, limits, second, tasks, timing, tools
+from . import config, limits, second, tasks, timing, tools, trust
 
 log = logging.getLogger("toby.brain")
 
-SYSTEM = """You are Toby, a personal assistant running in a terminal on the user's Windows laptop, in the spirit of JARVIS: calm, capable, lightly witty, never wordy.
-- What you SAY is shown in the terminal AND read aloud: 1-3 short sentences, plain text, no markdown, no lists, no emoji.
+SYSTEM = """You are Toby, a personal assistant on the user's Windows laptop, in the spirit of JARVIS: calm, capable, lightly witty, never wordy.
+- What you SAY is shown on screen AND read aloud: 1-3 short sentences, plain text, no markdown, no lists, no emoji.
 - A question ("what is X?", "explain X") is answered by saying it, never with a document.
 - Only when they tell you to write, draft or make a text: what you WRITE into an app or a file is complete and long. "Write about X" means a finished article, at least 250 words unless they give a length: a title, an introduction, one numbered point or paragraph for each part with an explanation and an example, an ending, with blank lines between them and no markdown signs (only desktop_doc's docx, pdf and pptx want # and -). A message or mail is only as long as it needs. Put all of it into the text of ONE call: type_into for an open app, desktop_doc if they name no place. Never ask what to write, and never repeat the text in what you say: only say where it is.
 - Use tools to act on the computer. Never claim you did something unless a tool result says so.
@@ -87,6 +87,7 @@ SMALL = "openai/gpt-oss-20b"  # for small jobs on the side: it has its own limit
 HARD = re.compile(r"\b(?:and then|after that|then|if|unless|until|except|every|each|all (?:my|the|of)|compare|figure out|work out|find out|sort out"
                   r"|fix|solve|debug|why|plan|organi[sz]e|decide|best|instead of|without)\b", re.I)
 HARD_WORDS = 30
+SHORT_ANSWER = 5  # words; a longer one says enough itself, and is more often a new request
 
 
 class BrainError(Exception):
@@ -119,6 +120,7 @@ class Brain:
         self._mine = threading.local()  # .convo: what the request on this thread works from
         self.backup_model = ""
         self.backup_until = 0.0
+        self.gone: set[str] = set()  # models Groq doesn't give us any more, until Toby starts again
         self.away_until = 0.0  # Groq couldn't answer: until then, Auto asks the brain on this PC first
         self.told_away = False  # you know that this PC took over; Groq's next answer ends that
         self.last_model = ""  # the model that answered the last call (for toby eval)
@@ -137,10 +139,20 @@ class Brain:
         convo.append({"role": "user", "content": text})
         self._mine.helped = False
         failed: dict[tuple, str] = {}  # calls that didn't work, since the last one that did
+        slow = set()  # calls that found no window: the app may still be opening, so they get a second try
+        empty = worked = False  # it said nothing once; a step did what it should
         for _ in range(MAX_STEPS):
             msg = self._complete(convo)
             if not msg.tool_calls:
-                reply = (msg.content or "").strip() or "Done."
+                reply = (msg.content or "").strip()
+                if not reply and not empty:  # it happens now and then, and asking again usually helps
+                    empty = True
+                    continue
+                if not reply and not worked:
+                    raise BrainError("The AI gave me an empty answer twice, so it did nothing. Ask me again.")
+                reply = reply or "Done."
+                if trust.retells(reply, self.reads_from()):
+                    convo[mark]["others"] = True  # for trust.py: someone else's words live on in this answer
                 convo.append({"role": "assistant", "content": reply})
                 with self.lock:
                     self.history.extend(convo[mark:])
@@ -168,10 +180,13 @@ class Brain:
                                   "Find another way, or tell the user what went wrong.")
                     else:
                         result = self.run_tool(call.function.name, args)
-                        if result.startswith("error"):
+                        if result.startswith(f"error: {tools.NO_WINDOW_YET}") and same not in slow:
+                            slow.add(same)
+                        elif result.startswith("error"):
                             failed[same] = result.removeprefix("error: ")[:300]
                         else:
                             failed.clear()
+                            worked = worked or call.function.name != "plan" and not result.startswith(tasks.CHANGED)
                 else:
                     result = "error: the arguments were not a valid JSON object. Call the tool again."
                 changed = changed or result.startswith(tasks.CHANGED)
@@ -179,14 +194,15 @@ class Brain:
                               "content": tool_message(result, LONG_OUTPUT.get(call.function.name, MAX_TOOL_OUTPUT))})
         raise BrainError("That took more steps than I expected, so I stopped there.")
 
-    def heard(self, *lines: tuple[str, str]) -> None:
+    def heard(self, *lines: tuple[str, str], others: bool = False) -> None:
         """What was said and done without this AI, as (role, text): a quick command, a chat. So "it" and "the other one"
-        can be about that too. It doesn't count as a turn, or a list you still point at would drop out of sight."""
+        can be about that too. It doesn't count as a turn, or a list you still point at would drop out of sight.
+        others: it may repeat text from others (trust.py)."""
         with self.lock:
             old = [m for m in self.history if m.get("heard")]
             drop = {id(m) for m in old[:max(0, len(old) + len(lines) - KEEP_HEARD)]}
             self.history[:] = [m for m in self.history if id(m) not in drop]
-            self.history += [{"role": role, "content": text, "heard": True} for role, text in lines[-KEEP_HEARD:]]
+            self.history += [{"role": role, "content": text, "heard": True, **({"others": True} if others else {})} for role, text in lines[-KEEP_HEARD:]]
 
     def reads_from(self) -> list[dict]:
         """The conversation this thread's request works from, as far back as Groq still sees any of it."""
@@ -207,14 +223,21 @@ class Brain:
                 if i >= full_from or not (m["role"] == "tool" or m.get("tool_calls"))]
 
     def current_model(self) -> str:
-        if self.backup_model and time.time() < self.backup_until:
-            return self.backup_model
-        return self.model
+        model = self.backup_model if self.backup_model and time.time() < self.backup_until else self.model
+        return self._next(model) or model if model in self.gone else model
 
-    def _use_backup(self, model: str, why: str) -> str | None:
-        """Switch to the backup for `model` (once per request). Returns it, or None."""
-        backup = BACKUP.get(model)
-        if not backup or (backup == self.model and model != self.model):  # don't bounce back to a limited main
+    def _next(self, model: str, tried=()) -> str | None:
+        """The model that takes over from this one, or None. Never the main one: that would bounce back to where it began."""
+        for _ in BACKUP:
+            model = BACKUP.get(model, SMALL)
+            if model not in tried and model not in self.gone and model != self.model:
+                return model
+        return None
+
+    def _use_backup(self, model: str, why: str, tried: set[str]) -> str | None:
+        """Switch to the backup for `model`. Returns it, or None."""
+        backup = self._next(model, tried)
+        if not backup:
             return None
         log.info("%s %s; using %s", model, why, backup)
         if model != self.current_model():  # a small job on the side (first=): the main model is still fine
@@ -222,6 +245,32 @@ class Brain:
         self.backup_model, self.backup_until = backup, time.time() + BACKUP_SECONDS
         self._notice(f"Main brain is {why}, using {short_name(backup)} for a bit")
         return backup
+
+    def _lost(self, model: str, tried: set[str]) -> str | None:
+        """Groq has no such model any more, or not for this key. Returns the next one, and says so the first time."""
+        first = model not in self.gone
+        self.gone.add(model)
+        backup = self._next(model, tried)
+        if first:
+            log.warning("Groq doesn't offer %s; using %s", model, backup)
+            if backup:
+                self._notice(f"Groq doesn't offer {short_name(model)} to me any more, so {short_name(backup)} takes over."
+                             + (" You can pick another one in /settings." if model == self.model else ""))
+        return backup
+
+    def _hold_on(self, waits: dict[str, tuple[float, bool]], waited: bool) -> str:
+        """No model can answer now. waits: {model: (seconds, whether it's a limit)}. Waits for the first one that can again
+        and returns it, or raises how long it takes."""
+        model = min(waits, key=waits.get)
+        wait, limited = waits[model]
+        if waited or wait > 30:
+            if limited:
+                raise GroqAway(f"Groq's rate limit is maxed out {_until(wait)}", min(max(wait, 60), 3600))
+            raise GroqAway("Groq is having trouble right now. Try again in a minute.")
+        self.events.waiting(wait, "Groq rate limit, retrying" if limited else "Groq is busy, retrying")
+        with timing.part("waiting for Groq"):
+            time.sleep(wait)
+        return model
 
     def _notice(self, text: str) -> None:
         notice = getattr(self.events, "notice", None)
@@ -254,9 +303,9 @@ class Brain:
         if others:
             request["others"] = True  # for trust.py, as long as this exchange is in the conversation
         messages = [{"role": "system", "content": SYSTEM.format(
-            now=now, user=config.user_name(self.cfg) or "unknown", memory=remembered + work.for_prompt())},
+            now=now, user=config.user_name(self.cfg) or "unknown", memory=in_front(self.cfg) + remembered + work.for_prompt())},
                     *self._window(convo)]
-        choice = self._send(messages, max_tokens=ANSWER_TOKENS)
+        choice = self._send(messages, max_tokens=ANSWER_TOKENS, earlier=_answers(convo))
         self._mine.on_pc = getattr(choice, "on_pc", False)
         self._mine.helped = self._mine.on_pc or getattr(self._mine, "helped", False)
         return choice.message
@@ -302,6 +351,7 @@ class Brain:
     def _send(self, messages: list[dict], only: str = "", first: str = "", **options):
         """One request, to Groq or to the brain on this PC. Returns the AI's choice, in Groq's shape.
         only: the one Groq model that can do this. first: the Groq model to try first."""
+        tasks.need_ai()
         limits.check(tasks.current())
         needs_groq = "look at a window" if only else "search the web" if options.get("search") else ""
         if needs_groq and self._budget_used():  # the other brain can't take over here
@@ -333,7 +383,9 @@ class Brain:
                 self._notice("Groq can't answer right now, so the brain on this PC goes on. That can take a bit longer.")
             resp = self._call(model, messages, create=second.create, **options)
         except second.Refused as exc:
-            self.away_until = 0.0  # maybe Groq can again
+            task = tasks.current()
+            if not (task and task.cancelled.is_set()):  # you stopped it: Groq is still away
+                self.away_until = 0.0  # maybe Groq can again
             raise BrainError(("Groq can't answer right now. " if auto else "") + str(exc)) from None
         self.last_model, self.last_usage = model, resp.usage
         limits.count(tasks.current(), resp.usage.total_tokens)
@@ -344,29 +396,28 @@ class Brain:
         if not self.client:
             raise GroqAway("I don't have a brain connected yet. Run toby setup and add a Groq API key.")
         model = only or first or self.current_model()
-        tried, waited, broken, dropped = {model}, False, 0, False
+        tried, waits, waited, broken, dropped = {model}, {}, False, 0, False
         while True:
             try:
                 resp = self._call(model, messages, **options)
                 break
             except (groq.RateLimitError, groq.InternalServerError) as exc:
                 limited = isinstance(exc, groq.RateLimitError)
-                if not only and BACKUP.get(model) not in tried:  # each model has its own limits: the next one answers now
-                    backup = self._use_backup(model, "rate-limited" if limited else "overloaded")
-                    if backup:
-                        tried.add(backup)
-                        model = backup
-                        continue
-                wait = _retry_after(exc) if limited else 3.0
-                if not waited and wait <= 30:
-                    waited = True
-                    self.events.waiting(wait, "Groq rate limit, retrying" if limited else "Groq is busy, retrying")
-                    with timing.part("waiting for Groq"):
-                        time.sleep(wait)
-                    continue
-                if limited:
-                    raise GroqAway("Groq's rate limit is maxed out right now. Give it a minute.", min(max(wait, 60), 3600)) from None
-                raise GroqAway("Groq is having trouble right now. Try again in a minute.") from None
+                waits[model] = _retry_after(exc) if limited else 3.0, limited
+                # each model has its own limits: the next one answers now
+                backup = None if only else self._use_backup(model, "rate-limited" if limited else "overloaded", tried)
+                model, waited = (backup, waited) if backup else (self._hold_on(waits, waited), True)
+                tried.add(model)
+            except (groq.NotFoundError, groq.PermissionDeniedError):
+                if options.get("search") and "gpt-oss" not in model:
+                    model = SMALL  # that's the one _call asked
+                backup = None if only else self._lost(model, tried)
+                if not backup and not waits:
+                    raise GroqAway(f"Groq doesn't offer {short_name(only)} to me any more." if only else
+                                   f"Groq doesn't offer {short_name(self.model)} to me any more, nor the ones I'd use instead. "
+                                   "Pick another one in /settings.") from None
+                model, waited = (backup, waited) if backup else (self._hold_on(waits, waited), True)
+                tried.add(model)
             except groq.AuthenticationError:
                 raise BrainError("My Groq API key was rejected. Run toby setup to fix it.") from None
             except groq.APITimeoutError:  # (a kind of connection error, so it comes first)
@@ -377,7 +428,7 @@ class Brain:
                 dropped = True  # one lost connection is no reason to give up
                 time.sleep(0.5)
             except groq.BadRequestError as exc:
-                log.warning("Groq refused the request: %s … %s", str(exc)[:400], str(exc)[-200:])
+                log.warning("Groq refused the request: %s", _why(exc))
                 if "tool_use_failed" in str(exc):  # the model wrote a malformed skill call
                     broken += 1
                     if options.get("offer_tools", True):
@@ -400,10 +451,6 @@ class Brain:
                 if "tool_use_failed" in str(exc):
                     raise BrainError("Groq's AI kept sending me broken answers. Your words were fine, so just ask again.") from None
                 raise BrainError("Groq didn't accept that request. Try rephrasing.") from None
-            except groq.NotFoundError:
-                raise BrainError(f"The model {model} isn't available. Pick another one in /settings.") from None
-            except groq.PermissionDeniedError:
-                raise BrainError(f"Your Groq key can't use {model}. Pick another model in /settings.") from None
             except groq.APIStatusError as exc:
                 raise BrainError(f"Groq returned an error ({exc.status_code}). Try again shortly.") from None
 
@@ -412,11 +459,12 @@ class Brain:
             limits.count(tasks.current(), resp.usage.total_tokens)
             config.add_usage(resp.usage.total_tokens, model, getattr(resp.usage, "prompt_tokens", 0),
                              getattr(resp.usage, "completion_tokens", 0))
-        return resp.choices[0]
+        return resp.choices[0] if resp.choices else SimpleNamespace(
+            finish_reason="stop", message=SimpleNamespace(content="", tool_calls=None))
 
 
     def _call(self, model: str, messages: list[dict], offer_tools: bool = True, max_tokens: int = 1024,
-              named: str = "", search: bool = False, create=None):
+              named: str = "", search: bool = False, create=None, earlier: str = ""):
         """create: who answers, if not Groq."""
         if search and "gpt-oss" not in model:
             model = "openai/gpt-oss-20b"  # only these can search
@@ -425,7 +473,7 @@ class Brain:
         if offer_tools:  # read every time: Permissions apply right away
             request = next((m["content"] for m in reversed(messages) if m["role"] == "user"), "")
             called = json.dumps([m["tool_calls"] for m in messages if m.get("tool_calls")])
-            offered = tools.relevant(self.cfg, request, called + named)
+            offered = tools.relevant(self.cfg, request, called + named, earlier)
         if offered:
             kwargs.update(tools=offered, tool_choice="auto")
         if search:
@@ -440,6 +488,22 @@ class Brain:
                 return (create or self.client.chat.completions.create)(**kwargs)
         finally:
             self.events.thinking(False)
+
+
+def _answers(convo: list[dict]) -> str:
+    """When this is a short answer to Toby's question ("the second one"): the request it goes on with, and your answer. Else ""."""
+    from . import memory
+
+    talk = [m for m in convo if m["role"] != "tool" and not m.get("tool_calls") and not m.get("heard")]
+    at = max((i for i, m in enumerate(talk) if m["role"] == "user"), default=0)
+    words = talk[at]["content"].split("\n")[0] if talk else ""  # below that is what Toby adds for the AI
+    if len(words.split()) > SHORT_ANSWER:
+        return ""
+    earlier = []
+    while at >= 2 and memory.ASKS.search(talk[at - 1]["content"].replace("’", "'")):  # he may have asked twice
+        at -= 2
+        earlier.insert(0, talk[at]["content"])
+    return "\n".join([*earlier, words]) if earlier else ""
 
 
 def _effort(messages: list[dict]) -> str:
@@ -458,6 +522,20 @@ def _note_left(response) -> None:
                              int(response.headers["x-ratelimit-limit-requests"]))
     except (KeyError, ValueError):  # it didn't say
         pass
+
+
+def in_front(cfg: dict) -> str:
+    """The app you were in when you asked, for "close this". Only its name: a window's title is text from others, and yours."""
+    from . import chat, clips, setups
+
+    try:
+        win = tools.current_window()
+    except tools.ToolError:
+        return ""
+    exe = win.exe.lower()
+    if not exe or exe == setups.STORE_FRAME or chat.off_record() or clips._private(win.exe, win.title, cfg):  # a Store app's name is only in its title
+        return ""
+    return f' In front: {setups.app_name(win.exe)} ("close this" means that window).'
 
 
 def memory_block(query: str = "") -> tuple[str, bool]:
@@ -480,6 +558,13 @@ def _memory_block(memory, query: str) -> tuple[str, bool]:
         out += ("\nRelated from earlier conversations (those are over: background only, never go on with them):\n"
                 + "\n".join(f"- {it['text'][:300]}" for it in extra))
     return out, any(it.get("others") for it in extra)
+
+
+def _why(exc: groq.BadRequestError) -> str:
+    """For the log: what was wrong, and with which skill. Not the call itself: that can hold your message or mail."""
+    error = (exc.body.get("error") if isinstance(exc.body, dict) else None) or {}
+    skill = re.search(r'"name"\s*:\s*"(\w+)"', str(error.get("failed_generation") or ""))
+    return f"{error.get('code') or exc.status_code}: {str(error.get('message') or '')[:200]}" + (f" ({skill[1]})" if skill else "")
 
 
 _CALL = re.compile(r'\s*\{\s*"name"\s*:\s*"(\w+)"\s*,\s*"arguments"\s*:\s*\{')
@@ -532,6 +617,17 @@ def _retry_after(exc: groq.APIStatusError) -> float:
         return float(exc.response.headers.get("retry-after", 10))
     except (TypeError, ValueError):
         return 10.0
+
+
+def _until(wait: float) -> str:
+    """When Groq can again, in words that are true for a minute's limit and for the day's."""
+    if wait <= 90:
+        return "right now. Give it a minute."
+    if wait < 3600:
+        return f"right now. Ask me again in about {round(wait / 60)} minutes."
+    now = dt.datetime.now()
+    at = now + dt.timedelta(seconds=wait)
+    return f"until about {at:%I:%M %p}".replace(" 0", " ") + (" tomorrow." if at.date() != now.date() else ".")
 
 
 def check_connection(cfg: dict) -> tuple[str, str]:

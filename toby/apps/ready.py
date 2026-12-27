@@ -14,7 +14,7 @@ from __future__ import annotations
 import re
 from typing import Callable, NamedTuple
 
-from .. import recipes, tools
+from .. import polite, recipes, tools
 from . import APPS
 
 
@@ -27,7 +27,11 @@ class Ready(NamedTuple):
 
 
 _MESSENGER = "|".join(map(re.escape, APPS))
-_MORE_JOBS = re.compile(r"\b(and|then) (then |also )?(open|close|play|set|turn|message|email|remind|start|search)\b", re.I)
+# one more job, or one more person: "hi and rahul hello", "I'm late and dad too", "I'm late and lock my pc". The AI sorts out what's for whom
+_HELLO = r"(hi+|hello|hey|bye|the same|good (morning|night)|happy birthday)"
+_MORE_JOBS = re.compile(r"\b(and|then) (then |also )?((open|close|play|pause|stop|mute|lock|shut|set|turn|send|msg|whatsapp|mail|message|e-?mail|remind|start|search|tell|text"
+                        rf"|ask|call)\b|(my )?\w+ (too|as well|also)\W*$|(my )?\w+ (that|saying|i|i['’]m|i['’]ll)\b|(my )?\w+ {_HELLO}\b|{_HELLO} to\b)"
+                        rf"|, ?(my )?\w+ {_HELLO}\W*$|\balso (to )?(my )?\w+\W*$|^{_HELLO} and (?!how\b)", re.I)
 
 
 def _message(w: dict, cfg: dict) -> list | None:
@@ -75,14 +79,14 @@ _WHICH = re.compile(r"(?:something|anything|what(?:ever)? i|my(?!.* by )|(?:that
                     r"|playlist|album|music|artist|same|other|first|second|third|last|latest|newest|new|next|current|previous))\b", re.I)
 # not a song, another place, a second job, or a time: the AI's work, unless you said "on Spotify"
 _NOT_JUST_A_SONG = re.compile(
-    r"\b(?:youtube|netflix|prime|hotstar|vlc|apple music|soundcloud|jiosaavn|gaana|wynk|chrome|browser|tv|videos?|movies?|films?"
+    r"\b(?:youtube|you tube|yt|insta(?:gram)?|fb|facebook|netflix|prime|hotstar|vlc|apple music|soundcloud|jiosaavn|gaana|wynk|chrome|browser|tv|videos?|movies?|films?"
     r"|episodes?|season|trailer|podcasts?|games?|chess|files?|folder|with (?:me|you)|volume|louder|repeat|loop|shuffle"
     r"|and|then|also|when|until|every|if|tomorrow|tonight|(?:at|in|for|after) (?:\d|an? |half))\b|,|\.\w{3}\b", re.I)
 
 
 # "me a song in spotify named X": the words around the name are no part of it
-_NAMED = re.compile(r"(?:(?:me|us) )?(?:(?:a|an|the|this|that|one|some) )?(?:(?:song|track|music|tune) )?(?:(?:on|in|from) spotify )?"
-                    r"(?:(?:that is|that's|which is) )?(?:named|called|titled|by the name(?: of)?|with the (?:name|title)(?: of)?)[: ]+(?=\S)", re.I)
+_NAMED = re.compile(r"^(?:(?:the )?(?:song|track) (?=[^\W\d])(?!named|called|titled|by)|(?:(?:me|us) )?(?:(?:a|an|the|this|that|one|some) )?(?:(?:song|track|music|tune) )?(?:(?:on|in|from) spotify )?"
+                    r"(?:(?:that is|that's|which is) )?(?:named|called|titled|by the name(?: of)?|with the (?:name|title)(?: of)?)[: ]+(?=\S))", re.I)
 
 
 def _song(w: dict, cfg: dict) -> list | None:
@@ -149,9 +153,9 @@ READY = [
 
 def find(text: str, cfg: dict) -> dict | None:
     """The steps for this request and what to say when they worked, or None for the AI."""
-    text = re.sub(r"^\s*((hey |ok )?toby\b[, ]*)?((please|can you|could you) )*", "", text, flags=re.I).strip()
-    for ready in READY:
-        m = ready.asks.fullmatch(text)
+    whole, short = polite.front(text), polite.bare(text)
+    for ready in READY:  # "pls" at the end can be part of a message, but not of a song's name
+        m = ready.asks.fullmatch(whole if {"text", "body"} & set(ready.asks.groupindex) else short)
         if not m:
             continue
         words = {k: v.strip(" ,") if k == "text" else v.strip(" ,\"“”") for k, v in m.groupdict().items() if v}
