@@ -1,9 +1,11 @@
 """Friendly words around a request change nothing: not what Toby does, and not a message or a name."""
 
+import threading
+
 import pytest
 from test_apps import phone  # noqa: F401
 
-from toby import polite, tools
+from toby import coding, orchestrator, polite, recipes, tasks, tools
 from toby.apps import ready, spotify
 
 
@@ -11,9 +13,33 @@ from toby.apps import ready, spotify
     ("hey toby, can u open Chrome pls", "open Chrome"), ("bro open chrome", "open chrome"), ("Kindly open chrome!", "open chrome"),
     ("can you please open chrome bro", "open chrome"), ("open chrome yaar", "open chrome"), ("open chrome na", "open chrome"),
     ("hey open chrome", "open chrome"), ("hey there", "hey there"), ("hey bro", "hey"), ("hey toby", ""), ("please", "please"), ("pls", "pls"),
-    ("sam is my bro", "sam is my bro"), ("play na na na", "play na na na"), ("play rocket man", "play rocket man"), ("no thanks", "no thanks")])
+    ("sam is my bro", "sam is my bro"), ("play na na na", "play na na na"), ("play rocket man", "play rocket man"), ("no thanks", "no thanks"),
+    ("open chrome, Toby", "open chrome"), ("stop toby", "stop"), ("stop it please toby", "stop it"), ("open it for me bro", "open it for me"),
+    # the last word is what it's about
+    ("who is toby", "who is toby"), ("forget about toby", "forget about toby"), ("open project Toby", "open project Toby"), ("message bhai pls", "message bhai"),
+    ("the magic word is please", "the magic word is please"), ("sam called me bro", "sam called me bro"), ("play mere yaar", "play mere yaar")])
 def test_only_the_friendly_words_go(text, short):
     assert polite.bare(text) == short
+
+
+def test_other_people_are_other_jobs():
+    assert recipes._key("message bro") != recipes._key("message bhai")
+    assert recipes._key("open my project toby") != recipes._key("open my project") == recipes._key("can u open my project bro")
+
+
+def test_claude_hears_the_whole_idea():
+    assert coding.idea_in("I want Claude to fix Toby")["idea"] == "fix Toby"
+
+
+@pytest.mark.parametrize("said, note", [("bro task 1: say See you there bro!", "say See you there bro"), ("also write Thanks dude", "also write Thanks dude")])
+def test_a_change_keeps_your_words(monkeypatch, said, note):
+    go, notes = threading.Event(), []
+    runner = tasks.Runner(lambda text: (go.wait(5), ("", True))[1], lambda t: None)
+    task = runner.submit("write a letter")
+    monkeypatch.setattr(runner, "redirect", lambda task_id, text, kind="": notes.append(text) or True)
+    orchestrator.route(said.replace("task 1", f"task {task.id}"), runner)
+    go.set()
+    assert notes == [note]
 
 
 @pytest.fixture

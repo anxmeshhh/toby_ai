@@ -10,8 +10,14 @@ import re
 
 _TOBY = re.compile(r"^\s*(?:(?:hey|ok) )?toby\b[,:! ]*", re.I)
 _FRONT = re.compile(r"^\s*(?:(?:please|pl[sz]+|kindly|(?:can|could|will|would) (?:you|u)|bro|bhai|yaar|dude|hey(?! (?:there|again)\b))[, ]+)+(?=\S)", re.I)
-# not "sam is my bro", and not "play na na na"
-_END = re.compile(r"(?<=\S)(?<!\bmy)(?<!\byour)(?<!\bthe)(?<!\ba)(?:,? (?:please|pl[sz]+|bro|bhai|yaar|dude|toby|(?<!\bna )na))+$", re.I)
+# After these the last word is what it's about: "sam is my bro", "message bhai", "the magic word is please", "play mere yaar"
+_ABOUT = ("my,your,our,his,her,the,a,an,to,with,for,from,by,of,about,on,in,at,like,likes,love,loves,as,and,or,is,are,was,say,says,said,saying,word"
+          ",called,named,message,msg,text,tell,call,ask,mail,email,whatsapp,ping,open,close,call me,call him,call her,call them,call it"
+          ",called me,called him,called her,mere,meri,mera,tere,teri,tera,oh,jaane,kaho").split(",")
+NOT_ABOUT = r"(?<=\S)" + "".join(rf"(?<!\b{w})" for w in _ABOUT)
+# "toby" without a comma only after these: "fix toby" and "open project toby" are about him
+_TO_HIM = "|".join(rf"(?<=\b{w})" for w in "stop,cancel,pause,wait,continue,resume,thanks,please,pls,bro,now,ok,okay,yes,no".split(","))
+_END = re.compile(rf"{NOT_ABOUT}(?:,? (?:please|pl[sz]+|bro|bhai|yaar|dude|(?<!\bna )na)|, ?toby|(?:{_TO_HIM}) toby)+$", re.I)
 
 
 def front(text: str) -> str:

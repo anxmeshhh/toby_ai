@@ -125,7 +125,7 @@ def route(text: str, runner: Runner) -> tuple[str, str | None]:
             return _undo_step(m["a"] or m["b"], live)
         if STATUS.fullmatch(m["note"]):
             return "status", status(live)
-        note = polite.bare(text)[-len(m["note"]):]  # as you wrote it: normalize() lowercases
+        note = polite.front(text)[m.start("note"):].rstrip(" .!?")  # as you wrote it, to the end: it may hold a message
         return _steer("redirect", m["a"] or m["b"], live, runner, note)
     m = VERB.fullmatch(t)
     if m:
@@ -138,7 +138,7 @@ def route(text: str, runner: Runner) -> tuple[str, str | None]:
     yours = [x for x in live if not x.work]  # a rule's steps are fixed: there's nothing in it to change
     if yours and ASIDE.fullmatch(t) and not (OWN_JOB.fullmatch(t) or timers.understand(t) or text.rstrip().endswith("?")
                                              or QUESTION.match(t) or MEDIA.search(t) or chat.talking()):
-        note = polite.bare(text)
+        note = polite.front(text).rstrip(" .!?")
         if len(yours) == 1:
             return "redirect", _act("redirect", yours, runner, note)
         return "ask", (f"Which task is that for? {'; '.join(_label(x) for x in yours)}. "
