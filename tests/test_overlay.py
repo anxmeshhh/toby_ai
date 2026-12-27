@@ -1245,3 +1245,19 @@ def test_one_bad_frame_does_not_stop_the_screen(hud_ov, monkeypatch):
     with pytest.raises(ZeroDivisionError):
         h._frame()
     assert planned == [(1000, h._frame)]
+
+
+def test_at_the_start_a_problem_comes_with_a_button(ov, monkeypatch):
+    from toby import brain, doctor, tools
+
+    told, opened = [], []
+    monkeypatch.setattr(overlay.buddy, "notify", lambda text, kind, **how: told.append((text, how["button"])) or True)
+    monkeypatch.setattr(brain, "check_connection", lambda cfg: ("ok", "groq · x"))
+    monkeypatch.setattr(doctor, "check_microphone", lambda cfg: doctor.Result("fail", "no microphone found"))
+    monkeypatch.setattr(tools, "launch", lambda *what: opened.append(what))
+    ov._check_brain()
+    (said, (label, fix)), = told
+    assert "can't find a microphone" in said and label == "Fix it"
+    assert "Windows' settings" in fix() and opened == [("uri", "ms-settings:sound")]
+    monkeypatch.setattr(overlay.subprocess, "Popen", lambda command, **how: opened.append(command[1:]))
+    assert "asks for the key" in ov._fix("setup") and opened[-1] == ["-m", "toby", "setup"]

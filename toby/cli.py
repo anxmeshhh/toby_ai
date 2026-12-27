@@ -248,10 +248,10 @@ def cmd_hud(_args) -> int:
     return hud.run_standalone(config.load())
 
 
-def cmd_eval(_args) -> int:
+def cmd_eval(args) -> int:
     from . import evals
 
-    return evals.run(config.load())
+    return evals.run(config.load(), args.all)
 
 
 def cmd_index(args) -> int:
@@ -394,7 +394,9 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("state", choices=["on", "off", "status"])
     p.set_defaults(fn=cmd_autostart)
     sub.add_parser("hud", help="full-screen live dashboard").set_defaults(fn=cmd_hud)
-    sub.add_parser("eval", help="test the AI brain with real requests (uses tokens)").set_defaults(fn=cmd_eval)
+    p = sub.add_parser("eval", help="test the AI brain with 10 real requests (uses tokens)")
+    p.add_argument("--all", action="store_true", help="all of them at once")
+    p.set_defaults(fn=cmd_eval)
     p = sub.add_parser("index", help="index documents / Toby's code for search by meaning")
     p.add_argument("what", nargs="?", default="all", choices=["all", "documents", "project"])
     p.set_defaults(fn=cmd_index)

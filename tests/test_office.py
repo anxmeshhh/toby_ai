@@ -54,6 +54,14 @@ def test_a_word_file_has_a_title_headings_points_and_a_table(desktop):
     assert doc.core_properties.author == ""
 
 
+def test_headings_without_signs_are_headings_too_but_a_letter_has_none():
+    long = "This is a longer sentence that explains the matter, so that nobody can take it for a heading at all, ever."
+    kinds = [k for k, _ in office._titled(f"About Tea\n\nHistory\n{long}\n\nWhere it grows\n- China\n- India\n\n{long}")]
+    assert kinds == ["title", "head", "text", "head", "point", "point", "text"]
+    letter = f"12 Baker Street\n\nDear Sam,\n\n{long}\n\nSee you soon\n\n{long}\n\nYours,\nAlex"
+    assert "head" not in [k for k, _ in office._titled(letter)]
+
+
 def test_slides_have_a_cover_and_one_for_each_heading(desktop):
     tools.desktop_doc("create", "talk.ppt", TEXT)
     assert slides(desktop / "talk.pptx") == [

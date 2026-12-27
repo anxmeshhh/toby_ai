@@ -412,6 +412,24 @@ def test_a_broken_voice_is_not_a_secret(ov):  # noqa: F811
     assert "toby doctor" in texts(ov)
 
 
+def test_a_broken_voice_can_be_fixed_with_one_click(ov, monkeypatch):  # noqa: F811
+    told, again = [], []
+    monkeypatch.setattr(overlay.buddy, "notify", lambda text, kind, **how: told.append((text, how["button"])) or True)
+    monkeypatch.setattr(ov, "_start_voice", lambda: again.append(1))
+    kokoro.folder().mkdir(parents=True, exist_ok=True)
+    for name in ("phonon.bin", *kokoro.FILES):
+        (kokoro.folder() / name).write_bytes(b"broken")
+    ov._on_voice_broken()
+    (said, (label, fix)), = told
+    assert "natural voice doesn't work" in said and label == "Fix it"
+    assert "getting it again" in fix() and [p.name for p in kokoro.folder().iterdir() if p.is_file()] == ["phonon.bin"]
+    for _ in range(50):
+        if again:
+            break
+        time.sleep(0.02)
+    assert again == [1]
+
+
 def test_choosing_windows_downloads_nothing(ov, start, web):  # noqa: F811
     ov.cfg["voice_engine"] = "windows"
     assert start() == ["Zira"] and web.asked == []
