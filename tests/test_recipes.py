@@ -127,7 +127,7 @@ def test_one_step_needs_the_ai_only_once_too(toby, monkeypatch):
 
 def test_an_answer_to_tobys_question_is_no_request(toby):
     toby.plan = [("open_app", {"name": "spotify"})]
-    toby._asked = ("Which one do you mean?", recipes.time.time())
+    toby._note_question("Which one do you mean?")
     toby.handle("run spotify")
     assert toby.asked and recipes.saved() == {}
 

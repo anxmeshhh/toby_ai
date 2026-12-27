@@ -120,7 +120,7 @@ class Assistant:
         self.brain = Brain(cfg, self._ai_step, events)
         self.brain.preview = self.preview
         self.last_request = ""
-        self._asked = ("", 0.0)  # Toby's last question or offer, if that was the last thing it said, and when
+        self._asked = ("", 0.0, None)  # Toby's last question or offer while it's open, when, and the task that asked it
         self._fixable = ("", "", 0.0)  # what you can correct: your last request, what you corrected so far, and when
         self._did = threading.local()  # .steps, .answer: what the AI did and said for this thread's request, to learn from; .note: about the last one;
         # .done: what worked, in words
@@ -148,7 +148,9 @@ class Assistant:
         t = normalize(text).replace("’", "'")
         if (chat.YES.fullmatch(t) or chat.NO.fullmatch(t)) and not chat.talking():
             return self._answer(text)
-        asked_back, self._asked = bool(self._asked[0]), ("", 0.0)  # you went on with something else
+        asked_back = bool(self._open_question())
+        if asked_back:
+            self._asked = ("", 0.0, None)  # you went on with something else
         about, so_far, when = self._fixable
         if about and time.time() - when < ANSWER_WITHIN and (so_far if asked_back else CORRECTS.fullmatch(t)):
             return self._correct(about, f"{so_far} / {text}" if so_far and asked_back else text, text)
@@ -212,9 +214,9 @@ class Assistant:
                                  "right what is in the way of that. If you can't tell what I meant, ask me.)", said=f"{about}\n{text}")
         except (BrainError, limits.GaveUp) as exc:
             return self._stopped(exc, text)
-        self._note_question(reply)
-        self._fixable = (about, said if self._asked[0] else "", time.time())
-        if not self._asked[0]:
+        asks = self._note_question(reply)
+        self._fixable = (about, said if asks else "", time.time())
+        if not asks:
             recipes.correct(about, said, self._did.steps)
         chat.answered(text, reply)
         return reply, True
@@ -232,13 +234,25 @@ class Assistant:
             self.brain.heard(("user", text), ("assistant", why), others=trust.has_read(self.brain.reads_from()))
         return why, False
 
-    def _note_question(self, reply: str) -> None:
-        self._asked = (reply, time.time()) if memory.ASKS.search(reply.replace("’", "'")) else ("", 0.0)
+    def _note_question(self, reply: str) -> bool:
+        """Whether this reply asks you something. If not, only the task's own question is over, not another task's."""
+        task, asks = tasks.current(), bool(memory.ASKS.search(reply.replace("’", "'")))
+        if asks:
+            self._asked = (reply, time.time(), task)
+        elif self._asked[2] is task:
+            self._asked = ("", 0.0, None)
+        return asks
+
+    def _open_question(self) -> str:
+        """The question your words can be about: not one that came after you said them."""
+        question, when, _ = self._asked
+        mine = tasks.current()
+        return question if when <= (mine.created if mine else time.time()) else ""
 
     def _answer(self, text: str) -> tuple[str, bool]:
         """A bare yes or no: only ever the answer to Toby's last question. Never a command, a recipe or a memory."""
-        question, when = self._asked
-        if not question or time.time() - when > ANSWER_WITHIN:
+        asked, question = self._asked, self._open_question()
+        if not question or time.time() - asked[1] > ANSWER_WITHIN:
             return ("Okay. I wasn't waiting for an answer, so I did nothing. "
                     "If there's a question on the screen, use its buttons."), True
         try:
@@ -246,6 +260,8 @@ class Assistant:
         except (BrainError, limits.GaveUp) as exc:
             return self._stopped(exc, text)  # the question stays open, so you can say it again
         chat.answered(text, reply)
+        if self._asked is asked:
+            self._asked = ("", 0.0, None)  # answered
         self._note_question(reply)
         return reply, True
 

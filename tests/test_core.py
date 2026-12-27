@@ -1,6 +1,8 @@
 """The assistant: local quick commands and running tools safely."""
 
 import functools
+import threading
+import time
 
 import groq
 import httpx
@@ -395,6 +397,48 @@ def test_a_yes_after_something_else_or_much_later_is_not_an_answer(asking, monke
     asking.handle("tidy my notes")
     monkeypatch.setattr(core, "ANSWER_WITHIN", -1)
     assert "I did nothing" in asking.handle("yes")[0]
+
+
+def test_another_task_that_ends_leaves_the_question_open(asking):
+    """You ask for two things; the first one asks you something, and then the second one is done."""
+    asked, go = threading.Event(), threading.Event()
+
+    def ask(text):
+        asking.sent.append(text)
+        if text == "read my notes":
+            go.wait(10)
+            return "They're about foxes."
+        return "Shall I open the newest?" if text == "find my resume" else "Opened."
+
+    asking.brain.ask = ask
+    runner = tasks.Runner(asking.handle, lambda t: asked.set() if t.text == "find my resume" else None)
+
+    def done(task):
+        end = time.time() + 10
+        while task.active and time.time() < end:
+            time.sleep(0.01)
+        return task.reply
+
+    slow = runner.submit("read my notes")
+    time.sleep(0.05)
+    runner.submit("find my resume")
+    assert asked.wait(10)
+    go.set()
+    assert done(slow) == "They're about foxes."
+    time.sleep(0.05)
+    assert done(runner.submit("yes")) == "Opened." and "Shall I open the newest?" in asking.sent[-1]
+    time.sleep(0.05)
+    assert "I did nothing" in done(runner.submit("yes"))  # it was answered
+
+
+def test_a_yes_from_before_the_question_is_not_the_answer(asking, monkeypatch):
+    asking.reply = "Shall I delete the old ones?"
+    asking.handle("tidy my notes")
+    monkeypatch.setattr(tasks._local, "task", tasks.Task(9, "yes", created=time.time() - 5), raising=False)
+    assert "I did nothing" in asking.handle("yes")[0] and asking.sent == ["tidy my notes"]
+    monkeypatch.setattr(tasks._local, "task", None)
+    asking.reply = "Deleted."
+    assert asking.handle("yes")[0] == "Deleted."  # it's still open
 
 
 def test_the_question_stays_open_when_the_ai_was_out_of_reach(asking):
