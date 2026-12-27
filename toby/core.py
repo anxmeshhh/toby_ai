@@ -310,6 +310,7 @@ class Assistant:
 
     def _ask_ai(self, text: str, said: str = "") -> str:
         """said: the part of it that is your own words."""
+        tasks.need_ai()
         self._did.steps, self._did.unseen, self._did.said = [], False, said
         reply = self._did.answer = self.brain.ask(text)
         return verify.guard(reply, self._did.steps, self._did.unseen)

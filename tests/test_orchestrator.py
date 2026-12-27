@@ -45,8 +45,8 @@ def test_status_when_idle_paused_and_cancelled(runner, idle):
     assert route("what are you working on", idle) == ("status", "Nothing running right now.")
     runner.pause(1)
     runner.cancel(2)  # still winding down, but no longer something Toby is working on
-    assert route("status", runner)[1] == ("Paused: task 1, Read my mail and reply to them. "
-                                          "Queued: task 3, check the weather.")
+    assert route("status", runner)[1] == ("Working on task 3, check the weather. "  # it got the free place
+                                          "Paused: task 1, Read my mail and reply to them.")
 
 
 @pytest.mark.parametrize("text, task_id", [
@@ -140,7 +140,11 @@ def test_a_change_adds_drops_or_corrects(runner, note, kind):
 ASIDES = [("Also CC Sam.", "add"), ("hey Toby, also cc sam", "add"), ("cc Kim too", "add"), ("also send it to Kim", "add"),
           ("add a table as well", "add"), ("actually skip the PDF", "drop"), ("skip the PDF", "drop"),
           ("oh wait, don't attach the photos", "drop"), ("Actually, make it shorter", "change"),
-          ("no wait, use the May report", "change"), ("send it to Kim instead", "change")]
+          ("no wait, use the May report", "change"), ("send it to Kim instead", "change"),
+          ("make it shorter", "change"), ("make it 200 words", "change"), ("keep it short", "change"),
+          ("change it to snow", "change"), ("add a table also", "add"), ("also open it", "add"),
+          ("also tell them I'm out on Friday", "add"), ("no wait, open the May one", "change"),
+          ("also send them a message that I'm out", "add"), ("also open the report when it is done", "add"), ("actually open the May report instead", "change")]
 
 
 @pytest.mark.parametrize("text, kind", ASIDES)
@@ -161,7 +165,12 @@ def test_with_several_tasks_it_asks_which(runner, idle, text, kind):
 
 
 @pytest.mark.parametrize("text", ["also open spotify", "also, what's the weather?", "actually, how are you", "skip this song",
-                                  "also remind me at 5", "play jazz instead", "do that too?", "add milk to my list"])
+                                  "also remind me at 5", "play jazz instead", "do that too?", "add milk to my list",
+                                  "also message mom that I'll be late", "also remind me that I have a call at 5",
+                                  "Also send Sam a message that it's raining", "also tell Alex that the exam is on Monday",
+                                  "also find my resume and open it", "actually open chrome", "actually play Halo",
+                                  "add a reminder for 5 pm too", "make it louder", "make it a bit brighter", "make it full screen",
+                                  "keep it up"])
 def test_a_separate_request_stays_separate(runner, text):
     runner.cancel(2)
     runner.cancel(3)

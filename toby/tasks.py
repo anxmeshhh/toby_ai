@@ -7,6 +7,7 @@ worker thread; the rest wait in the queue and start as soon as a slot frees up.
     "check my calendar"          ─► task 2  running
     "find my resume"             ─► task 3  running
     "what's the weather"         ─► task 4  queued … starts when one finishes
+    "open spotify"               ─► task 5  needs no AI, so it doesn't wait (need_ai)
 
 A task knows its own steps (each tool it ran, ✓/✗) and its answer, which is what the
 HUD's task cards and mini mode show. Code running inside a task can ask
@@ -56,6 +57,17 @@ def current() -> Task | None:
     return getattr(_local, "task", None)
 
 
+class Gone(Exception):
+    """You cancelled the task while it waited in line for the AI: there's nothing left to do or say."""
+
+
+def need_ai() -> None:
+    """Called before the AI is asked. A task that started ahead of the line, because it might not need the AI, waits here."""
+    task = current()
+    if task and not task.slot:
+        task.on_ai(task)
+
+
 def place(task: Task) -> tuple[int, int]:
     """Sort key: the order in which waiting tasks start."""
     return -task.priority, task.id
@@ -84,6 +96,9 @@ class Task:
     window: int = field(default_factory=lambda: winapi.last_window)  # where you were when you asked
     resume: threading.Event = field(default_factory=threading.Event)  # cleared while paused
     on_pause: Callable = lambda: None  # the runner starts the next one in line
+    slot: bool = True  # False: it started ahead of the line, without one of the MAX_PARALLEL places
+    on_ai: Callable = lambda task: None  # the runner lets it wait in line
+    turn: threading.Event = field(default_factory=threading.Event)  # its wait in line is over
     plan: object = None  # plans.Plan, once you were shown its steps
     secret: str = ""  # off the record: your real words, then the answer until it's shown; text and reply don't say
     work: Callable | None = None  # does this instead of the runner's own work: a rule's steps (automations.py)
@@ -111,8 +126,13 @@ class Task:
 
     @property
     def working(self) -> bool:
-        """Counts towards MAX_PARALLEL. A paused task doesn't, or "pause everything" would block new requests."""
         return self.status in ("running", "waiting")
+
+    @property
+    def takes_slot(self) -> bool:
+        """Counts towards MAX_PARALLEL. A paused task doesn't, or "pause everything" would block new requests. Nor does a
+        cancelled one: it only waits for an answer nobody will see."""
+        return self.slot and self.working and not self.cancelled.is_set()
 
     def checkpoint(self) -> str | None:
         """Called by the worker before each step: waits while paused and returns any
@@ -156,10 +176,11 @@ class Task:
 class Runner:
     """work(text) -> (reply, ok) does a request; on_done(task) is called (from the
     worker thread) when a task finishes, fails or is cancelled. again(text) -> (reply, ok)
-    goes on with a request you changed while its answer was being written."""
+    goes on with a request you changed while its answer was being written.
+    ahead: work calls need_ai() before it asks the AI, so a request can start while all places are taken."""
 
-    def __init__(self, work, on_done, again=None):
-        self.work, self.on_done, self.again = work, on_done, again or work
+    def __init__(self, work, on_done, again=None, ahead: bool = False):
+        self.work, self.on_done, self.again, self.ahead = work, on_done, again or work, ahead
         self.tasks: list[Task] = []
         self.lock = threading.Lock()
         self.ids = itertools.count(1)
@@ -167,13 +188,19 @@ class Runner:
     def submit(self, text: str, spoken: bool = False, priority: int = 0, parent: int | None = None,
                work: Callable | None = None, secret: str = "") -> Task:
         task = Task(next(self.ids), text, spoken, priority=priority, parent=parent, work=work, secret=secret,
-                    on_pause=self._pump)
+                    on_pause=self._pump, on_ai=self._line_up)
         with self.lock:
             self.tasks.append(task)
             done = [t for t in self.tasks if not t.active]
             for old in done[:-KEEP]:
                 self.tasks.remove(old)
         self._pump()
+        with self.lock:
+            early = self.ahead and task.status == "queued"
+            if early:
+                task.status, task.started, task.slot = "running", time.time(), False
+        if early:
+            self._start(task)
         return task
 
     def active(self) -> list[Task]:
@@ -188,9 +215,15 @@ class Runner:
             return False
         t.cancelled.set()
         t.resume.set()
-        if not t.started:  # never started: finished right away
-            t.status, t.finished = "cancelled", time.time()
+        with self.lock:
+            waiting = t.active and not t.started
+            if waiting:  # never started: finished right away
+                t.status, t.finished = "cancelled", time.time()
+        t.turn.set()
+        if waiting:
             self.on_done(t)
+        else:
+            self._pump()  # its place is free now
         return True
 
     def pause(self, task_id: int) -> bool:
@@ -254,13 +287,28 @@ class Runner:
 
     def _pump(self) -> None:
         with self.lock:
-            free = MAX_PARALLEL - sum(t.working for t in self.tasks)
+            free = MAX_PARALLEL - sum(t.takes_slot for t in self.tasks)
             queue = [t for t in self.line() if t.status == "queued"]
             starting = queue[:max(0, free)]
+            fresh = [t for t in starting if t.slot]  # the others have a thread already, waiting in _line_up
             for t in starting:
-                t.status, t.started = "running", time.time()
-        for t in starting:
-            threading.Thread(target=self._run, args=(t,), daemon=True, name=f"toby-task-{t.id}").start()
+                t.status, t.started, t.slot = "running", time.time(), True
+                t.turn.set()
+        for t in fresh:
+            self._start(t)
+
+    def _start(self, task: Task) -> None:
+        threading.Thread(target=self._run, args=(task,), daemon=True, name=f"toby-task-{task.id}").start()
+
+    def _line_up(self, task: Task) -> None:
+        """A task that started ahead needs the AI after all: from here on it waits its turn, like any other."""
+        with self.lock:
+            if not task.cancelled.is_set():
+                task.status, task.started = "queued", 0.0
+        self._pump()
+        task.turn.wait()
+        if task.cancelled.is_set():
+            raise Gone
 
     def _run(self, task: Task) -> None:
         _local.task = task
@@ -271,6 +319,10 @@ class Runner:
                                       f"But meanwhile the user changed it. {task.brief()} Do only what the changes "
                                       "still need, repeat nothing that's done, then answer for the whole request.)")
                 reply = more if ok else f"{reply}\nThat was before your last change. I couldn't do the change: {more}"
+        except Gone:
+            if not task.active:  # cancel() has already said so
+                return
+            reply, ok = "Cancelled.", False
         except Exception:
             log.exception("task %s failed", task.id)
             reply, ok = "Something broke on my side. Run  toby logs  in a terminal to see why.", False
