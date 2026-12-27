@@ -383,7 +383,9 @@ class Brain:
                 self._notice("Groq can't answer right now, so the brain on this PC goes on. That can take a bit longer.")
             resp = self._call(model, messages, create=second.create, **options)
         except second.Refused as exc:
-            self.away_until = 0.0  # maybe Groq can again
+            task = tasks.current()
+            if not (task and task.cancelled.is_set()):  # you stopped it: Groq is still away
+                self.away_until = 0.0  # maybe Groq can again
             raise BrainError(("Groq can't answer right now. " if auto else "") + str(exc)) from None
         self.last_model, self.last_usage = model, resp.usage
         limits.count(tasks.current(), resp.usage.total_tokens)
