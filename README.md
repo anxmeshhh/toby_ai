@@ -180,7 +180,7 @@ TOBY
     │
     ├── Phase BH  BUG HUNTING                    ✅ two check cells went through the whole system
     │   ├── ✅ BH1 Cell 1, safety and your data: 17 found, all fixed            #253
-    │   └── ✅ BH2 Cell 2, features, speed, intelligence: 23 found, all fixed   #254
+    │   └── ✅ BH2 Cell 2, features, speed, intelligence: 24 found, all fixed   #254
     │
     ├── Phase KY  KNOWS YOU                      👀 built, not yet tried by hand
     │   ├── 👀 KY1 One file about you, kept up to date by Toby                  #233

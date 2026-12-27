@@ -538,6 +538,7 @@ Two check cells go through the whole system. They only look and prove; every pro
   - [x] BH2.21: Timers can be cancelled, changed and listed by words
   - [x] BH2.22: "Close this": he knows which app is in front
   - [x] BH2.23: Small ones: "remember this", and the AI's instructions no longer contradict each other
+  - [x] BH2.24: All parts together: he asks one thing at a time, and "yes" is for the question on the screen
 
 ## Phase IM: Improvements
 
