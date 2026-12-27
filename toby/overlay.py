@@ -955,7 +955,7 @@ class Overlay:
         value(r, str(budget))
         button(r, "+", lambda: self._change_nudges(1))
         value(r, f"a day at most · {buddy.nudges_today()} so far today" if budget else
-              "Toby never suggests anything on its own", FAINT)
+              "no tips and no offers", FAINT)
         for kind in never:
             r = row("Never" if kind == never[0] else "")
             value(r, kind.replace("_", " "))
@@ -966,18 +966,17 @@ class Overlay:
         button(r, "on" if on else "off", self._toggle_day_chat, OK if on else DIM)
         value(r, "after the day wrap: how did it go, and what's first tomorrow?", FAINT)
 
-        r = row("Chat")
-        level = cfg.get("chattiness", "off")
+        r = row("Starts talking")
+        level = cfg["starts_talking"]
         button(r, level.title(), self._cycle_chat, DIM if level == "off" else OK)
-        value(r, {"off": "Toby never starts a chat; \"let's chat\" still works", "sometimes": "Toby may start a chat "
-                  "once a day, at a quiet moment", "chatty": "up to 3 chats a day, at quiet moments"}.get(level, ""), FAINT)
+        value(r, self.starts_talking(), FAINT)
         if level != "off":
             r = row("No chats")
-            for key in ("quiet_from", "quiet_to"):
+            for key in ("chat_quiet_from", "chat_quiet_to"):
                 button(r, "–", lambda k=key: self._move_quiet(k, -30))
                 value(r, cfg.get(key, ""))
                 button(r, "+", lambda k=key: self._move_quiet(k, 30))
-                value(r, "to" if key == "quiet_from" else "Toby won't start one then", FAINT)
+                value(r, "to" if key == "chat_quiet_from" else "Toby won't start one then", FAINT)
 
         r = row("Day wrap")
         at = cfg.get("day_wrap", "")
@@ -1271,9 +1270,15 @@ class Overlay:
 
     def _cycle_chat(self) -> None:
         levels = list(chat.LEVELS)
-        now = self.cfg.get("chattiness")
-        self.cfg["chattiness"] = levels[(levels.index(now) + 1) % len(levels) if now in levels else 0]
+        now = self.cfg["starts_talking"]
+        self.cfg["starts_talking"] = levels[(levels.index(now) + 1) % len(levels) if now in levels else 0]
         self._save_settings()
+
+    def starts_talking(self) -> str:
+        """What the setting means, for /settings and the CONFIG page."""
+        most = chat.LEVELS.get(self.cfg["starts_talking"], (0,))[0]
+        return (f"Toby starts a chat up to {most} times a day, at quiet moments" if most else
+                "Toby never starts a chat; \"let's chat\" still works")
 
     def _move_quiet(self, key: str, minutes: int) -> None:
         hour, minute = map(int, self.cfg[key].split(":"))
@@ -1858,6 +1863,8 @@ class Overlay:
             if not message.quiet:
                 self.speak(message.text, moment=message.kind in ("day chat", "focus"))
         else:
+            if message.kind in buddy.OWN_COUNT:  # he starts a conversation, so you hear him
+                self.speak(message.text)
             row = tk.Frame(self.feed, bg=BG)
             row.pack(fill="x", anchor="w", padx=(self._s(22), 0), pady=(self._s(2), self._s(4)))
             answers = [(message.no, lambda: self._answer_nudge(message, False)),
@@ -1924,7 +1931,8 @@ class Overlay:
             self._buddy_break(False)
             try:
                 rewind.tick(self.cfg)
-                chat.tick(self.cfg, bool(self.runner.active()))
+                chat.tick(self.cfg, bool(self.runner.active() or self.recorder.recording or self.dictating
+                                         or self.voice and self.voice.talking()))
                 living.tick(self.cfg)
                 away.tick(self.runner, self.cfg)
                 if wrap.due(self.cfg):

@@ -12,6 +12,7 @@
 
 Suggestions (asked=False) also cost from a small daily budget, and each has two answers:
 Not now (that kind stays quiet today) and Never (that kind is off for good, see /settings).
+A chat that Toby starts has its own setting for how often (chat.py), so it doesn't use up that budget.
 
 Safe to call from any thread. The bar calls start() once and pump() every second.
 """
@@ -40,6 +41,7 @@ KEEP_ACTIONS, KEEP_UNDOS = 1000, 50
 OFFER_UNDO = 30  # seconds the UNDO button stays up after a change
 STATE_FILE = config.HOME / "buddy.json"  # today's count and Not nows; tips given
 LONG_TASK = 60  # seconds; after this you've probably moved on, so say what the answer is about
+OWN_COUNT = {"chat"}  # not from the budget: chat.py counts these
 NAME_EVERY = 3600  # seconds between two uses of your name
 NUDGE_SECONDS = 60  # an unanswered suggestion makes room for the next one after this long
 TYPING_SECONDS = 4  # no key or mouse for this long counts as a pause
@@ -173,7 +175,7 @@ def _welcome(message: Message) -> bool:
     cfg, state = _settings(), _state()
     if message.talk:
         return message.kind not in cfg.get("nudge_never", [])
-    return (state["nudges"] < cfg.get("nudge_budget", 3) and message.kind not in cfg.get("nudge_never", [])
+    return ((message.kind in OWN_COUNT or state["nudges"] < cfg.get("nudge_budget", 3)) and message.kind not in cfg.get("nudge_never", [])
             and message.kind not in state["quiet"] and not said_before(message.text, message.kind))
 
 
@@ -225,7 +227,7 @@ def _deliver(message: Message) -> None:
     message.shown = time.time()
     if not message.asked and not message.talk:
         state = _state()
-        state["nudges"] += 1
+        state["nudges"] += message.kind not in OWN_COUNT
         state["said"] = (state.get("said", []) + [_mark(message.text, message.kind)])[-200:]
         if message.tip:
             state.setdefault("tips", {})[message.tip] = state["date"]

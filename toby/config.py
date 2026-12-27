@@ -71,9 +71,10 @@ DEFAULTS = {
     "allowed": [],  # what you said yes to once and for good (details.for_good)
     "pro_mode": False,  # skills for developers, like starting a team of coding agents
     "nudge_budget": 3,  # suggestions you didn't ask for, per day; 0 = none
-    "chattiness": "sometimes",  # Toby starting a casual chat: "off", "sometimes" or "chatty" (chat.py)
-    "quiet_from": "21:00",  # no chats from Toby between these two; the same time twice = no quiet hours
-    "quiet_to": "08:00",
+    # new names, so an "off" and a 21:00 that were saved with all the other values long ago don't count any more
+    "starts_talking": "often",  # how often Toby starts a chat: "off", "sometimes" or "often" (chat.LEVELS)
+    "chat_quiet_from": "01:00",  # no chats from Toby between these two; the same time twice = no quiet hours
+    "chat_quiet_to": "08:00",
     "day_chat": False,  # after the day wrap, ask how it went and what's first tomorrow (chat.py)
     "day_wrap": "",  # when to give the end-of-day wrap, like "18:00"; "" = off
     "rewind": False,  # remember which windows you were in, encrypted, for 7 days (rewind.py)

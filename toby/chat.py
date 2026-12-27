@@ -1,12 +1,13 @@
-"""Casual chat between work. Toby may start one "sometimes", unless you choose off or chatty in /settings.
+"""Casual chat between work. Toby starts one himself, as often as you choose with "Starts talking" in /settings.
 
     when Toby opens a chat   only after a job just finished, or when you came back to the PC, and then only
                              if you aren't typing, focusing, sharing, in full screen, in a call (another app uses the
                              microphone) or in a meeting (if Google Calendar is on Auto), and nothing is running
-    how often                Sometimes: once a day. Chatty: up to 3 times. Never in your quiet hours. It also costs
-                             from the daily suggestions, and has Not now and Never (buddy.notify)
+    how often                Often: up to 10 times a day, half an hour apart. Sometimes: up to 4. Never from 1:00 to 8:00
+                             (you can move that). It has Not now and Never (buddy.notify), but doesn't cost from the
+                             daily suggestions. Two of them without an answer, and that's it for today
     what it says             it needs a reason: a break after long work, how a long job turned out, a curious question
-                             (Sometimes: only when you come back from a break in the afternoon), a meeting that just
+                             (Sometimes: not twice in a row), a meeting that just
                              ended (if Google Calendar is on Auto), or something you asked Toby to remember: on its
                              day, and once after it ("How did it go?"). Each has a score; below the bar, Toby stays
                              silent. No AI in this
@@ -15,7 +16,7 @@
 While a chat is open, what you type goes to the AI without any skills, so a chat can't do anything on the
 PC by itself. If you ask for something to be done, that's a normal request, and the chat is over.
 "Not now", "having lunch" or "back to work" ends it at once: no question, no guilt. If Toby had started
-it, it doesn't start another one that day. No answer counts as a "not now" too.
+it and you never answered, it doesn't start another one that day. After a real chat, a goodbye is just that.
 "Just between us" goes off the record until you say "back on the record": Toby uses no memories, offers to
 remember nothing, does no jobs and writes nothing down. The words still go to Groq for an answer; Toby says so.
 
@@ -44,12 +45,12 @@ from . import buddy, config, memory, tools, winapi
 
 log = logging.getLogger("toby.chat")
 CHAT_FILE = config.HOME / "chat.json"  # when Toby last opened a chat, how many today, and your plan for tomorrow
-LEVELS = {"off": (0, 0), "sometimes": (1, 0), "chatty": (3, 2 * 3600)}  # chats a day, seconds between two
+LEVELS = {"off": (0, 0), "sometimes": (4, 5400), "often": (10, 1800)}  # chats a day, seconds between two
+IGNORED = 2  # chats without an answer on one day: that's a "not now"
 AWAY = 300  # seconds without a key or the mouse: you were away
-BAR = {"sometimes": 50, "chatty": 30}  # a reason must score at least this
+BAR = {"sometimes": 35, "often": 10}  # a reason must score at least this
 SAME_AGAIN, WEARS_OFF = 25, 2 * 86400  # less for the same kind of reason as last time, for so many seconds
 LONG_WORK, LONG_JOB = 90 * 60, 60  # seconds
-AFTERNOON = 15  # from this hour, small talk is reason enough: the day brought nothing better
 JUST_ENDED = dt.timedelta(minutes=20)
 SETTLE = 6  # seconds after the moment, so you can read the answer first
 WINDOW = 90  # seconds after which the moment has passed
@@ -156,14 +157,14 @@ def close() -> None:
 # ---- a good moment to open one ------------------------------------------------------------
 
 def quiet_now(cfg: dict) -> bool:
-    start, end, now = cfg.get("quiet_from", ""), cfg.get("quiet_to", ""), f"{dt.datetime.now():%H:%M}"
+    start, end, now = cfg["chat_quiet_from"], cfg["chat_quiet_to"], f"{dt.datetime.now():%H:%M}"
     return start <= now < end if start <= end else now >= start or now < end
 
 
 def _state() -> dict:
     state = config._read_json(CHAT_FILE, {})
     today = dt.date.today().isoformat()
-    return state if state.get("date") == today else {**state, "date": today, "opened": 0}
+    return state if state.get("date") == today else {**state, "date": today, "opened": 0, "ignored": 0}
 
 
 def _save(state: dict) -> None:
@@ -172,7 +173,7 @@ def _save(state: dict) -> None:
 
 
 def may_open(cfg: dict) -> bool:
-    a_day, apart = LEVELS.get(cfg.get("chattiness"), LEVELS["off"])
+    a_day, apart = LEVELS.get(cfg["starts_talking"], LEVELS["off"])
     state = _state() if a_day else {}
     return bool(a_day) and state["opened"] < a_day and time.time() - state.get("last", 0) >= apart and not quiet_now(cfg)
 
@@ -262,13 +263,16 @@ def in_meeting() -> bool:
 
 
 def tick(cfg: dict, working: bool) -> None:
-    """The bar calls this every second. working: Toby is busy with a task."""
+    """The bar calls this every second. working: Toby is busy with a task, listening or talking."""
     global _idle, _moment, _since, _left, _job
     was, _idle, now = _idle, winapi.idle_seconds(), time.time()
     _since = _since or now
-    if _talk and _talk.mine and len(_talk.lines) == 1 and not talking():  # you never answered: that's a "not now"
+    if _talk and _talk.mine and len(_talk.lines) == 1 and not talking():  # you never answered
         if dt.date.fromtimestamp(_talk.last) == dt.date.today():  # not after a night asleep
-            buddy.quiet_today("chat")
+            state = _state()
+            _save({**state, "ignored": state.get("ignored", 0) + 1})
+            if state.get("ignored", 0) + 1 >= IGNORED:
+                buddy.quiet_today("chat")
         close()
     if _idle < AWAY:
         good_morning(cfg)
@@ -306,8 +310,7 @@ CURIOUS = ["What's something small that went well today?", "Learned anything int
 
 def reasons(moment: str, seconds: float) -> list[tuple[int, str, list[str]]]:
     """What Toby could start a chat about now: (score, kind, ways to say it)."""
-    now = dt.datetime.now()
-    day, found = f"{now:%A}", [(50 if moment == "back" and now.hour >= AFTERNOON else 35, "curious", CURIOUS)]
+    day, found = f"{dt.datetime.now():%A}", [(35, "curious", CURIOUS)]
     if moment == "back" and seconds >= LONG_WORK:
         found.append((60, "break", [f"Welcome back. That was a long stretch before your break. How's your {day}?",
                                     f"Good that you took a break after all that. How's your {day} going?"]))
@@ -336,7 +339,7 @@ def best_reason(moment: str, seconds: float, cfg: dict) -> tuple[str, str] | Non
         if not texts:
             continue
         score -= SAME_AGAIN if kind == last else 0
-        if score >= BAR[cfg["chattiness"]] and (not best or score > best[0]):
+        if score >= BAR[cfg["starts_talking"]] and (not best or score > best[0]):
             best = score, kind, texts
     return best and (best[1], random.choice(best[2]))
 
@@ -371,7 +374,7 @@ def leave(t: str) -> str | None:
         return None
     close()
     buddy.replied()
-    if talk.mine:
+    if talk.mine and (len(talk.lines) == 1 or re.search("not |leave me|quiet|shush|stop|enough", m["how"])):
         buddy.quiet_today("chat")
     if talk.private:
         return "Okay. We're back on the record, and what you said is gone."
@@ -403,7 +406,8 @@ def good_morning(cfg: dict) -> None:
     """Say once what you wanted to start with today. Later than the next day, it's just forgotten."""
     plan = config.cached_json(CHAT_FILE).get("tomorrow")
     today = dt.date.today()
-    if not plan or plan["said"] == today.isoformat() or quiet_now(cfg):
+    # past midnight you're still in yesterday: the new day starts when the quiet hours end
+    if not plan or plan["said"] == today.isoformat() or f"{dt.datetime.now():%H:%M}" < cfg["chat_quiet_to"]:
         return
     state = _state()
     state.pop("tomorrow", None)
