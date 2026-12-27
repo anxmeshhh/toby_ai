@@ -453,3 +453,14 @@ def test_the_boot_check_knows_the_brain_on_this_pc(cfg, ollama, monkeypatch):
     assert brain.check_connection(cfg) == ("ok", "this PC · qwen3.5:4b")
     cfg["brain"] = "smart"
     assert brain.check_connection(cfg)[0] == "warn"
+
+
+def test_setup_tests_a_key_at_groq_and_nowhere_else(cfg, monkeypatch):
+    from toby import onboarding
+
+    asked = []
+    monkeypatch.setattr(brain, "check_connection", lambda c: asked.append((c["groq_api_key"], c["brain"])) or ("ok", ""))
+    monkeypatch.setattr(onboarding, "_ask", lambda *a, **k: "new-key")
+    monkeypatch.setattr(onboarding, "_continue", lambda: None)
+    onboarding.step_brain(cfg)  # a model on this PC says nothing about the key
+    assert asked == [("new-key", "smart")] and (cfg["groq_api_key"], cfg["brain"]) == ("new-key", "auto")
