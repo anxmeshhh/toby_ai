@@ -92,6 +92,7 @@ _nudge: Message | None = None  # the suggestion on screen
 _named = float("-inf")  # when Toby last used your name
 focus_until = 0.0  # you're focusing until then (focus.py): only urgent messages get through
 at_break = None  # while you work (work.py): a function, whether you just came back from a break
+asked_at = None  # core.py: a function, when Toby asked the question you haven't answered yet (0: there is none)
 _cfg: dict | None = None  # the bar's settings; None = read them from disk
 
 
@@ -151,6 +152,11 @@ def _do_not_disturb() -> bool:
 def _at_work(message: Message) -> bool:
     """You're in work mode and not on a break: what you didn't ask for waits."""
     return bool(at_break) and not message.talk and not at_break()
+
+
+def question_open() -> bool:
+    """Toby just asked you something: a second question now, and your "yes" could be about either."""
+    return bool(asked_at) and time.time() - asked_at() < NUDGE_SECONDS
 
 
 def is_busy() -> bool:
@@ -282,7 +288,8 @@ def _speak(message: Message, urgent: bool = False) -> bool:
     with _lock:
         if not asked and not _welcome(message):
             return False
-        if _show and (urgent or not is_busy()) and (asked or not current() and not _at_work(message)):  # one suggestion at a time
+        if _show and (urgent or not is_busy()) and (  # one suggestion at a time
+                asked or not current() and not question_open() and not _at_work(message)):
             _deliver(message)
             return True
         if not asked:
@@ -306,7 +313,7 @@ def pump(natural_break: bool = False) -> None:
             return
         _held[:] = [m for m in _held if (m.asked or _welcome(m))  # the budget may be spent by now
                     and not m.stale()]
-        suggestion = None if current() else next((m for m in _held if not m.asked and not _at_work(m)), None)
+        suggestion = None if current() or question_open() else next((m for m in _held if not m.asked and not _at_work(m)), None)
         for message in [m for m in _held if m.asked] + ([suggestion] if suggestion else []):
             _held.remove(message)
             _deliver(message)

@@ -168,6 +168,7 @@ def pc(monkeypatch):
     monkeypatch.setattr(work, "_waiting", None)
     monkeypatch.setattr(work, "_loop", lambda session: None)
     monkeypatch.setattr(buddy, "at_break", None)
+    monkeypatch.setattr(buddy, "asked_at", None)
     monkeypatch.setattr(focus, "_loop", lambda session: None)
     monkeypatch.setattr(buddy, "focus_until", 0.0)
     shield.reset()

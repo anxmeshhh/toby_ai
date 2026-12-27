@@ -123,6 +123,7 @@ def test_suggestions_wait_for_a_break_but_claude_does_not(desk, monkeypatch):
     buddy.start(lambda m: shown.append(m.text))
     monkeypatch.setattr(winapi, "idle_seconds", lambda: idle[0])
     desk.said("let's work on my app")
+    desk.said("fix the menu")
     work.tick()
     buddy.notify("A tip", "tips")
     buddy.pump(natural_break=True)
@@ -163,6 +164,7 @@ def test_no_chat_is_written_while_you_work(desk, monkeypatch):
     monkeypatch.setattr(winapi, "idle_seconds", lambda: 1.0)
     assert chat._calm(False)
     desk.said("let's work on my app")
+    desk.said("fix the menu")
     assert not chat._calm(False)  # so no AI request is spent on words that would only be held back
     monkeypatch.setattr(work, "_back", time.time())
     assert chat._calm(False)
@@ -196,3 +198,23 @@ def test_a_short_name_finds_a_known_project_and_asks_between_two(desk, monkeypat
                                   "block discord", "stop the music", "let's work out the budget"])
 def test_ordinary_sentences_start_and_end_nothing(said):
     assert work.handle(said, core.normalize(said), None) is None
+
+
+def test_toby_asks_one_thing_at_a_time(desk, monkeypatch):
+    shown = []
+    buddy.start(lambda message: shown.append(message.text), desk.assistant.cfg)
+    monkeypatch.setattr(winapi, "idle_seconds", lambda: 5.0)
+    desk.said("let's work on my app")
+    desk.said("fix the menu")
+    assert "next" in desk.said("stop working")
+    assert not chat._calm(False) and not buddy.notify("Shall I tidy up?", "tidy")
+    desk.assistant.brain.ask = lambda text: "I found two. Shall I open the newest?"
+    desk.said("tell me about my resume")
+    assert not chat._calm(False)
+    buddy.pump(True)
+    assert shown == []
+    later = time.time() + buddy.NUDGE_SECONDS + 1
+    monkeypatch.setattr(time, "time", lambda: later)  # you didn't answer
+    assert chat._calm(False)
+    buddy.pump(True)
+    assert shown == ["Shall I tidy up?"]

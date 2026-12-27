@@ -142,6 +142,7 @@ class Assistant:
         tools.look_up = self.brain.look_up
         tools.see = self.brain.see
         tools.ask_you = self._ask_you
+        buddy.asked_at = lambda: max(self._asked[1] if self._asked[0] else 0.0, work.asked_at())
         living.ask_ai = learn.ask_ai = coding.ask_ai = self.brain.aside
 
     def handle(self, text: str) -> tuple[str, bool]:

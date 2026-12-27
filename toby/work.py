@@ -305,6 +305,11 @@ def _yours(text: str, what: str) -> str:
     return " ".join(polite.bare(text)[-len(what):].split())
 
 
+def asked_at() -> float:
+    """When Toby asked for your goal, what's next, or your OK for a prompt, and you haven't said anything yet; else 0."""
+    return max(_waiting[3] if _waiting else 0.0, coding.asked_at())
+
+
 def handle(text: str, t: str, run_tool, chatted: float = 0.0) -> str | None:
     """Everything above, for a request and the same in normalized form. None: it's about something else.
     chatted: when the chat that's open last went on. If that's after Toby's question, you're answering there."""

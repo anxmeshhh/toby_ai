@@ -385,6 +385,11 @@ def heard(t: str, chatted: float = 0.0) -> str:
     return "change" if (last or "prompt" in t) and CHANGE.fullmatch(t) else ""
 
 
+def asked_at() -> float:
+    """When Toby showed you the prompt, or asked about it, if nothing was said since; else 0."""
+    return _draft.when if _draft and _draft.last else 0.0
+
+
 def ask_first() -> None:
     if _draft:
         _draft.asks = True
