@@ -461,56 +461,92 @@ The morning briefing, timers and talking to Toby from your phone are now under
 - [ ] Performance (HUD under 3% CPU) and accessibility (font size, high contrast)
 - [ ] Final docs: user guide + the full learning path in `docs/learn`
 
-## Phase IM: Improvements
-Not started. The aim: understand more, get more right, and be more of a partner, without a fixed phrase for every job.
+## Phase KY: Knows you
 
-- [ ] IM1: Think before acting
-  - [ ] IM1.1: Easy requests stay instant; hard ones get more thinking and a short plan
-  - [ ] IM1.2: Every step is checked; if one fails, Toby tries another way before giving up
-  - [ ] IM1.3: Simple moves that combine (open, look, click, type, run, read), not one fixed phrase per job
-  - [ ] IM1.4: Fewer AI requests: more in one request, none for simple things, small jobs to the smaller models
-  - [ ] IM1.5: The Usage page shows how many requests are left today (free: 100 a day per model)
-- [ ] IM2: Toby and Claude Code work together
-  - [ ] IM2.1: "Open a terminal and run claude" just works, in the project you used last
-  - [ ] IM2.2: From your rough idea to a clear prompt: the goal, the rules, how to check it; two questions at most
-  - [ ] IM2.3: You see the prompt first; it goes out only after your OK
-  - [ ] IM2.4: Toby reads Claude's answer: "it's finished, in short …" or "it's asking you something"
-- [ ] IM3: Work mode: "let's work on Toby"
-  - [ ] IM3.1: One sentence opens the project and Claude, starts your music, and puts distracting apps away
-  - [ ] IM3.2: Asks for today's goal, discusses it with you, and notes what you decide
-  - [ ] IM3.3: Quiet while you type; speaks at breaks, when Claude finishes, or when you ask
-  - [ ] IM3.4: At the end: what was done, what was decided, what's next; the next session starts there
-- [ ] IM4: A real conversation
-  - [ ] IM4.1: After Toby asks something, the mic opens by itself for a few seconds
-  - [ ] IM4.2: Corrections stick: "no, I meant the other one" is right the next time
-- [ ] IM5: More accurate, and measured
-  - [ ] IM5.1: Every real request that failed becomes a test with the real AI
-  - [ ] IM5.2: A score before and after each part; a change that makes it worse doesn't go in
-  - [ ] IM5.3: At the start Toby checks its voice, mic and AI, with a "Fix it" button
-  - [ ] IM5.4: Songs start faster
+Toby gets to know you, in one file that you can read and change, and starts conversations himself.
+
+- [ ] KY1: One file about you, that Toby keeps up to date (#233)
+  - [ ] KY1.1: The file: plain lines under headings (basics, work and projects, people, likes, habits, how Toby should be). It replaces memory.json, so there is one memory, not two
+  - [ ] KY1.2: What you change in the file by hand counts at once; a line you delete is not learned again
+  - [ ] KY1.3: Old memories move over, and nothing is lost
+  - [ ] KY1.4: On the MEMORY page: the headings, and a button that opens the file
+- [ ] KY2: Learns by himself from what you say and do (#234)
+  - [ ] KY2.1: From your own words: after a few requests, one small AI call at a quiet moment finds what is worth knowing
+  - [ ] KY2.2: From what you do, without AI: apps, music, projects and hours you often use
+  - [ ] KY2.3: Ordinary things are saved by themselves, with a short 'Learned: ...' and Undo. Health, money, beliefs and other people's private things: he asks first. Passwords and numbers of cards or IDs: never
+  - [ ] KY2.4: Never from text by others (mail, web pages, files), and never off the record
+  - [ ] KY2.5: A setting in the Config tab to turn it off
+- [ ] KY3: Uses what he knows (#235)
+  - [ ] KY3.1: Only the lines that fit a request are sent with it, within the token limit
+  - [ ] KY3.2: He writes messages and texts the way you write
+  - [ ] KY3.3: New replaces old: 'I moved to Pune' changes the line about where you live, with Undo
+  - [ ] KY3.4: 'What do you know about me?' and 'why did you say that?' name the lines he used
+- [ ] KY4: Curious: asks about what he doesn't know yet (#236)
+  - [ ] KY4.1: One question about an empty part of the file, at a good moment, at most one a day
+  - [ ] KY4.2: Your answer goes into the file, in the right place
+  - [ ] KY4.3: 'Not now' and 'Never' count for that question
+- [ ] KY5: Starts the conversation himself (#237)
+  - [ ] KY5.1: What he says is made for you: from the file, the time of the day and what you did today, and never the same twice
+  - [ ] KY5.2: More moments: the first time you sit down that day, after a break, when a job is done, and after a long quiet time
+  - [ ] KY5.3: Short remarks that need no answer, in the small Toby
+  - [ ] KY5.4: More often by default, and one setting for how often. Still never while you type, talk, focus, share your screen or are in full screen
+  - [ ] KY5.5: He goes on with what you talked about before
+
+## Phase IM: Improvements
+
+Smarter, better with Claude Code, a work mode, and a real conversation. Accuracy is measured, not guessed.
+
+- [ ] IM1: Thinks before he acts, and tries another way (#238)
+  - [ ] IM1.1: Easy requests stay fast; hard ones get more thinking
+  - [ ] IM1.2: When a step fails, he tries another way before he gives up, and never the same call again
+  - [ ] IM1.3: Several moves in one answer, so a job takes fewer requests
+  - [ ] IM1.4: The Usage page shows how many requests are left today
+- [ ] IM2: Works with Claude Code (#239)
+  - [ ] IM2.1: 'Open a terminal and run claude' just works, in the project used last
+  - [ ] IM2.2: From a rough idea to a clear prompt: the goal, the rules, how to check it. Two questions at most
+  - [ ] IM2.3: You see the prompt first, then 'send it' or 'change this'
+  - [ ] IM2.4: He tells you when Claude is finished, with a short version of the answer
+  - [ ] IM2.5: He tells you when Claude asks something, and never answers it for you
+- [ ] IM3: Work mode: "let's work on Toby" (#240)
+  - [ ] IM3.1: One sentence opens the project, Claude and your music, and puts distracting apps away
+  - [ ] IM3.2: He asks for today's goal, thinks along, and notes what you decide
+  - [ ] IM3.3: Quiet while you type; he speaks at breaks, when Claude is finished, or when you ask
+  - [ ] IM3.4: At the end: what we did, what we decided, what is next. Next time he starts from there
+- [ ] IM4: A real conversation: just answer, and corrections stick (#241)
+  - [ ] IM4.1: After a spoken question the mic opens by itself for a few seconds, with a sign on the screen, and a setting to turn it off
+  - [ ] IM4.2: 'No, I meant the other one' fixes it now, and he gets it right next time
+  - [ ] IM4.3: 'It', 'that one' and 'the second one' mean what you mean
+- [ ] IM5: More accurate, measured with real requests (#242)
+  - [ ] IM5.1: Every request that failed on the owner's PC becomes a permanent test, with made-up names
+  - [ ] IM5.2: A score before and after each change, run in small parts within Groq's free limit
+  - [ ] IM5.3: A change that makes the score worse does not go in
+  - [ ] IM5.4: At the start he checks voice, mic and AI, with a 'Fix it' button
+  - [ ] IM5.5: Songs start faster
 
 ## Phase SB: Second brain
-Not started. When Groq's daily limit is reached or the internet is gone, Toby goes on with a model on your own PC,
-through [Ollama](https://ollama.com). Such a model is smaller than Groq's, so it is less smart, but it has no daily limit.
 
-- [ ] SB1: A brain setting on the Config page
-  - [ ] SB1.1: **Smart:** Groq; the smartest, with a daily limit
-  - [ ] SB1.2: **Unlimited:** Ollama on this PC; no daily limit, works offline, less smart
-  - [ ] SB1.3: **Auto:** Smart first, Unlimited when the limit is reached or the internet is gone, and back by itself
-  - [ ] SB1.4: Shows which brain is thinking now
-- [ ] SB2: Pick the Ollama model inside Toby
-  - [ ] SB2.1: A list with name, size, and "fits your PC" or "too big"
-  - [ ] SB2.2: Get (with progress), use, remove
-- [ ] SB3: Nothing stops
-  - [ ] SB3.1: The switch works in the middle of a job; Toby says it once
-- [ ] SB4: Light on your PC
-  - [ ] SB4.1: The model loads only when it's needed, and leaves the memory after a few quiet minutes
-  - [ ] SB4.2: Says so when memory is low, instead of slowing the PC down
-- [ ] SB5: Proof before trust
-  - [ ] SB5.1: The real-request test runs on two or three models; the best one becomes the default
-  - [ ] SB5.2: The same safety rules; until its score is good, it asks before it sends or deletes anything
+When Groq's free limit is reached, or the internet is gone, a model on this PC goes on.
 
-Web answers and looking at a window still need Groq.
+- [ ] SB1: Brain setting in the Config tab: Smart, Unlimited or Auto (#243)
+  - [ ] SB1.1: SMART: Groq. UNLIMITED: a model on this PC, with Ollama. AUTO: Smart first, and Unlimited when the limit or the internet is gone
+  - [ ] SB1.2: The page shows which brain thinks now, and what is left of today's limit
+  - [ ] SB1.3: The choice counts at once, without a restart
+- [ ] SB2: Pick the Ollama model inside Toby (#244)
+  - [ ] SB2.1: A list with name, size, and 'fits this PC' or 'too big'
+  - [ ] SB2.2: Get, with progress and Stop; Use; Remove, which asks first
+  - [ ] SB2.3: Without Ollama: one clear line, and a button that opens its download page
+- [ ] SB3: Groq's limit reached? The job goes on, on this PC (#245)
+  - [ ] SB3.1: The job goes on where it was, also when the internet drops
+  - [ ] SB3.2: Toby says it once, and goes back to Smart by himself
+  - [ ] SB3.3: All safety rules stay. Until it is proven (SB5) he also asks before he sends or deletes anything
+  - [ ] SB3.4: Web answers and looking at a window need Groq: he says so
+- [ ] SB4: Light on the PC: loads only when needed (#246)
+  - [ ] SB4.1: It loads when it is needed, and leaves the memory after a few quiet minutes
+  - [ ] SB4.2: Too little memory free: he says so, and the PC stays fast
+  - [ ] SB4.3: Never loaded while you play in full screen
+- [ ] SB5: Tested with real requests before it is trusted (#247)
+  - [ ] SB5.1: The same real requests as IM5, on two or three models
+  - [ ] SB5.2: The best one becomes the first choice, with its score next to its name
 
 ## Future enhancements
 
