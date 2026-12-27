@@ -73,7 +73,7 @@ def test_everyday_words_find_the_skill_and_the_examples_stay_here(monkeypatch, m
     monkeypatch.setattr(semantic, "available", lambda: model)
     monkeypatch.setattr(tools, "_skill_vectors", ((), None))
     monkeypatch.setattr(semantic, "embed", lambda texts: np.array([[t == asked, t.startswith("compose: ")] for t in texts], float))
-    assert tools._closest(asked, {n: t["schema"] for n, t in tools.TOOLS.items()})[0] == "compose"
+    assert tools._closest([asked], {n: t["schema"] for n, t in tools.TOOLS.items()})[0] == "compose"
     assert set(tools.SAYS) <= set(tools.TOOLS)
     assert not [said for says in tools.SAYS.values() for said in says if said in json.dumps(tools.relevant({}, asked))]
 
