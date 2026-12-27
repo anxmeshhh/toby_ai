@@ -92,6 +92,11 @@ FIND_DRAFT = re.compile(r"(?:locate|find|show|get|where'?s|where is)(?: me)?(?: 
                         r"drafts?(?: (?:message|reply|text))?(?: (?:to|for) (?P<to>.+?))?(?: about (?P<about>.+))?")
 # "open whatsapp and message sam hi": two jobs; a shortcut would do only the first
 TWO_JOBS = re.compile(r"\b(and|then|also|after that)\b|,")
+# "open it", "open the second one": the AI knows what you two were looking at, a list of app names doesn't
+POINTS = re.compile(r"(?:it|this|that|them|these|those|(?:the|that|this) (?:[\w-]+ )?ones?|the (?:first|second|third|other|last|next|previous)"
+                    r"(?: [\w-]+)?|number \w+|#?\d{1,2})(?: (?:again|instead|too))?")
+# after these, "it" is about what Toby just did on the screen
+SHOWN = recipes.ACTS | {"focus", "pc_setting"}
 SURE = 85  # how close a name must be to an app's before Toby opens it without the AI
 MEMORY_IN_CHAT = re.compile(r"^remember that\b|^fix memory \d|\b(?:know|remember) about me$")
 
@@ -153,9 +158,11 @@ class Assistant:
         if not text:
             return self._limit_the_other(mine), True
         try:
+            self._did.last = ""
             with timing.part("understanding"):
                 local = self.quick_intent(text)
             if local:
+                self._tell_the_ai(text, local)
                 return local, True
             if chat.start(normalize(text)) or not repeat and chat.talking():
                 said = chat.reply(text, self.brain)
@@ -164,6 +171,7 @@ class Assistant:
             self._did.said = text
             learned, left = self._from_recipe(text, repeat)
             if learned:
+                self._tell_the_ai(text, learned)
                 return learned, True
             reply = self._ask_ai(left or text, said=text)
         except (BrainError, limits.GaveUp) as exc:
@@ -175,6 +183,10 @@ class Assistant:
             memory.remember_chat(text, reply, others=trust.has_read(self.brain.reads_from()))
         self._note_question(reply)
         return reply, True
+
+    def _tell_the_ai(self, text: str, reply: str) -> None:
+        if getattr(self._did, "last", "") in SHOWN:
+            self.brain.heard(("user", text), ("assistant", reply))
 
     def _note_question(self, reply: str) -> None:
         self._asked = (reply, time.time()) if memory.ASKS.search(reply.replace("’", "'")) else ("", 0.0)
@@ -360,6 +372,8 @@ class Assistant:
         if not m:
             return self.meaning_intent(t)
         target = m.group(1).strip()
+        if POINTS.fullmatch(target):
+            return None
         if re.fullmatch(r"[\w-]+(\.[\w-]+)+(/\S*)?", target):
             return self._said(self.run_tool("open_web", {"url": target}), f"Opening {target}.")
         if tools.known_folder(target):
@@ -719,5 +733,5 @@ class Assistant:
         report = getattr(self.events, "result", None)  # the HUD turns results into cards
         if report:
             report(name, args, result)
-        self._did.note = verify.note(name, changes, checked)
+        self._did.note, self._did.last = verify.note(name, changes, checked), name
         return result

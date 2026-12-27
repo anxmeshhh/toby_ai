@@ -394,3 +394,27 @@ def test_a_yes_does_not_get_past_the_guard(asking, monkeypatch):
     asking.brain.ask = ask
     said, ok = asking.handle("yes")
     assert ok and said.startswith("Notepad is closed.") and "couldn't check that it worked" in said
+
+
+# ---- "it", "that one", "the second one" ---------------------------------------------------
+
+@pytest.mark.parametrize("said, local", [
+    ("open it", False), ("open that one", False), ("open the second one", False), ("open the other one instead", False),
+    ("open the first file", False), ("open number two", False), ("open 3", False), ("open them", False),
+    ("open notepad", True), ("open spotify", True), ("open youtube", True)])
+def test_what_you_point_at_is_for_the_ai(assistant, monkeypatch, said, local):
+    monkeypatch.setattr(assistant, "meaning_intent", lambda t: pytest.fail(f"guessed at {t}"))
+    assert bool(assistant.quick_intent(said)) is local
+
+
+def test_the_ai_hears_what_was_done_without_it(assistant):
+    assistant.handle("open spotify")
+    assistant.handle("what time is it")  # nothing you can point at
+    assert [(m["role"], m["content"]) for m in assistant.brain.history] == [("user", "open spotify"), ("assistant", "Opening Spotify.")]
+
+
+def test_a_command_that_failed_is_not_told_as_done(assistant, monkeypatch):
+    monkeypatch.setitem(tools.TOOLS["open_app"], "fn", lambda name: 1 / 0)
+    assistant.brain.ask = lambda text: "Spotify didn't open."
+    assistant.handle("open spotify")
+    assert not assistant.brain.history

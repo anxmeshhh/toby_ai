@@ -621,6 +621,7 @@ def reply(text: str, brain) -> str | None:
         if answer.get("request") is True and talk.private:
             return "I do no jobs off the record, because those go in my log. Say \"back on the record\" first."
         if answer.get("request") is True:
+            brain.heard(*[("user" if line["who"] == "user" else "assistant", line["said"]) for line in lines[:-1]])
             close()
             return None
         talk.lines, talk.last = [*lines, {"who": "toby", "said": answer["say"]}][-KEEP_LINES:], time.time()

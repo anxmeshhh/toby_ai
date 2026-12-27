@@ -292,6 +292,16 @@ def test_a_chat_never_does_things_unless_you_ask(desk, assistant, ai, pc):
     assert not chat.talking()
 
 
+def test_a_request_in_a_chat_knows_what_the_chat_was_about(cfg, desk, shown, assistant, ai):
+    job(cfg, desk, took=5)
+    ai.says("Red suits a kitchen.")
+    assistant.handle("I'm painting my kitchen red")
+    ai.says("", request=True)
+    assistant.brain.ask = lambda text: str([m["content"] for m in assistant.brain.history])
+    said = assistant.handle("look up which color goes with that")[0]
+    assert shown[0].text in said.replace("\\'", "'") and "painting my kitchen red" in said and "Red suits a kitchen." in said
+
+
 def test_an_answer_without_json_is_still_an_answer(desk, assistant, ai):
     ai.answers += ["Hello there.", "{broken"]
     assert assistant.handle("let's chat")[0] == "Hello there."
