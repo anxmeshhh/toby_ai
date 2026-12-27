@@ -1,0 +1,73 @@
+"""Friendly words around a request change nothing: not what Toby does, and not a message or a name."""
+
+import pytest
+from test_apps import phone  # noqa: F401
+
+from toby import polite, tools
+from toby.apps import ready, spotify
+
+
+@pytest.mark.parametrize("text, short", [
+    ("hey toby, can u open Chrome pls", "open Chrome"), ("bro open chrome", "open chrome"), ("Kindly open chrome!", "open chrome"),
+    ("can you please open chrome bro", "open chrome"), ("open chrome yaar", "open chrome"), ("open chrome na", "open chrome"),
+    ("hey open chrome", "open chrome"), ("hey there", "hey there"), ("hey bro", "hey"), ("hey toby", ""), ("please", "please"), ("pls", "pls"),
+    ("sam is my bro", "sam is my bro"), ("play na na na", "play na na na"), ("play rocket man", "play rocket man"), ("no thanks", "no thanks")])
+def test_only_the_friendly_words_go(text, short):
+    assert polite.bare(text) == short
+
+
+@pytest.fixture
+def steps(cfg, monkeypatch):
+    monkeypatch.setattr(tools, "find_app", lambda name, score=70: ("x", "appsfolder", "x") if name.lower() in ("spotify", "whatsapp") else None)
+    return lambda text: (ready.find(text, cfg) or {}).get("steps")
+
+
+@pytest.mark.parametrize("text, song", [("play starboy pls", "starboy"), ("can u play starboy bro", "starboy"), ("play the song starboy", "starboy"),
+                                        ("play song 2", "song 2"), ("play a boy named sue", "a boy named sue"),
+                                        ("play me a song called starboy", "starboy")])
+def test_a_song_is_only_its_name(steps, text, song):
+    assert steps(text) == [["play_song", {"song": song}]]
+
+
+def test_a_message_keeps_your_words(steps):
+    assert steps("pls message mom hi bro")[0][1] == {"to": "mom", "text": "hi bro", "app": "WhatsApp"}
+
+
+@pytest.mark.parametrize("text", ["message mom hi and rahul hello", "message mom hi and tell rahul hello", "message mom that I'm late and dad too",
+                                  "play lofi beats on yt", "play reels on insta"])
+def test_two_people_and_other_places_need_the_ai(steps, text):
+    assert steps(text) is None
+
+
+def test_one_message_with_and_in_it_is_still_one(steps):
+    assert steps("message mom that I'm late and dinner is cold")[0][1]["text"] == "I'm late and dinner is cold"
+
+
+# ---- music and volume, without the AI ------------------------------------------------------------
+
+@pytest.mark.parametrize("text, level", [("set volume to 50", 50), ("volume 30%", 30), ("lower the volume to 20", 20), ("turn the volume up to 80 pls", 80),
+                                         ("volume 200", 100)])
+def test_volume_goes_to_the_number(assistant, monkeypatch, text, level):
+    did = []
+    monkeypatch.setitem(tools.TOOLS["media_keys"], "fn", lambda action, level=0: did.append((action, level)) or "ok")
+    assert assistant.quick_intent(text) == f"Volume set to about {level}%." and did == [("set_volume", level)]
+
+
+@pytest.mark.parametrize("text", ["play", "play music", "play some good music", "start the music", "resume the song"])
+def test_play_never_pauses_or_skips(assistant, pc, monkeypatch, text):
+    monkeypatch.setattr(spotify, "window", lambda: object())
+    monkeypatch.setattr(spotify, "playing", lambda win: spotify.Song("Halo", "Beyoncé"))
+    assert assistant.quick_intent(text) == "Halo by Beyoncé is playing already in Spotify." and pc.keys == []
+
+
+def test_without_a_player_the_ai_finds_one(assistant, pc):
+    assert assistant.quick_intent("play music") is None and pc.keys == []
+
+
+@pytest.mark.parametrize("text", ["open the file", "open that pdf", "open my document"])
+def test_which_file_is_a_question_for_the_ai(assistant, pc, text):
+    assert assistant.quick_intent(text) is None and pc.launched == []
+
+
+def test_short_names_of_sites(assistant, pc):
+    assert assistant.quick_intent("open yt") == "Opening yt in the browser." and pc.browser == ["https://www.youtube.com"]

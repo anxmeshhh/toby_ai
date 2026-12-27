@@ -32,6 +32,22 @@ def test_no_match(said):
     assert intents.match(said) is None
 
 
+@pytest.mark.parametrize("said", ["pause the timer", "mute the mic", "what's the next song", "skip to 2:30", "add this song to my playlist"])
+def test_something_else_than_a_key(said, monkeypatch):
+    monkeypatch.setattr(intents, "ACTION_MIN", 0)  # however close it sounds
+    assert intents.match(said) is None
+
+
+def test_the_other_way_is_never_pressed(monkeypatch):
+    monkeypatch.setattr(intents, "ACTION_MIN", 0)
+    assert intents.match("go to the previous track")[1]["action"] != "next"
+
+
+def test_an_app_shares_a_real_word_with_its_example(monkeypatch):
+    monkeypatch.setattr(intents, "APP_MIN", 0)
+    assert intents.match("open this") is None and intents.match("open the spreadsheet")[1] == {"name": "excel"}
+
+
 def test_local_command_runs_without_ai(assistant, pc):
     reply, ok = assistant.handle("make it quieter")
     assert ok and reply == "Turning it down."

@@ -1404,6 +1404,8 @@ SITES = {
     "drive": "https://drive.google.com", "whatsapp web": "https://web.whatsapp.com", "wikipedia": "https://wikipedia.org",
     "docs": "https://docs.google.com/document/", "sheets": "https://docs.google.com/spreadsheets/",
     "calendar": "https://calendar.google.com",
+    "yt": "https://www.youtube.com", "you tube": "https://www.youtube.com", "insta": "https://www.instagram.com",
+    "fb": "https://www.facebook.com", "facebook": "https://www.facebook.com", "flipkart": "https://www.flipkart.com",
 }
 APP_SITES = {  # what many people have as an app
     "Slack": "https://app.slack.com", "Notion": "https://www.notion.so", "Zoom": "https://app.zoom.us/wc",
@@ -1839,7 +1841,7 @@ def _press(vk: int, times: int = 1) -> None:
 
 
 @tool("Press a volume or media key (can't pick what plays), or say what's playing in Spotify.",
-      {"action": _str("What to do", enum=["set_volume", "whats_playing", *_VK]),
+      {"action": _str("What to do", enum=["play", "set_volume", "whats_playing", *_VK]),
        "level": {"type": "integer", "description": "0-100, for set_volume"}}, ["action"],
       describe=lambda a: (f"setting volume to {a.get('level')}%" if a.get("action") == "set_volume"
                           else "looking what's playing" if a.get("action") == "whats_playing"
@@ -1852,6 +1854,11 @@ def media_keys(action: str, level: int = 50) -> str:
         return f"pressed the volume keys, to about {level}%; I can't read the volume back"
     if action == "whats_playing":
         return apps.spotify.whats_playing()
+    if action == "play":  # the key would pause a song that's playing
+        playing = apps.spotify.now()
+        if playing:
+            return f"{playing.name} by {playing.artist} is playing already in Spotify."
+        action = "play_pause"
     if action not in _VK:
         raise ToolError(f"unknown action {action}")
     if action in ("next", "previous", "play_pause"):

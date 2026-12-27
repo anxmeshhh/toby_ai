@@ -15,7 +15,7 @@ import os
 import re
 import unicodedata
 
-from . import tools
+from . import polite, tools
 
 # These give the AI text that someone else may have written.
 READS_OTHERS = {"read_window", "look_at_window", "clipboard", "clips", "web_answer", "ask_file", "search_knowledge", "run_command",
@@ -100,7 +100,7 @@ def your_message(to: str, text: str, app: str, request: str) -> bool:
     """Whether your whole request is exactly this: send this text to this name in this app. A word too many or too few
     ("don't", "later", "and Sam too"), another app, or a smiley the AI added: no.
     shortcut: English only; in another language Toby asks before sending"""
-    words, name, said, app = (_flat(s).strip() for s in (request, to, text, app))
+    words, name, said, app = (_flat(s).strip() for s in (polite.front(request), to, text, app))
     if not name or not said or any(unicodedata.category(c)[0] == "S" and c not in request for c in text):
         return False
     if app != "whatsapp" and app not in words.replace(said, " ", 1).split():
@@ -110,7 +110,7 @@ def your_message(to: str, text: str, app: str, request: str) -> bool:
                rf"(?: a (?:message|text))?(?: that| saying)? {said}{where}")
     it_to_them = rf"(?:send|say|write|type|text|message) {said}{where} to {name}{where}"
     in_the_chat = rf"(?:go to|open|find|search for) {name}{where}(?: and| then)+ (?:type|say|send|write) {said}"
-    return bool(re.fullmatch(rf"(?:(?:hey|ok) )?(?:toby )?(?:(?:please|can you|could you) )*(?:(?:open|go to) {app} (?:(?:and|then) )*)?"
+    return bool(re.fullmatch(rf"(?:(?:open|go to) {app} (?:(?:and|then) )*)?"
                              rf"(?:{to_them}|{it_to_them}|{in_the_chat})(?: please)?", words))
 
 

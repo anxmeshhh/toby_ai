@@ -23,7 +23,7 @@ import re
 import threading
 import time
 
-from . import buddy, config, tasks, tools, verify
+from . import buddy, config, polite, tasks, tools, verify
 
 RECIPES_FILE = config.HOME / "recipes.json"
 FIXES_FILE = config.HOME / "corrections.json"  # {key: {"text", "said": your correction, "did": what was right then}}
@@ -67,7 +67,7 @@ def _words(text: str) -> list[str]:
 def _key(text: str) -> str:
     """The same request in slightly different words: "please open Spotify" is "open spotify".
     Numbers and names count, so "volume 30" never runs the recipe for "volume 50"."""
-    return " ".join(w for w in _words(re.sub(r"^\s*(hey |ok )?toby\b", "", text.lower())) if w not in FILLER)
+    return " ".join(w for w in _words(polite.bare(text).lower()) if w not in FILLER)
 
 
 def retired(recipe: dict) -> bool:

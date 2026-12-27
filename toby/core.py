@@ -37,6 +37,7 @@ from . import (
     living,
     memory,
     plans,
+    polite,
     recipes,
     rewind,
     setups,
@@ -49,7 +50,7 @@ from . import (
     verify,
     wrap,
 )
-from .apps import ready
+from .apps import ready, spotify
 from .brain import Brain, BrainError
 
 log = logging.getLogger("toby")
@@ -102,14 +103,18 @@ POINTS = re.compile(r"(?:it|this|that|them|these|those|(?:the|that|this) (?:[\w-
 # after these, "it" is about what Toby just did (click_button: steps you showed him)
 SHOWN = recipes.ACTS | {"focus", "pc_setting", "play_song", "message_contact", "click_button"}
 SURE = 85  # how close a name must be to an app's before Toby opens it without the AI
+# "play music": go on with what was playing. "play it" and "play my playlist" need the AI
+PLAY = re.compile(r"play|resume|unpause|press play|(?:play|start|resume)(?: me| us)?(?: (?:some|the|my|any|a))?(?: (?:good|nice))?"
+                  r" (?:music|songs?|tunes?|something|anything)")
+_SOUND = r"(?:the |my )?(?:volume|sound)"
+VOLUME = re.compile(rf"(?:(?:set|put|make|change|turn) )?{_SOUND}(?: (?:to|at))? (\d+) ?(?:%|percent)?"
+                    rf"|(?:turn|bring|increase|raise|reduce|lower|decrease)(?: up| down)? {_SOUND}(?: up| down)? (?:to|at) (\d+) ?(?:%|percent)?")
 MEMORY_IN_CHAT = re.compile(r"^remember that\b|^fix memory \d|\b(?:know|remember) about me$")
 
 
 def normalize(text: str) -> str:
-    """Lowercase, no end punctuation, no "hey toby," / "please" in front."""
-    t = text.lower().strip().rstrip(".!?")
-    t = re.sub(r"^(hey |ok )?toby[, ]*", "", t)
-    return re.sub(r"^(please |can you |could you )", "", t).strip()
+    """Lowercase, no end punctuation, no "hey toby," / "please" around it."""
+    return polite.bare(text).lower()
 
 
 class Assistant:
@@ -157,7 +162,7 @@ class Assistant:
         else:
             past = history.asked_again(normalize(text), getattr(self.events, "runner", None))
             if past:
-                change = text.strip().rstrip(".!?")[-len(past[1]):] if past[1] else ""  # as you wrote it: "June"
+                change = polite.bare(text)[-len(past[1]):] if past[1] else ""  # as you wrote it: "June"
                 text, repeat = past[0] + (f" (this time: {change})" if change else ""), not change
             self.last_request = text
         if mine:
@@ -383,8 +388,14 @@ class Assistant:
 
         if WHATS_PLAYING.fullmatch(t.replace("’", "'")):
             return self._music("whats_playing", "")
-        if t in ("play", "resume", "unpause", "press play"):  # by meaning, "play" is close to "play the next song"
-            return self._music("play_pause", "Pressed play/pause.")
+        if PLAY.fullmatch(t):  # by meaning, "play" is close to "play the next song"
+            if len(t.split()) > 1 and not spotify.window():
+                return None  # the AI starts a player first
+            return self._music("play", "Pressed play/pause.")
+        m = VOLUME.fullmatch(t)
+        if m:
+            level = min(100, int(m[1] or m[2]))
+            return self._said(self.run_tool("media_keys", {"action": "set_volume", "level": level}), f"Volume set to about {level}%.")
 
         if re.fullmatch(r"(stop|end|cancel|quit) (the |my )?focus(ing)?( mode| time| session)?", t):
             return self._said(self.run_tool("focus", {"action": "stop"}), "Okay, focus is over.")
@@ -408,6 +419,8 @@ class Assistant:
             return None
         if re.fullmatch(r"[\w-]+(\.[\w-]+)+(/\S*)?", target):
             return self._said(self.run_tool("open_web", {"url": target}), f"Opening {target}.")
+        if re.fullmatch(r"(?:the |my |this |that )?(?:file|folder|document|doc|pdf|sheet|page|link|app|one)", target):
+            return None  # which one? By name, "the file" is close to File Explorer
         if tools.known_folder(target):
             return self._said(self.run_tool("open_path", {"path": target}), f"Opening {target}.")
         return self._open(target) if tools.way_to(target, SURE) else self.meaning_intent(t)
@@ -455,8 +468,8 @@ class Assistant:
         """"remember that…", "forget…", "what do you know about me": handled locally."""
         from . import memory
 
-        t = re.sub(r"^(hey |ok )?toby[, ]*", "", text.strip(), flags=re.I).rstrip("!?")
-        m = re.fullmatch(r"(?:please )?remember (?:that )?(?!to )(.+)", t, re.I)
+        t = polite.front(text).rstrip("!?")
+        m = re.fullmatch(r"remember (?:that )?(?!to )(.+?)(?:,? (?:please|pl[sz]+))?", t, re.I)
         if m:
             # you asked for exactly this, so only your own Ask setting makes it ask again
             blocked = self._blocked("memory", {"action": "remember", "fact": m.group(1)},
@@ -487,7 +500,7 @@ class Assistant:
             buddy.record("fixing a memory", lambda: memory.change(
                 next((i for i, f in enumerate(memory.facts(), 1) if f["fact"] == new), 0), old), tool="memory")
             return f"Fixed. I now remember: {new}."
-        m = re.fullmatch(r"(?:please )?forget (?:about |that )?(.+)", t, re.I)
+        m = re.fullmatch(r"forget (?:about |that )?(.+)", polite.bare(text), re.I)
         if m and m.group(1).lower() not in ("it", "that", "everything"):
             about = re.sub(r"^(my|the) ", "", m.group(1).strip(" ."), flags=re.I)
             blocked = self._blocked("memory", {"action": "forget", "fact": about},

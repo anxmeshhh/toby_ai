@@ -25,7 +25,7 @@ from __future__ import annotations
 import re
 import textwrap
 
-from . import buddy, chat
+from . import buddy, chat, polite
 from .core import normalize
 from .tasks import Runner, Task
 
@@ -115,7 +115,7 @@ def route(text: str, runner: Runner) -> tuple[str, str | None]:
             return _undo_step(m["a"] or m["b"], live)
         if STATUS.fullmatch(m["note"]):
             return "status", status(live)
-        note = text.strip().rstrip(".!?")[-len(m["note"]):]  # as you wrote it: normalize() lowercases
+        note = polite.bare(text)[-len(m["note"]):]  # as you wrote it: normalize() lowercases
         return _steer("redirect", m["a"] or m["b"], live, runner, note)
     m = VERB.fullmatch(t)
     if m:
@@ -128,7 +128,7 @@ def route(text: str, runner: Runner) -> tuple[str, str | None]:
     yours = [x for x in live if not x.work]  # a rule's steps are fixed: there's nothing in it to change
     if yours and ASIDE.fullmatch(t) and not (text.rstrip().endswith("?") or QUESTION.match(t) or MEDIA.search(t)
                                              or chat.talking()):
-        note = text.strip().rstrip(".!?")[-len(t):]
+        note = polite.bare(text)
         if len(yours) == 1:
             return "redirect", _act("redirect", yours, runner, note)
         return "ask", (f"Which task is that for? {'; '.join(_label(x) for x in yours)}. "
