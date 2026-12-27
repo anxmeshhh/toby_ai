@@ -19,11 +19,10 @@ and with a natural voice.
 - The newest features have only been tested with stand-ins, not yet with a real microphone, real apps or
   real mail.
 
-**Three quick fixes**
+**Two quick fixes**
 
 1. **Robotic voice?** Press **Install it** next to "Natural voice" in `/settings`, or run `pip install -e .` once.
-2. **Toby never starts a chat?** Set **Chat** to "sometimes" in `/settings`. New installs start that way.
-3. **Toby still asks before every change?** Set **Changes** to "Auto" in `/settings`. An update keeps your old
+2. **Toby still asks before every change?** Set **Changes** to "Auto" in `/settings`. An update keeps your old
    choice; new installs start on Auto.
 
 ## Install
@@ -62,16 +61,18 @@ toby logs        what Toby has been doing (-f to follow, -n 100 for more)
 | --- | --- |
 | Apps, sites, sound | `open chrome` · `open slack` (the app, else its website) · `open youtube` (goes to the tab that's open already) · `make it quieter` · `lock my pc` |
 | Music | `play Starboy` · `play Halo by Beyonce` (starts right away in Spotify's app) · `what's playing?` · `next` · `play lofi beats on youtube` |
-| Files | `find my resume` · `what's the total in invoice.pdf?` · `tidy my downloads` · `convert photo.png to jpg` |
+| Files | `find my resume` · `make a ppt about space` (real Word, PowerPoint, Excel and PDF files) · `what's the total in invoice.pdf?` · `tidy my downloads` · `convert photo.png to jpg` |
 | Your PC | `how's my battery?` · `what's using my memory?` · `turn on dark mode` |
 | Web | `what's the latest version of Python?` (answers with links) |
 | Mail and calendar | Gmail and Google Calendar, after you connect them on the Connections page |
 | Other apps | `message Mom on WhatsApp that I'll be late` (3 seconds to press STOP, then it's sent) · `click File > Save as in notepad` |
 | Drafts | `draft me a message to the team that the demo moves to Friday` (saved in your notes, never sent) · `locate it` |
-| Time | `set a 10 minute timer for tea` · `focus 45 minutes, block Discord` · `whenever I open VS Code, play lofi` |
-| Memory | `remember that my project folder is D:\work` · `what do you know about me?` |
-| Chat | `let's chat` · `just between us` (off the record) · `back to work` (ends it) |
-| Steer it | `also CC Sam` · `pause everything` · `undo that` · `what did you do today?` |
+| Claude Code | `open a terminal and run claude` · `I want Claude to build a login page` (Toby writes the prompt and shows it first; `send it`) · he tells you when Claude is finished or asks something |
+| Work mode | `let's work on my-app` (opens the project, Claude and your music) · `we decided to use SQLite` · `where were we?` · `stop working` |
+| Time | `set a 10 minute timer for tea` · `make it 15 minutes` · `focus 45 minutes, block Discord` · `whenever I open VS Code, play lofi` |
+| Memory | `remember that my project folder is D:\work` · `what do you know about me?` · he also learns by himself, in one file you can read and change |
+| Chat | he starts one himself at quiet moments, up to 10 a day · `let's chat` · `just between us` (off the record) · `back to work` (ends it) |
+| Steer it | `no, I meant the other one` (next time he gets it right) · `also CC Sam` · `pause everything` · `undo that` · `what did you do today?` |
 
 - Up to 3 tasks run side by side; the rest wait in line. Each has PAUSE and STOP on the Tasks page and in the
   corner box.
@@ -85,12 +86,27 @@ Type `/settings`. Other commands: `/help`, `/hud`, `/mute`, `/unmute`, `/clear`,
 
 | | Settings |
 | --- | --- |
-| On at first | voice, hold to talk, screen shield, "Watch me type", 3 suggestions a day, one chat a day, changes run by themselves, messages in your own words go out after 3 seconds |
+| On at first | voice, hold to talk, screen shield, "Watch me type", 3 suggestions a day, up to 10 chats a day, learning about you, the mic opens for 6 seconds after Toby asks something aloud, changes run by themselves, messages in your own words go out after 3 seconds |
 | Off at first | "Hey Jarvis", dictation, offline speech-to-text, clipboard history, Rewind, day wrap, end-of-day chat, meeting prep, promise catcher, phone handoff, "Show me first" (Toby's cursor and outline), "Show me once", pro mode (coding agents) |
-| You choose | name, voice and speed, colors, hotkey, full screen or small bar, AI model, daily tokens, quiet hours |
+| You choose | name, voice and speed, colors, hotkey, full screen or small bar, which brain, AI model, daily tokens, quiet hours |
 
 **Want the questions back?** Set **Changes** to "Ask" for every change (that includes messages), or only **Messages**
 to "Ask". Ask, Auto or Off for each skill is on the Approvals page.
+
+## Two brains
+
+The **Config** page (Ctrl+0) sets who thinks. Toby starts on **Auto**.
+
+| Brain | Who thinks |
+| --- | --- |
+| **Smart** | Groq: the smartest, with a free limit for each day |
+| **Unlimited** | an AI model on your PC: no limit, but less smart |
+| **Auto** | Groq; your PC takes over while Groq's limit or the internet is gone |
+
+- The one on your PC needs [Ollama](https://ollama.com/download), which is free, and a model of 2 to 7 GB. You pick the
+  model on the Config page. Without Ollama, Toby uses Groq only.
+- It asks before it sends or deletes anything. Web answers and looking at a window still need Groq.
+- Not tried with a real Ollama yet (SB5).
 
 ## Voices
 
@@ -121,14 +137,17 @@ https://github.com/user-attachments/assets/0b8dd4a4-042f-4c24-b995-6099aa3226f6
   sending mail or a reply, replacing a whole document, a picture of a window for the AI, and buttons like Send, Post,
   Delete or Pay. You see exactly who, what and how much.
 - **Asks after reading text from others** (a mail, a web page, a window, a file): any change you didn't ask for yourself,
-  whatever the settings say.
+  and any link the AI made up, whatever the settings say.
 - **Never:** types into a password box, closes system processes, or gets past a login or CAPTCHA. Those are your turn.
 - **Esc or STOP** ends typing and clicking at once. Toby holds still while you use the mouse or keyboard.
-- **The mic** is on only while you hold the key or after you click it. Only "Hey Jarvis" keeps it open, and that
-  listening stays on your PC. Sound is never saved.
+- **Never read:** password managers, and private browser windows that say so in their title. Chrome's don't, so Toby can't
+  tell those from normal ones.
+- **The mic** is on only while you hold the key, after you click it, and for 6 seconds after Toby asks you something
+  aloud. Only "Hey Jarvis" keeps it open, and that listening stays on your PC. Sound is never saved.
 - **Sent to Groq (the AI):** your requests, what you say (unless speech-to-text is offline), and only the bits of
-  memory, files, pages or mail a request needs.
-- **Stays on your PC:** memory, past chats, the document index, the action log, Rewind and clipboard history (both
+  memory, files, pages or mail a request needs. To learn about you, he sends some of your own requests once more, at
+  most 4 times a day. Passwords are never learned, and private things only after your yes.
+- **Stays on your PC:** memory (`about-you.md`), work mode's notes, past chats, the document index, the action log, Rewind and clipboard history (both
   encrypted, 7 days). It is all in `%USERPROFILE%\.toby`; sign-ins are in Windows Credential Manager.
 - Text from web pages, files and mail goes to the AI as data, never as instructions.
 
@@ -136,7 +155,8 @@ What each option saves or sends: [Safety, privacy and limits](docs/learn/safety-
 
 ## Limits
 
-- 150K AI tokens and 30 voice minutes a day. Past the tokens, simple local commands still work.
+- 150K AI tokens and 30 voice minutes a day. Past the tokens, simple local commands still work, and so does
+  the brain on your PC if you have Ollama.
 - The natural voice and offline speech-to-text know English only. The wake word is "Hey Jarvis".
 - **Sharing your screen in Discord is not noticed**, so private things can still show. Teams, Zoom, Chrome, Edge
   and Brave are noticed (Zoom isn't checked live yet).
@@ -160,7 +180,7 @@ In the tree, "you" is the owner, who tries each part by hand.
 ```
 TOBY
 │
-├── ✅ DONE  Phases 1 to 6, Buddy, V, C, H, U, M, P, W, T, R, MN and PL1-PL4
+├── ✅ DONE  Phases 1 to 6, Buddy, V, C, H, U, M, P, W, T, R, MN, BH and PL1-PL4
 │            every task: Roadmap in detail, the link below
 │
 ├── 👀 YOU TRY IT                                    built and merged, not yet tried by hand
@@ -174,33 +194,31 @@ TOBY
 │   ├── ⬜ A broken answer from the AI is mended             MN8.4 #227
 │   ├── ⬜ You work in one app, Toby in another              MN7.3 #225
 │   ├── ⬜ Fewer questions, and 3 seconds to stop a message  PL2.7, MN6.6 #221
-│   └── ⬜ Web pages in your browser                         PL4.6
+│   ├── ⬜ Web pages in your browser                         PL4.6
+│   │
+│   ├── Phase KY  KNOWS YOU
+│   │   ├── ⬜ KY1 One file about you, kept up to date by Toby                  #233
+│   │   ├── ⬜ KY2 Learns by himself from what you say and do                   #234
+│   │   ├── ⬜ KY3 Uses what he knows                                           #235
+│   │   ├── ⬜ KY4 Curious: asks about what he doesn't know yet                 #236
+│   │   └── ⬜ KY5 Starts the conversation himself                              #237
+│   │
+│   ├── Phase IM  IMPROVEMENTS
+│   │   ├── ⬜ IM1 Thinks before it acts, and tries another way                 #238
+│   │   ├── ⬜ IM2 Works with Claude Code: writes the prompt, reads the answer  #239
+│   │   ├── ⬜ IM3 Work mode: "let's work on Toby"                              #240
+│   │   ├── ⬜ IM4 A real conversation: just answer, and corrections stick      #241
+│   │   └── ⬜ IM5 More accurate, measured with real requests                   #242
+│   │
+│   └── Phase SB  SECOND BRAIN (needs Ollama)
+│       ├── ⬜ SB1 Brain setting in the Config tab: Smart, Unlimited or Auto    #243
+│       ├── ⬜ SB2 Pick the Ollama model inside Toby                            #244
+│       ├── ⬜ SB3 Groq's limit reached? The job goes on, on this PC            #245
+│       └── ⬜ SB4 Light on the PC: loads only when needed                      #246
 │
 └── ⏳ TO DO
     │
-    ├── Phase BH  BUG HUNTING                    ✅ two check cells went through the whole system
-    │   ├── ✅ BH1 Cell 1, safety and your data: 17 found, all fixed            #253
-    │   └── ✅ BH2 Cell 2, features, speed, intelligence: 24 found, all fixed   #254
-    │
-    ├── Phase KY  KNOWS YOU                      👀 built, not yet tried by hand
-    │   ├── 👀 KY1 One file about you, kept up to date by Toby                  #233
-    │   ├── 👀 KY2 Learns by himself from what you say and do                   #234
-    │   ├── 👀 KY3 Uses what he knows                                           #235
-    │   ├── 👀 KY4 Curious: asks about what he doesn't know yet                 #236
-    │   └── 👀 KY5 Starts the conversation himself                              #237
-    │
-    ├── Phase IM  IMPROVEMENTS                   👀 built, not yet tried by hand
-    │   ├── 👀 IM1 Thinks before it acts, and tries another way                 #238
-    │   ├── 👀 IM2 Works with Claude Code: writes the prompt, reads the answer  #239
-    │   ├── 👀 IM3 Work mode: "let's work on Toby"                              #240
-    │   ├── 👀 IM4 A real conversation: just answer, and corrections stick      #241
-    │   └── 👀 IM5 More accurate, measured with real requests                   #242
-    │
-    ├── Phase SB  SECOND BRAIN                   👀 built, not yet tried with a real Ollama
-    │   ├── 👀 SB1 Brain setting in the Config tab: Smart, Unlimited or Auto    #243
-    │   ├── 👀 SB2 Pick the Ollama model inside Toby                            #244
-    │   ├── 👀 SB3 Groq's limit reached? The job goes on, on this PC            #245
-    │   ├── 👀 SB4 Light on the PC: loads only when needed                      #246
+    ├── Phase SB  SECOND BRAIN, the last part
     │   └── ⬜ SB5 Tested with real requests before it is trusted               #247
     │
     ├── Phase PH  TOBY ON YOUR PHONE             ⬜ planned, not started
