@@ -117,6 +117,8 @@ PLAY = re.compile(r"play|resume|unpause|press play|(?:play|start|resume)(?: me| 
 _SOUND = r"(?:the |my )?(?:volume|sound)"
 VOLUME = re.compile(rf"(?:(?:set|put|make|change|turn) )?{_SOUND}(?: (?:to|at))? (\d+) ?(?:%|percent)?"
                     rf"|(?:turn|bring|increase|raise|reduce|lower|decrease)(?: up| down)? {_SOUND}(?: up| down)? (?:to|at) (\d+) ?(?:%|percent)?")
+# "can you remember my birthday?" wants an answer; "can you remember that I like tea" is a fact
+ASKS_IF_HE_KNOWS = re.compile(r"\b(?:can|could|will|would) (?:you|u) (?:\w+ )?remember (?:(?!that |this[:,])|.*\?\s*$)", re.I)
 MEMORY_IN_CHAT = re.compile(r"^remember that\b|^fix memory \d|\b(?:know|remember) about me$")
 
 
@@ -558,8 +560,9 @@ class Assistant:
         t = polite.front(text).rstrip("!?")
         if re.fullmatch(r"remember (?:this|that|it)", polite.bare(text), re.I):  # which words, only you know
             return None if chat.talking() else "What should I remember? Say it like \"remember that my exam is on Friday\"."
-        m = re.fullmatch(r"remember (?:that |this[:,] ?)?(?!to )(.+?)(?:,? (?:please|pl[sz]+))?", t, re.I)
-        if m:
+        m = re.fullmatch(r"remember (?:that |this[:,] ?)?(?!(?:to|me|when|what|where|how|who|why|which|if)\b)(.+?)"
+                         rf"(?:{polite.NOT_ABOUT},? (?:please|pl[sz]+))?", t, re.I)
+        if m and not ASKS_IF_HE_KNOWS.search(text):
             # you asked for exactly this, so only your own Ask setting makes it ask again
             blocked = self._blocked("memory", {"action": "remember", "fact": m.group(1)},
                                     approved=tools.permission("memory", self.cfg) == "auto")
@@ -590,7 +593,7 @@ class Assistant:
                 next((i for i, f in enumerate(memory.facts(), 1) if f["fact"] == new), 0), old), tool="memory")
             return f"Fixed. I now remember: {new}."
         m = re.fullmatch(r"forget (?:about |that )?(.+)", polite.bare(text), re.I)
-        if m and m.group(1).lower() not in ("it", "that", "everything"):
+        if m and m.group(1).lower() not in ("it", "that", "this", "about", "me", "everything", "all"):  # words in many facts
             about = re.sub(r"^(my|the) ", "", m.group(1).strip(" ."), flags=re.I)
             blocked = self._blocked("memory", {"action": "forget", "fact": about},
                                     approved=tools.permission("memory", self.cfg) == "auto")

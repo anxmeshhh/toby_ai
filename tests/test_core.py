@@ -601,6 +601,24 @@ def test_remember_this_alone_asks_what(assistant, bare):
     assert ok and said.startswith("What should I remember?") and memory.facts() == []
 
 
+@pytest.mark.parametrize("said, fact", [
+    ("can you remember my birthday?", None), ("could you please remember what I told you", None), ("can you remember that party?", None),
+    ("remember when we met", None), ("remember me", None), ("can u remember that I like tea pls", "I like tea"),
+    ("remember that the magic word is please", "the magic word is please"), ("bro remember I call him bro", "I call him bro")])
+def test_only_a_fact_is_saved_and_all_of_it(assistant, said, fact):
+    said = assistant.memory_intent(said)
+    assert [f["fact"] for f in memory.facts()] == ([fact] if fact else []) and bool(said) == bool(fact)
+
+
+@pytest.mark.parametrize("said", ["forget about toby", "forget this", "forget about", "forget that Sam called me bro"])
+def test_forget_never_takes_what_you_did_not_name(assistant, said):
+    facts = ["I care about privacy", "This laptop is new", "Sam called me yesterday"]
+    for fact in facts:
+        memory.remember(fact)
+    assistant.memory_intent(said)
+    assert sorted(f["fact"] for f in memory.facts()) == sorted(facts)
+
+
 def test_remember_this_with_the_fact_after_it(assistant):
     assistant.handle("remember this: my locker is number 12")
     assert [f["fact"] for f in memory.facts()] == ["my locker is number 12"]
