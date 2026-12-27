@@ -18,21 +18,25 @@
   <symbol id="i-send" viewBox="0 0 24 24"><path d="M12 19V5M6 11l6-6 6 6"/></symbol>
   <symbol id="i-mic" viewBox="0 0 24 24"><rect x="9" y="3.500" width="6" height="11" rx="3"/><path d="M5.500 11.500a6.500 6.500 0 0 0 13 0M12 18v3"/></symbol>
   <symbol id="i-stop" viewBox="0 0 24 24"><rect x="7" y="7" width="10" height="10" rx="2" fill="currentColor"/></symbol>
+  <symbol id="i-back" viewBox="0 0 24 24"><path d="m15 5-7 7 7 7"/></symbol>
+  <symbol id="i-next" viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></symbol>
+  <symbol id="i-pause" viewBox="0 0 24 24"><path d="M9 6v12M15 6v12"/></symbol>
+  <symbol id="i-play" viewBox="0 0 24 24"><path d="M8 5.500v13l10-6.500Z"/></symbol>
   <symbol id="i-redo" viewBox="0 0 24 24"><path d="M19 12a7 7 0 1 1-2-4.900M17.500 3v4.500H13"/></symbol>
 </svg>
 
-<aside id="side" aria-label="Jobs and settings">
-  <button id="shut" class="round" aria-label="Close"><svg><use href="#i-close"/></svg></button>
-  <div class="who"><canvas class="logo" aria-hidden="true"></canvas><h1>Toby</h1><p class="now"></p></div>
-  <h2>Now</h2><ul id="busy"></ul>
-  <h2 id="pastTitle" hidden>Earlier</h2><ul id="past"></ul>
-  <h2>Settings</h2>
-  <label class="row" for="sound">Answer aloud when I talk<input id="sound" type="checkbox" role="switch" checked></label>
-  <h2>Try the screens</h2>
-  <div id="scenes"></div>
-  <p class="note">This is a drawing with made-up data. It isn't connected to your PC, and it doesn't use your microphone.</p>
+<aside id="side" aria-label="Everything else">
+  <div id="bar"><button id="back" class="round" aria-label="Back" hidden><svg><use href="#i-back"/></svg></button><h1 id="title">Toby</h1><button id="shut" class="round" aria-label="Close"><svg><use href="#i-close"/></svg></button></div>
+  <div id="home">
+    <div class="who"><canvas class="logo" aria-hidden="true"></canvas><p class="now"></p></div>
+    <input id="find" type="search" placeholder="Find a page or setting" aria-label="Find a page or setting" autocomplete="off">
+    <ul id="hits" class="group" hidden></ul>
+  </div>
+  <div id="page"><section id="jobs"><h2>Working on</h2><ul id="busy"></ul><h2 id="pastTitle" hidden>Finished</h2><ul id="past"></ul></section></div>
+  <div id="screens"><h2>Try the screens</h2><div id="scenes"></div>
+  <p class="note">This is a drawing with made-up data. It isn't connected to your PC, and it doesn't use your microphone.</p></div>
+  <p id="toast" role="status" hidden></p>
 </aside>
-
 <main>
   <header>
     <button id="menu" class="round" aria-label="Jobs and settings" aria-controls="side"><svg><use href="#i-list"/></svg></button>
@@ -70,6 +74,7 @@
 <script src="app.js"></script>
 <script src="ask.js"></script>
 <script src="voice.js"></script>
+<script src="pages.js"></script>
 <script src="scenes.js"></script>
 </body>
 </html>

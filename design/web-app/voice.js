@@ -44,7 +44,7 @@ function send() {
 function speak(reply, li, hands) {
   const mine = turn, words = reply.split(' '), done = () => { li.textContent = reply; hands ? listen(true) : quit(); }; let n = 0;
   mine.part = 'talking';
-  if (!$('sound').checked) { mood('idle', 'Sound is off'); mine.wait = setTimeout(done, 1800); return; }
+  if (!aloud) { mood('idle', 'Sound is off'); mine.wait = setTimeout(done, 1800); return; }
   mood('talking', 'Talking');
   mine.timer = setInterval(() => { level = loud(); if (++n % 3 === 0) { li.textContent = words.slice(0, n / 3).join(' '); down(); } if (n / 3 > words.length + 1) done(); }, 90);
 }

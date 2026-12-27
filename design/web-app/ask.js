@@ -14,7 +14,7 @@ function message(who, text) {
   const name = big(who), j = job(`Message ${name}`, ['Finding the chat'], 1, .5);
   j.status = 'waiting'; show(j);
   question('Send this message?', {To: `${name}, on WhatsApp`, Message: text},
-    () => { j.status = 'done'; show(j); say('toby', `Sent to ${name}: "${text}"`); mood('done', 'Sent', 3); },
+    () => { j.status = 'done'; show(j); logged(`Sent a message to ${name}`, 'You said yes'); say('toby', `Sent to ${name}: "${text}"`); mood('done', 'Sent', 3); },
     () => { j.status = 'stopped'; show(j); say('toby', "Okay, I won't send it."); rest(); }, 'Send', "Don't send");
   return null;
 }

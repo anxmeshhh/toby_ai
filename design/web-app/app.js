@@ -6,6 +6,7 @@ const icon = name => { const s = document.createElementNS('http://www.w3.org/200
 const round = (name, label, does) => { const b = el('button', 'round'); b.type = 'button'; b.ariaLabel = label; b.append(icon(name)); b.onclick = does; return b; };
 
 // ---- his mood, and the line under his name ----
+let aloud = true;  // he answers aloud when you talk
 let jobs = [], moodEnds = 0, later = 0;  // later: what comes in a moment, unless you do something else first
 function mood(state, line, seconds = 0) {
   beetle.state = state;
@@ -43,10 +44,9 @@ const ANSWERS = [  // what you say, and what he does
   [/^(stop|cancel)\b/i, () => { const n = running().length; running().forEach(stop); return n ? `Stopped ${n === 1 ? 'the job' : `all ${n} jobs`}.` : 'Nothing was running.'; }],
   [/^play (.+)/i, m => { job(`Play ${m[1]}`, ['Opening Spotify', 'Finding the song'], 3); return `Playing ${m[1]} on your PC.`; }],
   [/^(write|draft|make) (?:about )?(.+)/i, m => { job(big(m[0]), WRITES, 1, 0, big(m[2])); return "I'm on it. You can keep asking me things while I write."; }],
-  [/timer|remind/i, () => 'Done. I tell you here and on your PC.'],
-  [/battery/i, () => 'Your PC is at 82% and charging.'],
+  [/timer|remind/i, () => 'Tell me when, like "set a timer for 10 minutes".'],
   [/lock/i, () => 'Your PC is locked. I can still do files, mail and reminders.'],
-  [/pause/i, () => 'Paused.'],
+  [/pause/i, () => { DATA.song.on = false; return 'Paused.'; }],
   [/doing|status/i, () => { const r = running(); return r.length ? `${r.length === 1 ? 'One thing' : r.length + ' things'}: ${r.map(j => j.title[0].toLowerCase() + j.title.slice(1)).join(', and ')}.` : 'Nothing right now. What do you need?'; }],
   [/^(hi|hey|hello)\b/i, () => 'Hi. What do you need?'],
 ];
@@ -84,6 +84,7 @@ $('text').onkeydown = e => { if (e.key === 'Enter' && !e.shiftKey && !e.isCompos
 $('dock').onsubmit = e => { e.preventDefault(); const text = $('text').value.trim(); if (!text) return; $('text').value = ''; typed(); request(text); };
 
 // ---- jobs ----
+const LIST = {box: $('jobs'), busy: $('busy'), past: $('past'), pastTitle: $('pastTitle')};  // kept here, because most pages of the panel don't show it
 const running = () => jobs.filter(j => j.status === 'running');
 const ENDS = {done: 'Done', stopped: 'Stopped', waiting: 'Needs your yes'};
 /** makes: the title of the document he makes. */
@@ -96,24 +97,26 @@ function job(title, steps, speed = 1, done = 0, makes = '') {
 function show(j) {
   const full = Math.round(j.done * 16);
   j.bar.textContent = '#'.repeat(full) + '.'.repeat(16 - full);
-  const step = j.why || ENDS[j.status] || j.steps[Math.min(j.steps.length - 1, Math.floor(j.done * j.steps.length))];
+  const step = j.why || ENDS[j.status] || {paused: 'Paused', queued: 'Next in line'}[j.status] || j.steps[Math.min(j.steps.length - 1, Math.floor(j.done * j.steps.length))];
   if (j.step.textContent !== step) j.step.textContent = step;
   if (j.shown === j.status) return;  // the button stays the same one while he works, so it keeps the focus
-  j.shown = j.li.className = j.status; j.li.querySelector('.round')?.remove();
-  j.bar.hidden = j.status !== 'running';
-  if (j.status === 'running') j.li.append(round('stop', `Stop: ${j.title}`, () => { stop(j); say('toby', `Stopped: ${j.title}.`); rest(); }));
+  j.shown = j.li.className = j.status; j.li.querySelectorAll('.round').forEach(b => b.remove());
+  j.bar.hidden = !['running', 'paused'].includes(j.status);
+  if (!j.bar.hidden) { const on = j.status === 'running'; j.li.append(round(on ? 'pause' : 'play', `${on ? 'Pause' : 'Go on'}: ${j.title}`, () => { j.status = on ? 'paused' : 'running'; show(j); j.li.querySelector('.round').focus(); rest(); })); }
+  if (!j.bar.hidden || j.status === 'queued') j.li.append(round('stop', `Stop: ${j.title}`, () => { stop(j); say('toby', `Stopped: ${j.title}.`); rest(); }));
   if (j.status === 'failed') j.li.append(round('redo', `Try again: ${j.title}`, () => { Object.assign(j, {status: 'running', done: 0, why: ''}); show(j); rest(); }));
   const past = jobs.filter(x => ENDS[x.status] && x.status !== 'waiting').slice(-4).reverse(), now = jobs.filter(x => !ENDS[x.status] || x.status === 'waiting');
-  $('busy').replaceChildren(...now.length ? now.map(x => x.li) : [el('li', 'none', 'Nothing. Ask me for something.')]);
-  $('past').replaceChildren(...past.map(x => x.li)); $('pastTitle').hidden = !past.length;
+  LIST.busy.replaceChildren(...now.length ? now.map(x => x.li) : [el('li', 'none', 'Nothing. Ask me for something.')]);
+  LIST.past.replaceChildren(...past.map(x => x.li)); LIST.pastTitle.hidden = !past.length;
 }
-function stop(j) { if (j.status === 'running') { j.status = 'stopped'; show(j); } }
+function stop(j) { if (['running', 'paused', 'queued'].includes(j.status)) { j.status = 'stopped'; show(j); } }
 setInterval(() => {
   if (['off', 'lost', 'first'].includes(body.dataset.mode)) return;
   for (const j of running()) {
     j.done = Math.min(1, j.done + .008 * j.speed);
     if (j.done === 1) {
-      j.status = 'done';
+      j.status = 'done'; logged(j.title, 'Your Auto setting');
+      const next = jobs.find(x => x.status === 'queued'); if (next) { next.status = 'running'; show(next); }
       if (j.makes) { say('toby', "It's ready."); doc(j.makes); }
       if (body.dataset.mode === 'chat' && !asked) mood('done', 'Done', 3);
     }
@@ -123,6 +126,7 @@ setInterval(() => {
 
 // ---- the panel, and the quick actions ----
 function panel(open) {
+  if (open) go('');
   body.classList.toggle('open', open);
   all('main')[0].inert = open; (open ? $('shut') : $('me')).focus({preventScroll: true});
 }
@@ -132,8 +136,8 @@ $('shut').onclick = () => panel(false);
 function more(open) { $('more').hidden = !open; $('plus').ariaExpanded = String(open); }
 $('plus').onclick = () => more($('more').hidden);
 addEventListener('pointerdown', e => { if (!e.target.closest('#more,#plus')) more(false); if (body.classList.contains('open') && !e.target.closest('#side')) panel(false); });
-addEventListener('keydown', e => { if (e.key !== 'Escape') return; more(false); if (body.classList.contains('open')) panel(false); });
-for (const [name, text] of [['What are you doing?', 'what are you doing?'], ['Pause the music', 'pause the music'], ['Battery', 'battery'], ['Lock my PC', 'lock my pc']]) {
+addEventListener('keydown', e => { if (e.key !== 'Escape') return; more(false); if (body.classList.contains('open')) shown ? go('') : panel(false); });
+for (const [name, text] of [['What are you doing?', 'what are you doing?'], ['Pause the music', 'pause the music'], ['How is my PC?', 'how is my pc?'], ['Lock my PC', 'lock my pc']]) {
   const b = el('button', '', name); b.type = 'button'; b.onclick = () => { more(false); request(text); }; $('more').append(b);
 }
 
@@ -147,9 +151,10 @@ function fit() {
 visualViewport?.addEventListener('resize', fit); addEventListener('resize', down);
 
 function start() {
-  jobs = []; asked = null; $('log').replaceChildren(); mode('chat');
+  jobs = []; LIST.busy.replaceChildren(); LIST.past.replaceChildren(); LIST.pastTitle.hidden = true; asked = null; $('log').replaceChildren(); mode('chat');
   say('toby', 'Hi. Your PC is on, and I have two things going.');
   say('you', 'what did you find in Downloads?'); say('toby', '214 files. Most are pictures and old installers. I sort them into folders and delete nothing.');
   job('Write about space', WRITES, 1, .35, 'Space'); job('Tidy the Downloads folder', ['Looking at 214 files', 'Sorting them into folders'], .5, .2);
+  const third = job('Turn the report into a PDF', ['Opening Word', 'Saving it']); third.status = 'queued'; show(third);
   rest();
 }
