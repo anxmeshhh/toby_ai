@@ -400,6 +400,13 @@ The lesson: [15 Malnutrition](15-malnutrition.md).
   - [x] MN9.5: "Play me a song named X" looks for X
   - [x] MN9.6: An app that was just opened gets a moment to appear
   - [ ] MN9.7: All tests green; you try it by hand
+- [x] MN10: PDF files, and new rows in your own Excel sheet (#231)
+  - [x] MN10.1: Real PDF files, in every language
+  - [x] MN10.2: Adding pages to a PDF; a locked or signed one is left alone
+  - [x] MN10.3: New rows in an Excel sheet: above the total, and counted in it
+  - [x] MN10.4: Rather no new row than a wrong sum or a lost chart
+  - [x] MN10.5: The AI can't add the same thing twice by mistake
+  - [ ] MN10.6: All tests green; you try it by hand
 
 ## Phase 7: More platforms
 First what helps with every app, then the platforms one by one.

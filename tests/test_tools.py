@@ -357,7 +357,7 @@ def test_desktop_doc_names_stay_on_the_desktop(desktop, name, file):
     assert [p.name for p in desktop.parent.iterdir()] == ["Desktop"]
 
 
-@pytest.mark.parametrize("name", ["", " .. ", "???", "con", "NUL.txt", "com1.x", "report.pdf", "run.bat", "song.mp3"])
+@pytest.mark.parametrize("name", ["", " .. ", "???", "con", "NUL.txt", "com1.x", "page.html", "run.bat", "song.mp3"])
 def test_desktop_doc_bad_names(desktop, name):
     with pytest.raises(tools.ToolError):
         tools.desktop_doc("create", name, "x")

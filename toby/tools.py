@@ -1528,7 +1528,7 @@ def _doc_path(name: str, real: bool = False) -> Path:
         clean, ending = clean[:-len(ending)] + office.OLD[ending], office.OLD[ending]
     if ending not in (".md", ".txt", *(office.KINDS if real else ())):
         if real and re.fullmatch(r"\.[a-z]{2,5}\d?", ending):  # never a file that only looks like what they asked for
-            raise ToolError(f"I can't make a {ending} file. I can make Word (.docx), PowerPoint (.pptx), Excel (.xlsx), "
+            raise ToolError(f"I can't make a {ending} file. I can make Word (.docx), PowerPoint (.pptx), Excel (.xlsx), PDF (.pdf), "
                             ".md and .txt")
         there = [e for e in (".docx", ".md", ".txt") if real and (known_folder("desktop") / (clean + e)).exists()]
         clean += there[0] if there else ".docx" if real else ".md"
@@ -1541,25 +1541,35 @@ def _doc_path(name: str, real: bool = False) -> Path:
     return path
 
 
+_added: tuple = (None, "", 0, 0.0)  # the last thing added: the file, the text, how the file was left, and when
+
+
 def _write_office(path: Path, action: str, text: str) -> str:
-    before = path.read_bytes() if path.exists() else None
-    new = office.make(path, text, before if action == "append" else None)
+    global _added
+    same = "".join(text.split())
+    if (action == "append" and path == _added[0] and same in _added[1] and path.stat().st_mtime_ns == _added[2]
+            and time.monotonic() - _added[3] < 20):  # the AI saying it again, not you
+        return f"that is in {path} already, once. It's done: don't add it again"
     try:
-        path.write_bytes(new)
+        before = path.read_bytes() if path.exists() else None
+        path.write_bytes(office.make(path, text, before if action == "append" else None))
     except PermissionError:  # Word and PowerPoint lock what they show
         raise ToolError(f"{path.name} is open in {office.KINDS[path.suffix.lower()]}, so I changed nothing. Close it there first") from None
     _undo_file(path, before)
     verify.later(lambda: office.holds(path, text))
-    return f"{ {'create': 'created', 'replace': 'replaced everything in'}.get(action, 'added to')} {path}"
+    if action == "append":
+        _added = path, same, path.stat().st_mtime_ns, time.monotonic()
+        return f"done, all of it is added to {path}"
+    return f"{'created' if action == 'create' else 'replaced everything in'} {path}"
 
 
-@tool("Make a file on the user's Desktop: a Word document (doc), a PowerPoint presentation (ppt, slides), an Excel sheet, "
-      "or plain text.",
+@tool("Make a file on the user's Desktop, or add a row, slide or text to one that's there: a Word document (doc), a "
+      "PowerPoint presentation (ppt, slides), an Excel sheet, a PDF or plain text.",
       {"action": _str("create a new one, append to the end, or replace all its text",
                       enum=["create", "append", "replace"]),
-       "name": _str("File name with its ending: .docx for a document, .pptx for slides, .xlsx for a table, .txt for plain text"),
-       "text": _str("All of its text; an article: 250+ words. docx and pptx: '# title', '## heading' (pptx: a new slide, 5 or more, "
-                    "each with 3 to 5 '- ' lines that say something, 8 to 15 words). xlsx: a line for each row, '| a | b |', names of the columns first")},
+       "name": _str("File name with its ending: .docx for a document, .pptx for slides, .xlsx for a table, .pdf, .txt for plain text"),
+       "text": _str("All of its text; an article: 250+ words. docx, pdf and pptx: '# title', '## heading' (pptx: a new slide, 5 or more, "
+                    "each with 3 to 5 '- ' lines that say something, 8 to 15 words). xlsx: a line for each row, '| a | b |', names of the columns first, a total as =SUM(B2:B9); append: then only the new rows")},
       ["action", "name", "text"],
       confirm=lambda a: a.get("action") == "replace",  # overwriting loses the old text
       describe=lambda a: {"append": "adding to", "replace": "replacing everything in"}.get(
@@ -1570,7 +1580,8 @@ def desktop_doc(action: str, name: str, text: str) -> str:
         if action == "create" and path.exists():
             raise ToolError(f"{path.name} already exists; use append, or replace to overwrite it")
         if action != "create" and not path.exists():
-            raise ToolError(f"there is no {path.name} on the Desktop; use create")
+            same = sorted(p.name for p in path.parent.glob(f"*{path.suffix}") if not p.name.startswith("~$"))[:8]
+            raise ToolError(f"there is no {path.name} on the Desktop; " + (f"there is: {', '.join(same)}" if same else "use create"))
         return _write_office(path, action, text)
     text = text.rstrip("\n") + "\n"
     if action == "create":
