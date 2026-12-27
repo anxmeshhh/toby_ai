@@ -85,6 +85,7 @@ SMALL = "openai/gpt-oss-20b"  # for small jobs on the side: it has its own limit
 HARD = re.compile(r"\b(?:and then|after that|then|if|unless|until|except|every|each|all (?:my|the|of)|compare|figure out|work out|find out|sort out"
                   r"|fix|solve|debug|why|plan|organi[sz]e|decide|best|instead of|without)\b", re.I)
 HARD_WORDS = 30
+SHORT_ANSWER = 5  # words; a longer one says enough itself, and is more often a new request
 
 
 class BrainError(Exception):
@@ -231,7 +232,7 @@ class Brain:
         messages = [{"role": "system", "content": SYSTEM.format(
             now=now, user=config.user_name(self.cfg) or "unknown", memory=remembered)},
                     *self._window(convo)]
-        return self._send(messages, max_tokens=ANSWER_TOKENS).message
+        return self._send(messages, max_tokens=ANSWER_TOKENS, earlier=_answers(convo)).message
 
     def rewrite(self, text: str, how: str) -> str:
         """`text` changed the way the user asked. A separate request without tools or history,
@@ -346,7 +347,7 @@ class Brain:
 
 
     def _call(self, model: str, messages: list[dict], offer_tools: bool = True, max_tokens: int = 1024,
-              named: str = "", search: bool = False):
+              named: str = "", search: bool = False, earlier: str = ""):
         if search and "gpt-oss" not in model:
             model = "openai/gpt-oss-20b"  # only these can search
         kwargs = dict(model=model, messages=messages, temperature=0.3, max_tokens=max_tokens)
@@ -354,7 +355,7 @@ class Brain:
         if offer_tools:  # read every time: Permissions apply right away
             request = next((m["content"] for m in reversed(messages) if m["role"] == "user"), "")
             called = json.dumps([m["tool_calls"] for m in messages if m.get("tool_calls")])
-            offered = tools.relevant(self.cfg, request, called + named)
+            offered = tools.relevant(self.cfg, request, called + named, earlier)
         if offered:
             kwargs.update(tools=offered, tool_choice="auto")
         if search:
@@ -369,6 +370,22 @@ class Brain:
                 return self.client.chat.completions.create(**kwargs)
         finally:
             self.events.thinking(False)
+
+
+def _answers(convo: list[dict]) -> str:
+    """When this is a short answer to Toby's question ("the second one"): the request it goes on with, and your answer. Else ""."""
+    from . import memory
+
+    talk = [m for m in convo if m["role"] != "tool" and not m.get("tool_calls") and not m.get("heard")]
+    at = max((i for i, m in enumerate(talk) if m["role"] == "user"), default=0)
+    words = talk[at]["content"].split("\n")[0] if talk else ""  # below that is what Toby adds for the AI
+    if len(words.split()) > SHORT_ANSWER:
+        return ""
+    earlier = []
+    while at >= 2 and memory.ASKS.search(talk[at - 1]["content"].replace("’", "'")):  # he may have asked twice
+        at -= 2
+        earlier.insert(0, talk[at]["content"])
+    return "\n".join([*earlier, words]) if earlier else ""
 
 
 def _effort(messages: list[dict]) -> str:

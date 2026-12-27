@@ -74,6 +74,27 @@ def test_tool_round_trip(make):
     assert [m["role"] for m in second] == ["system", "user", "assistant", "tool", "tool"]
 
 
+def test_a_short_answer_to_his_question_keeps_the_skill(make):
+    b = make(answer("Mom Home or Mom Office?"), answer("Sent."))
+    b.ask("send a message to mom on whatsapp")
+    b.ask("the second one")
+    assert "message_contact" in [t["function"]["name"] for t in b.client.requests[1]["tools"]]
+
+
+@pytest.mark.parametrize("talk, earlier", [
+    (["message mom", "Which one?", "the second one"], "message mom\nthe second one"),
+    (["message", "To whom?", "mom", "Home or office?", "home"], "message\nmom\nhome"),  # he asked twice
+    (["close it", "Are you sure?", 'yes\n(That\'s my answer to your last question: "Are you sure?")'], "close it\nyes"),
+    (["message mom", "Sent.", "open word"], ""),  # that one was over
+    (["message mom", "Anything else?", "what is the weather in Delhi today"], ""),  # a new request
+    (["message mom"], "")])
+def test_what_a_short_answer_goes_on_with(talk, earlier):
+    convo = [{"role": ("user", "assistant")[i % 2], "content": text} for i, text in enumerate(talk)]
+    quick = [{"role": "user", "content": "pause", "heard": True}, {"role": "assistant", "content": "Paused.", "heard": True}]
+    step = [{"role": "assistant", "content": "", "tool_calls": [{}]}, {"role": "tool", "content": "?"}]
+    assert brain._answers(convo) == brain._answers([*convo[:-1], *quick, convo[-1], *step]) == earlier
+
+
 def test_what_went_without_the_ai_is_in_sight_and_pushes_nothing_out(make):
     b = make(answer(calls=[tool_call("find_files")]), answer("I found two."), answer("Opening it."))
     b.ask("find my invoices")

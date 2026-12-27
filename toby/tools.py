@@ -180,14 +180,15 @@ _WRITES = re.compile(r"\b(?:write|type|draft|put)\b", re.I)
 _TEXT_APP = re.compile(r"\b(?:in|into|to|open)\s+(?:(?:my|the|a|an|new|microsoft|ms)\s+)*(?:notepad|wordpad|vs ?code)\b", re.I)
 
 
-def relevant(cfg: dict, request: str, named: str = "") -> list[dict]:
+def relevant(cfg: dict, request: str, named: str = "", earlier: str = "") -> list[dict]:
     """The skills to send with this request: the core, those quoted in `named` (what the AI
-    called or asked for), then the closest in meaning while they fit. MORE lists the rest."""
+    called or asked for), then the closest in meaning while they fit. MORE lists the rest.
+    earlier: the request it goes on with and this one, if it's a short answer to Toby's question."""
     offered = {s["function"]["name"]: s for s in schemas(cfg)}
     in_app = "type_into" in offered and _WRITES.search(request) and _TEXT_APP.search(request)  # small models made a file on the Desktop instead
     send = [n for n in offered if n in CORE or in_app and n == "type_into" or re.search(rf"""["']{n}["'\\]""", named)]
     size = sum(_tokens(offered[n]) for n in send) + _tokens(_more(list(offered)))
-    for name in _closest(request, offered):
+    for name in _closest([request, earlier] if earlier else [request], offered):
         if in_app and name == "desktop_doc":
             continue
         if name not in send and size + _tokens(offered[name]) <= REQUEST_TOKENS:
@@ -209,8 +210,8 @@ def _more(names: list[str]) -> dict:
             "names": {"type": "array", "items": {"type": "string", "enum": names}}}}}}
 
 
-def _closest(request: str, offered: dict[str, dict]) -> list[str]:
-    """Skill names, best match for the request first: by meaning, or by shared words without the model."""
+def _closest(requests: list[str], offered: dict[str, dict]) -> list[str]:
+    """Skill names, best match for any of the requests first: by meaning, or by shared words without the model."""
     global _skill_vectors
     from . import semantic
 
@@ -222,9 +223,9 @@ def _closest(request: str, offered: dict[str, dict]) -> list[str]:
         if known != texts:
             vectors = semantic.embed(list(texts))
             _skill_vectors = (texts, vectors)
-        scores = vectors @ semantic.embed([request])[0]
+        scores = (vectors @ semantic.embed(requests).T).max(axis=1)
     except semantic.SemanticUnavailable:
-        words = set(re.findall(r"\w{3,}", request.lower()))
+        words = set(re.findall(r"\w{3,}", " ".join(requests).lower()))
         scores = [len(words & set(re.findall(r"\w{3,}", t.lower()))) for t in texts]
     return [n for _, n in sorted(zip(scores, offered), key=lambda pair: -pair[0])]
 
