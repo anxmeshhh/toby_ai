@@ -45,7 +45,7 @@ def _bar_command() -> list[str]:
 def run() -> int:
     config.ensure_home()
     _rotate_log()
-    logging.basicConfig(filename=config.LOG_FILE, level=logging.INFO,
+    logging.basicConfig(filename=config.LOG_FILE, encoding="utf-8", level=logging.INFO,
                         format="%(asctime)s %(levelname)s %(name)s %(message)s")
     if config.running_pid():
         log.info("already running; not starting a second Toby")

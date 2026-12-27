@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import logging
 import re
+import time
 import unicodedata
 from typing import Iterator, NamedTuple
 from urllib.parse import quote
@@ -19,8 +20,8 @@ from . import _until
 
 log = logging.getLogger("toby.apps")
 
-# seconds for: the app's window, the very song in the results, else any top result, the music, a media key
-OPENS, SURE, FINDS, STARTS, KEY = 20, 2, 6, 5, 2
+# seconds for: the app's window, the results, a page that is done loading, the music, a media key
+OPENS, FINDS, STILL, STARTS, KEY = 20, 8, 0.6, 5, 2
 # shortcut: Spotify in English; in another language nothing is found, and Toby leaves the search open
 _PLAY = re.compile(r"Play(?: (.+))?", re.I)  # the top result's button is only called "Play"
 _RESULTS = "Search results"
@@ -162,18 +163,33 @@ def _results(win: winapi.Window, asked: str) -> Iterator[tuple[uia.Control, Resu
             yield button, result
 
 
-def _button(win: winapi.Window, asked: str) -> uia.Control | None:
-    """The Play button of the first result that is the song you asked for."""
-    return next((button for button, r in _results(win, asked) if r.song and fits(asked, r.song)), None)
+def _finder(win: winapi.Window, asked: str, last: str | None):
+    """Look again and again for the Play button to press: at once when it's the song you asked for. The top result's only
+    after the page stayed the same for a moment, as your song may still come in."""
+    before, since = None, 0.0
+
+    def look() -> uia.Control | None:
+        nonlocal before, since
+        found = list(_results(win, asked))
+        for button, r in found:
+            if r.song and fits(asked, r.song):
+                return button
+        top, now = _top(found, asked, last), [(button.name, r) for button, r in found]
+        if not top or now != before:
+            before, since = now, time.monotonic()
+            return None
+        return top if time.monotonic() - since >= STILL else None
+
+    return look
 
 
-def _top(win: winapi.Window, asked: str, last: str | None) -> uia.Control | None:
+def _top(found: list[tuple[uia.Control, Result]], asked: str, last: str | None) -> uia.Control | None:
     """The top result's button, never the last search's: the page is named after what you asked, or no longer `last`."""
     def yours(page: str) -> bool:
         m = _SEARCH.fullmatch(page)
         return bool(m) and _plain(m[1]) == _plain(asked) or last != "" and page != last
 
-    return next((button for button, r in _results(win, asked) if button.name.lower() == "play" and yours(r.page)), None)
+    return next((button for button, r in found if button.name.lower() == "play" and yours(r.page)), None)
 
 
 # ---- the skill -----------------------------------------------------------------------------------
@@ -198,15 +214,12 @@ def play_song(song: str) -> str:
     win = win or _until(window, OPENS)
     if not win:
         raise tools.ToolError("Spotify didn't open")
-    button, top = _until(lambda: _button(win, song), SURE), None
+    button = _until(_finder(win, song, last), FINDS)
     if not button:
-        top = _until(lambda: _top(win, song, last), FINDS)
-        button = _button(win, song)  # the page was only slow
-    if not button and not top:
         return (f"I can't find {song} in Spotify's results, so I pressed nothing. "
                 "The search is open: press play on the one you want.")
     before = playing(win)
-    if not uia.press(button or top):
+    if not uia.press(button):
         return "Spotify didn't let me press play. The search is open: press play on the one you want."
     driving.go_back(win)
     return _what_plays(win, before)

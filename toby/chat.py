@@ -98,7 +98,6 @@ WRITTEN_FOR = {"first": "they just sat down for the first time today", "back": "
                "curious": "a quiet moment", "remark": "a quiet moment, and nothing to ask"}
 MOST_LETTERS = 220  # in a line
 RESTING = 12  # memories that were used rest until so many others were
-SHARE = 1 / 3  # of today's requests: the rest is for what you ask yourself
 
 HIDDEN = "(off the record)"  # what the task list shows instead of your words
 
@@ -229,18 +228,8 @@ BECAUSE = {"curious": "nothing special: it was a quiet moment, and I was curious
            "follow-up": "you asked me to remember it, and the day in it has just passed."}
 
 
-COMMON = set("about after again also always because before being could does doing down each ever every from good have having here "
-             "into just know like likes made make many more most much need only other over please really same should some such take "
-             "than that their them then there these they thing things this those time today very want well were what when where "
-             "which while will with would your yours called".split())
-
-
-def _telling(text: str) -> set[str]:
-    return {w[:6] for w in re.findall(r"\w{3,}", text.lower())} - {w[:6] for w in COMMON} - {"you", "and", "the", "are", "for", "was"}
-
-
 def _used(known: list[str], said: str) -> list[str]:
-    return [k.removeprefix("- ") for k in known if _telling(k) & _telling(said)]
+    return [k.removeprefix("- ") for k in known if memory.telling(k) & memory.telling(said)]
 
 
 def _from_memory(known: list[str], said: str) -> str:
@@ -259,7 +248,7 @@ def why(t: str) -> str | None:
     if isinstance(_because, tuple):
         request, said = _because
         boxes = memory.boxes(request)
-        known = memory.for_prompt(boxes).splitlines() + [it["text"] for it in memory.related(request, only=boxes)
+        known = memory.for_prompt(boxes, request).splitlines() + [it["text"] for it in memory.related(request, only=boxes)
                                                           if not it["text"].startswith(f"You said: {request}\n")]
         return f"Because {_from_memory(list(dict.fromkeys(known)), said)}"
     return f"Because {_because}"
@@ -291,14 +280,12 @@ def _part() -> str:
 
 def _wants_lines(cfg: dict) -> bool:
     """Whether to ask the AI for new lines: none yet for this part of the day, or you deleted a memory they may use."""
-    from .brain import SMALL
+    from . import learn
 
     known = {f["fact"] for f in memory.facts()}
     if _writing or not config.api_key(cfg) or _lines.get("for") == _part() and known.issuperset(_lines["known"]):
         return False
-    used = config.usage_today()
-    model = used.get("models", {}).get(SMALL, {})
-    return used["tokens"] < cfg["daily_token_budget"] * (1 - SHARE) and model.get("left", 1) >= model.get("limit", 1) * SHARE
+    return learn.enough_left(cfg)
 
 
 def _write_lines(cfg: dict, moment: str) -> None:
@@ -645,16 +632,24 @@ def offer() -> None:
         return
     fact, words, talk.offer = talk.offer, talk.words, ""
     talk.offered.add(fact.lower())
-    if any(f["fact"].lower() == fact.lower().strip(" .") for f in memory.facts()):
+    ask_to_remember(fact, words)
+
+
+def ask_to_remember(fact: str, words: str, section: str = "", seconds: float = 60, old: str = "") -> None:
+    """words: yours, that it comes from. seconds: how long the question may wait for a good moment.
+    old: the memory it takes the place of."""
+    if memory.unwanted(fact) or any(f["fact"].lower() == fact.lower().strip(" .") for f in memory.facts()):
         return
+    memory.dont_learn(fact)  # your yes takes that back
 
     def yes() -> str:
-        if memory.remember(fact, said=words):
-            buddy.record(f"remembering {fact.strip(' .')}", lambda: memory.forget(fact, exact=True), tool="memory",
+        back = old and memory.replace(old, fact, words)
+        if back or memory.remember(fact, words, section):
+            buddy.record(f"remembering {fact.strip(' .')}", back or (lambda: memory.forget(fact, exact=True)), tool="memory",
                          allowed="you")
         return "Got it, I'll remember that."
 
-    buddy.notify(f"Shall I remember that: {fact}", "remember", button=("Yes", yes), talk=True, until=time.time() + 60)
+    buddy.notify(f"Shall I remember that: {fact.strip(' .')}.", "remember", button=("Yes", yes), talk=True, until=time.time() + seconds)
 
 
 def _about(lines: list[dict], cfg: dict, private: bool) -> dict:

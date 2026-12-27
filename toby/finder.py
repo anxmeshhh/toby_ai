@@ -25,6 +25,7 @@ SETTINGS = {
     "After opening": "corner shrink mini",
     "Changes": "undo", "Messages": "ask allow before sending whatsapp countdown",
     "Allowed": "permissions remembered commands forget", "Pro mode": "coding agents claude", "Suggestions": "tips nudges never", "End-of-day chat": "evening talk",
+    "Learning": "about you memory habits remember learn",
     "Starts talking": "chat first sometimes often chatty small talk", "No chats": "quiet hours", "Day wrap": "evening summary", "Rewind": "history record windows",
     "Page names": "rewind private", "Copied text": "clipboard history", "Screen shield": "share private hide",
     "Show me once": "record clicks teach", "Show me first": "outline before cursor pointer", "Watch me type": "slow letter by letter", "From phone": "handoff mail note", "Promises": "reminder",

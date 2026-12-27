@@ -1,5 +1,6 @@
 """Playing one song in Spotify, on a pretend Spotify. The real one is never read or pressed."""
 
+import time
 from types import SimpleNamespace as NS
 from urllib.parse import unquote
 
@@ -111,8 +112,9 @@ def player(monkeypatch):
         ControlViewWalker=NS(GetParentElement=lambda part: part.parent))))
     monkeypatch.setattr(uia, "press", p.press)
     monkeypatch.setattr(tools, "launch", p.launch)
-    for name in ("OPENS", "SURE", "FINDS", "STARTS", "KEY"):
-        monkeypatch.setattr(spotify, name, 0.25)  # one look
+    for name in ("OPENS", "FINDS", "STARTS", "KEY"):
+        monkeypatch.setattr(spotify, name, 0.25)  # a few looks
+    monkeypatch.setattr(spotify, "STILL", 0)
     return p
 
 
@@ -199,9 +201,25 @@ def test_the_same_search_again_is_still_yours(player):
 
 def test_a_slow_page_with_your_song_is_not_its_top_result(player, monkeypatch):
     player.shows("Hello", "Song • Adele", top=True)
-    halo, looks, button = player.shows("Halo", "Song • Beyoncé"), [], spotify._button
-    monkeypatch.setattr(spotify, "_button", lambda *a: looks.append(1) if spotify._top(*a, None) and not looks else button(*a))
-    assert spotify.play_song("halo") == "Playing Halo by Beyoncé." and player.pressed == [halo]
+    looks, results = [], spotify._results
+
+    def slow(*a):
+        looks.append(1)
+        if len(looks) == 2:
+            player.shows("Halo", "Song • Beyoncé")
+        return results(*a)
+
+    monkeypatch.setattr(spotify, "_results", slow)
+    assert spotify.play_song("halo") == "Playing Halo by Beyoncé." and len(looks) == 2
+
+
+def test_the_top_result_waits_only_until_the_page_is_still(player, monkeypatch):
+    monkeypatch.setattr(spotify, "STILL", 0.3)
+    monkeypatch.setattr(spotify, "FINDS", 5)
+    player.shows("Hello", "Song • Adele", top=True)
+    start = time.monotonic()
+    assert spotify.play_song("helo") == "Playing Hello by Adele."  # a typo: never an exact match
+    assert 0.3 <= time.monotonic() - start < 2
 
 
 @pytest.mark.parametrize("says", ["Song • LOTTE", "Song", "Album • Beyoncé"])

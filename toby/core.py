@@ -31,6 +31,7 @@ from . import (
     details,
     driving,
     history,
+    learn,
     leaving,
     limits,
     living,
@@ -125,7 +126,7 @@ class Assistant:
         tools.look_up = self.brain.look_up
         tools.see = self.brain.see
         tools.ask_you = self._ask_you
-        living.ask_ai = self.brain.aside
+        living.ask_ai = learn.ask_ai = self.brain.aside
 
     def handle(self, text: str) -> tuple[str, bool]:
         """Returns (reply, ok). ok is False when something went wrong."""
@@ -190,6 +191,9 @@ class Assistant:
         chat.answered(text, reply)
         with timing.part("remembering"):
             memory.remember_chat(text, reply, others=trust.has_read(self.brain.reads_from()))
+        refused = any(result.startswith("error: the user declined") for *_, result in self._did.steps)
+        if not (repeat or refused or mine and mine.cancelled.is_set()):
+            memory.learn(text)
         self._note_question(reply)
         return reply, True
 
@@ -461,6 +465,11 @@ class Assistant:
                 return self._said(blocked)
             told = m.group(1)
             fact = re.sub(r"^my ", "your ", told.strip(" ."), flags=re.I)
+            old = memory.outdated(told)
+            back = old and memory.replace(old, told, text)
+            if back:
+                buddy.record(f"remembering {fact}", back, tool="memory")
+                return f"Got it. I had this, and changed it: {old}."
             if not memory.remember(told, said=text):
                 return f"I already know {fact}."
             buddy.record(f"remembering {fact}", lambda: memory.forget(told, exact=True), tool="memory")
@@ -495,7 +504,11 @@ class Assistant:
             known = memory.facts()
             if not known:
                 return "Nothing yet. Tell me \"remember that …\" and I will."
-            return "Here's what I remember: " + "; ".join(f["fact"] for f in known[-8:]) + "."
+            newest = [f["fact"] for f in known[-8:]]
+            by_heading = [f"{name}: {'; '.join(f.strip(' .') for f in lines if f in newest)}."
+                          for name, lines in memory.sections().items() if set(lines) & set(newest)]
+            more = f" And {len(known) - 8} more, on the MEMORY page." if len(known) > 8 else ""
+            return f"Here's what I remember. {' '.join(by_heading)}{more}"
         return None
 
     def small_talk(self, t: str) -> str | None:

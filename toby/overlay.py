@@ -54,6 +54,7 @@ from . import (
     history,
     knowledge,
     kokoro,
+    learn,
     living,
     memory,
     moonshine,
@@ -973,6 +974,12 @@ class Overlay:
         button(r, "on" if on else "off", self._toggle_day_chat, OK if on else DIM)
         value(r, "after the day wrap: how did it go, and what's first tomorrow?", FAINT)
 
+        r = row("Learning")
+        on = cfg.get("learn", True)
+        button(r, "On" if on else "Off", self._toggle_learn, OK if on else DIM)
+        value(r, "Toby notes what is worth knowing about you, and asks first about private things" if on else
+              "Toby only remembers what you tell him to", FAINT)
+
         r = row("Starts talking")
         level = cfg["starts_talking"]
         button(r, level.title(), self._cycle_chat, DIM if level == "off" else OK)
@@ -1273,6 +1280,10 @@ class Overlay:
         self.cfg["day_chat"] = not self.cfg.get("day_chat")
         if self.cfg["day_chat"] and not self.cfg.get("day_wrap"):  # it comes after the wrap, so it needs one
             wrap.set_time(self.cfg, wrap.DEFAULT)
+        self._save_settings()
+
+    def _toggle_learn(self) -> None:
+        self.cfg["learn"] = not self.cfg.get("learn", True)
         self._save_settings()
 
     def _cycle_chat(self) -> None:
@@ -1949,6 +1960,7 @@ class Overlay:
                 rewind.tick(self.cfg)
                 chat.tick(self.cfg, bool(self.runner.active() or self.recorder.recording or self.dictating
                                          or self.voice and self.voice.talking()))
+                learn.tick(self.cfg, bool(self.runner.active()))
                 living.tick(self.cfg)
                 away.tick(self.runner, self.cfg)
                 if wrap.due(self.cfg):
@@ -2493,7 +2505,7 @@ def run() -> int:
     """The bar process. Started by the supervisor (supervisor.py), which owns toby.pid
     and restarts this if it crashes. Exit code 0 means "went to sleep on purpose"."""
     config.ensure_home()
-    logging.basicConfig(filename=config.LOG_FILE, level=logging.INFO,
+    logging.basicConfig(filename=config.LOG_FILE, encoding="utf-8", level=logging.INFO,
                         format="%(asctime)s %(levelname)s %(threadName)s %(message)s")
     logging.getLogger("comtypes").setLevel(logging.WARNING)
     sys.excepthook = lambda *exc: log.critical("crash", exc_info=exc)
