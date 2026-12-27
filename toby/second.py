@@ -210,7 +210,7 @@ def create(model: str, messages: list[dict], max_tokens: int, temperature: float
     read, wrote = end.get("prompt_eval_count", 0), end.get("eval_count", 0)
     why = "tool_calls" if calls else "length" if end.get("done_reason") == "length" else "stop"
     return SimpleNamespace(
-        choices=[SimpleNamespace(message=SimpleNamespace(content=said, tool_calls=calls or None), finish_reason=why)],
+        choices=[SimpleNamespace(on_pc=True, message=SimpleNamespace(content=said, tool_calls=calls or None), finish_reason=why)],
         usage=SimpleNamespace(total_tokens=read + wrote, prompt_tokens=read, completion_tokens=wrote))
 
 

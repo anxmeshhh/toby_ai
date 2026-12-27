@@ -241,7 +241,13 @@ class Brain:
         messages = [{"role": "system", "content": SYSTEM.format(
             now=now, user=config.user_name(self.cfg) or "unknown", memory=remembered)},
                     *self._window(convo)]
-        return self._send(messages, max_tokens=ANSWER_TOKENS).message
+        choice = self._send(messages, max_tokens=ANSWER_TOKENS)
+        self._mine.on_pc = getattr(choice, "on_pc", False)
+        return choice.message
+
+    def planned_here(self) -> bool:
+        """The brain on this PC thought of the step this thread is at, not Groq."""
+        return getattr(self._mine, "on_pc", False)
 
     def rewrite(self, text: str, how: str) -> str:
         """`text` changed the way the user asked. A separate request without tools or history,

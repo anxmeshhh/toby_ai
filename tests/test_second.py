@@ -12,7 +12,7 @@ from test_brain import FakeGroq, answer, limited, tool_call
 from test_overlay import crowded, drawn, hud_ov, ov  # noqa: F401
 from test_voices_page import click, page  # noqa: F401
 
-from toby import brain, config, second
+from toby import brain, config, core, memory, second
 
 REAL = second._ollama  # conftest takes it away from every test
 GB = 10 ** 9
@@ -344,3 +344,30 @@ def test_the_web_and_pictures_need_groq_and_he_says_so(make, ollama, mode):
     with pytest.raises(brain.BrainError, match="I need Groq to look at a window. Groq's rate limit"):
         b.see(b"jpeg", "what's wrong?")
     assert ollama.asked == []
+
+
+@pytest.mark.parametrize("mode, asks", [("smart", False), ("unlimited", True)])
+def test_until_it_is_proven_it_asks_before_it_deletes(assistant, events, ollama, mode, asks):
+    a = assistant
+    del a.brain.ask  # the real one
+    a.cfg.update(brain=mode, write_actions="auto")
+    memory.remember("the gate code is 1234")
+    a.brain.client = FakeGroq(answer(calls=[tool_call("memory", '{"action": "forget", "fact": "the gate code"}')]), answer("Gone."))
+    ollama.says = [says("", ("memory", {"action": "forget", "fact": "the gate code"})), says("Gone.")]
+    events.allow = False
+    a.handle("that code for the gate is old, get rid of it")
+    questions = [e[1] for e in events.log if e[0] == "confirm"]
+    assert len(questions) == asks and all("brain on this PC" in q for q in questions)
+    assert bool(memory.facts()) == asks  # you said no
+
+
+def test_what_it_did_is_no_recipe_yet(assistant, ollama, monkeypatch):
+    learned = []
+    monkeypatch.setattr(core.recipes, "learn", lambda *a: learned.append(a))
+    del assistant.brain.ask
+    for mode in ("unlimited", "smart"):
+        assistant.cfg["brain"] = mode
+        assistant.brain.client = FakeGroq(answer("Done"))
+        ollama.says = [says("Done")]
+        assistant.handle(f"do the {mode} thing for me")
+    assert [text for text, _ in learned] == ["do the smart thing for me"]

@@ -79,6 +79,10 @@ def greeting(cfg: dict) -> str:
     return f"Good {part}{', ' + name if name else ''}. Toby is online."
 
 
+# Until SB5 has shown how good the brain on this PC is, it never sends or deletes without your OK, whatever the settings say.
+# The other skills that send or delete are sensitive, so they always ask.
+DELETES = {"delete", "delete_snippet", "clear", "forget"}
+UNPROVEN = " The brain on this PC thought of this one, so I check with you first."
 ANSWER_WITHIN = 600  # seconds a "yes" can still be about Toby's last question
 REPEAT = re.compile(r"(do )?(that|it) again|again|repeat( that| it)?|one more time|same again")
 
@@ -168,7 +172,7 @@ class Assistant:
             reply = self._ask_ai(left or text, said=text)
         except (BrainError, limits.GaveUp) as exc:
             return str(exc), False
-        if not left:
+        if not left and not self.brain.planned_here():  # a mistake of the small brain would come back every time
             recipes.learn(text, self._did.steps)
         chat.answered(text, reply)
         with timing.part("remembering"):
@@ -490,21 +494,23 @@ class Assistant:
             return f"error: You turned off {name.replace('_', ' ')} in Permissions."
         return None
 
-    def _blocked(self, name: str, args: dict, approved: bool = False, foreign: bool = False, what: str = "") -> str | None:
+    def _blocked(self, name: str, args: dict, approved: bool = False, foreign: bool = False, what: str = "",
+                 unproven: bool = False) -> str | None:
         """Why this step may not run (turned off, steered away, or you said no), or None. Asks if it has to.
         approved: you already said yes to exactly this, in a plan. (Or earlier in this task: details.repeat(), or once and
         for good: details.for_good().)
         foreign: it may come from text the AI read (trust.py), so no setting makes it run by itself.
-        what: the question's words for it, if not the step's own."""
+        what: the question's words for it, if not the step's own.
+        unproven: the brain on this PC wants to send or delete something."""
         if self._off(name):
             return self._off(name)
         task, same = tasks.current(), None if what else details.repeat(name, args)
         for_good = "" if what else details.for_good(name, args)
         approved = approved or bool(task and same and same in task.allowed) or bool(for_good) and for_good in self.cfg.get("allowed", [])
-        if not approved and (foreign or tools.needs_ok(name, args, self.cfg) and not details.covered(task, name, args)):
+        if not approved and (foreign or unproven or tools.needs_ok(name, args, self.cfg) and not details.covered(task, name, args)):
             if task:
                 task.asking = (name, args)
-            warning = ((trust.ASKING if foreign else "") + (" I can't undo this." if plans.final(name, args) else "")
+            warning = ((trust.ASKING if foreign else "") + (UNPROVEN if unproven else "") + (" I can't undo this." if plans.final(name, args) else "")
                        + (" I'll ask only this once." if for_good else ""))
             with limits.your_turn(task):
                 allowed = self.events.confirm(f"Toby wants to: {what or tools.TOOLS[name]['describe'](args)}.{warning} "
@@ -636,8 +642,9 @@ class Assistant:
             pass  # something is wrong with a call: each one explains itself when it runs
 
     def _perform(self, name: str, spec: dict, args: dict, task: tasks.Task | None, approved: bool) -> str:
-        foreign = False
+        foreign = unproven = False
         if getattr(self._did, "by_ai", False):
+            unproven = self.brain.planned_here() and (name == "message_contact" or args.get("action") in DELETES)
             said, convo = getattr(self._did, "said", ""), self.brain.reads_from()
             foreign, address = trust.not_your_idea(name, args, said, convo), trust.leak(name, args, said, convo)
             if name == "notes":  # a note keeps this mark
@@ -649,7 +656,7 @@ class Assistant:
                         steps.never_ran(task, f"contacting {address}", steps.SAID_NO)
                     return blocked
         driving.new_step()
-        yours = (name == "message_contact" and not foreign and tools.may_send_yours(self.cfg) and not (task and task.changes)
+        yours = (name == "message_contact" and not foreign and not unproven and tools.may_send_yours(self.cfg) and not (task and task.changes)
                  and trust.your_message(args["to"], args["text"], args.get("app") or "WhatsApp", getattr(self._did, "said", "")))
         if spec.get("prepare"):
             try:
@@ -659,14 +666,14 @@ class Assistant:
                 return f"error: {friendly(exc)}"
         foreign = foreign and not trust.harmless(name, args, said)
         desc = spec["describe"](args)
-        changes, asks = tools.risk_of(name, args) != "read", foreign or tools.needs_ok(name, args, self.cfg)
+        changes, asks = tools.risk_of(name, args) != "read", foreign or unproven or tools.needs_ok(name, args, self.cfg)
         if yours and args["alone"] and args["to"] and not args["draft"]:
             approved, asks = True, False  # your words are the OK; last_chance() below gives you time to stop it
             self._did.said = ""  # and they are that only once
         else:
             yours = False
         once = changes or asks
-        blocked = self._blocked(name, args, approved, foreign)
+        blocked = self._blocked(name, args, approved, foreign, unproven=unproven)
         if blocked:
             if blocked.startswith("error: the user declined"):
                 steps.never_ran(task, desc, steps.SAID_NO)
