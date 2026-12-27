@@ -2436,7 +2436,7 @@ def run() -> int:
     """The bar process. Started by the supervisor (supervisor.py), which owns toby.pid
     and restarts this if it crashes. Exit code 0 means "went to sleep on purpose"."""
     config.ensure_home()
-    logging.basicConfig(filename=config.LOG_FILE, level=logging.INFO,
+    logging.basicConfig(filename=config.LOG_FILE, encoding="utf-8", level=logging.INFO,
                         format="%(asctime)s %(levelname)s %(threadName)s %(message)s")
     logging.getLogger("comtypes").setLevel(logging.WARNING)
     sys.excepthook = lambda *exc: log.critical("crash", exc_info=exc)
