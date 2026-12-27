@@ -436,11 +436,13 @@ def followed_up(fact: str) -> None:
 
 
 def forget(about: str, exact: bool = False) -> list[str]:
-    """Remove every fact that mentions `about` (exact: only that very fact). Returns what was removed."""
+    """Remove every fact that mentions `about`, in whole words: "cat" isn't in "vacation" (exact: only that very fact).
+    Returns what was removed."""
     about = " ".join(about.split()).strip(" .").lower()
+    words = re.compile(rf"(?<!\w){re.escape(about)}(?!\w)")
 
     def drop(doc):
-        gone = [f for f in doc.about if about and (about == f.lower().strip(" .") if exact else about in f.lower())]
+        gone = [f for f in doc.about if about and (about == f.lower().strip(" .") if exact else words.search(f.lower()))]
         _drop_lines(doc, gone)
         return gone
 
