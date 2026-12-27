@@ -89,6 +89,7 @@ def greeting(cfg: dict) -> str:
 DELETES = {"delete", "delete_snippet", "clear", "forget"}
 UNPROVEN = " The brain on this PC thought of this one, so I check with you first."
 ANSWER_WITHIN = 600  # seconds a "yes" can still be about Toby's last question, and a "no, I meant …" about what he did
+NO_QUESTION = ("", 0.0, None)  # what he asked, when, and the task that asked it
 _NO = r"(?:(?:no|nope|nah|wait|sorry|oh|actually),? )"
 CORRECTS = re.compile(rf"{_NO}*i meant .+|{_NO}+(?:i (?:wanted|said|asked for)|not|the|my|that'?s not) .+"
                       rf"|{_NO}*(?:that'?s )?(?:not (?:that|this)(?: one)?|(?:not )?the (?:wrong|right) (?:one|\w+)|wrong (?:one|\w+))(?:[,.;] ?.+)?")
@@ -131,7 +132,7 @@ class Assistant:
         self.brain = Brain(cfg, self._ai_step, events)
         self.brain.preview = self.preview
         self.last_request = ""
-        self._asked = ("", 0.0, None)  # Toby's last question or offer while it's open, when, and the task that asked it
+        self._asked = NO_QUESTION  # Toby's last question or offer while it's open, when, and the task that asked it
         self._fixable = ("", "", 0.0)  # what you can correct: your last request, what you corrected so far, and when
         self._did = threading.local()  # .steps, .answer: what the AI did and said for this thread's request, to learn from; .note: about the last one;
         # .done: what worked, in words
@@ -165,13 +166,13 @@ class Assistant:
         except limits.GaveUp as exc:
             return str(exc), False
         if said:
-            self._asked, self._fixable = ("", 0.0, None), ("", "", 0.0)  # a later "yes" or "no, I meant …" isn't about older things
+            self._asked, self._fixable = NO_QUESTION, ("", "", 0.0)  # a later "yes" or "no, I meant …" isn't about older things
             return said, True
         if (chat.YES.fullmatch(t) or chat.NO.fullmatch(t)) and not chat.talking():
             return self._answer(text)
         asked_back = bool(self._open_question())
         if asked_back:
-            self._asked = ("", 0.0, None)  # you went on with something else
+            self._asked = NO_QUESTION  # you went on with something else
         about, so_far, when = self._fixable
         if about and time.time() - when < ANSWER_WITHIN and (so_far if asked_back else CORRECTS.fullmatch(t)):
             return self._correct(about, f"{so_far} / {text}" if so_far and asked_back else text, text)
@@ -290,7 +291,7 @@ class Assistant:
         if asks:
             self._asked = (reply, time.time(), task)
         elif self._asked[2] is task:
-            self._asked = ("", 0.0, None)
+            self._asked = NO_QUESTION
         return asks
 
     def _open_question(self) -> str:
@@ -311,7 +312,7 @@ class Assistant:
             return self._stopped(exc, text)  # the question stays open, so you can say it again
         chat.answered(text, reply)
         if self._asked is asked:
-            self._asked = ("", 0.0, None)  # answered
+            self._asked = NO_QUESTION  # answered
         self._note_question(reply)
         return reply, True
 
