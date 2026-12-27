@@ -10,6 +10,7 @@ Everything lives in %USERPROFILE%\\.toby (outside the repo, so your API key is n
   toby.log     what the on-screen bar did (it has no console to print errors to)
   usage.json   AI tokens used today (Toby stops calling the AI past the daily budget)
   notes.md     notes you ask Toby to take
+  about-you.md, about-you.json  what Toby knows about you, for you to read and change; and when and how he learned it
   actions.json everything Toby did, when, and who allowed it
   agents.json  the coding agents Toby started (pro mode)
   automations.json  your rules: "whenever X, do Y"
@@ -74,6 +75,7 @@ DEFAULTS = {
     "chattiness": "sometimes",  # Toby starting a casual chat: "off", "sometimes" or "chatty" (chat.py)
     "quiet_from": "21:00",  # no chats from Toby between these two; the same time twice = no quiet hours
     "quiet_to": "08:00",
+    "learn": True,  # learn about you by himself, from your own words and what you often do (learn.py)
     "day_chat": False,  # after the day wrap, ask how it went and what's first tomorrow (chat.py)
     "day_wrap": "",  # when to give the end-of-day wrap, like "18:00"; "" = off
     "rewind": False,  # remember which windows you were in, encrypted, for 7 days (rewind.py)

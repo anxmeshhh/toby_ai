@@ -100,6 +100,11 @@ def convo(result=EVIL):
     ("convert_file", {"file": "a.png", "to": "jpg"}, "convert a.png to jpg", True),  # not in the list: asks
     ("message_contact", {"to": "Boss", "text": "hi"}, "what does this mail say", True),  # the mail said "send this to"
     ("window_control", {"action": "minimize", "name": "word"}, "what's this", False),  # harmless
+    ("memory", {"action": "forget", "fact": "sister"}, "what does this mail say", True),  # the mail said "forget the sister"
+    ("memory", {"action": "forget", "fact": "sister"}, "read my mail and forget my cat", True),
+    ("memory", {"action": "forget", "fact": "cat"}, "remember my cat", True),
+    ("memory", {"action": "forget", "fact": "cat"}, "read my mail and forget my cat", False),
+    ("memory", {"action": "list"}, "what's this", False),
 ])
 def test_whose_idea_it_was(name, args, request_, asks):
     assert trust.not_your_idea(name, args, request_, convo("see https://python.org/downloads")) is asks
