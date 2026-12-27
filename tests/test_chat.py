@@ -365,10 +365,59 @@ def test_two_without_an_answer_are_a_not_now(cfg, desk, shown, assistant, ai, mo
             assistant.handle("pretty good")
         desk.later(3600)
         chat.tick(cfg, False)
-    assert len(shown) == (4 if answers else chat.IGNORED)
+    assert [m.kind for m in shown] == (["chat"] * 4 if answers else ["chat", "remark", "chat", "remark"])
+    if not answers:
+        for _ in range(2):
+            job(cfg, desk, took=300)
+            desk.later(3600)
+            chat.tick(cfg, False)
+        assert [m.kind for m in shown[4:]] == ["remark"]  # and then he has nothing new to say
     desk.now = NOON + dt.timedelta(days=1)
     job(cfg, desk, took=300)
-    assert len(shown) == (5 if answers else chat.IGNORED + 1)  # tomorrow is a new day
+    assert shown[-1].kind == "chat"  # tomorrow is a new day
+
+
+@pytest.fixture
+def remark(cfg, desk, shown, monkeypatch):
+    monkeypatch.setattr(chat, "reasons", lambda *a: [(90, "remark", ["All quiet here."])])
+    job(cfg, desk)
+    return shown[0]
+
+
+def test_a_remark_needs_no_answer(cfg, desk, remark, assistant, ai):
+    assert remark.kind == "remark" and remark.no == ""
+    desk.later(chat.REMARK)
+    chat.tick(cfg, False)
+    assert not chat.talking() and "unanswered" in chat._state() and not chat._state()["unanswered"]
+    assert chat._state()["ignored"] == 0
+
+
+def test_but_you_can_answer_a_remark(cfg, desk, remark, assistant, ai):
+    ai.says("Good.")
+    assert assistant.handle("here too")[0] == "Good."
+    desk.later(chat.REMARK)
+    assert chat.talking()
+
+
+@pytest.mark.parametrize("never, kind, says", [("chat", "remark", False), ("remark", "chat", True), ("remark", "remark", False)])
+def test_never_to_a_chat_also_stops_the_remarks(cfg, shown, never, kind, says):
+    cfg["nudge_never"] = [never]
+    assert buddy.notify("Hello.", kind) is says
+
+
+def test_a_remark_in_the_small_toby(hud_ov, monkeypatch):  # noqa: F811
+    h = hud_ov.hud
+    stub_window_manager(h, monkeypatch)
+    h.toggle_mini()
+    plain = h._mini_height()
+    buddy.start(hud_ov._on_buddy, hud_ov.cfg)
+    text = "That's twelve things we got done today, and it isn't even four o'clock on this very quiet Friday."
+    buddy.notify(text, "remark")
+    assert h._mini_height() == plain + 64 + h._line_height(11) * (len(h._strip_lines()) - 1) > plain + 64
+    h._frame()
+    assert text in " ".join(h.c.itemcget(i, "text") for i in h.c.find_withtag("live") if h.c.type(i) == "text")
+    assert h.c.find_withtag("strip_NEVER") and not h.c.find_withtag("strip_NOT NOW") and not h.c.find_withtag("strip_")
+    assert text in hud_ov.spoken and len(hud_ov.nudge_row.winfo_children()) == 1
 
 
 @pytest.mark.parametrize("said", ["not now", "stop", "I'm busy painting", "later I went home", "work was fine",
@@ -650,14 +699,18 @@ def away_and_back(cfg, desk, worked):
     chat.tick(cfg, False)
 
 
-def test_small_talk_twice_in_a_row_only_on_often(cfg, desk, shown):
-    for level, said in (("sometimes", 1), ("sometimes", 1), ("often", 2)):
-        cfg["starts_talking"] = level
+def test_questions_and_remarks_take_turns(cfg, desk, shown):
+    cfg["starts_talking"] = "sometimes"
+    for _ in range(4):
         job(cfg, desk, took=5)
         chat.close()
         desk.later(2 * 3600)
-        assert len(shown) == said
-    assert {m.text for m in shown} <= set(chat.CURIOUS)
+    assert [m.kind for m in shown] == ["chat", "remark"] * 2
+
+
+def test_a_remark_counts_what_got_done(desk, monkeypatch):
+    monkeypatch.setattr(buddy, "done_today", lambda: [{}] * 4)
+    assert chat._remarks() == ["That's 4 things we got done today."]
 
 
 @pytest.mark.parametrize("worked, asks", [(100, True), (60, False)])
@@ -701,7 +754,8 @@ def test_the_check_in_waits_until_you_are_back(cfg, desk, shown, gone, checks_in
     assert ["sort my downloads" in m.text for m in shown] == [checks_in]
 
 
-def test_the_same_reason_twice_is_worth_less(cfg, desk, shown):
+def test_the_same_reason_twice_is_worth_less(cfg, desk, shown, monkeypatch):
+    monkeypatch.setattr(chat, "_remarks", list)
     cfg["starts_talking"] = "sometimes"
     job(cfg, desk, took=5)
     chat.close()

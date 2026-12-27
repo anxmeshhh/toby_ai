@@ -1867,8 +1867,8 @@ class Overlay:
                 self.speak(message.text)
             row = tk.Frame(self.feed, bg=BG)
             row.pack(fill="x", anchor="w", padx=(self._s(22), 0), pady=(self._s(2), self._s(4)))
-            answers = [(message.no, lambda: self._answer_nudge(message, False)),
-                       ("Never", lambda: self._answer_nudge(message, True))]
+            answers = [(message.no, lambda: self._answer_nudge(message, False))] if message.no else []
+            answers.append(("Never", lambda: self._answer_nudge(message, True)))
             if message.button:
                 answers.insert(0, (message.button[0], lambda: self._accept_nudge(message)))
             for label, press in answers:
@@ -1901,7 +1901,7 @@ class Overlay:
 
     def _answer_nudge(self, message: buddy.Message, never: bool) -> None:
         buddy.answer(message, never)
-        if message.kind == "chat":
+        if message.kind in buddy.OWN_COUNT:
             chat.close()
         self._close_nudge("Okay, never again. You can change that in /settings." if never else
                           "Okay, I won't." if message.talk else "Okay, not today.")

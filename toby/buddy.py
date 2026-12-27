@@ -12,7 +12,8 @@
 
 Suggestions (asked=False) also cost from a small daily budget, and each has two answers:
 Not now (that kind stays quiet today) and Never (that kind is off for good, see /settings).
-A chat that Toby starts has its own setting for how often (chat.py), so it doesn't use up that budget.
+A chat or a remark that Toby starts has its own setting for how often (chat.py), so it doesn't use up that budget.
+A remark needs no answer, so it has only Never. Not now or Never to a chat also stops the remarks.
 
 Safe to call from any thread. The bar calls start() once and pump() every second.
 """
@@ -41,7 +42,7 @@ KEEP_ACTIONS, KEEP_UNDOS = 1000, 50
 OFFER_UNDO = 30  # seconds the UNDO button stays up after a change
 STATE_FILE = config.HOME / "buddy.json"  # today's count and Not nows; tips given
 LONG_TASK = 60  # seconds; after this you've probably moved on, so say what the answer is about
-OWN_COUNT = {"chat"}  # not from the budget: chat.py counts these
+OWN_COUNT = {"chat", "remark"}  # not from the budget: chat.py counts these
 NAME_EVERY = 3600  # seconds between two uses of your name
 NUDGE_SECONDS = 60  # an unanswered suggestion makes room for the next one after this long
 TYPING_SECONDS = 4  # no key or mouse for this long counts as a pause
@@ -75,7 +76,8 @@ class Message:
 
     @property
     def no(self) -> str:
-        return "No" if self.talk else "Not now"
+        """The button to turn this one down; "" for a remark."""
+        return "" if self.kind == "remark" else "No" if self.talk else "Not now"
 
     def stale(self) -> bool:
         return bool(self.until) and time.time() > self.until
@@ -162,12 +164,12 @@ def nudges_today() -> int:
 
 def _mark(text: str, kind: str) -> str:
     """How the list of things said knows this one. A chat may quote your memories, so its words aren't kept."""
-    return hashlib.sha1(text.encode()).hexdigest() if kind == "chat" else text
+    return hashlib.sha1(text.encode()).hexdigest() if kind in OWN_COUNT else text
 
 
 def said_before(text: str, kind: str) -> bool:
     """The same suggestion is never made twice. Chats may use the same words again after a few others."""
-    return _mark(text, kind) in _state().get("said", [])[-7 if kind == "chat" else 0:]
+    return _mark(text, kind) in _state().get("said", [])[-7 if kind in OWN_COUNT else 0:]
 
 
 def _welcome(message: Message) -> bool:
@@ -175,8 +177,10 @@ def _welcome(message: Message) -> bool:
     cfg, state = _settings(), _state()
     if message.talk:
         return message.kind not in cfg.get("nudge_never", [])
-    return ((message.kind in OWN_COUNT or state["nudges"] < cfg.get("nudge_budget", 3)) and message.kind not in cfg.get("nudge_never", [])
-            and message.kind not in state["quiet"] and not said_before(message.text, message.kind))
+    own = message.kind in OWN_COUNT
+    unwelcome = {*cfg.get("nudge_never", []), *state["quiet"]}
+    return ((own or state["nudges"] < cfg.get("nudge_budget", 3)) and not unwelcome & {message.kind, *["chat"] * own}
+            and not said_before(message.text, message.kind))
 
 
 def current() -> Message | None:

@@ -5,7 +5,9 @@
                              microphone) or in a meeting (if Google Calendar is on Auto), and nothing is running
     how often                Often: up to 10 times a day, half an hour apart. Sometimes: up to 4. Never from 1:00 to 8:00
                              (you can move that). It has Not now and Never (buddy.notify), but doesn't cost from the
-                             daily suggestions. Two of them without an answer, and that's it for today
+                             daily suggestions
+    a remark                 needs no answer, and is about nothing much. After a chat you didn't answer it's the next
+                             thing Toby says, and after two of those on one day it's all he says
     what it says             it needs a reason: a break after long work, how a long job turned out, a curious question
                              (Sometimes: not twice in a row), a meeting that just
                              ended (if Google Calendar is on Auto), or something you asked Toby to remember: on its
@@ -46,7 +48,8 @@ from . import buddy, config, memory, tools, winapi
 log = logging.getLogger("toby.chat")
 CHAT_FILE = config.HOME / "chat.json"  # when Toby last opened a chat, how many today, and your plan for tomorrow
 LEVELS = {"off": (0, 0), "sometimes": (4, 5400), "often": (10, 1800)}  # chats a day, seconds between two
-IGNORED = 2  # chats without an answer on one day: that's a "not now"
+IGNORED = 2  # chats without an answer on one day: from then on only remarks
+REMARK = 60  # seconds in which you can still say something back to a remark
 AWAY = 300  # seconds without a key or the mouse: you were away
 BAR = {"sometimes": 35, "often": 10}  # a reason must score at least this
 SAME_AGAIN, WEARS_OFF = 25, 2 * 86400  # less for the same kind of reason as last time, for so many seconds
@@ -96,6 +99,7 @@ class Talk:
     offered: set[str] = field(default_factory=set)
     private: bool = False  # off the record
     day_over: bool = False  # the end-of-day chat
+    remark: bool = False  # it needs no answer
 
 
 _lock = threading.RLock()
@@ -123,7 +127,8 @@ def talking() -> Talk | None:
     """The chat that's open now."""
     talk = _talk
     # off the record never ends by itself: you'd think it's still on while Toby writes things down again
-    return talk if talk and (talk.private or time.time() - talk.last < OVER) else None
+    return talk if talk and (talk.private or time.time() - talk.last < (
+        REMARK if talk.remark and len(talk.lines) == 1 else OVER)) else None
 
 
 def said_it(reply: str) -> bool:
@@ -187,6 +192,7 @@ BECAUSE = {"curious": "nothing special: it was a quiet moment, and I was curious
            "first": "you had just sat down for the first time today. I only looked at when you last touched the keyboard or mouse.",
            "back": "you had been away for a while. I only looked at when you last touched the keyboard or mouse.",
            "quiet": "we hadn't said a word for hours, and you took a short pause.",
+           "remark": "nothing special: it was a quiet moment. It needs no answer.",
            "break": "you came back after a long stretch of work. I only looked at when you last touched the keyboard or mouse.",
            "long job": "the job you gave me took a while, and I wanted to know if it turned out right.",
            "meeting": "your calendar said that meeting had just ended.",
@@ -274,11 +280,9 @@ def tick(cfg: dict, working: bool) -> None:
     was, _idle, now = _idle, winapi.idle_seconds(), time.time()
     _since = _since or now
     if _talk and _talk.mine and len(_talk.lines) == 1 and not talking():  # you never answered
-        if dt.date.fromtimestamp(_talk.last) == dt.date.today():  # not after a night asleep
+        if not _talk.remark and dt.date.fromtimestamp(_talk.last) == dt.date.today():  # not after a night asleep
             state = _state()
-            _save({**state, "ignored": state.get("ignored", 0) + 1})
-            if state.get("ignored", 0) + 1 >= IGNORED:
-                buddy.quiet_today("chat")
+            _save({**state, "ignored": state.get("ignored", 0) + 1, "unanswered": True})
         close()
     planned = _idle < AWAY and good_morning(cfg)
     first = _idle < AWAY and _first_today(cfg) and not planned
@@ -333,6 +337,18 @@ CURIOUS = ["What's something small that went well today?", "Learned anything int
            "Seen or read anything good lately?", "What would make tomorrow a good day?"]
 
 
+def _remarks() -> list[str]:
+    now, done = dt.datetime.now(), len(buddy.done_today())
+    found = ["All quiet on my side. Carry on.", "Just saying hi. No answer needed.", "Everything's running fine here."]
+    if done >= 3:
+        found = [f"That's {done} things we got done today."]
+    elif now.weekday() == 4 and now.hour >= 15:
+        found.append("Friday afternoon. Nearly there.")
+    elif now.weekday() >= 5:
+        found.append(f"A {now:%A} at the computer. I hope it's for something fun.")
+    return found
+
+
 def _sat_down() -> list[str]:
     now = dt.datetime.now()
     day = f"{now:%A}"
@@ -345,7 +361,7 @@ def _sat_down() -> list[str]:
 
 def reasons(moment: str, seconds: float) -> list[tuple[int, str, list[str]]]:
     """What Toby could start a chat about now: (score, kind, ways to say it)."""
-    day, found = f"{dt.datetime.now():%A}", [(35, "curious", CURIOUS)]
+    day, found = f"{dt.datetime.now():%A}", [(35, "curious", CURIOUS), (35, "remark", _remarks())]
     if moment == "first":
         found.append((65, "first", _sat_down()))
     if moment == "back" and _gone >= LONG_GONE:
@@ -374,10 +390,11 @@ def reasons(moment: str, seconds: float) -> list[tuple[int, str, list[str]]]:
 def best_reason(moment: str, seconds: float, cfg: dict) -> tuple[str, str] | None:
     """(kind, text) of the best reason to start a chat, or None: then Toby stays silent."""
     state, best = _state(), None
+    remark_only = state.get("ignored", 0) >= IGNORED or state.get("unanswered")
     last = state.get("kind") if time.time() - state.get("last", 0) < WEARS_OFF else None
     for score, kind, texts in reasons(moment, seconds):
         texts = [t for t in texts if not buddy.said_before(t, "chat")]
-        if not texts:
+        if not texts or remark_only and kind != "remark":
             continue
         score -= SAME_AGAIN if kind == last else 0
         if score >= BAR[cfg["starts_talking"]] and (not best or score > best[0]):
@@ -389,12 +406,13 @@ def _open(reason: tuple[str, str], cfg: dict) -> None:
     global _talk, _because, _word
     kind, text = reason
     # until: it's for this moment only, never held for a later one
-    if buddy.notify(text, "chat", until=time.time() + 1):
-        _talk, _because, _word = Talk(True, [{"who": "toby", "said": text}]), BECAUSE[kind], time.time()
+    remark = kind == "remark"
+    if buddy.notify(text, "remark" if remark else "chat", until=time.time() + 1):
+        _talk, _because, _word = Talk(True, [{"who": "toby", "said": text}], remark=remark), BECAUSE[kind], time.time()
         if kind == "follow-up":
             memory.followed_up(memory.to_follow_up()["fact"])
         state = _state()
-        _save({**state, "opened": state["opened"] + 1, "last": time.time(), "kind": kind})
+        _save({**state, "opened": state["opened"] + 1, "last": time.time(), "kind": kind, "unanswered": False})
 
 
 # ---- the conversation -----------------------------------------------------------------------
