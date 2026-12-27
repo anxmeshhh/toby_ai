@@ -1614,6 +1614,17 @@ def _brain(h, box) -> None:
         cfg["brain"] = mode
         config.save(cfg)
 
+    def use(name: str) -> None:
+        cfg["second_model"] = name
+        config.save(cfg)
+
+    def ask(name: str) -> None:
+        h.removing = name
+
+    def remove(name: str) -> None:
+        h.removing = ""
+        second.remove(name)
+
     models, brain = second.peek(), h.ov.assistant.brain if h.ov else None
     here = second.chosen(cfg, models)
     on_pc = cfg["brain"] == "unlimited" or bool(cfg["brain"] == "auto" and here and brain and brain.groq_away())
@@ -1648,13 +1659,26 @@ def _brain(h, box) -> None:
         used = m["name"] == here
         if used:
             h.c.create_rectangle(left - rem * 0.4, y, right, y + high - rem * 0.3, fill=H.SURFACE, width=0, tags="live")
-        end = right - rem * 0.4
-        if used:
-            end = h.c.bbox(h._text(end, mid, H.spaced("IN USE"), h.px(0.7), theme.ACCENT, "e", font=h.font))[0] - rem
+        end, name = right - rem * 0.4, m["name"]
+        about = f"{m['size'] / 1e9:.1f} GB · " + ("fits this PC" if m["fits"] else "too big for this PC")
+        coming, asking = second.getting.get("name") == name, m["here"] and h.removing == name
+        if coming:
+            buttons, about = [("STOP", second.stop)], f"getting it, {second.getting.get('percent', 0)}%"
+        elif asking:
+            buttons, about = [("KEEP", lambda: ask("")), ("REMOVE IT", lambda n=name: remove(n))], "Remove it from this PC?"
+        elif m["here"]:
+            buttons = [("REMOVE", lambda n=name: ask(n))] + [("USE", lambda n=name: use(n))] * (m["fits"] and not used)
+        else:
+            buttons = [("GET", lambda n=name: second.get(n))] * (m["fits"] and not second.getting)
+        for label, act in buttons:
+            tag = f"brain_{label}_{name}"
+            button(h, end, mid, label, act, primary=label in ("GET", "USE"), width=rem * 3.4, height=rem * 1.7, tag=tag)
+            end = h.c.bbox(tag)[0] - rem * 0.5
+        if used and not asking:
+            end = h.c.bbox(h._text(end - rem * 0.3, mid, H.spaced("IN USE"), h.px(0.7), theme.ACCENT, "e", font=h.font))[0] - rem
         h._text(left, mid - rem * 0.7, h.fit(m["name"], h.px(0.88), end - left, h.mono), h.px(0.88),
                 theme.TITLE if used else H.TEXT if m["fits"] else H.DIM, "w", font=h.mono)
-        h._text(left, mid + rem * 0.6, h.fit(f"{m['size'] / 1e9:.1f} GB · " + ("fits this PC" if m["fits"] else "too big for this PC"),
-                                             size, end - left), size, H.DIM, "w")
+        h._text(left, mid + rem * 0.6, h.fit(about, size, end - left), size, H.AMBER if asking else H.DIM, "w")
         y += high
 
 
@@ -1670,6 +1694,7 @@ def static_config(h, C) -> None:
         h._panel(h.pbox[engine], title)
     h._panel(h.pbox["speak"], "HOW I SPEAK")
     h._panel(h.pbox["brain"], "BRAIN")
+    h.removing = ""  # the model you're asked about
     h.voices_here = None
 
 

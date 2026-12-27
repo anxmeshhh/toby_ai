@@ -27,7 +27,7 @@ def ollama(monkeypatch):
             if self.path != "/api/tags":
                 fake.asked.append((self.command, self.path, body))
             lines = [{"models": fake.models}] if self.path == "/api/tags" else fake.says.pop(0)
-            self.send_response(lines[0].get("status", 200))
+            self.send_response(lines[0].get("code", 200))
             self.end_headers()
             for line in lines:
                 self.wfile.write(json.dumps(line).encode() + b"\n")
@@ -126,8 +126,8 @@ def test_no_groq_key_is_no_problem_with_a_brain_here(make, ollama):
 
 
 @pytest.mark.parametrize("said, words", [
-    ([{"status": 400, "error": "registry/x does not support tools"}], "can't use my skills"),
-    ([{"status": 404, "error": "model 'x' not found"}], "isn't on this PC any more"),
+    ([{"code": 400, "error": "registry/x does not support tools"}], "can't use my skills"),
+    ([{"code": 404, "error": "model 'x' not found"}], "isn't on this PC any more"),
     ([{"message": {"content": "Half"}}, {"error": "GGML_ASSERT"}], "ran into a problem"),
     ([{"message": {"content": "Half"}}], "stopped halfway")])
 def test_its_problems_in_plain_words(make, ollama, said, words):
@@ -215,3 +215,90 @@ def test_without_ollama_one_line_and_its_download_page(page, monkeypatch, pc, si
     assert [t for t in shown if "free program" in t] and not crowded(page.hud, page.hud.pbox["brain"])
     click(page, "brain_ollama")
     assert pc.browser == [second.DOWNLOAD]
+
+
+@pytest.fixture
+def told(monkeypatch):
+    """What Toby said about it, and no waiting for threads: they run at once."""
+    said = []
+    monkeypatch.setattr(second.buddy, "notify", lambda text, *a, **k: said.append(text))
+    monkeypatch.setattr(second.threading, "Thread", lambda target, args=(), **k: NS(start=lambda: target(*args)))
+    return said
+
+
+def pulls(*percents, end=({"status": "success"},)):
+    return [{"status": "pulling manifest"}, *({"status": "pulling", "digest": "a", "total": 100, "completed": p} for p in percents), *end]
+
+
+def test_get_a_model_with_progress(ollama, told, monkeypatch):
+    seen, real = [], second._parts
+
+    def parts(got):
+        for part in real(got):
+            yield part
+            seen.append(second.getting.get("percent"))
+
+    monkeypatch.setattr(second, "_parts", parts)
+    ollama.says = [pulls(0, 40, 100)]
+    second.get("mistral:7b")
+    assert ollama.asked == [("POST", "/api/pull", {"model": "mistral:7b"})] and seen == [0, 0, 40, 99, 99]
+    assert told == ["mistral:7b is here. I can think on this PC now."] and second.getting == {}
+
+
+@pytest.mark.parametrize("end, words", [([{"error": "write: no space left on device"}], "free disk space"), ([], "stopped halfway"),
+                                        ([{"error": "dial tcp: lookup registry.ollama.ai: no such host"}], "can't reach the internet")])
+def test_a_download_that_fails_says_why(ollama, told, end, words):
+    ollama.says = [pulls(10, end=end)]
+    second.get("qwen3.5:4b")
+    assert len(told) == 1 and words in told[0] and second.getting == {}
+
+
+def test_stop_ends_the_download_quietly(ollama, told, monkeypatch):
+    real = second._parts
+    monkeypatch.setattr(second, "_parts", lambda got: _stopping(real(got)))
+    ollama.says = [pulls(10, 20, 30)]
+    second.get("qwen3.5:4b")
+    assert told == [] and second.getting == {}
+
+
+def _stopping(parts):
+    for part in parts:
+        if part.get("completed"):
+            second.stop()
+        yield part
+
+
+@pytest.mark.parametrize("size", [(1280, 720), (1920, 1080)])
+def test_the_page_gets_uses_and_removes_models(page, ollama, told, monkeypatch, size):  # noqa: F811
+    monkeypatch.setattr(second, "graphics", lambda: (6 * GB, 0))
+    ollama.models = [{"name": "qwen3.5:4b", "size": 3 * GB}, {"name": "mistral:7b", "size": 4 * GB}, {"name": "huge:70b", "size": 40 * GB}]
+    second.look()
+    h, box = page.hud, lambda: page.hud.pbox["brain"]
+    monkeypatch.setattr(second, "peek", lambda: second._seen[1])
+
+    drawn(h, *size)
+
+    def shown():  # the next frame
+        h.c.delete("live")
+        h._live(*size, 1.0, 0.0)
+        texts = {h.c.itemcget(i, "text").replace("\u200a", "") for i in h.c.find_all() if h.c.type(i) == "text"}
+        assert not crowded(h, box())
+        return texts
+
+    assert {"GET", "USE", "REMOVE", "IN USE"} <= shown() and not h.c.find_withtag("brain_USE_huge:70b")
+    click(page, "brain_USE_mistral:7b")
+    assert config.load()["second_model"] == "mistral:7b" and second.chosen(page.cfg, second.look()) == "mistral:7b"
+    click(page, "brain_REMOVE_qwen3.5:4b")
+    assert ollama.asked == [] and "Remove it from this PC?" in shown()  # it asks first
+    click(page, "brain_KEEP_qwen3.5:4b")
+    assert "Remove it from this PC?" not in shown()
+    click(page, "brain_REMOVE_qwen3.5:4b")
+    shown()
+    ollama.says = [[{}]]
+    click(page, "brain_REMOVE IT_qwen3.5:4b")
+    assert ollama.asked == [("DELETE", "/api/delete", {"model": "qwen3.5:4b"})]
+    second.getting.update(name="granite4.1:3b", percent=43)
+    now = shown()
+    assert {"STOP", "getting it, 43%"} <= now and "GET" not in now  # one at a time
+    click(page, "brain_STOP_granite4.1:3b")
+    assert second.getting["stop"]

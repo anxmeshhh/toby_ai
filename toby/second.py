@@ -22,7 +22,7 @@ from types import SimpleNamespace
 
 import psutil
 
-from . import tasks
+from . import buddy, tasks
 
 log = logging.getLogger("toby.second")
 
@@ -75,6 +75,10 @@ def _in_words(error: str) -> str:
         return "That model on this PC can't use my skills. Pick another one on the Config tab."
     if "not found" in error:
         return "That model isn't on this PC any more. Pick another one on the Config tab."
+    if "no space" in error or "not enough space" in error:
+        return "There isn't enough free disk space."
+    if "dial tcp" in error or "no such host" in error:
+        return "Ollama can't reach the internet."
     return "The brain on this PC ran into a problem. Run  toby logs  to see what."
 
 
@@ -129,6 +133,56 @@ def chosen(cfg: dict, models: list[dict] | None) -> str:
     """The model to use: yours, else the first suggested one that is here. "" if there is none."""
     here = {m["name"] for m in models or [] if m["here"]}
     return next((n for n in (cfg["second_model"], *SUGGESTED) if n in here), "")
+
+
+getting: dict = {}  # {"name", "percent"} of the model that is on its way, and "stop" once you want that
+
+
+def get(name: str) -> None:
+    """Download a model, in the background. One at a time."""
+    if not getting:
+        getting.update(name=name, percent=0)
+        threading.Thread(target=_get, args=(name,), daemon=True, name="toby-second-get").start()
+
+
+def stop() -> None:
+    getting["stop"] = True  # what is here already stays, so the next Get goes on from there
+
+
+def _get(name: str) -> None:
+    files, news = {}, f"I couldn't get {name}. The download stopped halfway, so try again."
+    try:
+        with _ollama("POST", "/api/pull", {"model": name}, PATIENCE) as answer:
+            for part in _parts(answer):
+                if getting.get("stop"):
+                    news = ""
+                    break
+                if part.get("total"):
+                    files[part.get("digest")] = part.get("completed", 0), part["total"]
+                    # its small files are named later than the big one: with its known size the number doesn't jump back
+                    whole = max(sum(t for _, t in files.values()), SUGGESTED.get(name, 0))
+                    getting["percent"] = min(99, int(sum(d for d, _ in files.values()) * 100 / whole))
+                if part.get("status") == "success":
+                    news = f"{name} is here. I can think on this PC now."
+    except (Refused, ValueError) as exc:
+        news = f"I couldn't get {name}. {exc}"
+    look(0)
+    getting.clear()
+    if news:
+        buddy.notify(news, "brain", asked=True)
+
+
+def remove(name: str) -> None:
+    """Delete a model from this PC, in the background."""
+    def gone() -> None:
+        try:
+            with _ollama("DELETE", "/api/delete", {"model": name}, 30):
+                pass
+        except Refused as exc:
+            buddy.notify(f"I couldn't remove {name}. {exc}", "brain", asked=True)
+        look(0)
+
+    threading.Thread(target=gone, daemon=True, name="toby-second-remove").start()
 
 
 # ---- one answer -----------------------------------------------------------------------
