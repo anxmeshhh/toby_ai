@@ -967,6 +967,12 @@ class Overlay:
         button(r, "on" if on else "off", self._toggle_day_chat, OK if on else DIM)
         value(r, "after the day wrap: how did it go, and what's first tomorrow?", FAINT)
 
+        r = row("Learning")
+        on = cfg.get("learn", True)
+        button(r, "On" if on else "Off", self._toggle_learn, OK if on else DIM)
+        value(r, "Toby notes what is worth knowing about you, and asks first about private things" if on else
+              "Toby only remembers what you tell him to", FAINT)
+
         r = row("Chat")
         level = cfg.get("chattiness", "off")
         button(r, level.title(), self._cycle_chat, DIM if level == "off" else OK)
@@ -1268,6 +1274,10 @@ class Overlay:
         self.cfg["day_chat"] = not self.cfg.get("day_chat")
         if self.cfg["day_chat"] and not self.cfg.get("day_wrap"):  # it comes after the wrap, so it needs one
             wrap.set_time(self.cfg, wrap.DEFAULT)
+        self._save_settings()
+
+    def _toggle_learn(self) -> None:
+        self.cfg["learn"] = not self.cfg.get("learn", True)
         self._save_settings()
 
     def _cycle_chat(self) -> None:
