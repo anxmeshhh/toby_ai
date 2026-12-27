@@ -934,6 +934,49 @@ def test_a_held_back_follow_up_is_not_lost(cfg, desk, shown, assistant):
     assert not any(b"interview" in p.read_bytes() for p in (chat.CHAT_FILE, buddy.STATE_FILE, memory.MEMORY_FILE))
 
 
+def test_he_goes_on_with_what_you_talked_about(cfg, desk, shown, assistant, ai):
+    ai.says("Nice color.", about="painting your room")
+    ai.says("Take your time.", about="painting your room red.")
+    assistant.handle("let's chat")
+    assistant.handle("I'm painting my room red, it takes forever")
+    chat.close()
+    job(cfg, desk, took=5)
+    assert "painting" not in shown.pop().text  # you just had it about that
+    chat.close()
+    desk.later(5 * 3600)
+    ai.says("Hi.")
+    assistant.handle("let's chat")
+    assert ai.seen[-1]["earlier"] == ["painting your room red"]
+    chat.close()
+    job(cfg, desk, took=5)
+    assert shown[-1].text == "You told me about painting your room red. How's that going?"
+    assert "a few words" in assistant.handle("why did you ask that?")[0]
+    assert not chat._topics()  # once is enough
+
+
+@pytest.mark.parametrize("more", [{"remember": "Your room is red."}, {}])
+def test_a_topic_is_not_kept_with_a_fact_or_off_the_record(desk, assistant, ai, more):
+    chat.start("let's chat") if more else chat.record("just between us")
+    ai.says("Nice.", about="painting your room", **more)
+    assistant.handle("I'm painting my room red")
+    assert not chat._topics()
+
+
+def test_topics_can_be_forgotten_and_get_old(cfg, desk, assistant):
+    talk = chat.Talk(False)
+    for about in ("painting your room", "learning to swim"):
+        chat._keep_topic(chat.Talk(False), about)
+    assert assistant.handle("forget about painting")[0] == "Forgotten: painting your room."
+    assert "nothing matched" in assistant.run_tool("memory", {"action": "forget", "fact": " "})
+    assert "swim" in assistant.run_tool("memory", {"action": "forget", "fact": "swim"}) and not chat._topics()
+    assert not buddy.undoable(buddy.actions()[-1]["id"]) and memory.facts() == []
+    chat._keep_topic(talk, "learning to cook")
+    chat._keep_topic(talk, "learning to cook rice")
+    assert [t["about"] for t in chat._topics()] == ["learning to cook rice"]
+    desk.later(chat.TOPIC_OLD)
+    assert not chat._topics()
+
+
 # ---- off the record ------------------------------------------------------------------------------------
 
 def say(o, text):
@@ -1014,8 +1057,10 @@ def test_every_reason_can_be_explained(desk, monkeypatch):
     memory.remember("my exam is on 5 March")
     monkeypatch.setattr(chat.memory, "facts", lambda: [{"fact": "x", "on": "2030-03-05", "added": "2030-03-01"},
                                                        {"fact": "y", "on": "2030-03-04", "added": "2030-03-01"}])
-    chat._meeting, chat._job = ("Budget", NOON), ("sort my downloads", 0.0)
     chat._gone = 1e6
+    chat._keep_topic(chat.Talk(False), "painting your room")
+    desk.later(chat.TOPIC_REST)
+    chat._meeting, chat._job = ("Budget", desk.now), ("sort my downloads", 0.0)
     kinds = {kind for moment in MOMENTS for _, kind, _ in chat.reasons(moment, 1e6)}
     assert kinds == set(chat.BECAUSE)
 

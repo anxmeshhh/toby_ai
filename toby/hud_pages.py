@@ -1536,6 +1536,7 @@ def _chats(h, box) -> None:
         if time.time() < h.forget_until:
             h.forget_until = 0.0
             memory.forget_chats()
+            chat.forget()
             buddy.record("deleting all earlier conversations", tool="memory")
         else:
             h.forget_until = time.time() + 5
