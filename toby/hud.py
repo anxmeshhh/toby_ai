@@ -628,7 +628,7 @@ class Hud:
         if not ov or not self.cfg.get("voice_input", True):
             return "Mic off in the settings", DIM, None
         if ov.recorder.recording:
-            return "Mic on: listening to you", theme.ACCENT, ov._mic_clicked
+            return ("Mic on: just answer" if ov.talk_source == "answer" else "Mic on: listening to you"), theme.ACCENT, ov._mic_clicked
         if ov.wake:
             return f"Mic on: waiting for “{ov.wake.phrase}”", theme.ACCENT, ov._toggle_wake
         return "Mic off", DIM, ov._mic_clicked
@@ -671,7 +671,7 @@ class Hud:
             if opened and not covered else 0,
             "ask": 52 if opened and self.entry else 0,
             "question": 64 if self.ov and self.ov.pending_confirm and not covered else 0,
-            "strip": 86 if covered else 64 if self.strip() else 0}
+            "strip": 86 if covered else 64 + self._line_height(11) * (len(self._strip_lines()) - 1) if self.strip() else 0}
         # more than one task: edges of cards behind it, unless something else is on top
         stack = 0 if any(above.values()) else LEAF * min(2, max(0, going - 1))
         return {"stack": stack, **above, "plate": self._plate()}
@@ -1286,9 +1286,12 @@ class Hud:
                 self._text(16, y + 38, "Enter / Esc", 9, DIM, "w")
         if strip and parts["strip"]:
             y = self._mini_top("strip") + 4
-            self.c.create_rectangle(1, y - 3, w - 2, y + 54, fill=SURFACE, outline=LINE, tags="live")
-            self._text(16, y + 1, self.fit(strip[0], 11, w - 32), 11, TEXT)
-            self._strip_buttons(strip[1], w - 14, y + 39)
+            lines, high = self._strip_lines(), self._line_height(11)
+            more = high * (len(lines) - 1)
+            self.c.create_rectangle(1, y - 3, w - 2, y + 54 + more, fill=SURFACE, outline=LINE, tags="live")
+            for n, line in enumerate(lines):
+                self._text(16, y + 1 + n * high, self.fit(line, 11, w - 32), 11, TEXT)
+            self._strip_buttons(strip[1], w - 14, y + 39 + more)
 
     def _mini_rows(self, w: int, t: float) -> None:
         """The details: each task with the step it's at, and what you can do with it."""
@@ -1347,8 +1350,8 @@ class Hud:
         nudge = buddy.current() if self.ov else None
         if nudge:
             yes = [(nudge.button[0].upper(), lambda: self.ov._accept_nudge(nudge))] if nudge.button else []
-            return nudge.text, yes + [(nudge.no.upper(), lambda: self.ov._answer_nudge(nudge, False)),
-                                      ("NEVER", lambda: self.ov._answer_nudge(nudge, True))]
+            no = [(nudge.no.upper(), lambda: self.ov._answer_nudge(nudge, False))] if nudge.no else []
+            return nudge.text, yes + no + [("NEVER", lambda: self.ov._answer_nudge(nudge, True))]
         change = buddy.just_changed() if self.ov else None
         if change:
             action_id, what = change
@@ -1360,6 +1363,16 @@ class Hud:
         if session:
             return f"Focus: {countdown(focus.left(session))} until your break", [("STOP", focus.stop)]
         return None
+
+    def _strip_lines(self) -> list[str]:
+        """The strip's text in the small Toby. What he says himself is shown whole, up to three lines."""
+        from . import hud_pages
+
+        text, nudge = self.strip()[0], buddy.current()
+        if not nudge or nudge.text != text:
+            return [text]
+        lines = hud_pages.wrapped(self, text, 11, theme.MINI_W - 32)
+        return lines[:2] + [" ".join(lines[2:])] if len(lines) > 3 else lines
 
     def _strip_click(self, label: str) -> None:
         strip = self.strip()

@@ -1536,6 +1536,7 @@ def _chats(h, box) -> None:
         if time.time() < h.forget_until:
             h.forget_until = 0.0
             memory.forget_chats()
+            chat.forget()
             buddy.record("deleting all earlier conversations", tool="memory")
         else:
             h.forget_until = time.time() + 5
@@ -1686,7 +1687,12 @@ def live_config(h, t) -> None:
     more = h.c.bbox(h._text(x2 - rem * 0.95, y, H.spaced("ALL SETTINGS") + "  ›", h.px(0.76), theme.ACCENT, "e", font=h.font, tag=("live", "all_settings")))[0]
     h._bind_once("all_settings", lambda: finder.open_setting(h, "Voice"))
     h._text(x, y, h.fit(ov.voice_status["text"].cget("text"), size, more - x - rem), size, H.DIM, "w")  # also how far a download is
-    h._text(x1 + rem * 0.95, y + rem * 2, "Click a voice: you hear it, and I use it from now on.", size, H.DIM, "w")
+    x, y = x1 + rem * 0.95, y + rem * 2.2
+    hint = h.c.bbox(h._text(x2 - rem * 0.95, y, "Click a voice: you hear it, and I use it from now on.", size, H.DIM, "e"))[0]
+    level = cfg["starts_talking"]
+    x = h.c.bbox(h._text(x, y, "Starts talking", size, H.TEXT, "w"))[2] + rem * 0.8 + rem * 6
+    button(h, x, y, level.upper(), ov._cycle_chat, primary=level != "off", width=rem * 6, height=high, tag="starts_talking")
+    h._text(x + rem * 0.8, y, h.fit(ov.starts_talking(), size, hint - x - rem * 2), size, H.DIM, "w")
 
 
 STATIC = {"skills": static_skills, "approvals": static_approvals, "tasks": static_tasks, "schedule": static_schedule,

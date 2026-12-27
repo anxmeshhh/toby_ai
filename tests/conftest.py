@@ -150,6 +150,7 @@ def pc(monkeypatch):
     driving.new_step()  # forget which window an earlier test came from
     buddy.start(None)
     chat.reset()
+    monkeypatch.setattr(chat, "_wants_lines", lambda cfg: False)  # no test asks the real AI for something to say
     learn.reset()
     for name, fresh in (("_rules", None), ("_run", None), ("_open", None), ("_last", 0.0), ("_due", []), ("_ran", {}),
                         ("_low", set())):

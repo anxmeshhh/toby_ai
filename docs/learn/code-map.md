@@ -26,7 +26,7 @@ Which file does what, and where your data is.
 | `toby/apps/`, `toby/showme.py` | messengers by name, one song in Spotify and ready-made recipes; show me once |
 | `toby/trust.py` | whose idea a step was: your own words, or text from others |
 | `toby/browser.py` | goes to a site's tab if it's open already |
-| `toby/chat.py` | casual chat: when Toby may start one, easy outs, off the record, "why did you say that?" |
+| `toby/chat.py` | casual chat: when Toby starts one and what he says, remarks, easy outs, off the record, "why did you say that?" |
 | `toby/web.py`, `toby/tidy.py`, `toby/pc_settings.py`, `toby/filework.py`, `toby/looking.py` | web answers, tidy a folder, PC settings, jobs on whole files, one window's picture |
 | `toby/dictate.py`, `toby/clips.py` | dictate anywhere, clipboard history and snippets |
 | `toby/core.py` | the assistant: local commands, tools, asking before risky ones |
@@ -50,5 +50,5 @@ Your settings and data live in `%USERPROFILE%\.toby`, outside the repo, so they 
 committed: `config.json` (settings, API key), `about-you.md` (what Toby knows about you, yours to edit) with `about-you.json`,
 `vectors/` (search index), `usage.json` and `usage_history.json` (tokens per day and model),
 `decisions.json` (your Allow/Deny answers), `actions.json` (what Toby did), `buddy.json`
-(today's suggestions), `chat.json` (when Toby last started a chat), `voice/` (voice models), `setups.json`, `recipes.json`, `automations.json`, `rewind/` (encrypted), `tasks.json` (past jobs), `living.json` (living summaries),
+(today's suggestions), `chat.json` (when Toby last started a chat), `voice/` (voice models), `setups.json`, `recipes.json`, `corrections.json` ("no, I meant …"), `automations.json`, `rewind/` (encrypted), `tasks.json` (past jobs), `living.json` (living summaries),
 `notes.md`, `toby.log`.

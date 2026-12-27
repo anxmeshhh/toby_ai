@@ -2,7 +2,7 @@
 
 import pytest
 
-from toby import config, core, tasks, tools
+from toby import config, core, recipes, tasks, tools
 
 
 @pytest.mark.parametrize("text", ["what time is it", "Hey Toby, what's the time?", "time"])
@@ -394,3 +394,106 @@ def test_a_yes_does_not_get_past_the_guard(asking, monkeypatch):
     asking.brain.ask = ask
     said, ok = asking.handle("yes")
     assert ok and said.startswith("Notepad is closed.") and "couldn't check that it worked" in said
+
+
+# ---- "it", "that one", "the second one" ---------------------------------------------------
+
+@pytest.mark.parametrize("said, local", [
+    ("open it", False), ("open that one", False), ("open the second one", False), ("open the other one instead", False),
+    ("open the first file", False), ("open number two", False), ("open 3", False), ("open them", False),
+    ("open notepad", True), ("open spotify", True), ("open youtube", True)])
+def test_what_you_point_at_is_for_the_ai(assistant, monkeypatch, said, local):
+    monkeypatch.setattr(assistant, "meaning_intent", lambda t: pytest.fail(f"guessed at {t}"))
+    assert bool(assistant.quick_intent(said)) is local
+
+
+def test_the_ai_hears_what_was_done_without_it(assistant):
+    assistant.handle("open spotify")
+    assistant.handle("what time is it")  # nothing you can point at
+    assert [(m["role"], m["content"]) for m in assistant.brain.history] == [("user", "open spotify"), ("assistant", "Opening Spotify.")]
+
+
+def test_a_command_that_failed_is_not_told_as_done(assistant, monkeypatch):
+    monkeypatch.setitem(tools.TOOLS["open_app"], "fn", lambda name: 1 / 0)
+    assistant.brain.ask = lambda text: "Spotify didn't open."
+    assistant.handle("open spotify")
+    assert not assistant.brain.history
+
+
+# ---- "no, I meant the other one" ----------------------------------------------------------
+
+@pytest.mark.parametrize("said, corrects", [
+    ("no, I meant the other one", True), ("I meant Firefox", True), ("no, the other one", True), ("No, not that one", True),
+    ("not that one", True), ("wrong one", True), ("that's the wrong folder", True), ("that's not the right one, the blue one", True),
+    ("no, I wanted the pdf", True), ("sorry, my second screen", True), ("oh no, I said Friday", True),
+    ("I wanted to ask something", False), ("no thanks", False), ("the wrong folder is open", False), ("not that it matters", False),
+    ("no", False), ("open the other one", False), ("actually, open spotify", False), ("notepad", False)])
+def test_what_is_a_correction(said, corrects):
+    assert bool(core.CORRECTS.fullmatch(core.normalize(said).replace("’", "'"))) is corrects
+
+
+@pytest.fixture
+def wrong(assistant):
+    """Toby just opened Spotify for "open my music". wrong.steps: what the AI does next; wrong.asked: what it was told."""
+    from types import SimpleNamespace
+
+    wrong = SimpleNamespace(asked=[], steps=[], says="Opening Word.")
+
+    def ask(text):
+        wrong.asked.append(text)
+        assistant._did.steps.extend(wrong.steps)
+        return wrong.says
+
+    assistant.brain.ask = ask
+    assistant.handle("open my music")
+    wrong.asked.clear()
+    wrong.steps = [("open_app", {"name": "word"}, "opened"), ("message_contact", {"to": "Sam", "text": "secret"}, "sent")]
+    return wrong
+
+
+def test_a_correction_works_now_and_next_time(assistant, wrong):
+    assert assistant.handle("No, I meant the other one") == ("Opening Word.", True)
+    assert wrong.asked[0].startswith("No, I meant the other one\n") and '"open my music"' in wrong.asked[0]
+    assert "secret" not in recipes.FIXES_FILE.read_text("utf-8")
+    assert assistant.handle("open my music please")[1]
+    assert "I told you: \"No, I meant the other one\"" in wrong.asked[1] and "word" in wrong.asked[1].lower()
+    assert assistant.handle("what time is it")[0].startswith("It's ")  # the rest is as quick as before
+
+
+def test_no_shortcut_for_what_you_corrected(assistant, wrong):
+    assistant.handle("open spotify")
+    assistant.handle("I meant the Spotify website")
+    wrong.asked.clear()
+    assistant.handle("open spotify")
+    assert len(wrong.asked) == 1 and "Spotify website" in wrong.asked[0]
+
+
+def test_when_toby_asks_back_your_answer_belongs_to_the_correction(assistant, wrong):
+    wrong.says = "Which one do you mean?"
+    assistant.handle("wrong one")
+    assert not recipes.meant("open my music")
+    wrong.says = "Opening Word."
+    assistant.handle("the blue one")
+    assert '"open my music"' in wrong.asked[1] and "wrong one / the blue one" in recipes.meant("open my music")
+
+
+@pytest.mark.parametrize("first, then", [("open it", "I meant Word"), ("play something", "no, the other one")])
+def test_nothing_is_kept_that_means_something_else_next_time(assistant, wrong, first, then):
+    assistant.handle(first)
+    wrong.steps = [] if first == "play something" else wrong.steps
+    assistant.handle(then)
+    assert not recipes.meant(first)
+
+
+def test_a_correction_drops_the_wrong_recipe(assistant, wrong):
+    steps = [["open_app", {"name": "spotify"}], ["open_app", {"name": "word"}]]
+    recipes._save({recipes._key("start my work"): {"text": "start my work", "steps": steps, "worked": 1, "failed": 0, "last": 0}})
+    assert "same way as last time" in assistant.handle("start my work")[0]
+    assistant.handle("no, not Spotify")
+    assert not recipes.saved()
+
+
+def test_too_late_or_with_nothing_before_it_is_just_a_request(assistant, wrong):
+    assistant._fixable = (*assistant._fixable[:2], 0.0)
+    assistant.handle("I meant Firefox")
+    assert wrong.asked == ["I meant Firefox"]

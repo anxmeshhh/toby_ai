@@ -74,6 +74,19 @@ def test_tool_round_trip(make):
     assert [m["role"] for m in second] == ["system", "user", "assistant", "tool", "tool"]
 
 
+def test_what_went_without_the_ai_is_in_sight_and_pushes_nothing_out(make):
+    b = make(answer(calls=[tool_call("find_files")]), answer("I found two."), answer("Opening it."))
+    b.ask("find my invoices")
+    for n in range(20):
+        b.heard(("user", f"open app {n}"), ("assistant", f"Opening app {n}."))
+    b.ask("open the second one")
+    sent = b.client.requests[-1]["messages"]
+    assert [m["role"] for m in sent].count("tool") == 1  # the list is still there
+    assert sum("app" in (m.get("content") or "") for m in sent[1:]) == brain.KEEP_HEARD and "Opening app 19." in str(sent)
+    assert not any("heard" in m for m in sent)  # Groq refuses that key
+    assert b.reads_from()[0]["content"] == "find my invoices"
+
+
 def test_the_ai_is_told_to_admit_what_it_cannot_do(make):
     b = make(answer("I can't do that yet."))
     b.ask("play straight up by karan aujla")

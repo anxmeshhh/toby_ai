@@ -19,6 +19,9 @@ from toby.overlay import find_related
 from toby.tasks import Runner, Task
 
 NOON = dt.datetime(2030, 3, 5, 12, 0)
+MOMENTS = ("first", "back", "job", "quiet")
+WANTS_LINES = chat._wants_lines  # conftest.py turns it off
+ABOUT_YOU = chat._about_you  # off below, except in the tests about it
 
 
 @pytest.fixture
@@ -53,10 +56,18 @@ def desk(monkeypatch):
     return desk
 
 
+@pytest.fixture(autouse=True)
+def sat_down(monkeypatch, request):
+    """You've been at the PC today already, except in the tests about sitting down."""
+    if "sitting" not in request.keywords:
+        monkeypatch.setattr(chat, "_first_today", lambda cfg: False)
+    monkeypatch.setattr(chat, "_about_you", lambda cfg: [])
+
+
 @pytest.fixture
 def shown(cfg, desk):
     """What Toby said unasked, with chats switched on."""
-    cfg["chattiness"] = "chatty"
+    cfg["starts_talking"] = "often"
     seen = []
     buddy.start(seen.append, cfg)
     return seen
@@ -78,7 +89,7 @@ def ai(monkeypatch):
     def says(say, **more):
         ai.answers.append(json.dumps({"say": say, "request": False, **more}))
 
-    def aside(self, system, data, max_tokens):
+    def aside(self, system, data, max_tokens, small=False):
         ai.seen.append(data)
         answer = ai.answers.pop(0)
         return SimpleNamespace(message=SimpleNamespace(content=answer() if callable(answer) else answer))
@@ -90,14 +101,24 @@ def ai(monkeypatch):
 
 # ---- when Toby may start one ----------------------------------------------------------------
 
-def test_sometimes_by_default_and_your_own_choice_stays():
-    assert config.load()["chattiness"] == "sometimes"
-    config.save({**config.load(), "chattiness": "off"})
-    assert config.load()["chattiness"] == "off"
+def test_an_old_off_and_its_early_evening_do_not_keep_him_silent(desk):
+    config.ensure_home()
+    config.CONFIG_FILE.write_text(json.dumps({"chattiness": "off", "quiet_from": "21:00", "quiet_to": "08:00"}), "utf-8")
+    cfg, seen = config.load(), []
+    buddy.start(seen.append, cfg)
+    desk.now = NOON.replace(hour=22)
+    job(cfg, desk)
+    assert [m.kind for m in seen] == ["chat"] and chat.talking().mine
+
+
+def test_often_by_default_and_your_own_choice_stays():
+    assert config.load()["starts_talking"] == "often"
+    config.save({**config.load(), "starts_talking": "off"})
+    assert config.load()["starts_talking"] == "off"
 
 
 def test_off_is_off(cfg, desk, shown):
-    cfg["chattiness"] = "off"
+    cfg["starts_talking"] = "off"
     job(cfg, desk, 100)
     assert shown == []
 
@@ -114,12 +135,69 @@ def test_only_after_a_job_or_when_you_come_back(cfg, desk, shown):
     assert shown == []  # not the very second you sit down
     desk.later(10)
     chat.tick(cfg, False)
-    assert [m.kind for m in shown] == ["chat"] and not shown[0].asked and buddy.nudges_today() == 1
+    assert [m.kind for m in shown] == ["chat"] and not shown[0].asked
+    assert buddy.nudges_today() == 0  # the useful suggestions keep their own number
+
+
+def seconds(cfg, desk, n):
+    for _ in range(n):
+        desk.later(1)
+        chat.tick(cfg, False)
+
+
+@pytest.mark.sitting
+@pytest.mark.parametrize("hour, says", [(9, ("today", "Tuesday look like")), (14, ("so far", "left")), (21, ("Tuesday",))])
+def test_when_you_sit_down_for_the_first_time_that_day(cfg, desk, shown, hour, says):
+    desk.now = NOON.replace(hour=hour)
+    seconds(cfg, desk, 20)
+    assert len(shown) == 1 and any(s in shown[0].text for s in says)
+    chat.reset()  # Toby starts again
+    desk.later(4 * 3600)
+    seconds(cfg, desk, 20)
+    assert len(shown) == 1
+
+
+@pytest.mark.sitting
+def test_past_midnight_is_not_a_new_day(cfg, desk, shown):
+    desk.now = NOON.replace(hour=0, minute=20)
+    seconds(cfg, desk, 20)
+    assert shown == []
+    desk.now = NOON.replace(hour=8, minute=30)
+    desk.front, desk.idle = "winword.exe", 1.0  # you start typing at once
+    seconds(cfg, desk, 200)
+    assert shown == []
+    desk.idle = 8.0
+    seconds(cfg, desk, 1)
+    assert len(shown) == 1
+
+
+@pytest.mark.parametrize("asked_him, says", [(False, 1), (True, 0)])
+def test_after_hours_without_a_word_at_a_pause(cfg, desk, shown, asked_him, says):
+    seconds(cfg, desk, 1)
+    desk.later(chat.LONG_QUIET)
+    seconds(cfg, desk, 20)
+    assert shown == []  # you're in the middle of something
+    if asked_him:
+        chat.said_something_else()
+    desk.idle = 70.0
+    seconds(cfg, desk, 1)
+    desk.idle = 1.0
+    seconds(cfg, desk, 20)
+    assert len(shown) == says
+
+
+def test_welcome_back_after_a_long_time_away(cfg, desk, shown):
+    seconds(cfg, desk, 1)
+    desk.idle = 3600.0
+    seconds(cfg, desk, 1)
+    desk.idle = 1.0
+    seconds(cfg, desk, 20)
+    assert shown[0].text.startswith("Welcome back")
 
 
 @pytest.mark.parametrize("bad", [
     {"front": "winword.exe", "idle": 1.0}, {"sharing": True}, {"idle": 500.0}, {"working": True}, {"focus": True},
-    {"now": NOON.replace(hour=22)}, {"now": NOON.replace(hour=6)}])
+    {"now": NOON.replace(hour=1)}, {"now": NOON.replace(hour=6)}])
 def test_never_at_a_bad_moment(cfg, desk, shown, monkeypatch, bad):
     for key in ("front", "idle", "sharing", "now"):
         setattr(desk, key, bad.get(key, getattr(desk, key)))
@@ -149,9 +227,9 @@ def test_waits_for_a_pause_right_after_the_job(cfg, desk, shown):
     assert len(shown) == 1
 
 
-@pytest.mark.parametrize("level, a_day", [("sometimes", 1), ("chatty", 3)])
+@pytest.mark.parametrize("level, a_day", [("sometimes", 4), ("often", 10)])
 def test_how_often(cfg, desk, shown, level, a_day, monkeypatch):
-    cfg["chattiness"], cfg["nudge_budget"] = level, 10
+    cfg["starts_talking"] = level
     monkeypatch.setattr(chat, "reasons", lambda *a: [(90, chat.CURIOUS[0], [str(uuid.uuid4())])])
     monkeypatch.setattr(chat, "SAME_AGAIN", 0)
     monkeypatch.setitem(chat.BECAUSE, chat.CURIOUS[0], "test")
@@ -165,12 +243,13 @@ def test_how_often(cfg, desk, shown, level, a_day, monkeypatch):
     assert len(shown) == a_day + 1
 
 
-def test_the_daily_budget_and_never_count(cfg, desk, shown):
-    cfg["nudge_budget"] = 0
-    job(cfg, desk)
-    cfg["nudge_budget"], cfg["nudge_never"] = 3, ["chat"]
+def test_never_counts_and_the_budget_for_suggestions_does_not(cfg, desk, shown):
+    cfg["nudge_budget"], cfg["nudge_never"] = 0, ["chat"]
     job(cfg, desk)
     assert shown == [] and not chat.talking()
+    cfg["nudge_never"] = []
+    job(cfg, desk)
+    assert len(shown) == 1
 
 
 @pytest.mark.parametrize("start, end, hour, quiet", [
@@ -178,7 +257,7 @@ def test_the_daily_budget_and_never_count(cfg, desk, shown):
     ("12:00", "13:00", 13, False), ("09:00", "09:00", 9, False)])
 def test_quiet_hours(desk, start, end, hour, quiet):
     desk.now = NOON.replace(hour=hour)
-    assert chat.quiet_now({"quiet_from": start, "quiet_to": end}) is quiet
+    assert chat.quiet_now({"chat_quiet_from": start, "chat_quiet_to": end}) is quiet
 
 
 # ---- the conversation -------------------------------------------------------------------------
@@ -215,6 +294,16 @@ def test_a_chat_never_does_things_unless_you_ask(desk, assistant, ai, pc):
     assert not chat.talking()
 
 
+def test_a_request_in_a_chat_knows_what_the_chat_was_about(cfg, desk, shown, assistant, ai):
+    job(cfg, desk, took=5)
+    ai.says("Red suits a kitchen.")
+    assistant.handle("I'm painting my kitchen red")
+    ai.says("", request=True)
+    assistant.brain.ask = lambda text: str([m["content"] for m in assistant.brain.history])
+    said = assistant.handle("look up which color goes with that")[0]
+    assert shown[0].text in said.replace("\\'", "'") and "painting my kitchen red" in said and "Red suits a kitchen." in said
+
+
 def test_an_answer_without_json_is_still_an_answer(desk, assistant, ai):
     ai.answers += ["Hello there.", "{broken"]
     assert assistant.handle("let's chat")[0] == "Hello there."
@@ -228,21 +317,21 @@ def test_chat_counts_in_the_token_budget(desk, cfg, assistant, ai):
 
 
 def test_not_now_button_ends_it_and_settings(ov, desk, ai):  # noqa: F811
-    ov.cfg["chattiness"] = "off"
+    ov.cfg["starts_talking"] = "off"
     buddy.start(ov._on_buddy, ov.cfg)
     ov._show_settings()
     ov._cycle_chat()
-    assert config.load()["chattiness"] == "sometimes" and "No chats" in texts(ov)
-    ov._move_quiet("quiet_from", 30)
-    ov._move_quiet("quiet_to", -30)
-    assert (ov.cfg["quiet_from"], ov.cfg["quiet_to"]) == ("21:30", "07:30")
+    assert config.load()["starts_talking"] == "sometimes" and "No chats" in texts(ov) and "up to 4 times" in texts(ov)
+    ov._move_quiet("chat_quiet_from", 30)
+    ov._move_quiet("chat_quiet_to", -30)
+    assert (ov.cfg["chat_quiet_from"], ov.cfg["chat_quiet_to"]) == ("01:30", "07:30")
     job(ov.cfg, desk)
-    assert chat.talking()
+    assert chat.talking() and chat.talking().lines[0]["said"] in ov.spoken  # you hear him too
     ov._answer_nudge(buddy.current(), False)
     assert not chat.talking()
     ov._cycle_chat()
     ov._cycle_chat()
-    assert ov.cfg["chattiness"] == "off"
+    assert ov.cfg["starts_talking"] == "off"
 
 
 # ---- easy outs -----------------------------------------------------------------------------------
@@ -255,11 +344,21 @@ def test_easy_outs_end_it_at_once(cfg, desk, shown, said, answer):
     job(cfg, desk)
     assert orchestrator.route(said, Runner(None, None)) == ("chat", answer)
     assert not chat.talking() and not buddy.current()
-    cfg["nudge_budget"] = 10
     chat.CHAT_FILE.unlink()
     desk.later(4 * 3600)
     job(cfg, desk)
-    assert len(shown) == 1  # Toby started it, so that was it for today
+    assert len(shown) == 1  # you didn't want to talk, so that was it for today
+
+
+@pytest.mark.parametrize("said, more", [("gotta go", True), ("back to work", True), ("leave me alone", False)])
+def test_a_goodbye_after_a_real_chat_is_just_that(cfg, desk, shown, assistant, ai, said, more):
+    job(cfg, desk)
+    ai.says("Nice.")
+    assistant.handle("pretty good")
+    orchestrator.route(said, Runner(None, None))
+    desk.later(3600)
+    job(cfg, desk)
+    assert len(shown) == 1 + more
 
 
 def test_leaving_a_chat_you_started_changes_nothing_else(cfg, desk, shown):
@@ -270,18 +369,68 @@ def test_leaving_a_chat_you_started_changes_nothing_else(cfg, desk, shown):
 
 
 @pytest.mark.parametrize("answers", [False, True])
-def test_no_answer_is_a_not_now(cfg, desk, shown, assistant, ai, answers):
-    job(cfg, desk)
-    if answers:
-        ai.says("Nice.")
-        assistant.handle("pretty good")
-    desk.later(3 * 3600)
-    chat.tick(cfg, False)
-    job(cfg, desk, took=5)
-    assert len(shown) == 1 + answers
+def test_two_without_an_answer_are_a_not_now(cfg, desk, shown, assistant, ai, monkeypatch, answers):
+    monkeypatch.setattr(chat, "SAME_AGAIN", 0)
+    for _ in range(4):
+        job(cfg, desk, took=5)
+        if answers:
+            ai.says("Nice.")
+            assistant.handle("pretty good")
+        desk.later(3600)
+        chat.tick(cfg, False)
+    assert [m.kind for m in shown] == (["chat"] * 4 if answers else ["chat", "remark", "chat", "remark"])
+    if not answers:
+        for _ in range(2):
+            job(cfg, desk, took=300)
+            desk.later(3600)
+            chat.tick(cfg, False)
+        assert [m.kind for m in shown[4:]] == ["remark"]  # and then he has nothing new to say
     desk.now = NOON + dt.timedelta(days=1)
     job(cfg, desk, took=300)
-    assert len(shown) == 2 + answers  # tomorrow is a new day
+    assert shown[-1].kind == "chat"  # tomorrow is a new day
+
+
+@pytest.fixture
+def remark(cfg, desk, shown, monkeypatch):
+    monkeypatch.setattr(chat, "reasons", lambda *a: [(90, "remark", ["All quiet here."])])
+    job(cfg, desk)
+    return shown[0]
+
+
+def test_a_remark_needs_no_answer(cfg, desk, remark, assistant, ai):
+    assert remark.kind == "remark" and remark.no == ""
+    desk.later(chat.REMARK)
+    chat.tick(cfg, False)
+    assert not chat.talking() and "unanswered" in chat._state() and not chat._state()["unanswered"]
+    assert chat._state()["ignored"] == 0
+
+
+def test_but_you_can_answer_a_remark(cfg, desk, remark, assistant, ai):
+    ai.says("Good.")
+    assert assistant.handle("here too")[0] == "Good."
+    desk.later(chat.REMARK)
+    assert chat.talking()
+
+
+@pytest.mark.parametrize("never, kind, says", [("chat", "remark", False), ("remark", "chat", True), ("remark", "remark", False)])
+def test_never_to_a_chat_also_stops_the_remarks(cfg, shown, never, kind, says):
+    cfg["nudge_never"] = [never]
+    assert buddy.notify("Hello.", kind) is says
+
+
+def test_a_remark_in_the_small_toby(hud_ov, monkeypatch):  # noqa: F811
+    h = hud_ov.hud
+    stub_window_manager(h, monkeypatch)
+    h.toggle_mini()
+    plain = h._mini_height()
+    buddy.start(hud_ov._on_buddy, hud_ov.cfg)
+    text = "That's twelve things we got done today, and it isn't even four o'clock on this very quiet Friday."
+    buddy.notify(text, "remark")
+    assert h._mini_height() == plain + 64 + h._line_height(11) * (len(h._strip_lines()) - 1) > plain + 64
+    h._frame()
+    assert text in " ".join(h.c.itemcget(i, "text") for i in h.c.find_withtag("live") if h.c.type(i) == "text")
+    assert h.c.find_withtag("strip_NEVER") and not h.c.find_withtag("strip_NOT NOW") and not h.c.find_withtag("strip_")
+    assert text in hud_ov.spoken and len(hud_ov.nudge_row.winfo_children()) == 1
 
 
 @pytest.mark.parametrize("said", ["not now", "stop", "I'm busy painting", "later I went home", "work was fine",
@@ -587,35 +736,24 @@ def away_and_back(cfg, desk, worked):
     chat.tick(cfg, False)
 
 
-def test_sometimes_needs_a_better_reason_than_chatty(cfg, desk, shown):
-    cfg["chattiness"] = "sometimes"
-    job(cfg, desk, took=5)
-    away_and_back(cfg, desk, 20)
-    assert shown == []  # only a curious question left: not worth it
-    cfg["chattiness"] = "chatty"
-    job(cfg, desk, took=5)
-    assert shown[0].text in chat.CURIOUS
-
-
-def test_small_talk_on_sometimes_is_for_an_afternoon_break(cfg, desk, shown):
-    cfg["chattiness"] = "sometimes"
-    for day, hour, said in ((0, 11, 0), (0, 16, 1), (1, 16, 1), (2, 16, 2)):  # and not two days in a row
-        desk.now = NOON.replace(hour=hour) + dt.timedelta(days=day)
-        chat._since = 0.0
-        away_and_back(cfg, desk, 20)
+def test_questions_and_remarks_take_turns(cfg, desk, shown):
+    cfg["starts_talking"] = "sometimes"
+    for _ in range(4):
+        job(cfg, desk, took=5)
         chat.close()
-        assert len(shown) == said
-    assert {m.text for m in shown} <= set(chat.CURIOUS)
-    desk.now += dt.timedelta(days=3)
-    job(cfg, desk, took=5)
-    assert len(shown) == 2  # after a job, it needs a better reason
+        desk.later(2 * 3600)
+    assert [m.kind for m in shown] == ["chat", "remark"] * 2
+
+
+def test_a_remark_counts_what_got_done(desk, monkeypatch):
+    monkeypatch.setattr(buddy, "done_today", lambda: [{}] * 4)
+    assert chat._remarks() == ["That's 4 things we got done today."]
 
 
 @pytest.mark.parametrize("worked, asks", [(100, True), (60, False)])
 def test_a_break_after_long_work_is_a_reason(cfg, desk, shown, worked, asks):
-    cfg["chattiness"] = "sometimes"
     away_and_back(cfg, desk, worked)
-    assert [("break" in m.text and "Tuesday" in m.text) for m in shown] == [True] * asks
+    assert [("break" in m.text and "Tuesday" in m.text) for m in shown] == [asks]
 
 
 def test_the_check_in_names_the_job_and_your_answer_can_be_a_new_request(cfg, desk, shown, assistant, ai):
@@ -639,7 +777,6 @@ def test_a_check_in_only_after_a_long_job_that_worked(ov, desk, monkeypatch, mor
 
 @pytest.mark.parametrize("gone, checks_in", [(3, True), (30, True), (90, False)])
 def test_the_check_in_waits_until_you_are_back(cfg, desk, shown, gone, checks_in):
-    cfg["chattiness"] = "sometimes"
     chat.job_done("sort my downloads", 300, cfg)
     for minute in range(gone):
         desk.idle = 100.0 + 60 * minute
@@ -651,27 +788,123 @@ def test_the_check_in_waits_until_you_are_back(cfg, desk, shown, gone, checks_in
     assert shown == []
     desk.later(8)
     chat.tick(cfg, False)
-    assert ["sort my downloads" in m.text for m in shown] == [True] * checks_in
+    assert ["sort my downloads" in m.text for m in shown] == [checks_in]
 
 
-def test_the_same_reason_twice_is_worth_less(cfg, desk, shown):
+def test_the_same_reason_twice_is_worth_less(cfg, desk, shown, monkeypatch):
+    monkeypatch.setattr(chat, "_remarks", list)
+    cfg["starts_talking"] = "sometimes"
     job(cfg, desk, took=5)
     chat.close()
     desk.later(3 * 3600)
     job(cfg, desk, took=5)
     assert len(shown) == 1  # curious again: silence
+    desk.later(3600)
     job(cfg, desk, took=300)
     assert len(shown) == 2 and "sort my downloads" in shown[1].text
 
 
-def test_the_ways_to_start_do_not_run_out(cfg, desk, shown):
-    for day in range(30):
+def test_never_the_same_twice(cfg, desk, shown, monkeypatch):
+    monkeypatch.setattr(chat, "_remarks", list)
+    for day in range(12):
         desk.now = NOON + dt.timedelta(days=2 * day)
         job(cfg, desk, took=5)
         chat.close()
-    said = [m.text for m in shown]
-    assert len(said) == 30 and set(said) <= set(chat.CURIOUS)
-    assert all(len(set(said[i:i + 8])) == 8 for i in range(23))  # but not the same one again soon
+    assert sorted(m.text for m in shown) == sorted(chat.CURIOUS)  # without the AI he runs out, and then he's silent
+
+
+# ---- made for you ----------------------------------------------------------------------------------
+
+@pytest.fixture
+def writer(ai, cfg, monkeypatch):
+    """The AI may write lines; it does so at once."""
+    monkeypatch.setattr(chat, "_wants_lines", WANTS_LINES)
+    monkeypatch.setattr(chat.threading, "Thread", lambda target, args=(), **k: SimpleNamespace(start=lambda: target(*args)))
+    ai.writes = lambda **lines: ai.answers.append(json.dumps(lines))
+    return ai
+
+
+def test_what_he_says_is_made_for_you(cfg, desk, shown, writer, monkeypatch):
+    memory.remember("you like hiking")
+    memory.remember("your boss is called Kim")
+    monkeypatch.setattr(buddy, "done_today", lambda: [{"task": "plan my trip"}, {"task": "Rule: every day at 9"}, {"task": ""}])
+    writer.writes(curious=["Great question, isn't it?", "I missed you. How are you?", 7, "No question here.", "Any hiking plans this week?"],
+                  remark=["Is this a remark?", "Tuesday noon, and the trip is planned."])
+    job(cfg, desk, took=5)
+    chat.close()
+    desk.later(3600)
+    job(cfg, desk, took=5)
+    assert [(m.kind, m.text) for m in shown] == [("chat", "Any hiking plans this week?"), ("remark", "Tuesday noon, and the trip is planned.")]
+    (asked,) = writer.seen  # one request for both
+    assert asked["known"] == ["- you like hiking"] and asked["today"] == ["plan my trip"] and "first" not in asked["moments"]
+    assert not any(b"hiking" in p.read_bytes() for p in (chat.CHAT_FILE, buddy.STATE_FILE))
+
+
+def test_why_a_line_with_a_memory_and_then_the_memory_rests(cfg, desk, shown, writer, assistant):
+    memory.remember("you like hiking")
+    writer.writes(curious=["Any hiking plans this week?"])
+    job(cfg, desk, took=5)
+    assert "you like hiking" in assistant.handle("why did you ask that?")[0]
+    chat.close()
+    desk.later(6 * 3600)  # the evening
+    writer.writes()
+    job(cfg, desk, took=5)
+    assert len(writer.seen) == 2 and writer.seen[1]["known"] == []
+
+
+def test_a_deleted_memory_is_not_used_any_more(cfg, desk, shown, writer):
+    memory.remember("you like hiking")
+    writer.writes(curious=["Any hiking plans this week?"], remark=["The hills are green."])
+    job(cfg, desk, took=5)
+    chat.close()
+    memory.forget("hiking")
+    desk.later(3600)
+    writer.writes(remark=["A calm Tuesday."])
+    job(cfg, desk, took=5)
+    assert shown[-1].text == "A calm Tuesday."
+
+
+@pytest.mark.parametrize("answer", ["no json", '{"curious": "Hi?"}', '{"curious": null}', lambda: 1 / 0])
+def test_without_a_good_answer_theres_a_sentence_of_his_own(cfg, desk, shown, writer, answer):
+    writer.answers.append(answer)
+    job(cfg, desk, took=5)
+    assert len(writer.seen) == 1 and shown[0].text in chat.CURIOUS
+
+
+@pytest.mark.parametrize("used, left, asks", [(0, 40, True), (0, 30, False), (110_000, 90, False)])
+def test_the_last_third_of_the_limit_is_yours(cfg, desk, shown, writer, used, left, asks):
+    config.add_usage(used)
+    config.note_left("openai/gpt-oss-20b", left, 100)
+    writer.writes()
+    job(cfg, desk, took=5)
+    assert bool(writer.seen) is asks and len(shown) == 1
+
+
+def test_after_not_now_the_ai_is_left_alone(cfg, desk, shown, writer):
+    buddy.quiet_today("chat")
+    job(cfg, desk, took=5)
+    assert shown == [] and writer.seen == []
+
+
+def test_a_question_left_open_yesterday_is_forgotten(cfg, desk, shown):
+    job(cfg, desk, took=5)
+    desk.later(chat.OVER)
+    chat.tick(cfg, False)
+    assert chat._state()["unanswered"]
+    desk.now = NOON + dt.timedelta(days=1)
+    job(cfg, desk, took=300)
+    assert shown[-1].kind == "chat"
+
+
+def test_no_chat_while_the_lines_are_being_written(cfg, desk, shown, writer, monkeypatch):
+    work = []
+    monkeypatch.setattr(chat.threading, "Thread", lambda target, args=(), **k: SimpleNamespace(start=lambda: work.append((target, args))))
+    writer.writes(curious=["How is Tuesday?"])
+    job(cfg, desk, 20, took=5)
+    assert shown == [] and len(work) == 1
+    work[0][0](*work[0][1])
+    seconds(cfg, desk, 1)
+    assert shown[0].text == "How is Tuesday?"
 
 
 def test_other_suggestions_are_still_made_only_once_ever(cfg, desk, shown):
@@ -683,7 +916,8 @@ def test_other_suggestions_are_still_made_only_once_ever(cfg, desk, shown):
 
 
 def test_no_opener_mentions_leaving_or_missing_you():
-    texts = [t for moment in ("back", "job") for _, _, ways in chat.reasons(moment, 1e6) for t in ways]
+    chat._gone = 1e6
+    texts = [t for moment in MOMENTS for _, _, ways in chat.reasons(moment, 1e6) for t in ways]
     assert not re.search(r"miss|lonely|don't go|stay|where were you|long time", " ".join(texts), re.I)
 
 
@@ -699,9 +933,8 @@ def test_a_meeting_that_just_ended_is_a_reason(cfg, desk, shown, monkeypatch, en
     monkeypatch.setattr("toby.connectors.calendar._events", lambda a, b: asked.append(1) or [event])
     monkeypatch.setattr(chat.tools, "may_alone", lambda name, cfg: name == "calendar_agenda" and allowed)
     monkeypatch.setattr(chat.threading, "Thread", lambda target, **k: SimpleNamespace(start=target))
-    cfg["chattiness"] = "sometimes"
     job(cfg, desk, took=5)
-    assert [m.text for m in shown] == ['"Budget review" is over. How did it go?'] * asks and bool(asked) is allowed
+    assert ('"Budget review" is over. How did it go?' in [m.text for m in shown]) is asks and bool(asked) is allowed
 
 
 @pytest.fixture
@@ -750,10 +983,10 @@ def test_no_look_at_the_calendar_when_chat_is_off_or_offline(cfg, desk, shown, m
     monkeypatch.setattr("toby.connectors.calendar._events", lambda a, b: asked.append(1) or 1 / 0)
     monkeypatch.setattr(chat.tools, "may_alone", lambda name, cfg: True)
     monkeypatch.setattr(chat.threading, "Thread", lambda target, **k: SimpleNamespace(start=target))
-    cfg["chattiness"] = "off"
+    cfg["starts_talking"] = "off"
     job(cfg, desk)
     assert not asked
-    cfg["chattiness"] = "chatty"
+    cfg["starts_talking"] = "often"
     job(cfg, desk, took=5)
     assert asked and shown[0].text in chat.CURIOUS  # offline: just another reason
 
@@ -770,19 +1003,18 @@ def test_the_day_a_memory_is_about(desk, monkeypatch, fact, day):
 
 
 def test_on_its_day_toby_asks_once(cfg, desk, shown, assistant):
-    cfg["chattiness"], cfg["nudge_budget"] = "sometimes", 10
     assistant.handle("remember that my exam is on Friday")
     job(cfg, desk, took=5)
-    assert shown == []
+    assert "exam" not in shown.pop().text
+    chat.close()
     desk.now = NOON + dt.timedelta(days=3)
     job(cfg, desk, took=5)
     assert [m.text for m in shown] == ["You told me about this, and it's today: my exam is on Friday. How are you feeling "
                                        "about it?"]
     chat.close()
-    cfg["chattiness"] = "chatty"
     desk.later(3 * 3600)
     job(cfg, desk, took=5)
-    assert len(shown) == 1 or "exam" not in shown[1].text
+    assert "exam" not in shown[1].text
 
 
 @pytest.mark.parametrize("said, days, asks", [
@@ -791,13 +1023,12 @@ def test_on_its_day_toby_asks_once(cfg, desk, shown, assistant):
     ("my exam is on 20 March", 16, 'You told me: "my exam is on 20 March". How did it go?'),
     ("my interview is on Friday", 7, None), ("I like tea", 4, None)])
 def test_how_did_it_go_once(cfg, desk, shown, assistant, said, days, asks):
-    cfg["chattiness"], cfg["nudge_budget"] = "sometimes", 10
     assistant.handle(f"remember that {said}")
     for later in (days, days + 1):
         desk.now = NOON + dt.timedelta(days=later)
         job(cfg, desk, took=5)
         chat.close()
-    assert [m.text for m in shown] == [asks] * bool(asks)
+    assert [m.text for m in shown if "told me" in m.text] == [asks] * bool(asks)
 
 
 def test_a_day_mentioned_in_a_chat_is_followed_up_only_after_your_yes(cfg, desk, shown, assistant, ai, monkeypatch):
@@ -820,10 +1051,10 @@ def test_a_day_mentioned_in_a_chat_is_followed_up_only_after_your_yes(cfg, desk,
 def test_a_held_back_follow_up_is_not_lost(cfg, desk, shown, assistant):
     assistant.handle("remember that my interview is tomorrow")
     desk.now = NOON + dt.timedelta(days=2)
-    cfg["nudge_budget"] = 0
+    cfg["nudge_never"] = ["chat"]
     job(cfg, desk, took=5)
     assert shown == [] and memory.to_follow_up()
-    cfg["nudge_budget"] = 3
+    cfg["nudge_never"] = []
     job(cfg, desk, took=5)
     assert "How did it go?" in shown[0].text and not memory.to_follow_up()
     assert assistant.handle("why did you say that?")[0].endswith("the day in it has just passed.")
@@ -831,6 +1062,130 @@ def test_a_held_back_follow_up_is_not_lost(cfg, desk, shown, assistant):
     assert "asked" not in memory.facts()[0]
     memory.forget("interview")
     assert not any(b"interview" in p.read_bytes() for p in (chat.CHAT_FILE, buddy.STATE_FILE, memory.MEMORY_FILE, memory.DETAILS_FILE))
+
+
+def test_he_goes_on_with_what_you_talked_about(cfg, desk, shown, assistant, ai):
+    ai.says("Nice color.", about="painting your room")
+    ai.says("Take your time.", about="painting your room red.")
+    assistant.handle("let's chat")
+    assistant.handle("I'm painting my room red, it takes forever")
+    chat.close()
+    job(cfg, desk, took=5)
+    assert "painting" not in shown.pop().text  # you just had it about that
+    chat.close()
+    desk.later(5 * 3600)
+    ai.says("Hi.")
+    assistant.handle("let's chat")
+    assert ai.seen[-1]["earlier"] == ["painting your room red"]
+    chat.close()
+    job(cfg, desk, took=5)
+    assert shown[-1].text == "You told me about painting your room red. How's that going?"
+    assert "a few words" in assistant.handle("why did you ask that?")[0]
+    assert not chat._topics()  # once is enough
+
+
+@pytest.mark.parametrize("more", [{"remember": "Your room is red."}, {}])
+def test_a_topic_is_not_kept_with_a_fact_or_off_the_record(desk, assistant, ai, more):
+    chat.start("let's chat") if more else chat.record("just between us")
+    ai.says("Nice.", about="painting your room", **more)
+    assistant.handle("I'm painting my room red")
+    assert not chat._topics()
+
+
+def test_topics_can_be_forgotten_and_get_old(cfg, desk, assistant):
+    talk = chat.Talk(False)
+    for about in ("painting your room", "learning to swim"):
+        chat._keep_topic(chat.Talk(False), about)
+    assert assistant.handle("forget about painting")[0] == "Forgotten: painting your room."
+    assert "nothing matched" in assistant.run_tool("memory", {"action": "forget", "fact": " "})
+    assert "swim" in assistant.run_tool("memory", {"action": "forget", "fact": "swim"}) and not chat._topics()
+    assert not buddy.undoable(buddy.actions()[-1]["id"]) and memory.facts() == []
+    chat._keep_topic(talk, "learning to cook")
+    chat._keep_topic(talk, "learning to cook rice")
+    assert [t["about"] for t in chat._topics()] == ["learning to cook rice"]
+    desk.later(chat.TOPIC_OLD)
+    assert not chat._topics()
+
+
+# ---- getting to know you -------------------------------------------------------------------------
+
+@pytest.fixture
+def curious(cfg, desk, shown, monkeypatch):
+    """Toby wants to know something; he has no other reason to talk."""
+    monkeypatch.setattr(chat, "reasons", lambda *a: [])
+    monkeypatch.setattr(chat, "_about_you", ABOUT_YOU)
+    return shown
+
+
+def test_he_asks_about_an_empty_part_once_a_day(cfg, desk, curious):
+    memory.remember("You live in Pune", section="Basics")
+    for _ in range(3):
+        job(cfg, desk)
+        chat.close()
+        desk.later(3600)
+    assert [m.kind for m in curious] == ["asking about: Work and projects"]
+    assert curious[0].text in chat.QUESTIONS["Work and projects"] and buddy.nudges_today() == 0
+    desk.now = NOON + dt.timedelta(days=1)
+    job(cfg, desk)
+    assert len(curious) == 2 and curious[1].text != curious[0].text
+
+
+def test_no_questions_when_he_knows_it_all_or_may_not_learn(cfg, desk, curious):
+    cfg["learn"] = False
+    job(cfg, desk)
+    cfg["learn"] = True
+    for n, part in enumerate(memory.SECTIONS):
+        memory.remember(f"You have fact number {n}", section=part)
+    job(cfg, desk)
+    assert curious == []
+
+
+@pytest.mark.parametrize("fact, saved", [("You live in Pune.", True), ("Your doctor is in Pune.", False), ("You live in Goa.", False)])
+def test_your_answer_goes_into_that_part_of_the_file(cfg, desk, curious, assistant, ai, fact, saved):
+    job(cfg, desk)
+    ai.says("Nice city.", remember=fact)
+    said = "I live in Pune, near my doctor"
+    assert assistant.handle(said) == ("Nice city.", True) and ai.seen[0]["getting_to_know"] == "Basics"
+    chat.offer()
+    assert memory.sections()["Basics"] == (["You live in Pune"] if saved else [])
+    if saved:
+        assert curious[-1].text == "Learned: You live in Pune." and buddy.undo()[1] and not memory.facts()
+    elif "doctor" in fact:  # private: he asks first
+        assert buddy.current().kind == "remember"
+    ai.says("Good.", remember="You have a cat.")  # what you mention after it isn't about that part
+    assistant.handle("I have a cat too")
+    assert "getting_to_know" not in ai.seen[1]
+
+
+def test_what_the_file_gets_comes_with_the_question(cfg, desk, curious, assistant):
+    job(cfg, desk)
+    assert "MEMORY page" in assistant.handle("why did you ask that?")[0]
+
+
+@pytest.mark.parametrize("said, never, chats", [("not now", False, True), ("never", True, True), ("no, never ask me that again", True, True),
+                                                ("leave me alone", False, False)])
+def test_not_now_and_never_are_for_that_question(cfg, desk, curious, said, never, chats):
+    job(cfg, desk)
+    assert orchestrator.route(said, Runner(None, None))[0] == "chat"
+    assert not chat.talking() and not buddy.current()
+    assert cfg["nudge_never"] == (["asking about: Basics"] if never else [])
+    assert buddy.notify("How are you?", "chat") is chats
+    chat.close()
+    desk.now = NOON + dt.timedelta(days=1)
+    job(cfg, desk)
+    assert curious[-1].kind == ("asking about: Work and projects" if never else "asking about: Basics")
+
+
+def test_the_buttons_do_the_same(ov, desk, monkeypatch):  # noqa: F811
+    monkeypatch.setattr(chat, "reasons", lambda *a: [])
+    monkeypatch.setattr(chat, "_about_you", ABOUT_YOU)
+    buddy.start(ov._on_buddy, ov.cfg)
+    job(ov.cfg, desk)
+    assert chat.talking().lines[0]["said"] in ov.spoken
+    ov._answer_nudge(buddy.current(), True)
+    assert not chat.talking() and ov.cfg["nudge_never"] == ["asking about: Basics"]
+    ov._show_settings()
+    assert "asking about: Basics" in texts(ov)
 
 
 # ---- off the record ------------------------------------------------------------------------------------
@@ -913,9 +1268,12 @@ def test_every_reason_can_be_explained(desk, monkeypatch):
     memory.remember("my exam is on 5 March")
     monkeypatch.setattr(chat.memory, "facts", lambda: [{"fact": "x", "on": "2030-03-05", "added": "2030-03-01"},
                                                        {"fact": "y", "on": "2030-03-04", "added": "2030-03-01"}])
-    chat._meeting, chat._job = ("Budget", NOON), ("sort my downloads", 0.0)
-    kinds = {kind for moment in ("back", "job") for _, kind, _ in chat.reasons(moment, 1e6)}
-    assert kinds == set(chat.BECAUSE)
+    chat._gone = 1e6
+    chat._keep_topic(chat.Talk(False), "painting your room")
+    desk.later(chat.TOPIC_REST)
+    chat._meeting, chat._job = ("Budget", desk.now), ("sort my downloads", 0.0)
+    kinds = {kind for moment in MOMENTS for _, kind, _ in chat.reasons(moment, 1e6)}
+    assert kinds | {"getting to know"} == set(chat.BECAUSE)
 
 
 def test_why_a_chat_answer(desk, assistant, ai):
@@ -1023,7 +1381,7 @@ def test_the_end_of_day_does_not_break_off_the_record(cfg, desk, shown):
 @pytest.fixture
 def planned(cfg, desk, shown, assistant, ai):
     """At 18:00 you told Toby what comes first tomorrow."""
-    cfg["day_chat"], cfg["chattiness"] = True, "off"
+    cfg["day_chat"], cfg["starts_talking"] = True, "off"
     desk.now = NOON.replace(hour=18)
     chat.end_of_day()
     ai.says("Sounds like a full day.", tomorrow="call the bank.")
