@@ -1,5 +1,6 @@
 """Learning about you: the AI, the desk and the clock are all pretend."""
 
+import datetime as dt
 import json
 from types import SimpleNamespace
 
@@ -184,3 +185,56 @@ def test_undo_is_about_your_request_again_after_a_while(monkeypatch):
     assert buddy.last_change() == buddy.actions()[-1]["id"]
     monkeypatch.setattr(buddy, "OFFER_UNDO", -1)
     assert buddy.last_change() == buddy.actions()[-2]["id"] and "closing Spotify" in buddy.undo()[0]
+
+
+# ---- what you often do ------------------------------------------------------------------------------------
+
+def did(tool, what, days, hour=10, task="something", ok=True):
+    """Toby did this on each of the last `days` days."""
+    for n in range(1, days + 1):
+        buddy.record(what, tool=tool, changed=False, ok=ok)
+        when = dt.datetime.combine(dt.date.today() - dt.timedelta(days=n), dt.time(hour))
+        buddy._actions[-1].update(when=when.timestamp(), task=task)
+
+
+def test_what_you_often_do_becomes_a_line_each(toby):
+    did("open_app", "opening spotify", 4)
+    did("open_app", "opening Word", 3, hour=12)
+    did("open_app", "opening Paint", 2)
+    did("open_app", "opening Excel", 5, task="Rule: every day at 9")
+    did("open_app", "opening Teams", 5, ok=False)
+    did("play_song", "looking for Starboy in Spotify", 3)
+    did("vscode_open", "opening toby in VS Code", 3)
+    learn.tick(toby.cfg, False)
+    assert set(known()) == {"Apps you often open: Spotify, Word", "Music you often play: Starboy", "Projects you often open: Toby",
+                            "You mostly ask Toby things between 10:00 and 13:00"}
+    assert memory.sections()["Work and projects"] == ["Projects you often open: Toby"]
+    assert toby.seen == [] and len(toby.said) == 1  # no AI, and one message
+    learn._habits = ""
+    learn.tick(toby.cfg, False)
+    assert len(toby.said) == 1  # once a day
+
+
+def test_the_line_follows_your_habits_until_you_make_it_yours(toby):
+    did("open_app", "opening Spotify", 3)
+    learn.habits()
+    did("open_app", "opening Word", 4)
+    learn.habits()
+    [apps] = [f for f in known() if f.startswith("Apps")]
+    assert apps == "Apps you often open: Word, Spotify" and len(toby.said) == 1  # a small change isn't news
+    memory.change(known().index(apps) + 1, "I only care about Word")
+    did("open_app", "opening Paint", 5)
+    learn.habits()
+    assert not any(f.startswith("Apps") for f in known()) and "I only care about Word" in known()
+
+
+def test_a_habit_you_undo_or_delete_does_not_come_back(toby):
+    did("open_app", "opening Spotify", 3)
+    learn.habits()
+    gone = memory.delete("Apps you often open: Spotify")
+    did("open_app", "opening Word", 4)
+    learn.habits()
+    assert not any(f.startswith("Apps") for f in known())
+    memory.put_back(gone)
+    learn.habits()
+    assert "Apps you often open: Word, Spotify" in known()  # your undo of that brings it back

@@ -7,6 +7,10 @@
     never from        text by others: only what you typed or said to Toby counts, and long or pasted text doesn't.
                       Nothing you say off the record. Nothing you deleted before (memory.unwanted)
 
+    from what you do  once a day, without AI, from Toby's own log: the apps, music and projects you had him open on at
+                      least three days, and your usual hours. Not from Rewind: that never goes to the AI, and what is in
+                      about-you.md may
+
 What you said waits in memory only, never on disk. The bar calls tick() every second.
 """
 
@@ -18,6 +22,7 @@ import logging
 import re
 import threading
 import time
+from collections import defaultdict
 
 from . import brain, buddy, chat, clips, config, memory, winapi
 
@@ -28,6 +33,7 @@ A_FEW = 3  # requests
 QUIET = 60  # seconds after your last request
 LONGEST = 300  # characters; longer is mostly something you pasted
 KEEP = 12  # requests waiting
+OFTEN, LOOK_BACK = 3, 14  # on so many different days, of the last so many
 
 PROMPT = """You help Toby, an assistant on the user's Windows PC, get to know the user. You get JSON: "today", "said" (what the user typed or said to Toby) and "known" (what Toby knows already).
 Find what is worth knowing weeks from now: who they are, where they live, their work and projects, the people around them, what they like or dislike, their habits, how they want Toby to be.
@@ -54,11 +60,12 @@ _lock = threading.Lock()
 _said: list[str] = []  # your requests since the last look, oldest first
 _last = 0.0  # when the newest came
 _busy = False  # the AI is looking
+_habits = ""  # the day of the last look at what you often do
 
 
 def reset() -> None:
-    global _said, _last, _busy, ask_ai
-    _said, _last, _busy, ask_ai = [], 0.0, False, None
+    global _said, _last, _busy, _habits, ask_ai
+    _said, _last, _busy, _habits, ask_ai = [], 0.0, False, "", None
 
 
 def never(text: str) -> bool:
@@ -90,10 +97,15 @@ def enough_left(cfg: dict) -> bool:
 
 def tick(cfg: dict, working: bool) -> None:
     """The bar calls this every second. working: Toby is busy with a task."""
-    global _busy
+    global _busy, _habits
     if not cfg.get("learn", True):
         _said.clear()
         return
+    today = dt.date.today().isoformat()
+    if _habits != today and _quiet(working):
+        _habits = today
+        if config.once_today("habits"):
+            threading.Thread(target=habits, args=(), daemon=True, name="toby-habits").start()
     if len(_said) < A_FEW or _busy or not ask_ai or time.time() - _last < QUIET or not _quiet(working):
         return
     if len(memory.facts()) >= memory.MAX_FACTS or not enough_left(cfg) \
@@ -158,3 +170,37 @@ def tell(learned: list[str]) -> None:
     what = "; ".join(learned)
     buddy.record(f"learned: {what}", lambda: [memory.forget(fact, exact=True) for fact in learned], tool="memory", himself=True)
     buddy.notify(f"Learned: {what}.", "learned", asked=True, quiet=True)
+
+
+# ---- what you often do ------------------------------------------------------------------------------------
+
+_ACTS = {"open_app": ("apps", re.compile(r"opening (.+)")), "play_song": ("music", re.compile(r"looking for (.+) in Spotify")),
+         "vscode_open": ("projects", re.compile(r"opening (.+) in VS Code"))}
+_LINES = {"apps": ("Apps you often open: ", "Habits"), "music": ("Music you often play: ", "Likes and dislikes"),
+          "projects": ("Projects you often open: ", "Work and projects")}
+
+
+def habits() -> None:
+    """One line each for the apps, music, projects and hours you often use."""
+    days, names, hours = defaultdict(set), {}, defaultdict(set)
+    for a in buddy.actions():
+        if not a["ok"] or a["when"] < time.time() - LOOK_BACK * 86400 or not a["task"] or a["task"].startswith("Rule: "):
+            continue  # your rules run by themselves
+        when = dt.datetime.fromtimestamp(a["when"])
+        hours[when.hour].add(when.date())
+        kind, words = _ACTS.get(a["tool"], ("", None))
+        m = words and words.fullmatch(a["what"])
+        if m and not never(m[1]) and not SENSITIVE.search(m[1]):
+            days[kind, m[1].lower()].add(when.date())
+            names[kind, m[1].lower()] = m[1][:1].upper() + m[1][1:]
+    found = {}
+    for key in sorted(days, key=lambda k: (-len(days[k]), k)):
+        if len(days[key]) >= OFTEN:
+            found.setdefault(key[0], []).append(names[key])
+    new = [(kind, _LINES[kind][0] + ", ".join(often[:5]), _LINES[kind][1]) for kind, often in found.items()]
+    usual = [hour for hour, on in hours.items() if len(on) >= OFTEN]
+    if usual and max(usual) - min(usual) < 14:  # all day long says nothing
+        new.append(("hours", f"You mostly ask Toby things between {min(usual)}:00 and {max(usual) + 1}:00", "Habits"))
+    learned = [fact for kind, fact, section in new if memory.observe(kind, fact, section)]
+    if learned:
+        tell(learned)

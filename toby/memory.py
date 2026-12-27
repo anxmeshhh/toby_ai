@@ -201,8 +201,6 @@ def _add_line(doc: SimpleNamespace, fact: str, section: str = "") -> None:
 def _drop_lines(doc: SimpleNamespace, gone: list[str]) -> None:
     low = {g.lower() for g in gone}
     doc.lines = [line for n, line in enumerate(doc.lines) if not any(f.lower() in low for _, _, f in _parse(["## x", line]))]
-    for fact in gone:
-        doc.about.pop(fact, None)
     _forgotten(doc, gone)
 
 
@@ -222,14 +220,15 @@ def _forgotten(doc: SimpleNamespace, facts_: list[str]) -> None:
     if not facts_:  # nearly always, and the HUD looks for every frame
         return
     for fact in facts_:
-        doc.about.pop(fact, None)
+        seen = doc.about.pop(fact, {}).get("seen")
+        doc.gone += [f"seen:{seen}"] if seen else []
     still = {_key(f) for _, _, f in _parse(doc.lines)}  # you only changed how it's written
     doc.gone += [k for k in dict.fromkeys(map(_key, facts_)) if k not in still and k not in doc.gone]
 
 
 def _known(doc: SimpleNamespace, fact: str, details: dict) -> None:
     doc.about[fact] = details
-    doc.gone = [k for k in doc.gone if k != _key(fact)]
+    doc.gone = [k for k in doc.gone if k not in (_key(fact), f"seen:{details.get('seen')}")]
 
 
 def _details(fact: str, said: str = "") -> dict:
@@ -242,7 +241,7 @@ def _details(fact: str, said: str = "") -> dict:
 
 
 def facts() -> list[dict]:
-    """Everything Toby knows about you, oldest first: {"fact", "section", "added", and maybe "said", "box", "on", "asked"}."""
+    """Everything Toby knows about you, oldest first: {"fact", "section", "added", and maybe "said", "box", "on", "asked", "seen"}."""
     try:
         with _lock:
             doc = _load()
@@ -380,6 +379,32 @@ def learn(said: str) -> None:
     learn.heard(said)
 
 
+def observe(kind: str, fact: str, section: str) -> bool:
+    """What you often do (learn.habits): one line per kind, that follows what changes. True when the line is new.
+    Once you delete or change it yourself, it's yours, and Toby leaves that kind alone."""
+    before = []
+
+    def put(doc):
+        old = next((f for f, d in doc.about.items() if d.get("seen") == kind), "")
+        if f"seen:{kind}" in doc.gone or _find(doc, fact):
+            return None
+        before.append(old)
+        if old:
+            doc.lines = [f"- {fact}" if any(f == old for _, _, f in _parse(["## x", line])) else line for line in doc.lines]
+            doc.about.pop(old)
+        else:
+            _add_line(doc, fact, section)
+        _known(doc, fact, {"added": dt.date.today().isoformat(), "seen": kind})
+        return True
+
+    if not _edit(put):
+        return False
+    if before[-1] and semantic.available():
+        _index_remove(lambda it: not (it.get("kind") == "fact" and it["text"] == before[-1]))
+    _index_add([fact], [{"kind": "fact", "added": dt.date.today().isoformat()}])
+    return not before[-1]
+
+
 FOLLOW_UP = 3  # days after the day in a fact in which Toby may still ask how it went
 
 
@@ -434,12 +459,13 @@ def change(number: int, new: str) -> tuple[str, str] | None:
         for n, _, fact in _parse(doc.lines):
             if fact == old:
                 doc.lines[n] = f"- {new}"
-        kept = {k: v for k, v in doc.about[old].items() if k not in ("on", "asked")}
+        kept = {k: v for k, v in doc.about[old].items() if k not in ("on", "asked", "seen")}
         if day_in(new):
             kept["on"] = day_in(new)
-        doc.about = {new if f == old else f: kept if f == old else d for f, d in doc.about.items()}
-        _known(doc, new, kept)
+        about = {new if f == old else f: kept if f == old else d for f, d in doc.about.items()}
         _forgotten(doc, [old])
+        doc.about = about
+        _known(doc, new, kept)
         return old, new, kept.get("added", "")
 
     fixed = _edit(fix)
