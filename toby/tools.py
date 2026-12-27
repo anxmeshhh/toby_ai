@@ -1882,7 +1882,7 @@ def _press(vk: int, times: int = 1) -> None:
 
 
 @tool("Press a volume or media key (can't pick what plays), or say what's playing in Spotify.",
-      {"action": _str("What to do", enum=["play", "set_volume", "whats_playing", *_VK]),
+      {"action": _str("What to do", enum=["play", "pause", "set_volume", "whats_playing", *_VK]),
        "level": {"type": "integer", "description": "0-100, for set_volume"}}, ["action"],
       describe=lambda a: (f"setting volume to {a.get('level')}%" if a.get("action") == "set_volume"
                           else "looking what's playing" if a.get("action") == "whats_playing"
@@ -1900,6 +1900,13 @@ def media_keys(action: str, level: int = 50) -> str:
         if playing:
             return f"{playing.name} by {playing.artist} is playing already in Spotify."
         action = "play_pause"
+    if action == "pause":  # the same key starts a song when none plays
+        silent = apps.spotify.window() and not apps.spotify.now()
+        said = media_keys("play_pause")
+        if silent and apps.spotify.now():
+            _press(_VK["play_pause"])
+            return "No music was playing in Spotify, so there was nothing to stop."
+        return said
     if action not in _VK:
         raise ToolError(f"unknown action {action}")
     if action in ("next", "previous", "play_pause"):

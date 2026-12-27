@@ -26,8 +26,8 @@ ACTIONS = [
     (["make it louder", "turn the volume up", "raise the sound", "I can't hear it", "it's too quiet"],
      "media_keys", {"action": "volume_up"}, "Turning it up."),
     (["mute the sound", "silence the audio", "mute"], "media_keys", {"action": "mute"}, "Muted."),
-    (["pause the music", "pause the song", "resume the music", "play the music again"],
-     "media_keys", {"action": "play_pause"}, "Pressed play/pause."),
+    (["pause the music", "pause the song", "stop the music"], "media_keys", {"action": "pause"}, "Pressed play/pause."),
+    (["resume the music", "play the music again"], "media_keys", {"action": "play"}, "Pressed play/pause."),
     (["skip this song", "next track", "play the next song"], "media_keys", {"action": "next"}, "Skipping."),
     (["previous song", "play the previous song", "go back a track", "play the last song again"],
      "media_keys", {"action": "previous"}, "Going back."),
@@ -62,7 +62,8 @@ NOT_APPS = re.compile(r"\b(folder|file|files|tab|site|website|page|url|link)\b|\
 # Close to a key's examples, but not that key: a "don't", an amount, a question, another thing than the sound, or a song to find
 NOT_A_KEY = re.compile(r"\d|%|^(?:is|are)\b|\b(?:don['’]?t|not|never|what|what's|which|who|when|why|how|chat|tab|call|group|text|add|un\w+|mic|microphone|notifications?|timer|playlist|liked?|loop|repeat|bigger|smaller|off)\b"
                        r"|^(?:play|start)\b(?!.*\b(?:next|previous|last|again)\b)")
-WAY = {"next": re.compile(r"\b(?:previous|back|last)\b"), "previous": re.compile(r"\b(?:next|skip)\b")}
+WAY = {"next": re.compile(r"\b(?:previous|back|last)\b"), "previous": re.compile(r"\b(?:next|skip)\b"),
+       "pause": re.compile(r"\b(?:play|resume|start|continue)\b"), "play": re.compile(r"\b(?:pause|stop)\b")}
 # Words that say nothing about which app: "open it" shares only these with an example
 _SMALL = set("the a an my me i it this that in on of to for and is are app apps window windows open launch start bring thing something".split())
 

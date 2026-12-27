@@ -92,6 +92,15 @@ def test_play_never_pauses_or_skips(assistant, pc, monkeypatch, text):
     assert assistant.quick_intent(text) == "Halo by Beyoncé is playing already in Spotify." and pc.keys == []
 
 
+def test_stop_never_starts_a_song(pc, monkeypatch):
+    halo = spotify.Song("Halo", "Beyoncé")
+    monkeypatch.setattr(spotify, "window", lambda: object())
+    monkeypatch.setattr(spotify, "playing", lambda win: halo if len(pc.keys) % 2 else None)  # each press turns it over
+    assert "nothing to stop" in tools.media_keys("pause") and len(pc.keys) == 2
+    monkeypatch.setattr(spotify, "playing", lambda win: None if len(pc.keys) % 2 else halo)
+    assert tools.media_keys("pause") == "Paused Halo by Beyoncé in Spotify." and len(pc.keys) == 3
+
+
 def test_without_a_player_the_ai_finds_one(assistant, pc):
     assert assistant.quick_intent("play music") is None and pc.keys == []
 

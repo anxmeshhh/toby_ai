@@ -40,7 +40,7 @@ CASES: list[tuple[str, dict, str]] = [
     ("find my resume", {"find_files": {"name": "resume"}}, ""),
     ("how much battery do I have left?", {"system_status": {}}, "76"),
     ("set the volume to 30", {"media_keys": {"action": "set_volume", "level": "30"}}, ""),
-    ("pause the music", {"media_keys": {"action": "play_pause"}}, ""),
+    ("pause the music", {"media_keys": {"action": "pause"}}, ""),
     ("lock my computer", {"power": {"action": "lock"}}, ""),
     ("remind me in 10 minutes to stretch", {"set_timer": {"minutes": "10"}}, ""),
     ("note that the wifi password is on the fridge", {"notes": {"action": "add", "text": "fridge"}}, ""),
