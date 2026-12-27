@@ -178,6 +178,10 @@ TOBY
 │
 └── ⏳ TO DO
     │
+    ├── Phase BH  BUG HUNTING                    🔨 two check cells go through the whole system
+    │   ├── 🔨 BH1 Cell 1, safety and your data: 17 found, being fixed          #253
+    │   └── 🔨 BH2 Cell 2, every feature, speed and intelligence: still looking #254
+    │
     ├── Phase KY  KNOWS YOU                      🔨 being built
     │   ├── 🔨 KY1 One file about you, kept up to date by Toby                  #233
     │   ├── 🔨 KY2 Learns by himself from what you say and do                   #234
