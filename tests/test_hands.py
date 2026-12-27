@@ -555,8 +555,11 @@ def test_new_session_starts_in_the_folder(toby, events, monkeypatch, tmp_path):
     (cmd, options), = started
     assert options["cwd"] == tmp_path and options["env"]["TOBY_MESSAGE"] == "resume say 'hi' --yolo"
     assert "yolo" not in " ".join(cmd)  # the message is never part of the command line
+    assert tools.last_project() == tmp_path
     assert "resume say 'hi' --yolo" in asked(events)[0] and str(tmp_path) in asked(events)[0]
-    assert "which project folder" in toby.run_tool("tell_claude", {"message": "hi", "new_session": True})
+    tools.PROJECT_FILE.unlink()
+    monkeypatch.setattr(tools, "_project", None)
+    assert "Which project folder" in toby.run_tool("tell_claude", {"message": "hi", "new_session": True})
     events.allow = False
     toby.run_tool("tell_claude", args)
     assert len(started) == 1

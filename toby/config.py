@@ -12,6 +12,7 @@ Everything lives in %USERPROFILE%\\.toby (outside the repo, so your API key is n
   notes.md     notes you ask Toby to take
   actions.json everything Toby did, when, and who allowed it
   agents.json  the coding agents Toby started (pro mode)
+  project.txt  the project folder you used last, in VS Code or with Claude Code
   automations.json  your rules: "whenever X, do Y"
   focus.json   the apps and sites you blocked last time you focused
   recipes.json jobs that worked, so they need no AI next time

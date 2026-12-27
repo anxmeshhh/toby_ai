@@ -56,7 +56,7 @@ WHY = {
 
 # A big job that used only these can be told by Orpheus. With any other skill, like mail, messages, notes or what's in
 # your windows and files, the answer may read out something private, so it stays on this PC.
-NOT_PRIVATE = {"open_app", "close_app", "window_control", "window_setup", "open_web", "vscode_open", "play_song", "media_keys",
+NOT_PRIVATE = {"open_app", "close_app", "window_control", "window_setup", "open_web", "vscode_open", "open_claude", "play_song", "media_keys",
                "system_status", "pc_setting", "focus", "plan", "web_answer", "convert_file", "tidy_folder"}
 
 

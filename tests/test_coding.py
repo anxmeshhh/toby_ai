@@ -31,7 +31,8 @@ def git(monkeypatch, tmp_path):
     monkeypatch.setattr(coding.subprocess, "run", run)
     monkeypatch.setattr(coding.shutil, "which", lambda name: "claude")
     monkeypatch.setattr(tools, "_find_project", lambda name: root if name == "app" else None)
-    monkeypatch.setattr(coding, "start_session", lambda folder, message: g.started.append((folder, message)))
+    monkeypatch.setattr(coding, "start_session", lambda folder, message="":
+                        g.started.append((folder, message) if message else folder))
     monkeypatch.setattr(coding, "_states", [])
     return g
 
@@ -40,6 +41,31 @@ def git(monkeypatch, tmp_path):
 def toby(cfg, events):
     cfg["pro_mode"] = True
     return core.Assistant(cfg, events)
+
+
+@pytest.mark.parametrize("said, folder", [
+    ("open a terminal and run claude", None), ("Open the terminal, then start Claude Code please", None),
+    ("run claude", None), ("start claude code in my last project", None), ("open claude in a terminal", None),
+    ("open a terminal in app and run claude", "app"), ("run claude in app", "app"),
+])
+def test_opens_claude_at_once_in_the_project_used_last(assistant, git, events, monkeypatch, said, folder):
+    monkeypatch.setattr(tools, "_project", None)  # as after a restart
+    tools.PROJECT_FILE.write_text(str(git.root if not folder else git.root.parent), "utf-8")
+    assert assistant.handle(said) == ("Opened Claude Code in app.", True)
+    assert git.started == [git.root] and "confirm" not in events.kinds()
+    assert tools.last_project() == git.root
+
+
+def test_opening_claude_without_a_known_project_asks_which(assistant, git, monkeypatch):
+    monkeypatch.setattr(tools, "_project", None)
+    assert "Which project folder" in assistant.handle("run claude")[0]
+    assert "'nope'" in assistant.handle("run claude in nope")[0] and not git.started
+
+
+@pytest.mark.parametrize("said", ["open claude", "open claude in chrome", "run claude in app and ask for a review",
+                                  "tell claude to run the tests", "open a terminal"])
+def test_other_requests_about_claude_go_their_own_way(said):
+    assert coding.understand(said) is None
 
 
 def test_only_there_in_pro_mode(toby, git, events):

@@ -1,12 +1,13 @@
 """Working with Claude Code: talk to a session that's running, start a new one, or start a team.
 
+    "open a terminal and run claude"                  → a new terminal window, in the project you used last
     "tell Claude to run the tests"                    → typed into the terminal running it
     "start Claude in toby ai and ask for a review"    → a new terminal window
 
     "build a dark mode with 3 agents" (pro mode)      → a copy of the project, a branch and a
                                                         terminal for each; the Tasks page follows them
 
-All of it always asks first: Claude Code can change files and run commands.
+Only opening it doesn't ask: nothing is sent then. The rest always does: Claude Code can change files and run commands.
 """
 
 from __future__ import annotations
@@ -58,10 +59,10 @@ def as_argument(text: str) -> str:
     return text.replace('"', "'").lstrip("- ").rstrip("\\ ")
 
 
-def start_session(folder: Path, message: str) -> None:
-    """Open a terminal window with Claude Code working on `message`."""
-    subprocess.Popen(["powershell", "-NoExit", "-ExecutionPolicy", "Bypass", "-Command", "claude $env:TOBY_MESSAGE"],
-                     cwd=folder, env={**os.environ, "TOBY_MESSAGE": message},
+def start_session(folder: Path, message: str = "") -> None:
+    """Open a terminal window with Claude Code, working on `message` if there is one."""
+    subprocess.Popen(["powershell", "-NoExit", "-ExecutionPolicy", "Bypass", "-Command",
+                      "claude $env:TOBY_MESSAGE" if message else "claude"], cwd=folder, env={**os.environ, "TOBY_MESSAGE": message},
                      creationflags=subprocess.CREATE_NEW_CONSOLE)
 
 
@@ -70,14 +71,20 @@ def need_claude() -> None:
         raise ToolError("Claude Code doesn't seem to be installed")
 
 
+def _folder(name: str) -> Path:
+    """The project folder with that name, or the one used last."""
+    folder = tools._find_project(name) if name else tools.last_project()
+    if not folder:
+        raise ToolError(f"couldn't find a folder called '{name}'" if name else
+                        "I don't know which project you used last. Which project folder should Claude work in?")
+    return folder
+
+
 def _prepare(a: dict) -> dict:
     text = _message(a["message"])
     if a.get("new_session"):
         need_claude()
-        folder = tools._find_project(a["folder"]) if a.get("folder") else None
-        if not folder:
-            raise ToolError(f"couldn't find a folder called '{a['folder']}'" if a.get("folder") else
-                            "which project folder should the new session work in?")
+        folder = _folder(a.get("folder", ""))
         if not _squash(text := as_argument(text)):
             raise ToolError("there is no message to send")
         return {**a, "message": text, "folder": str(folder), "win": None}
@@ -99,11 +106,13 @@ def _line(a: dict) -> str:
 @tools.tool("Send a message to the user's running Claude Code session ('tell Claude to run the tests'), or start a new "
             "session in a project folder.",
             {"message": tools._str("Exact message"), "session": tools._str("Part of its window title, if several run"),
-             "new_session": {"type": "boolean"}, "folder": tools._str("Project, for a new session")}, ["message"],
+             "new_session": {"type": "boolean"}, "folder": tools._str("Project, for a new session; default: the one used last")},
+            ["message"],
             describe=_line, risk="sensitive", prepare=_prepare)
 def tell_claude(message: str, session: str = "", new_session: bool = False, folder: str = "",
                 win: winapi.Window | None = None) -> str:
     if new_session:
+        tools.use_project(Path(folder))
         start_session(Path(folder), message)
         return f"Started Claude Code in {Path(folder).name}."
     with driving.hands("telling Claude Code"):
@@ -133,6 +142,42 @@ def tell_claude(message: str, session: str = "", new_session: bool = False, fold
         winapi.press("enter")
         driving.go_back(win)
     return "Sent to Claude Code. I haven't seen its answer."
+
+
+# ---- "open a terminal and run claude" ------------------------------------------------
+
+def _prepare_open(a: dict) -> dict:
+    need_claude()
+    return {**a, "folder": str(_folder(a.get("folder", "")))}
+
+
+@tools.tool("Start Claude Code in its own terminal, with nothing to do yet ('run claude').",
+            {"folder": tools._str("Project; default: last used")}, risk="read", prepare=_prepare_open,
+            describe=lambda a: f"opening Claude Code in {a.get('folder') or 'your last project'}")
+def open_claude(folder: str) -> str:
+    tools.use_project(Path(folder))
+    start_session(Path(folder))
+    return f"Opened Claude Code in {Path(folder).name}"
+
+
+_TERMINAL = r"(?:(?:a|the|my) )?(?:new )?(?:terminal|powershell|command prompt|cmd)(?: window)?"
+_WHERE = r"(?: (?:in|on|for) (?P<{}>(?:(?! and | then |,).)+?))?"
+# "open claude" alone is the app or the website, so that needs "code", "run" or a terminal
+RUN = re.compile(rf"(?:open(?: up)?|launch|start) {_TERMINAL}{_WHERE.format('a')}(?:,? and(?: then)?|,? then|,) "
+                 rf"(?:run|start|open|launch|type) claude(?: code)?{_WHERE.format('b')}"
+                 rf"|(?:(?:run|start|open|launch) claude code|run claude|(?:start|open|launch) claude(?= in {_TERMINAL}\b))"
+                 rf"{_WHERE.format('c')}")
+LAST = re.compile(rf"{_TERMINAL}|(?:it|there)|(?:(?:the|my|this|that|our) )?(?:(?:last|same|current) )?(?:project|folder|repo)"
+                  r"(?: (?:i|we) (?:last )?(?:used|opened|worked (?:on|in))(?: last)?)?")
+
+
+def understand(t: str) -> dict | None:
+    """The open_claude arguments for a request (normalized text), or None if it's about something else."""
+    m = RUN.fullmatch(re.sub(r"(?:,? (?:please|for me|now))+$", "", t))
+    if not m:
+        return None
+    where = next((w for w in m.group("a", "b", "c") if w and not LAST.fullmatch(w)), "")
+    return {"folder": where} if where else {}
 
 
 # ---- a team of coding agents (pro mode) ----------------------------------------------

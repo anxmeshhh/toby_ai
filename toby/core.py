@@ -27,6 +27,7 @@ import time
 from . import (
     buddy,
     chat,
+    coding,
     config,
     details,
     driving,
@@ -301,6 +302,10 @@ class Assistant:
             result = self.run_tool("window_setup", setup)
             said = self._said(result, result[:1].upper() + result[1:] + ".")
             return said or f"I couldn't do that: {result.removeprefix('error: ')}."
+        claude = coding.understand(t)
+        if claude is not None:
+            result = self.run_tool("open_claude", claude)
+            return self._said(result, f"{result}.") or f"I couldn't do that: {result.removeprefix('error: ')}."
         draft = FIND_DRAFT.fullmatch(t.replace("’", "'")) if not TWO_JOBS.search(t) else None
         if draft or re.fullmatch(r"locate(?: it| that)?", t) and tools.drafts():  # without drafts, "it" is something else
             def typed(words: str | None) -> str:  # with your capitals: "Sam"
