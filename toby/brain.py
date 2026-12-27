@@ -28,8 +28,10 @@ import base64
 import datetime as dt
 import json
 import logging
+import re
 import threading
 import time
+from types import SimpleNamespace
 
 import groq
 
@@ -237,7 +239,7 @@ class Brain:
         only: the one model that can do this, so there is no backup."""
         limits.check(tasks.current())
         model = only or self.current_model()
-        tried, waited, retried, dropped = {model}, False, False, False
+        tried, waited, broken, dropped = {model}, False, 0, False
         while True:
             try:
                 resp = self._call(model, messages, **options)
@@ -270,18 +272,28 @@ class Brain:
                 dropped = True  # one lost connection is no reason to give up
                 time.sleep(0.5)
             except groq.BadRequestError as exc:
-                log.warning("Groq refused the request: %s", str(exc)[:600])
-                if not retried and "tool_use_failed" in str(exc):
-                    retried = True
+                log.warning("Groq refused the request: %s … %s", str(exc)[:400], str(exc)[-200:])
+                if "tool_use_failed" in str(exc):  # the model wrote a malformed skill call
+                    broken += 1
                     if options.get("offer_tools", True):
+                        mended = _mended(exc)
+                        if mended:  # shortcut: Groq doesn't say what it cost, so it isn't counted; add an estimate if it happens a lot
+                            log.info("mended its call of %s", mended.message.tool_calls[0].function.name)
+                            self.last_model, self.last_usage = model, None
+                            return mended
                         options["named"] = str(exc)  # it may have called a skill that wasn't sent: add it
-                    continue  # the model wrote a malformed tool call; one retry usually fixes it
+                    if broken == 1:
+                        continue  # asking again usually fixes it
+                    if not only and BACKUP.get(model) not in {None, *tried}:
+                        model = BACKUP[model]
+                        tried.add(model)
+                        continue
                 if "context_length" in str(exc) or "too large" in str(exc).lower():
                     self.history.clear()  # start fresh so the next request fits
                     raise BrainError("That was too much for me to read at once. I cleared our "
                                      "conversation; try again.") from None
                 if "tool_use_failed" in str(exc):
-                    raise BrainError("I couldn't get a usable answer from Groq. Try rephrasing.") from None
+                    raise BrainError("Groq's AI kept sending me broken answers. Your words were fine, so just ask again.") from None
                 raise BrainError("Groq didn't accept that request. Try rephrasing.") from None
             except groq.NotFoundError:
                 raise BrainError(f"The model {model} isn't available. Pick another one in /settings.") from None
@@ -342,6 +354,31 @@ def _memory_block(memory, query: str) -> str:
         out += ("\nRelated from earlier conversations (those are over: background only, never go on with them):\n"
                 + "\n".join(f"- {it['text'][:300]}" for it in extra))
     return out, any(it.get("others") for it in extra)
+
+
+_CALL = re.compile(r'\s*\{\s*"name"\s*:\s*"(\w+)"\s*,\s*"arguments"\s*:\s*\{')
+_KEY = re.compile(r'[\s,]*"(\w+)"\s*:\s*')
+
+
+def _mended(exc: groq.BadRequestError):
+    """The skill call in Groq's error, when only its last brackets or its line breaks are wrong: that happens with long
+    texts. None when a value isn't whole or anything else follows it: nothing is guessed. Like Groq's own choice."""
+    body = exc.body if isinstance(exc.body, dict) else {}
+    said = str((body.get("error") or {}).get("failed_generation") or "")
+    call = _CALL.match(said)
+    if not call:
+        return None
+    args, at, whole = {}, call.end(), json.JSONDecoder(strict=False)
+    while key := _KEY.match(said, at):
+        try:
+            args[key[1]], at = whole.raw_decode(said, key.end())
+        except ValueError:
+            return None
+    if not args or said[at:].strip(' \r\n\t,"{}'):
+        return None
+    function = SimpleNamespace(name=call[1], arguments=json.dumps(args, ensure_ascii=False))
+    return SimpleNamespace(finish_reason="tool_calls", message=SimpleNamespace(
+        content="", tool_calls=[SimpleNamespace(id=f"mended_{time.time_ns()}", function=function)]))
 
 
 def _arguments(call):

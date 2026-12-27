@@ -206,13 +206,45 @@ def test_old_turns_drop_tool_chatter(make):
                                          "user", "assistant", "tool", "assistant", "user"]
 
 
-def test_malformed_tool_call_is_retried_once(make):
+def test_a_malformed_call_is_asked_for_again_then_from_the_next_model(make):
     bad = status_error(groq.BadRequestError, 400, "tool_use_failed")
     b = make(bad, answer("fine"))
     assert b.ask("x") == "fine"
-    b2 = make(bad, bad)
-    with pytest.raises(brain.BrainError):
-        b2.ask("x")
+    b = make(bad, bad, answer("fine"))
+    assert b.ask("x") == "fine" and b.current_model() == "openai/gpt-oss-120b"  # the main one isn't out of use
+    assert [r["model"] for r in b.client.requests] == ["openai/gpt-oss-120b"] * 2 + ["openai/gpt-oss-20b"]
+    b = make(bad, bad, bad, bad)
+    with pytest.raises(brain.BrainError, match="Your words were fine"):
+        b.ask("x")
+    assert len(b.client.requests) == 4
+
+
+def broken(generation):
+    error = {"message": "Failed to parse tool call arguments as JSON", "code": "tool_use_failed", "failed_generation": generation}
+    return groq.BadRequestError(f"Error code: 400 - {error}", body={"error": error}, response=httpx.Response(
+        400, request=httpx.Request("POST", "https://api.groq.com/x")))
+
+
+CALL = '{"name": "type_into", "arguments": {"window":"Notepad","press_enter":false,"text":'
+
+
+@pytest.mark.parametrize("end, text", [
+    ('"Tests find\\nbugs early.","}"}', "Tests find\nbugs early."),  # as Groq really sent it, 2026-12-27
+    ('"Tests find bugs."}', "Tests find bugs."), ('"Tests find bugs."', "Tests find bugs."),
+    ('"Say \\"hi\\"."}}}', 'Say "hi".'), ('"Tests\nfind bugs."}}', "Tests\nfind bugs.")])
+def test_a_call_with_only_its_last_brackets_wrong_is_mended(make, end, text):
+    b = make(broken(CALL + end), answer("Done."))
+    assert b.ask("write about testing in notepad") == "Done."
+    assert b.ran == [("type_into", {"window": "Notepad", "press_enter": False, "text": text})]
+    assert len(b.client.requests) == 2
+
+
+@pytest.mark.parametrize("said", [
+    CALL + '"Tests find', CALL + '"Say "hi" to them."}}', CALL + '"One.", and more}}', CALL, "Sure! I'll type it.", "",
+    '{"name": "type_into", "arguments": {}'])
+def test_nothing_is_guessed_when_a_text_may_not_be_whole(make, said):
+    b = make(broken(said), answer("fine"))
+    assert b.ask("write about testing in notepad") == "fine" and b.ran == []
 
 
 def test_bad_key_message(make):
