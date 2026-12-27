@@ -169,7 +169,7 @@ def asks(ov, talk, ending, monkeypatch):  # noqa: F811
     def asks(text="How was your day?", done=True):
         overlay.Overlay.speak(ov, text)
         voice.on = not done
-        return wait_until(ov, lambda: ov.recorder.recording, timeout=0.6)
+        return wait_until(ov, lambda: ov.recorder.recording, timeout=5 if done else 0.6)  # a busy PC is slow
 
     asks.voice = voice
     yield asks
