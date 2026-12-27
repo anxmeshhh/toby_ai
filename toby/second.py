@@ -15,9 +15,12 @@ import contextlib
 import http.client
 import json
 import logging
+import subprocess
 import threading
 import time
 from types import SimpleNamespace
+
+import psutil
 
 from . import tasks
 
@@ -29,8 +32,10 @@ SUGGESTED = {"qwen3.5:4b": 3.3e9, "qwen3:4b-instruct": 2.5e9, "granite4.1:3b": 2
 CONTEXT = 8192  # tokens it reads and writes at once. Ollama's own 4096 would silently cut off Toby's rules or skills
 PATIENCE = 180  # seconds without a word: it may still be loading, or busy with another task
 FRESH = 5  # seconds a look at Ollama counts
+ROOM = 1.5e9  # bytes of memory a model needs next to its own size, to hold CONTEXT
+DOWNLOAD = "https://ollama.com/download"
 
-_seen: tuple[float, list[dict] | None] = (0.0, None)
+_seen: tuple[float, list[dict] | None] = (0.0, [])  # when, and what look() found then
 
 
 class Refused(Exception):
@@ -75,17 +80,34 @@ def _in_words(error: str) -> str:
 
 # ---- which models are here ------------------------------------------------------------
 
-def look(fresh: float = FRESH) -> list[dict] | None:
-    """The models on this PC: {"name", "size"}. None when Ollama isn't running; finding that out can take 2 seconds."""
+def graphics() -> tuple[float, float]:
+    """(all, free) bytes of memory on the graphics card."""
+    # shortcut: only NVIDIA cards tell this so easily; another one counts as none, so big models are called too big sooner
+    try:
+        said = subprocess.run(["nvidia-smi", "--query-gpu=memory.total,memory.free", "--format=csv,noheader,nounits"],
+                              capture_output=True, timeout=5, creationflags=subprocess.CREATE_NO_WINDOW).stdout
+        total, free = said.splitlines()[0].split(b",")
+        return int(total) * 2 ** 20, int(free) * 2 ** 20
+    except (OSError, subprocess.TimeoutExpired, ValueError, IndexError):
+        return 0, 0
+
+
+def look(fresh: float | None = None) -> list[dict] | None:
+    """The models on this PC and the suggested ones: {"name", "size", "here", "fits"}. None when Ollama isn't running;
+    finding that out can take 2 seconds."""
     global _seen
-    if time.time() - _seen[0] > fresh:
+    if time.time() - _seen[0] > (FRESH if fresh is None else fresh):
         try:
             with _ollama("GET", "/api/tags") as answer:
-                found = [{"name": m["name"], "size": m["size"]} for m in json.load(answer)["models"]
-                         if not m.get("remote_host") and not m["name"].endswith("cloud")]
+                here = {m["name"]: m["size"] for m in json.load(answer)["models"]
+                        if not m.get("remote_host") and not m["name"].endswith("cloud")}
         except (Refused, ValueError, KeyError):
-            found = None
-        _seen = time.time(), found
+            _seen = time.time(), None
+        else:
+            # what the graphics card can't hold goes to the normal memory, which is slow: a quarter of that at most
+            most = graphics()[0] + psutil.virtual_memory().total / 4
+            _seen = time.time(), [{"name": n, "size": size, "here": n in here, "fits": size + ROOM <= most}
+                                  for n, size in {**here, **{n: s for n, s in SUGGESTED.items() if n not in here}}.items()]
     return _seen[1]
 
 
@@ -93,7 +115,7 @@ _looking = threading.Lock()
 
 
 def peek() -> list[dict] | None:
-    """What the last look found, at once, for the screen. An old one is done again in the background."""
+    """What the last look found, at once, for the screen. An old one is done again in the background. [] before the first."""
     def again() -> None:
         with _looking:
             look()
@@ -105,7 +127,7 @@ def peek() -> list[dict] | None:
 
 def chosen(cfg: dict, models: list[dict] | None) -> str:
     """The model to use: yours, else the first suggested one that is here. "" if there is none."""
-    here = {m["name"] for m in models or []}
+    here = {m["name"] for m in models or [] if m["here"]}
     return next((n for n in (cfg["second_model"], *SUGGESTED) if n in here), "")
 
 

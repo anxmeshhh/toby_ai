@@ -31,6 +31,7 @@ import hashlib
 import math
 import threading
 import time
+import webbrowser
 
 from . import (
     automations,
@@ -1630,7 +1631,31 @@ def _brain(h, box) -> None:
     for mode, (_, b) in zip(BRAINS, cols(left, right, (1 / 3,) * 3, rem * 0.6)):
         button(h, b, y, mode.upper(), lambda m=mode: pick(m), primary=cfg["brain"] == mode, width=(right - left - rem * 1.2) / 3,
                height=rem * 1.9, tag=f"brain_{mode}")
-    lines(h, left, y + rem * 1.6, BRAINS[cfg["brain"]], size, H.DIM, right - left)
+    y = lines(h, left, y + rem * 1.6, BRAINS[cfg["brain"]], size, H.DIM, right - left) + rem * 1.4
+    h._text(left, y, H.spaced("MODELS FOR THIS PC"), h.px(0.76), H.TEXT, "w", font=h.font)
+    y += rem * 1.2
+    if models is None:
+        y = lines(h, left, y, "They need Ollama, a free program, and I don't see it running. Is it on this PC already? "
+                  "Then start it from the Start menu.", size, H.DIM, right - left) + rem * 1.6
+        button(h, left + rem * 9, y, "GET OLLAMA", lambda: webbrowser.open(second.DOWNLOAD), width=rem * 9, height=rem * 1.9,
+               tag="brain_ollama")
+    elif not models:
+        h._text(left, y, "Looking for Ollama…", size, H.DIM)
+    high = rem * 3.2
+    # shortcut: more models than fit aren't shown; add scrolling when somebody has that many
+    for m in (models or [])[:int((y2 - rem - y) / high)]:
+        mid = y + high / 2
+        used = m["name"] == here
+        if used:
+            h.c.create_rectangle(left - rem * 0.4, y, right, y + high - rem * 0.3, fill=H.SURFACE, width=0, tags="live")
+        end = right - rem * 0.4
+        if used:
+            end = h.c.bbox(h._text(end, mid, H.spaced("IN USE"), h.px(0.7), theme.ACCENT, "e", font=h.font))[0] - rem
+        h._text(left, mid - rem * 0.7, h.fit(m["name"], h.px(0.88), end - left, h.mono), h.px(0.88),
+                theme.TITLE if used else H.TEXT if m["fits"] else H.DIM, "w", font=h.mono)
+        h._text(left, mid + rem * 0.6, h.fit(f"{m['size'] / 1e9:.1f} GB · " + ("fits this PC" if m["fits"] else "too big for this PC"),
+                                             size, end - left), size, H.DIM, "w")
+        y += high
 
 
 def static_config(h, C) -> None:

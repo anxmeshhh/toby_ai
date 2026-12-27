@@ -13,6 +13,7 @@ from toby import brain, config, second
 
 REAL = second._ollama  # conftest takes it away from every test
 GB = 10 ** 9
+MODEL = {"name": "qwen3.5:4b", "size": 3 * GB, "here": True, "fits": True}
 
 
 @pytest.fixture
@@ -138,7 +139,7 @@ def test_its_problems_in_plain_words(make, ollama, said, words):
 
 
 def test_your_own_model_comes_first(cfg):
-    here = [{"name": n} for n in ("mistral:7b", "qwen3:4b-instruct")]
+    here = [{"name": n, "here": True} for n in ("mistral:7b", "qwen3:4b-instruct")]
     assert second.chosen(cfg, here) == "qwen3:4b-instruct"
     cfg["second_model"] = "mistral:7b"
     assert second.chosen(cfg, here) == "mistral:7b" and second.chosen(cfg, here[1:]) == "qwen3:4b-instruct"
@@ -157,7 +158,7 @@ def test_the_config_page_picks_the_brain(page, size):  # noqa: F811
 
 def test_the_config_page_says_who_thinks_and_what_is_left(page, monkeypatch):  # noqa: F811
     h, b = page.hud, page.assistant.brain
-    monkeypatch.setattr(second, "peek", lambda: [{"name": "qwen3.5:4b", "size": 3 * GB}])
+    monkeypatch.setattr(second, "peek", lambda: [MODEL])
     h.usage = {"tokens": 50_000}
     assert {"GROQ", "gpt-oss-120b", "100.0K of 150.0K tokens"} <= drawn(h).keys()  # until Groq said it, what Toby counted
     h.usage = {"tokens": 1, "models": {"openai/gpt-oss-120b": {"left": 12, "limit": 100}}}
@@ -179,3 +180,38 @@ def test_the_choice_counts_at_once_even_halfway_a_job(make, ollama):
     assert b.ask("open spotify") == "Done" and len(b.ran) == 1
     b.cfg["brain"] = "smart"
     assert b.ask("x") == "Groq again"
+
+
+@pytest.mark.parametrize("card, fits", [(0, ["granite4.1:3b"]), (2, ["qwen3.5:4b", "qwen3:4b-instruct", "granite4.1:3b"]),
+                                        (6, list(second.SUGGESTED))])
+def test_what_fits_this_pc(ollama, monkeypatch, card, fits):
+    monkeypatch.setattr(second, "graphics", lambda: (card * GB, 0))
+    monkeypatch.setattr(second.psutil, "virtual_memory", lambda: NS(total=15 * GB))
+    ollama.models = [{"name": "huge:70b", "size": 40 * GB}]
+    found = second.look()
+    assert found[0] == {"name": "huge:70b", "size": 40 * GB, "here": True, "fits": False}
+    assert [m["name"] for m in found if m["fits"]] == fits and not any(m["here"] for m in found[1:])
+
+
+@pytest.mark.parametrize("said, memory", [(b"6141, 3880\r\n", (6141 * 2 ** 20, 3880 * 2 ** 20)), (b"", (0, 0)), (b"No devices were found", (0, 0))])
+def test_the_graphics_card(monkeypatch, said, memory):
+    monkeypatch.setattr(second.subprocess, "run", lambda *a, **k: NS(stdout=said))
+    assert second.graphics() == memory
+
+
+@pytest.mark.parametrize("size", [(1280, 720), (1920, 1080)])
+def test_the_page_lists_the_models(page, monkeypatch, size):  # noqa: F811
+    models = [MODEL, {"name": "huge-model-with-a-long-name-from-somebody:70b-instruct-q4", "size": 40 * GB, "here": True, "fits": False}]
+    monkeypatch.setattr(second, "peek", lambda: models)
+    shown = drawn(page.hud, *size)
+    assert {"qwen3.5:4b", "3.0 GB · fits this PC", "40.0 GB · too big for this PC", "IN USE"} <= {t.replace("\u2009", "") for t in shown}
+    assert not crowded(page.hud, page.hud.pbox["brain"])
+
+
+@pytest.mark.parametrize("size", [(1280, 720), (1920, 1080)])
+def test_without_ollama_one_line_and_its_download_page(page, monkeypatch, pc, size):  # noqa: F811
+    monkeypatch.setattr(second, "peek", lambda: None)
+    shown = drawn(page.hud, *size)
+    assert [t for t in shown if "free program" in t] and not crowded(page.hud, page.hud.pbox["brain"])
+    click(page, "brain_ollama")
+    assert pc.browser == [second.DOWNLOAD]
