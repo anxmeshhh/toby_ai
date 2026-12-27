@@ -431,7 +431,25 @@ def start(way: tuple[str, str, str]) -> str:
     return ""
 
 
+_launched = float("-inf")  # when Toby last opened an app
+APPEARS = 8  # seconds an app gets to show its window
+
+
+def find_window_soon(name: str) -> winapi.Window:
+    """find_window(), but an app Toby only just opened gets a moment to show up."""
+    while True:
+        try:
+            return find_window(name)
+        except ToolError:
+            if time.monotonic() > _launched + APPEARS:
+                raise
+        driving.check("did nothing")
+        time.sleep(0.1)
+
+
 def launch(kind: str, target: str) -> None:
+    global _launched
+    _launched = time.monotonic()
     if kind == "uri":
         os.startfile(target)
     elif kind == "cmd":
@@ -871,7 +889,7 @@ def _write_in(win: winapi.Window, box: int, text: str) -> None:
 
 
 def _prepare_typing(a: dict) -> dict:
-    a = {**a, "text": _typable(a["text"]), "win": find_window(a["window"]), "search": ""}
+    a = {**a, "text": _typable(a["text"]), "win": find_window_soon(a["window"]), "search": ""}
     a["box"] = 0 if _messenger(a["win"]) else winapi.text_box(a["win"].hwnd)
     if not a["text"]:
         raise ToolError("there is nothing to type")
@@ -990,7 +1008,7 @@ def find_button(win: winapi.Window, name: str, wait: float = 0) -> uia.Control:
 
 
 def _prepare_click(a: dict) -> dict:
-    win = find_window(a["window"]) if a.get("window") else current_window()
+    win = find_window_soon(a["window"]) if a.get("window") else current_window()
     path = _button_path(a["button"])
     if not path:
         raise ToolError("which button?")
