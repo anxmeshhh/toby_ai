@@ -58,6 +58,33 @@ def test_cancel(runner, text, task_id):
     assert [t.id for t in runner.tasks if t.cancelled.is_set()] == [task_id]
 
 
+@pytest.mark.parametrize("text", ["wait stop", "wait, stop it", "no, cancel it now", "oh no stop"])
+def test_stop_after_a_wait_or_a_no(runner, text):
+    runner.cancel(2)
+    runner.cancel(3)
+    assert route(text, runner)[0] == "cancel" and runner.get(1).cancelled.is_set()
+
+
+@pytest.mark.parametrize("text, task_id", [("stop the first one", 1), ("cancel first one", 1), ("cancel the second task", 2),
+                                           ("wait, stop the third one", 3)])
+def test_the_first_one_is_the_first_in_the_list(runner, text, task_id):
+    assert route(text, runner)[1].startswith(f"Cancelled task {task_id},")
+    assert [t.id for t in runner.tasks if t.cancelled.is_set()] == [task_id]
+
+
+def test_the_second_one_counts_in_what_toby_just_named(runner):
+    runner.submit("delete old mail")
+    assert route("cancel the mail one", runner)[0] == "ask"  # task 1 or task 4?
+    assert route("cancel the second one", runner)[1].startswith("Cancelled task 4,")
+    assert route("cancel the second one", runner)[1].startswith("Cancelled task 2,")  # that question is over
+    assert route("cancel the third one", runner)[0] == "ask"  # only two are left
+
+
+def test_a_task_about_the_first_of_something_is_meant_by_that_word(runner):
+    runner.submit("read the first chapter")
+    assert route("cancel the first one", runner)[1].startswith("Cancelled task 4,")
+
+
 def test_stop_everything(runner, idle):
     assert route("stop everything", runner)[0] == "cancel"
     assert all(t.cancelled.is_set() for t in runner.tasks)

@@ -2,6 +2,7 @@
 
     "what are you working on?"            → status, read from the task table
     "cancel task 2" / "stop everything"   → cancel
+    "wait, stop" / "stop the first one"   → cancel
     "pause everything except task 2"      → the same, for all but those
     "pause 3" / "resume the mail one"     → pause, resume
     "task 2: don't answer them"           → redirect: the note reaches the AI at its next step
@@ -42,8 +43,9 @@ UNDO = re.compile(r"(?:(?:oops|no|wait),? )?(?:undo(?: (?:that|it|this|the last 
 UNDO_STEP = re.compile(rf"(?:(?:oops|no|wait|actually),? )*undo (?:that|this|the|your)(?: last)? step(?: (?:of|in|for|from) (?P<a>{REF}))?")
 ALL = r"everything|all|(?:all|both)(?: of)? (?:them|(?:the |my |your )?tasks)|both"
 EXCEPT = re.compile(rf"(?:{ALL})(?:,? (?:except|but|other than|apart from)(?: for)? (?P<keep>.+))?")
-VERB = re.compile(r"(cancel|stop|abort|pause|hold|resume|unpause|continue(?: with)?|carry on with)(?: (.+?))??"
+VERB = re.compile(r"(?:(?:oh|no|wait|actually),? )*(cancel|stop|abort|pause|hold|resume|unpause|continue(?: with)?|carry on with)(?: (.+?))??"
                   r"(?:,? (?:please|now|right now|for now))?")
+NTH = re.compile(r"(?:the )?(first|second|third) (?:one|task)")
 FIRST = re.compile(rf"(?:do|run|start) (?P<a>{REF}|\d+) (?:first|next)|(?P<b>{REF}) (?:is (?:more )?(?:urgent|important)|first)"
                    rf"|prioriti[sz]e (?P<c>{REF}|\d+)")
 MOVE = re.compile(rf"(?:do|run|start|put|move) (?P<a>{REF}|\d+) (?:(?P<how>before|ahead of|after|behind) (?P<b>{REF}|\d+)"
@@ -66,12 +68,16 @@ MEDIA = re.compile(r"\b(?:music|songs?|tracks?|playlist|video|sound|audio|volume
 KINDS = {"abort": "cancel", "stop": "cancel", "hold": "pause", "unpause": "resume", "continue": "resume",
          "continue with": "resume", "carry on with": "resume"}
 
+_offered: list[Task] = []  # the tasks in the last "Which task do you mean?": "the second one" counts in those
+
 
 def route(text: str, runner: Runner) -> tuple[str, str | None]:
     """(kind, reply). kind "new" means: submit it as a task, nothing was steered; "undo": call buddy.undo(), and
     "undo <id>": undo that change. Those have no reply yet (None)."""
     t = normalize(text).replace("’", "'")
     live = [x for x in runner.active() if not x.cancelled.is_set()]
+    offered = [x for x in _offered if x in live] or live
+    _offered.clear()
     private = chat.off_record()
     said = chat.record(t) or chat.answer(t) or chat.leave(t)
     if said:
@@ -113,7 +119,12 @@ def route(text: str, runner: Runner) -> tuple[str, str | None]:
         return _steer("redirect", m["a"] or m["b"], live, runner, note)
     m = VERB.fullmatch(t)
     if m:
-        return _steer(KINDS.get(m[1], m[1]), m[2] or "it", live, runner)
+        ref = m[2] or "it"
+        nth = NTH.fullmatch(ref)
+        at = ("first", "second", "third").index(nth[1]) if nth else 0
+        if nth and at < len(offered) and not any(_matches(ref, x) for x in live):
+            ref = f"task {offered[at].id}"
+        return _steer(KINDS.get(m[1], m[1]), ref, live, runner)
     yours = [x for x in live if not x.work]  # a rule's steps are fixed: there's nothing in it to change
     if yours and ASIDE.fullmatch(t) and not (text.rstrip().endswith("?") or QUESTION.match(t) or MEDIA.search(t)
                                              or chat.talking()):
@@ -168,6 +179,7 @@ def _find(kind: str, ref: str, live: list[Task], fits: list[Task]) -> list[Task]
         if not found and not named:
             return "new", None
     if len(found) != 1:
+        _offered[:] = found or live
         return "ask", (f"Which task do you mean? {'; '.join(_label(t) for t in found or live)}. "
                        "Say its number, like \"cancel task 2\".")
     return found
