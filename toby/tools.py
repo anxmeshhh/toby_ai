@@ -183,7 +183,7 @@ SAYS = {
     "desktop_doc": ("write a letter to the principal", "write an application for leave", "write a report about space"),
     "find_files": ("where is my marksheet", "where did I save that file"),
     "open_web": ("open instagram", "open amazon", "open netflix"),
-    "web_answer": ("cricket match score", "who won the game", "gold price today"),
+    "web_answer": ("cricket match score", "who won the game", "gold price today", "what is the newest version of node"),
     "media_keys": ("volume 20", "unmute the sound"),
     "notes": ("write down that the fees are due", "jot down what I say"),
     "tidy_folder": ("clean up my downloads", "clear the mess on the desktop"),
