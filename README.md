@@ -223,11 +223,11 @@ TOBY
     │
     ├── Phase PH  TOBY'S WEB APP: phone, tablet, laptop   ⏳ the look first
     │   ├── ⬜ PH0 The look: a page you can click, with made-up data            #257
-    │   ├── ⬜ PH1 Connect once: scan a QR code, say yes on the PC
-    │   ├── ⬜ PH2 Chat: same Toby, same memory, all his tasks, and a STOP button
+    │   ├── ⬜ PH1 Connect once: scan a QR code, say yes on the PC              #259
+    │   ├── ⬜ PH2 Chat: same Toby, same memory, all his tasks, and a STOP button #260
     │   ├── ⬜ PH3 Talk: hold a button and speak, he answers in his own voice
     │   ├── ⬜ PH4 Quick buttons: music, volume, lock, battery
-    │   ├── ⬜ PH5 Files: phone to PC, and "send me my resume"
+    │   ├── ⬜ PH5 Files: phone to PC, "send me my resume", and on WhatsApp     #261
     │   └── ⬜ PH6 He writes first: a job is done, or he needs your yes
     │
     ├── Phase 7  MORE PLATFORMS
