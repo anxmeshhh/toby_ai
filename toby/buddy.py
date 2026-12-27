@@ -12,6 +12,8 @@
 
 Suggestions (asked=False) also cost from a small daily budget, and each has two answers:
 Not now (that kind stays quiet today) and Never (that kind is off for good, see /settings).
+A chat or a remark that Toby starts has its own setting for how often (chat.py), so it doesn't use up that budget.
+A remark needs no answer, so it has only Never. Not now or Never to a chat also stops the remarks.
 
 Safe to call from any thread. The bar calls start() once and pump() every second.
 """
@@ -40,6 +42,8 @@ KEEP_ACTIONS, KEEP_UNDOS = 1000, 50
 OFFER_UNDO = 30  # seconds the UNDO button stays up after a change
 STATE_FILE = config.HOME / "buddy.json"  # today's count and Not nows; tips given
 LONG_TASK = 60  # seconds; after this you've probably moved on, so say what the answer is about
+OWN_COUNT = {"chat", "remark"}  # not from the budget: chat.py counts these, and
+ASKING = "asking about: "  # + a part of about-you.md: a question to get to know you. Not now and Never count for that part
 NAME_EVERY = 3600  # seconds between two uses of your name
 NUDGE_SECONDS = 60  # an unanswered suggestion makes room for the next one after this long
 TYPING_SECONDS = 4  # no key or mouse for this long counts as a pause
@@ -73,7 +77,8 @@ class Message:
 
     @property
     def no(self) -> str:
-        return "No" if self.talk else "Not now"
+        """The button to turn this one down; "" for a remark."""
+        return "" if self.kind == "remark" else "No" if self.talk else "Not now"
 
     def stale(self) -> bool:
         return bool(self.until) and time.time() > self.until
@@ -86,6 +91,7 @@ _front = 0  # the front window at the last look, to notice you switching apps
 _nudge: Message | None = None  # the suggestion on screen
 _named = float("-inf")  # when Toby last used your name
 focus_until = 0.0  # you're focusing until then (focus.py): only urgent messages get through
+at_break = None  # while you work (work.py): a function, whether you just came back from a break
 _cfg: dict | None = None  # the bar's settings; None = read them from disk
 
 
@@ -146,6 +152,11 @@ def _do_not_disturb() -> bool:
     return bool(front and front.full_screen) or sharing_screen()
 
 
+def _at_work(message: Message) -> bool:
+    """You're in work mode and not on a break: what you didn't ask for waits."""
+    return bool(at_break) and not message.talk and not at_break()
+
+
 def is_busy() -> bool:
     front = winapi.front_window()
     typing = bool(front and front.exe.lower() in TEXT_APPS and winapi.idle_seconds() < TYPING_SECONDS)
@@ -158,14 +169,24 @@ def nudges_today() -> int:
     return _state()["nudges"]
 
 
+def own(kind: str) -> bool:
+    """Whether Toby starts a conversation with this."""
+    return kind in OWN_COUNT or kind.startswith(ASKING)
+
+
+def turned_down(kind: str) -> bool:
+    """You said Never to this kind, or Not now today."""
+    return bool({*_settings().get("nudge_never", []), *_state()["quiet"]} & {kind, *["chat"] * own(kind)})
+
+
 def _mark(text: str, kind: str) -> str:
     """How the list of things said knows this one. A chat may quote your memories, so its words aren't kept."""
-    return hashlib.sha1(text.encode()).hexdigest() if kind == "chat" else text
+    return hashlib.sha1(text.encode()).hexdigest() if own(kind) else text
 
 
 def said_before(text: str, kind: str) -> bool:
-    """The same suggestion is never made twice. Chats may use the same words again after a few others."""
-    return _mark(text, kind) in _state().get("said", [])[-7 if kind == "chat" else 0:]
+    """The same thing is never said twice."""
+    return _mark(text, kind) in _state().get("said", [])
 
 
 def _welcome(message: Message) -> bool:
@@ -173,8 +194,8 @@ def _welcome(message: Message) -> bool:
     cfg, state = _settings(), _state()
     if message.talk:
         return message.kind not in cfg.get("nudge_never", [])
-    return (state["nudges"] < cfg.get("nudge_budget", 3) and message.kind not in cfg.get("nudge_never", [])
-            and message.kind not in state["quiet"] and not said_before(message.text, message.kind))
+    return ((own(message.kind) or state["nudges"] < cfg.get("nudge_budget", 3)) and not turned_down(message.kind)
+            and not said_before(message.text, message.kind))
 
 
 def current() -> Message | None:
@@ -225,7 +246,7 @@ def _deliver(message: Message) -> None:
     message.shown = time.time()
     if not message.asked and not message.talk:
         state = _state()
-        state["nudges"] += 1
+        state["nudges"] += not own(message.kind)
         state["said"] = (state.get("said", []) + [_mark(message.text, message.kind)])[-200:]
         if message.tip:
             state.setdefault("tips", {})[message.tip] = state["date"]
@@ -265,7 +286,7 @@ def _speak(message: Message, urgent: bool = False) -> bool:
     with _lock:
         if not asked and not _welcome(message):
             return False
-        if _show and (urgent or not is_busy()) and (asked or not current()):  # one suggestion at a time
+        if _show and (urgent or not is_busy()) and (asked or not current() and not _at_work(message)):  # one suggestion at a time
             _deliver(message)
             return True
         if not asked:
@@ -289,7 +310,7 @@ def pump(natural_break: bool = False) -> None:
             return
         _held[:] = [m for m in _held if (m.asked or _welcome(m))  # the budget may be spent by now
                     and not m.stale()]
-        suggestion = None if current() else next((m for m in _held if not m.asked), None)
+        suggestion = None if current() else next((m for m in _held if not m.asked and not _at_work(m)), None)
         for message in [m for m in _held if m.asked] + ([suggestion] if suggestion else []):
             _held.remove(message)
             _deliver(message)
@@ -313,6 +334,7 @@ CAN_UNDO = {"desktop_doc", "window_control", "clipboard", "calendar_add", "set_t
 _actions: list[dict] | None = None  # the log, read from disk once
 # shortcut: the ways back live in memory (they can hold a document's old text), so they are gone when Toby stops
 _undos: dict[str, tuple] = {}  # this session's changes, oldest first: id → (how to undo it or None, when, what)
+_by_himself: set[str] = set()  # of those, what you didn't ask for
 _step = threading.local()
 
 
@@ -349,10 +371,11 @@ def _save_actions() -> None:
 
 
 def record(action: str, undo=None, *, tool: str = "", changed: bool = True, allowed: str = "",
-           ok: bool = True) -> str:
+           ok: bool = True, himself: bool = False) -> str:
     """Log something Toby did, and return its id for undo(). undo: a function that puts it back, or None if nothing can.
     allowed: "you" (you said yes), "auto" (your Auto setting) or "" (harmless, or you asked for it directly).
-    changed: False for things that only look something up or open it."""
+    changed: False for things that only look something up or open it.
+    himself: Toby did it without a request, so after OFFER_UNDO "undo that" is about what you asked for again."""
     task = tasks.current()
     entry = {"id": uuid.uuid4().hex, "when": time.time(), "what": action, "tool": tool, "changed": changed,
              "allowed": allowed, "task": task.text if task else "", "ok": ok, "undone": False}
@@ -365,6 +388,8 @@ def record(action: str, undo=None, *, tool: str = "", changed: bool = True, allo
             if task:
                 task.did.append(entry["id"])
             _undos[entry["id"]] = (undo, entry["when"], action)
+            if himself:
+                _by_himself.add(entry["id"])
             while len(_undos) > KEEP_UNDOS:
                 del _undos[next(iter(_undos))]
     return entry["id"]
@@ -383,10 +408,16 @@ def just_changed() -> tuple[str, str] | None:
         return (action_id, what) if back and time.time() - when < OFFER_UNDO else None
 
 
+def _latest() -> str:
+    """The change "undo that" is about."""
+    old = time.time() - OFFER_UNDO
+    return next((i for i in reversed(_undos) if i not in _by_himself or _undos[i][1] > old), next(reversed(_undos)))
+
+
 def last_change(among: list[str] | None = None) -> str:
     """The id of the latest change that isn't undone yet, of these if given; "" if there is none."""
     with _lock:
-        return next((i for i in reversed(_undos) if among is None or i in among), "")
+        return _latest() if among is None and _undos else next((i for i in reversed(_undos) if i in (among or ())), "")
 
 
 def undo(action_id: str = "") -> tuple[str, bool]:
@@ -397,7 +428,7 @@ def undo(action_id: str = "") -> tuple[str, bool]:
     with _lock:
         if not _undos:
             return "There's nothing to undo since I woke up.", True
-        action_id = action_id or next(reversed(_undos))
+        action_id = action_id or _latest()
         if action_id not in _undos:
             return "That's already undone.", True
         back, when, what = _undos[action_id]

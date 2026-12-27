@@ -452,8 +452,8 @@ Then, one issue each:
 - [x] Alerts in the HUD: battery low, an app hogging memory, disk almost full, offline
 - [ ] Offer to act on them ("Chrome uses 4 GB, close it?")
 
-The morning briefing, timers and talking to Toby from your phone are now under
-[Future enhancements](#future-enhancements); work mode is IM3.
+The morning briefing and timers are now under [Future enhancements](#future-enhancements); work mode is IM3, and talking to
+Toby from your phone is Phase PH.
 
 ## Phase 9: Polish and ship
 - [x] The reference fonts bundled (Chakra Petch, Saira, JetBrains Mono)
@@ -491,6 +491,53 @@ Toby gets to know you, in one file that you can read and change, and starts conv
   - [ ] KY5.3: Short remarks that need no answer, in the small Toby
   - [ ] KY5.4: More often by default, and one setting for how often. Still never while you type, talk, focus, share your screen or are in full screen
   - [ ] KY5.5: He goes on with what you talked about before
+
+## Phase BH: Bug hunting
+
+Two check cells go through the whole system. They only look and prove; every problem comes with a test that fails because of it.
+
+- [ ] BH1: Cell 1, safety and your data (#253)
+  - [ ] BH1.1: Files and settings survive a full disk, a crash or a damaged file
+  - [ ] BH1.2: A damaged search index no longer stops every request
+  - [ ] BH1.3: A full disk never costs you a document
+  - [ ] BH1.4: Programs and scripts always ask before they open
+  - [ ] BH1.5: A link the AI makes itself asks first
+  - [ ] BH1.6: Window titles and file names count as text from others
+  - [ ] BH1.7: Typing in a chat: the question names the chat, and it's checked again
+  - [ ] BH1.8: A message goes to the person you named, or he asks
+  - [ ] BH1.9: "Forget" takes only what you meant, and undo brings it back whole
+  - [ ] BH1.10: "Yes for good" only for commands that just look
+  - [ ] BH1.11: Private windows and password managers are never read
+  - [ ] BH1.12: A forwarded mail is not your own request
+  - [ ] BH1.13: One Enter answers one question
+  - [ ] BH1.14: A question about a rule or a plan shows the text that will be written
+  - [ ] BH1.15: A command stops at its time limit
+  - [ ] BH1.16: The log keeps no text of your messages
+  - [ ] BH1.17: `toby stop` only ever stops Toby
+- [ ] BH2: Cell 2, every feature, speed and intelligence (#254)
+  - [x] BH2.1: Songs with a typo in the name started 2 seconds late
+  - [x] BH2.2: `toby logs` showed broken signs
+  - [x] BH2.3: Word and PDF files: headings without a # looked like plain text
+  - [ ] BH2.4: "Play music" plays, "volume 50" sets 50, "open yt" opens YouTube: no wrong key or app
+  - [ ] BH2.5: The AI knows what Toby just did without it: "open Spotify", then "close it"
+  - [ ] BH2.6: "Stop pls", "wait stop" and "stop the first one" stop
+  - [ ] BH2.7: pls, bro, kindly, can u: friendly words cost no AI request and don't end up in a song's name
+  - [ ] BH2.8: When Groq stops halfway, he says what is already done
+  - [ ] BH2.9: An empty answer is never "Done."
+  - [ ] BH2.10: A short answer to his question keeps the right skill
+  - [ ] BH2.11: One-step jobs are learned too, so the next time needs no AI
+  - [ ] BH2.12: "Also message Mom" during a job is a new job; "make it shorter" changes the running one
+  - [ ] BH2.13: The screen no longer freezes for a second when memory is nearly full
+  - [ ] BH2.14: The right skill is sent along for mail, directions, insta and scores
+  - [ ] BH2.15: Limit and model errors say what is true, and the next model takes over
+  - [ ] BH2.16: A slow app gets a second try
+  - [ ] BH2.17: Another task ending doesn't wipe his question
+  - [ ] BH2.18: "Message mom hi and rahul hello" is two messages
+  - [ ] BH2.19: "Play … on yt" is YouTube
+  - [ ] BH2.20: A stopped task makes room at once, and quick commands never wait in line
+  - [ ] BH2.21: Timers can be cancelled, changed and listed by words
+  - [ ] BH2.22: "Close this": he knows which app is in front
+  - [ ] BH2.23: Small ones: "remember this", and the AI's instructions no longer contradict each other
 
 ## Phase IM: Improvements
 
@@ -548,13 +595,34 @@ When Groq's free limit is reached, or the internet is gone, a model on this PC g
   - [ ] SB5.1: The same real requests as IM5, on two or three models
   - [ ] SB5.2: The best one becomes the first choice, with its score next to its name
 
+## Phase PH: Toby on your phone
+
+Planned, not started. Toby on the PC opens a small private web page. You open it on your phone, type or talk to him there, and he
+does the work on the PC. The connection is a private line between your own devices (Tailscale, free for personal use).
+
+- [ ] PH1: Connect once
+  - [ ] The Config tab shows a QR code; you scan it and say yes on the PC. "Remove this phone" is one click
+- [ ] PH2: Chat
+  - [ ] The same Toby and the same memory, what he is doing now, all tasks side by side, and a STOP button
+- [ ] PH3: Talk
+  - [ ] Hold a button and speak; he answers in text and in his own voice, on the phone and not on the PC
+- [ ] PH4: Quick buttons
+  - [ ] Pause music, volume, lock the PC, battery, "what are you doing?"
+- [ ] PH5: Files
+  - [ ] A photo or file from the phone to the PC, and "send me my resume" the other way
+- [ ] PH6: He writes first
+  - [ ] A message on the phone when a long job is done, or when he needs your yes
+
+Rules: sending and deleting still ask, with Yes and No on the phone. PowerShell commands stay at the PC. Only phones you connected can
+talk to him. He never unlocks the PC and never shows its screen.
+
 ## Future enhancements
 
 Ideas for after the phases above. They have no issues yet; each one gets a scope talk before it is built.
 
 - [ ] 1: **Morning briefing:** your meetings, important mail and the weather, when you say "good morning".
 - [ ] 2: **Timers that survive a restart:** today a timer ends when Toby stops. Reminders for a later day are saved already.
-- [ ] 3: **Talk to Toby from your phone:** send it a request on WhatsApp or Telegram, and the PC does it.
+- [ ] 3: **Talk to Toby from your phone:** now [Phase PH](#phase-ph-toby-on-your-phone).
 - [ ] 4: **Spots repeated work:** notices what you do again and again, and offers to do it.
 - [ ] 5: **Meeting helper:** live notes during a meeting, and a to-do list after it.
 - [ ] 6: **"What's this?" hotkey:** explains what is on your screen.

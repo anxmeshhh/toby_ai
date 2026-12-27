@@ -352,7 +352,7 @@ def _wiring(h, box) -> None:
     top = ("TOBY", "BACKUP ACTIVE" if on_backup else "WORKING" if busy else "READY", short_model(model))
     kids = [("EARS", "OFF" if not cfg.get("voice_input", True) else "LISTENING" if rec else "READY", "whisper"),
             ("VOICE", "MUTED" if ov and ov.muted else "SPEAKING" if h.mood == "talking" else "READY", "windows voice"),
-            ("MEMORY", f"{h.facts} FACTS", "memory.json"),
+            ("MEMORY", f"{h.facts} FACTS", "about-you.md"),
             ("BACKUP", "IN USE" if on_backup and br.backup_model == b1 else "STANDBY", short_model(b1) or "none"),
             ("BACKUP 2", "IN USE" if on_backup and br.backup_model == b2 else "STANDBY", short_model(b2) or "none"),
             ("SEARCH", "READY" if semantic.available() else "OFF", "bge-small")]
@@ -1538,6 +1538,7 @@ def _chats(h, box) -> None:
         if time.time() < h.forget_until:
             h.forget_until = 0.0
             memory.forget_chats()
+            chat.forget()
             buddy.record("deleting all earlier conversations", tool="memory")
         else:
             h.forget_until = time.time() + 5
@@ -1558,7 +1559,7 @@ def _chats(h, box) -> None:
 
 
 def _facts(h, box) -> None:
-    """Everything Toby remembers, newest first: when, what you said, and Delete."""
+    """What Toby knows about you, under the headings of about-you.md: when, what you said, and Delete."""
     from . import memory
 
     x1, y1, x2, y2 = box
@@ -1578,10 +1579,24 @@ def _facts(h, box) -> None:
         if number:
             type_for_you(h, f"fix memory {number}: {fact}")
 
-    room = max(1, int((y2 - y1 - 56) // 40))
-    # shortcut: shows as many as fit, newest first; "forget …" and memory.json reach the rest
-    for i, f in enumerate(reversed(have[-room:])):
-        y, fact = y1 + 48 + i * 40, f["fact"]
+    def open_file():
+        memory.open_file()
+        h.step_aside()
+
+    _links(h, x2 - 18, y2 - 26, [("memfile", "OPEN THE FILE", open_file)])
+    # shortcut: shows as many as fit, the newest ones; "forget …" and the file reach the rest
+    shown, room = {}, y2 - y1 - 82
+    for f in reversed(have):
+        room -= 40 + 24 * (f["section"] not in shown)
+        if room < 0 and shown:
+            break
+        shown.setdefault(f["section"], []).append(f)
+    y = y1 + 48
+    for section, f in [(s, f) for s in [*memory.SECTIONS, *(s for s in shown if s not in memory.SECTIONS)] for f in shown.get(s, [])]:
+        if f is shown[section][0]:
+            h._text(x1 + 18, y, h.fit(section, 9, x2 - x1 - 36), 9, theme.ACCENT)
+            y += 24
+        fact = f["fact"]
         tag = fact.encode().hex()
         left = _links(h, x2 - 18, y + 2, [(f"memdel_{tag}", "DELETE", lambda w=fact: delete(w)),
                                           (f"memfix_{tag}", "FIX", lambda w=fact: fix(w)),
@@ -1590,6 +1605,7 @@ def _facts(h, box) -> None:
         h._text(x1 + 18, y, h.fit(fact, 10, left - x1 - 30), 10, H.TEXT)
         source = f"{f.get('added', '')}   you said: {f['said']}" if f.get("said") else f.get("added", "")
         h._text(x1 + 18, y + 18, h.fit(source, 8, x2 - x1 - 36), 8, H.DIM)
+        y += 40
 
 
 # ------------------------------------------------------------------ config -----------
@@ -1762,7 +1778,12 @@ def live_config(h, t) -> None:
     more = h.c.bbox(h._text(x2 - rem * 0.95, y, H.spaced("ALL SETTINGS") + "  ›", h.px(0.76), theme.ACCENT, "e", font=h.font, tag=("live", "all_settings")))[0]
     h._bind_once("all_settings", lambda: finder.open_setting(h, "Voice"))
     h._text(x, y, h.fit(ov.voice_status["text"].cget("text"), size, more - x - rem), size, H.DIM, "w")  # also how far a download is
-    h._text(x1 + rem * 0.95, y + rem * 2, "Click a voice: you hear it, and I use it from now on.", size, H.DIM, "w")
+    x, y = x1 + rem * 0.95, y + rem * 2.2
+    hint = h.c.bbox(h._text(x2 - rem * 0.95, y, "Click a voice: you hear it, and I use it from now on.", size, H.DIM, "e"))[0]
+    level = cfg["starts_talking"]
+    x = h.c.bbox(h._text(x, y, "Starts talking", size, H.TEXT, "w"))[2] + rem * 0.8 + rem * 6
+    button(h, x, y, level.upper(), ov._cycle_chat, primary=level != "off", width=rem * 6, height=high, tag="starts_talking")
+    h._text(x + rem * 0.8, y, h.fit(ov.starts_talking(), size, hint - x - rem * 2), size, H.DIM, "w")
 
 
 STATIC = {"skills": static_skills, "approvals": static_approvals, "tasks": static_tasks, "schedule": static_schedule,

@@ -69,6 +69,7 @@ MAX_STEPS = 8  # tool rounds per request
 ANSWER_TOKENS = 4096  # room for a whole text in one call; Groq only counts what is used
 KEEP_TURNS = 6  # user messages kept in history
 FULL_TURNS = 2  # of those, the latest ones keep their tool calls and results
+KEEP_HEARD = 8  # messages in history about what went without the AI
 MAX_TOOL_OUTPUT = 1500
 LONG_OUTPUT = {"clipboard": tools.CLIPBOARD_CHARS + 100, "read_window": tools.WINDOW_CHARS + 400,
                "web_answer": 3000, "ask_file": 5000, "look_at_window": 3000, "notes": 4000}  # the text itself is what the user asked about
@@ -178,10 +179,19 @@ class Brain:
                               "content": tool_message(result, LONG_OUTPUT.get(call.function.name, MAX_TOOL_OUTPUT))})
         raise BrainError("That took more steps than I expected, so I stopped there.")
 
+    def heard(self, *lines: tuple[str, str]) -> None:
+        """What was said and done without this AI, as (role, text): a quick command, a chat. So "it" and "the other one"
+        can be about that too. It doesn't count as a turn, or a list you still point at would drop out of sight."""
+        with self.lock:
+            old = [m for m in self.history if m.get("heard")]
+            drop = {id(m) for m in old[:max(0, len(old) + len(lines) - KEEP_HEARD)]}
+            self.history[:] = [m for m in self.history if id(m) not in drop]
+            self.history += [{"role": role, "content": text, "heard": True} for role, text in lines[-KEEP_HEARD:]]
+
     def reads_from(self) -> list[dict]:
         """The conversation this thread's request works from, as far back as Groq still sees any of it."""
         convo = getattr(self._mine, "convo", [])
-        users = [i for i, m in enumerate(convo) if m["role"] == "user"]
+        users = [i for i, m in enumerate(convo) if m["role"] == "user" and not m.get("heard")]
         return convo[users[-KEEP_TURNS]:] if len(users) > KEEP_TURNS else convo
 
     # -- one request to Groq ---------------------------------------------------------
@@ -190,10 +200,10 @@ class Brain:
         """The part of the conversation sent to Groq: the last KEEP_TURNS exchanges, with
         the tool calls/results of all but the latest FULL_TURNS removed."""
         convo = self.history if convo is None else convo
-        users = [i for i, m in enumerate(convo) if m["role"] == "user"]
+        users = [i for i, m in enumerate(convo) if m["role"] == "user" and not m.get("heard")]
         start = users[-KEEP_TURNS] if len(users) > KEEP_TURNS else 0
         full_from = users[-FULL_TURNS] if len(users) >= FULL_TURNS else 0
-        return [{k: v for k, v in m.items() if k != "others"} for i, m in enumerate(convo[start:], start)  # Groq refuses that key
+        return [{k: v for k, v in m.items() if k not in ("others", "heard")} for i, m in enumerate(convo[start:], start)  # Groq refuses those
                 if i >= full_from or not (m["role"] == "tool" or m.get("tool_calls"))]
 
     def current_model(self) -> str:
@@ -235,6 +245,8 @@ class Brain:
             raise BrainError("I've used today's AI token budget. Simple commands still work; the rest resets tomorrow.")
 
     def _complete(self, convo: list[dict]):
+        from . import work
+
         self.check_budget()
         now = dt.datetime.now().strftime("%A %d %B %Y, %I:%M %p")
         request = next((m for m in reversed(convo) if m["role"] == "user"), {"content": ""})
@@ -242,7 +254,7 @@ class Brain:
         if others:
             request["others"] = True  # for trust.py, as long as this exchange is in the conversation
         messages = [{"role": "system", "content": SYSTEM.format(
-            now=now, user=config.user_name(self.cfg) or "unknown", memory=remembered)},
+            now=now, user=config.user_name(self.cfg) or "unknown", memory=remembered + work.for_prompt())},
                     *self._window(convo)]
         choice = self._send(messages, max_tokens=ANSWER_TOKENS)
         self._mine.on_pc = getattr(choice, "on_pc", False)
@@ -449,19 +461,21 @@ def _note_left(response) -> None:
 
 
 def memory_block(query: str = "") -> tuple[str, bool]:
-    """Newest facts, plus earlier facts and chats related in meaning to this request; and whether one of those chats
-    may have text from others in it."""
+    """The facts about the user that go with this request, and earlier chats related to it in meaning; and whether one of
+    those chats may have text from others in it."""
     from . import memory
 
     with timing.part("remembering"):
         return _memory_block(memory, query)
 
 
-def _memory_block(memory, query: str) -> str:
+def _memory_block(memory, query: str) -> tuple[str, bool]:
     boxes = memory.boxes(query)
-    known = memory.for_prompt(boxes)
+    known = memory.for_prompt(boxes, query)
     out = f"\nWhat you remember about the user (use it; it's their own data):\n{known}" if known else ""
-    extra = [it for it in memory.related(query, only=boxes) if it["text"] not in known] if query else []
+    if "\n- You write " in f"\n{known}":  # learn.py
+        out += "\nA message, mail or text you write in their name sounds like them: write it the way they write."
+    extra = memory.related(query, only=boxes, kind="chat") if query else []
     if extra:
         out += ("\nRelated from earlier conversations (those are over: background only, never go on with them):\n"
                 + "\n".join(f"- {it['text'][:300]}" for it in extra))

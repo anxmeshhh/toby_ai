@@ -26,7 +26,7 @@ Which file does what, and where your data is.
 | `toby/apps/`, `toby/showme.py` | messengers by name, one song in Spotify and ready-made recipes; show me once |
 | `toby/trust.py` | whose idea a step was: your own words, or text from others |
 | `toby/browser.py` | goes to a site's tab if it's open already |
-| `toby/chat.py` | casual chat: when Toby may start one, easy outs, off the record, "why did you say that?" |
+| `toby/chat.py` | casual chat: when Toby starts one and what he says, remarks, easy outs, off the record, "why did you say that?" |
 | `toby/web.py`, `toby/tidy.py`, `toby/pc_settings.py`, `toby/filework.py`, `toby/looking.py` | web answers, tidy a folder, PC settings, jobs on whole files, one window's picture |
 | `toby/dictate.py`, `toby/clips.py` | dictate anywhere, clipboard history and snippets |
 | `toby/core.py` | the assistant: local commands, tools, asking before risky ones |
@@ -36,7 +36,8 @@ Which file does what, and where your data is.
 | `toby/turn.py`, `toby/wake.py`, `toby/moonshine.py` | end of a sentence, "Hey Jarvis", offline speech-to-text |
 | `toby/voice.py` | speaking, on a background thread, with the Windows voice (SAPI) as backup |
 | `toby/kokoro.py`, `toby/phonon.py` | the two natural voices on your PC (`toby/orpheus.py`, Groq's expressive one, is switched off) |
-| `toby/memory.py` | facts about you and past chats, work and personal apart |
+| `toby/memory.py` | facts about you (`about-you.md`) and past chats, work and personal apart |
+| `toby/learn.py` | learns about you from your own words and habits, asks first about private things |
 | `toby/semantic.py` | local embeddings and the vector store (search by meaning) |
 | `toby/intents.py` | common commands understood by meaning, without the AI |
 | `toby/knowledge.py` | indexing your documents and Toby's own code |
@@ -46,8 +47,8 @@ Which file does what, and where your data is.
 | `docs/learn/` | how it all works, step by step |
 
 Your settings and data live in `%USERPROFILE%\.toby`, outside the repo, so they are never
-committed: `config.json` (settings, API key), `memory.json` (facts, editable),
+committed: `config.json` (settings, API key), `about-you.md` (what Toby knows about you, yours to edit) with `about-you.json`,
 `vectors/` (search index), `usage.json` and `usage_history.json` (tokens per day and model),
 `decisions.json` (your Allow/Deny answers), `actions.json` (what Toby did), `buddy.json`
-(today's suggestions), `chat.json` (when Toby last started a chat), `voice/` (voice models), `setups.json`, `recipes.json`, `automations.json`, `rewind/` (encrypted), `tasks.json` (past jobs), `living.json` (living summaries),
+(today's suggestions), `chat.json` (when Toby last started a chat), `voice/` (voice models), `setups.json`, `recipes.json`, `corrections.json` ("no, I meant …"), `automations.json`, `rewind/` (encrypted), `tasks.json` (past jobs), `living.json` (living summaries),
 `notes.md`, `toby.log`.

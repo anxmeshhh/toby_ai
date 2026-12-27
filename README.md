@@ -178,6 +178,10 @@ TOBY
 │
 └── ⏳ TO DO
     │
+    ├── Phase BH  BUG HUNTING                    🔨 two check cells go through the whole system
+    │   ├── 🔨 BH1 Cell 1, safety and your data: 17 found, being fixed          #253
+    │   └── 🔨 BH2 Cell 2, every feature, speed and intelligence: 23 found     #254
+    │
     ├── Phase KY  KNOWS YOU                      🔨 being built
     │   ├── 🔨 KY1 One file about you, kept up to date by Toby                  #233
     │   ├── 🔨 KY2 Learns by himself from what you say and do                   #234
@@ -199,6 +203,14 @@ TOBY
     │   ├── 🔨 SB4 Light on the PC: loads only when needed                      #246
     │   └── 🔨 SB5 Tested with real requests before it is trusted               #247
     │
+    ├── Phase PH  TOBY ON YOUR PHONE             ⬜ planned, not started
+    │   ├── ⬜ PH1 Connect once: scan a QR code, say yes on the PC
+    │   ├── ⬜ PH2 Chat: same Toby, same memory, all his tasks, and a STOP button
+    │   ├── ⬜ PH3 Talk: hold a button and speak, he answers in his own voice
+    │   ├── ⬜ PH4 Quick buttons: music, volume, lock, battery
+    │   ├── ⬜ PH5 Files: phone to PC, and "send me my resume"
+    │   └── ⬜ PH6 He writes first: a job is done, or he needs your yes
+    │
     ├── Phase 7  MORE PLATFORMS
     │   ├── Work       ⬜ GitHub #19  ⬜ Slack #20  ⬜ Notion #24  ⬜ Zoom #23
     │   ├── Microsoft  ⬜ Outlook, Teams, OneDrive #21
@@ -216,7 +228,7 @@ TOBY
     └── FUTURE ENHANCEMENTS                          ⬜ ideas, no issues yet
         ├── ⬜ 1 Morning briefing: meetings, important mail, weather
         ├── ⬜ 2 Timers that survive a restart
-        ├── ⬜ 3 Talk to Toby from your phone: WhatsApp or Telegram to the PC
+        ├── ⬜ 3 Talk to Toby from your phone: now Phase PH
         ├── ⬜ 4 Spots repeated work and offers to do it
         ├── ⬜ 5 Meeting helper: live notes and a to-do list
         ├── ⬜ 6 "What's this?" hotkey: explains what's on screen

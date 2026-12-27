@@ -10,13 +10,18 @@ Everything lives in %USERPROFILE%\\.toby (outside the repo, so your API key is n
   toby.log     what the on-screen bar did (it has no console to print errors to)
   usage.json   AI tokens used today (Toby stops calling the AI past the daily budget)
   notes.md     notes you ask Toby to take
+  about-you.md, about-you.json  what Toby knows about you, for you to read and change; and when and how he learned it
   actions.json everything Toby did, when, and who allowed it
   agents.json  the coding agents Toby started (pro mode)
+  project.txt  the project folder you used last, in VS Code or with Claude Code
   automations.json  your rules: "whenever X, do Y"
   focus.json   the apps and sites you blocked last time you focused
   recipes.json jobs that worked, so they need no AI next time
+  corrections.json  what you meant when you said "no, I meant …"
   rewind/      which windows you were in, encrypted, 7 days; only if you turned Rewind on
-  chat.json    when Toby last started a chat, about what, how many today; and your plan for tomorrow
+  chat.json    when Toby last started a chat, about what, how many today; your plan for tomorrow; and in a few words what
+               earlier chats were about
+  work.json    work mode: per project the last sessions, with the goal, what was done, decided and next
   setups.json  the window setups you saved ("study mode")
   buddy.json   suggestions made today, and the ones you answered Not now
   handoff.json ids of the notes from your phone that are done
@@ -73,9 +78,11 @@ DEFAULTS = {
     "allowed": [],  # what you said yes to once and for good (details.for_good)
     "pro_mode": False,  # skills for developers, like starting a team of coding agents
     "nudge_budget": 3,  # suggestions you didn't ask for, per day; 0 = none
-    "chattiness": "sometimes",  # Toby starting a casual chat: "off", "sometimes" or "chatty" (chat.py)
-    "quiet_from": "21:00",  # no chats from Toby between these two; the same time twice = no quiet hours
-    "quiet_to": "08:00",
+    # new names, so an "off" and a 21:00 that were saved with all the other values long ago don't count any more
+    "starts_talking": "often",  # how often Toby starts a chat: "off", "sometimes" or "often" (chat.LEVELS)
+    "chat_quiet_from": "01:00",  # no chats from Toby between these two; the same time twice = no quiet hours
+    "chat_quiet_to": "08:00",
+    "learn": True,  # learn about you by himself, from your own words and what you often do (learn.py)
     "day_chat": False,  # after the day wrap, ask how it went and what's first tomorrow (chat.py)
     "day_wrap": "",  # when to give the end-of-day wrap, like "18:00"; "" = off
     "rewind": False,  # remember which windows you were in, encrypted, for 7 days (rewind.py)
@@ -94,6 +101,7 @@ DEFAULTS = {
     "dictation": False,  # hold Ctrl+Alt+D in any app, talk, and the words are typed there
     "voice_input": True,  # hold the hotkey to talk (Groq Whisper)
     "end_of_turn": True,  # after a click on the mic, send by itself when you've finished (turn.py)
+    "answer_aloud": True,  # after Toby asked something aloud, the mic opens for a few seconds, so you can just answer
     "wake_word": False,  # keep the mic open and wait for "Hey Jarvis" (wake.py)
     "stt_offline": False,  # understand speech on this PC (moonshine.py) instead of with Groq Whisper
     "stt_model": "whisper-large-v3-turbo",

@@ -56,6 +56,7 @@ from toby import (  # noqa: E402  (must come after TOBY_HOME and the keyring are
     driving,
     focus,
     kokoro,
+    learn,
     leaving,
     rewind,
     second,
@@ -67,6 +68,7 @@ from toby import (  # noqa: E402  (must come after TOBY_HOME and the keyring are
     uia,
     watching,
     winapi,
+    work,
 )
 from toby.apps import spotify  # noqa: E402
 from toby.connectors import google, oauth  # noqa: E402
@@ -150,10 +152,16 @@ def pc(monkeypatch):
     driving.new_step()  # forget which window an earlier test came from
     buddy.start(None)
     chat.reset()
+    monkeypatch.setattr(chat, "_wants_lines", lambda cfg: False)  # no test asks the real AI for something to say
+    learn.reset()
     for name, fresh in (("_rules", None), ("_run", None), ("_open", None), ("_last", 0.0), ("_due", []), ("_ran", {}),
                         ("_low", set())):
         monkeypatch.setattr(automations, name, fresh)
     monkeypatch.setattr(focus, "_session", None)
+    monkeypatch.setattr(work, "_session", None)
+    monkeypatch.setattr(work, "_waiting", None)
+    monkeypatch.setattr(work, "_loop", lambda session: None)
+    monkeypatch.setattr(buddy, "at_break", None)
     monkeypatch.setattr(focus, "_loop", lambda session: None)
     monkeypatch.setattr(buddy, "focus_until", 0.0)
     shield.reset()
