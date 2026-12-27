@@ -1655,10 +1655,11 @@ def _brain(h, box) -> None:
     high = rem * 3.2
     # shortcut: more models than fit aren't shown; add scrolling when somebody has that many
     for m in (models or [])[:int((y2 - rem - y) / high)]:
-        mid = y + high / 2
+        mid, x = y + high * 0.45, left + rem * 0.6
         used = m["name"] == here
         if used:
-            h.c.create_rectangle(left - rem * 0.4, y, right, y + high - rem * 0.3, fill=H.SURFACE, width=0, tags="live")
+            h.c.create_rectangle(left, y, right, y + high * 0.9, fill=H.SURFACE, width=0, tags="live")
+            h.c.create_line(left, y, left, y + high * 0.9, fill=theme.ACCENT, width=2, tags="live")
         end, name = right - rem * 0.4, m["name"]
         about = f"{m['size'] / 1e9:.1f} GB · " + ("fits this PC" if m["fits"] else "too big for this PC")
         coming, asking = second.getting.get("name") == name, m["here"] and h.removing == name
@@ -1676,9 +1677,9 @@ def _brain(h, box) -> None:
             end = h.c.bbox(tag)[0] - rem * 0.5
         if used and not asking:
             end = h.c.bbox(h._text(end - rem * 0.3, mid, H.spaced("IN USE"), h.px(0.7), theme.ACCENT, "e", font=h.font))[0] - rem
-        h._text(left, mid - rem * 0.7, h.fit(m["name"], h.px(0.88), end - left, h.mono), h.px(0.88),
+        h._text(x, mid - rem * 0.65, h.fit(m["name"], h.px(0.88), end - x, h.mono), h.px(0.88),
                 theme.TITLE if used else H.TEXT if m["fits"] else H.DIM, "w", font=h.mono)
-        h._text(left, mid + rem * 0.6, h.fit(about, size, end - left), size, H.AMBER if asking else H.DIM, "w")
+        h._text(x, mid + rem * 0.6, h.fit(about, size, end - x), size, H.AMBER if asking else H.DIM, "w")
         y += high
 
 
