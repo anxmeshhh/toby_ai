@@ -1,7 +1,7 @@
-// Toby's beetle, in real letters. Shapes and moods are the ones of toby/bug.py: change both.
+// Toby's beetle, now his logo. Shapes and moods are the ones of toby/bug.py: change both.
 const Beetle = (() => {
-  const COLORS = {A: '#9fe8ff', H: '#2c647d', W: '#ffffff', P: '#4a8ea8', K: '#8fd3ea', R: '#ff5f5f', C: '#5fd7ff', h: '#d2f6ff',
-    D: '#2a7fa8', S: '#2f86b0', L: '#4a8ea8', Z: '#8fa5ba', '*': '#ffd75f', o: '#5fd7ff', Y: '#f5a742', B: '#4f8dff', G: '#5fe0a0', M: '#ffe9a8'};
+  const COLORS = {A: '#9fe8ff', H: '#1d4457', W: '#ffffff', P: '#0b1116', K: '#8fd3ea', R: '#ff5f5f', C: '#5fd7ff', h: '#d2f6ff',
+    D: '#2a7fa8', S: '#1f5f80', L: '#4a8ea8', Z: '#8fa5ba', '*': '#ffd75f', o: '#5fd7ff', Y: '#f5a742', B: '#4f8dff', G: '#5fe0a0', M: '#ffe9a8'};
   const BODY = ['....A......A....', '.....A....A.....', '.....HHHHHH.....', '....HWWHHWWH....', '....HWPHHWPH....', '...CCCCDDCCCC...',
     'L.ChCCCDDCCCCC.L', '.LCCSSCDDCSSCCL.', 'L.CCSSCDDCSSCC.L', '.LCCCCCDDCCCCCL.', '...CCCCDDCCCC...', '....CCCCCCCC....', '...L........L...'];
   const EYES = {open: ['....HWWHHWWH....', '....HWPHHWPH....'], up: ['....HWPHHWPH....', '....HWWHHWWH....'],
@@ -38,7 +38,7 @@ const Beetle = (() => {
     } else if (state === 'error') {
       eyes = 'error'; ant = 'droop'; dx = t % 2 < .5 ? [-1, 1][n(.07, 2)] : 0;
     } else if (state === 'listening') {
-      dy = level > .55 ? -1 : 0;  // the sound waves are drawn around him, see paint()
+      dy = level > .55 ? -1 : 0;
     } else if (state === 'sleeping') {
       eyes = 'closed'; ant = 'droop';
       if (n(.7, 3) >= 1) extras.push([Z, 17, 6]);
@@ -64,55 +64,20 @@ const Beetle = (() => {
     return grid.map(row => row.join(''));
   }
 
-  const RAMP = '.:-=+*#%@', OWN = {Z: 'Z', '*': '*', o: 'o', M: ')', G: '/', B: 'o'}, MID = {x: 8.5, y: 9.5};  // the middle of his shell, in beetle pixels
-  // Only letters: which one says how much light falls there, its colour which part of him it is.
-  function paint(canvas, state, t, level, accent) {
-    const w = canvas.clientWidth, h = canvas.clientHeight, dpr = Math.min(devicePixelRatio || 1, 3);
-    if (!w || !h) return;
-    if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(h * dpr)) { canvas.width = Math.round(w * dpr); canvas.height = Math.round(h * dpr); }
-    const g = canvas.getContext('2d'), rows = frame(state, t, level);
-    const pixel = Math.min(w / 26.4, h / (HEIGHT + .4), 40), fine = pixel >= 28 ? 3 : pixel >= 13 ? 2 : 1;  // letters for each beetle pixel: 2 x 1, 4 x 2 or 6 x 3
-    const ch = pixel / (2 * fine), line = pixel / fine, left = w / 2 - (MID.x + .5) * pixel, top = (h - HEIGHT * pixel) / 2;
-    g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, w, h);
-    g.font = `${line / 1.12}px "JetBrains Mono", monospace`; g.textBaseline = 'middle'; g.textAlign = 'center';
-    const wave = state === 'listening' ? 1 : state === 'talking' ? -1 : 0;  // into him, or out of him
-    const c0 = -Math.ceil(left / ch), c1 = Math.ceil((w - left) / ch), r0 = -Math.ceil(top / line), r1 = Math.ceil((h - top) / line);
-    for (let r = r0; r < r1; r++) for (let c = c0; c < c1; c++) {
-      const px = (c + .5) / (2 * fine), py = (r + .5) / fine, part = rows[Math.floor(py)]?.[Math.floor(px)] || '.';
-      if (part === '.' && !wave) continue;
-      const far = Math.hypot(px - MID.x - .5, (py - MID.y) * 1.15), ring = wave ? Math.sin(far * 1.25 + wave * t * 9) * level : 0;
-      let light, color, alpha = 1;
-      if (part === '.') {
-        light = ring * Math.max(0, 1.25 - far / 17) * .8 - .12;
-        if (light <= 0) continue;
-        color = accent; alpha = Math.min(.85, .35 + light);
-      } else {
-        color = COLORS[part];
-        light = 'CDS'.includes(part) ? .3 + Math.max(0, .36 - (px - MID.x) * .045 - (py - MID.y) * .075 + (part === 'S' ? -.12 : 0)) + ring * .4
-          : part === 'P' ? .1 : 'WhG*YMZRB'.includes(part) ? .95 : part === 'H' ? .75 : .7;
-        if (part === 'C' || part === 'S') alpha = Math.min(1, .55 + light * .6);
-      }
-      g.fillStyle = color; g.globalAlpha = alpha;
-      g.fillText(OWN[part] || RAMP[Math.max(0, Math.min(8, Math.floor(light * 9)))], left + (c + .5) * ch, top + (r + .5) * line);
-    }
-    g.globalAlpha = 1;
+  // The logo: small squares, as in the HUD. The middle of his body is the middle of the picture; what floats beside him may be cut.
+  function paint(canvas, state, t) {
+    const size = canvas.clientWidth, dpr = Math.min(devicePixelRatio || 1, 3), side = Math.round(size * dpr);
+    if (!side) return;
+    if (canvas.width !== side) canvas.width = canvas.height = side;
+    const g = canvas.getContext('2d'), p = Math.max(1, Math.floor(side / 20)), left = Math.round(side / 2 - 9 * p), top = Math.round(side / 2 - 8.5 * p);
+    g.clearRect(0, 0, side, side);
+    frame(state, t).forEach((row, y) => [...row].forEach((ch, x) => { if (COLORS[ch]) { g.fillStyle = COLORS[ch]; g.fillRect(left + x * p, top + y * p, p, p); } }));
   }
 
-  // One beetle on the page: set .state, and .level (0 to 1) while somebody talks.
-  function live(canvas) {
-    const me = {state: 'idle', level: 0}, still = matchMedia('(prefers-reduced-motion: reduce)');
-    let last = 0, shown = '', level = 0;
-    const accent = getComputedStyle(canvas).color;
-    const step = now => {
-      requestAnimationFrame(step);
-      if (now - last < 48) return;  // 20 pictures a second are enough for letters
-      last = now; level += (me.level - level) * .35;
-      const key = me.state + canvas.clientWidth + 'x' + canvas.clientHeight;
-      if (still.matches && key === shown) return;
-      shown = key;
-      paint(canvas, me.state, still.matches ? 1 : now / 1000, still.matches ? .5 : level, accent);
-    };
-    document.fonts.load('12px "JetBrains Mono"').finally(() => { shown = ''; requestAnimationFrame(step); });
+  // All logos on the page show the same mood: set .state.
+  function live(canvases) {
+    const me = {state: 'idle'}, still = matchMedia('(prefers-reduced-motion: reduce)');
+    setInterval(() => canvases.forEach(c => paint(c, me.state, still.matches ? 1 : performance.now() / 1000)), 80);
     return me;
   }
   return {STATES, frame, paint, live};
