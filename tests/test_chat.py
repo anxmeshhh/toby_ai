@@ -880,6 +880,22 @@ def test_the_last_third_of_the_limit_is_yours(cfg, desk, shown, writer, used, le
     assert bool(writer.seen) is asks and len(shown) == 1
 
 
+def test_after_not_now_the_ai_is_left_alone(cfg, desk, shown, writer):
+    buddy.quiet_today("chat")
+    job(cfg, desk, took=5)
+    assert shown == [] and writer.seen == []
+
+
+def test_a_question_left_open_yesterday_is_forgotten(cfg, desk, shown):
+    job(cfg, desk, took=5)
+    desk.later(chat.OVER)
+    chat.tick(cfg, False)
+    assert chat._state()["unanswered"]
+    desk.now = NOON + dt.timedelta(days=1)
+    job(cfg, desk, took=300)
+    assert shown[-1].kind == "chat"
+
+
 def test_no_chat_while_the_lines_are_being_written(cfg, desk, shown, writer, monkeypatch):
     work = []
     monkeypatch.setattr(chat.threading, "Thread", lambda target, args=(), **k: SimpleNamespace(start=lambda: work.append((target, args))))

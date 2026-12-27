@@ -16,8 +16,10 @@ Everything lives in %USERPROFILE%\\.toby (outside the repo, so your API key is n
   automations.json  your rules: "whenever X, do Y"
   focus.json   the apps and sites you blocked last time you focused
   recipes.json jobs that worked, so they need no AI next time
+  corrections.json  what you meant when you said "no, I meant …"
   rewind/      which windows you were in, encrypted, 7 days; only if you turned Rewind on
-  chat.json    when Toby last started a chat, about what, how many today; and your plan for tomorrow
+  chat.json    when Toby last started a chat, about what, how many today; your plan for tomorrow; and in a few words what
+               earlier chats were about
   setups.json  the window setups you saved ("study mode")
   buddy.json   suggestions made today, and the ones you answered Not now
   handoff.json ids of the notes from your phone that are done

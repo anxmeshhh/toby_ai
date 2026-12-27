@@ -211,7 +211,7 @@ def quiet_now(cfg: dict) -> bool:
 def _state() -> dict:
     state = config._read_json(CHAT_FILE, {})
     today = dt.date.today().isoformat()
-    return state if state.get("date") == today else {**state, "date": today, "opened": 0, "ignored": 0}
+    return state if state.get("date") == today else {**state, "date": today, "opened": 0, "ignored": 0, "unanswered": False}
 
 
 def _save(state: dict) -> None:
@@ -222,7 +222,7 @@ def _save(state: dict) -> None:
 def may_open(cfg: dict) -> bool:
     a_day, apart = LEVELS.get(cfg["starts_talking"], LEVELS["off"])
     state = _state() if a_day else {}
-    return bool(a_day) and state["opened"] < a_day and time.time() - state.get("last", 0) >= apart and not quiet_now(cfg)
+    return bool(a_day) and not buddy.turned_down("chat") and state["opened"] < a_day and time.time() - state.get("last", 0) >= apart and not quiet_now(cfg)
 
 
 WHY = re.compile(r"(?:toby )?(?:why did you (?:say|ask|bring up|mention)(?: me)?(?: that| this)?|what made you (?:say|ask)(?: that| this)?"
