@@ -29,10 +29,11 @@ import urllib.parse
 import webbrowser
 import winreg
 from pathlib import Path
+from types import SimpleNamespace
 
 import psutil
 
-from . import buddy, config, driving, office, tasks, timing, uia, verify, winapi
+from . import buddy, config, driving, office, reminders, tasks, timing, uia, verify, winapi
 
 log = logging.getLogger("toby.tools")
 NO_WINDOW = subprocess.CREATE_NO_WINDOW
@@ -1975,8 +1976,17 @@ _timers: list[threading.Timer] = []
 
 def active_timers() -> list[threading.Timer]:
     """Timers still counting down (each has .label, .ends and .total)."""
-    _timers[:] = [t for t in _timers if t.is_alive()]
+    _timers[:] = [t for t in _timers if t.is_alive() and not t.finished.is_set()]
     return list(_timers)
+
+
+def which_timers(which: str = "", later: bool = False) -> list:
+    """Those you mean, next one first: by what they're for ("tea") or how long ("10 minute"); without a word, all.
+    later: also the reminders for another day."""
+    have = active_timers() + ([SimpleNamespace(label=i["text"], ends=i["at"], total=0, item=i) for i in reminders.saved()] if later else [])
+    words = [w.rstrip("s") for w in re.findall(r"\w+", which.lower()) if not re.fullmatch(r"all|the|my|timers?|reminders?|alarms?", w)]
+    return sorted((t for t in have if all(re.search(rf"\b{w}", f"{t.label} {_nice_minutes(t.total / 60)}".lower()) for w in words)),
+                  key=lambda t: t.ends)
 
 
 def _nice_minutes(minutes) -> str:
@@ -1991,22 +2001,92 @@ def _nice_minutes(minutes) -> str:
     return f"{m:g}-minute"
 
 
-@tool("Set a timer or reminder; Toby announces it when time is up.",
-      {"minutes": {"type": "number", "description": "Minutes from now"},
-       "label": _str("What it's for")}, ["minutes"],
-      describe=lambda a: f"setting a {_nice_minutes(a.get('minutes', 0))} timer", risk="read")
-def set_timer(minutes: float, label: str = "timer") -> str:
-    minutes = float(minutes)
-    if not 0 < minutes <= 24 * 60:
-        raise ToolError("timers can be 1 second to 24 hours")
-    t = threading.Timer(minutes * 60, lambda: notify(f"Time's up: {label}"))
+def _start_timer(label: str, ends: float, total: float) -> threading.Timer:
+    t = threading.Timer(ends - time.time(), lambda: notify(f"Time's up: {label}"))
     t.daemon = True
-    t.label, t.total, t.ends = label, minutes * 60, time.time() + minutes * 60  # for the live timer card
+    t.label, t.total, t.ends = label, total, ends  # for the live timer card
     t.start()
     _timers.append(t)
+    return t
+
+
+def _timer_name(t) -> str:
+    return f"the {t.label} {'reminder' if hasattr(t, 'item') else 'timer'}" if t.label != "timer" else f"the {_nice_minutes(t.total / 60)} timer"
+
+
+def _clock(at: float) -> str:
+    return f"{dt.datetime.fromtimestamp(at):%I:%M %p}".lstrip("0")
+
+
+def _left(t) -> str:
+    """"4 minutes", or the day for a reminder."""
+    if hasattr(t, "item"):
+        return f"{dt.datetime.fromtimestamp(t.ends):%A %d %B}, {_clock(t.ends)}"
+    seconds = max(0, round(t.ends - time.time()))
+    hours, minutes = divmod(round(seconds / 60), 60)
+    parts = [(hours, "hour"), (minutes, "minute")] if seconds >= 90 else [(seconds, "second")]
+    return " ".join(f"{n} {unit}{'s' * (n != 1)}" for n, unit in parts if n) or "0 seconds"
+
+
+def _back_again(t) -> None:
+    reminders.put(t.item) if hasattr(t, "item") else _start_timer(t.label, t.ends, t.total)
+
+
+def _timer_desc(a: dict) -> str:
+    which = f"{a.get('label') or ''} timer".removeprefix("timer ").strip()
+    return {"cancel": f"cancelling the {which}", "add": f"changing the {which}", "change": f"changing the {which}",
+            "list": "looking at your timers"}.get(a.get("action"), f"setting a {_nice_minutes(a.get('minutes', 0))} timer")
+
+
+@tool("Set a timer or reminder; Toby announces it when time is up. Or add minutes to one, change its length, cancel or list them.",
+      {"minutes": {"type": "number", "description": "Minutes from now; for add: how many more, or fewer (-5)"},
+       "label": _str("What it's for; else which one: 'tea', 'rent reminder' or 'all'"),
+       "action": _str("Default: set", enum=["set", "add", "change", "cancel", "list"])},
+      describe=_timer_desc, risk="read")
+def set_timer(minutes: float = 0, label: str = "", action: str = "set") -> str:
+    minutes = float(minutes)
+    if action != "set":
+        return _change_timers(action, minutes, label)
+    label = label or "timer"
+    if not 0 < minutes <= 366 * 24 * 60:
+        raise ToolError("a timer needs minutes: more than 0, and at most a year")
+    if minutes > 24 * 60:  # a timer is gone when Toby restarts
+        at = dt.datetime.now() + dt.timedelta(minutes=minutes)
+        buddy.can_undo(reminders.put({"at": at.timestamp(), "text": label}))
+        return f"reminder '{label}' set for {at:%A %d %B}, {_clock(at.timestamp())}; it's saved, so a restart is fine"
+    t = _start_timer(label, time.time() + minutes * 60, minutes * 60)
     buddy.can_undo(t.cancel)
-    ends = (dt.datetime.now() + dt.timedelta(minutes=minutes)).strftime("%I:%M %p").lstrip("0")
-    return f"timer '{label}' set, ends at {ends} (only while Toby is running)"
+    return f"timer '{label}' set, ends at {_clock(t.ends)} (only while Toby is running)"
+
+
+def _change_timers(action: str, minutes: float, which: str) -> str:
+    """Cancel, list, or make one longer or shorter. What it says is for you as it is."""
+    every = "all" in which.split()
+    found = which_timers(which, later=action == "list" or action == "cancel" and "reminder" in which)  # "all timers" spares the reminders
+    if not found:
+        have = ", ".join(map(_timer_name, which_timers(later=True)))
+        raise ToolError(f"there is no such timer, only {have}" if have else "no timer is running")
+    if action == "list":
+        return " ".join(f"{_timer_name(t).capitalize()}: {_left(t)}{'' if hasattr(t, 'item') else ' left'}." for t in found)
+    if len(found) > 1 and not every:
+        raise ToolError(f"which one: {', or '.join(f'{_timer_name(t)} ({_left(t)})' for t in found)}")
+    if action == "cancel":
+        for t in found:
+            t.cancel() if not hasattr(t, "item") else reminders.drop(t.item)
+        buddy.can_undo(lambda: [_back_again(t) for t in found])
+        return f"Cancelled {', '.join(map(_timer_name, found))}."
+    ends = {}
+    for t in found:
+        more = minutes * 60 - (t.total if action == "change" else 0)
+        if not minutes or not 0 < t.ends + more - time.time() <= 24 * 3600:
+            raise ToolError(f"{_timer_name(t)} has {_left(t)} left, so I can't make it that. A timer can be up to 24 hours")
+        ends[t] = more
+    new = []
+    for t, more in ends.items():
+        t.cancel()
+        new.append(_start_timer(t.label, t.ends + more, t.total + more))
+    buddy.can_undo(lambda: ([t.cancel() for t in new], [_back_again(t) for t in found]))
+    return " ".join(f"{_timer_name(t).capitalize()} now ends at {_clock(t.ends)}, in {_left(t)}." for t in new)
 
 
 @tool("Remember a lasting fact about the user (preferences, paths, names), forget one, or list them. "
