@@ -496,11 +496,11 @@ Toby gets to know you, in one file that you can read and change, and starts conv
 
 Smarter, better with Claude Code, a work mode, and a real conversation. Accuracy is measured, not guessed.
 
-- [ ] IM1: Thinks before he acts, and tries another way (#238)
-  - [ ] IM1.1: Easy requests stay fast; hard ones get more thinking
-  - [ ] IM1.2: When a step fails, he tries another way before he gives up, and never the same call again
-  - [ ] IM1.3: Several moves in one answer, so a job takes fewer requests
-  - [ ] IM1.4: The Usage page shows how many requests are left today
+- [x] IM1: Thinks before he acts, and tries another way (#238)
+  - [x] IM1.1: Easy requests stay fast; hard ones get more thinking
+  - [x] IM1.2: When a step fails, he tries another way before he gives up, and never the same call again
+  - [x] IM1.3: Several moves in one answer, so a job takes fewer requests
+  - [x] IM1.4: The Usage page shows how many requests are left today
 - [ ] IM2: Works with Claude Code (#239)
   - [ ] IM2.1: 'Open a terminal and run claude' just works, in the project used last
   - [ ] IM2.2: From a rough idea to a clear prompt: the goal, the rules, how to check it. Two questions at most
@@ -516,12 +516,12 @@ Smarter, better with Claude Code, a work mode, and a real conversation. Accuracy
   - [ ] IM4.1: After a spoken question the mic opens by itself for a few seconds, with a sign on the screen, and a setting to turn it off
   - [ ] IM4.2: 'No, I meant the other one' fixes it now, and he gets it right next time
   - [ ] IM4.3: 'It', 'that one' and 'the second one' mean what you mean
-- [ ] IM5: More accurate, measured with real requests (#242)
-  - [ ] IM5.1: Every request that failed on the owner's PC becomes a permanent test, with made-up names
-  - [ ] IM5.2: A score before and after each change, run in small parts within Groq's free limit
-  - [ ] IM5.3: A change that makes the score worse does not go in
-  - [ ] IM5.4: At the start he checks voice, mic and AI, with a 'Fix it' button
-  - [ ] IM5.5: Songs start faster
+- [x] IM5: More accurate, measured with real requests (#242)
+  - [x] IM5.1: Every request that failed on the owner's PC becomes a permanent test, with made-up names
+  - [x] IM5.2: A score before and after each change, run in small parts within Groq's free limit
+  - [x] IM5.3: A change that makes the score worse does not go in
+  - [x] IM5.4: At the start he checks voice, mic and AI, with a 'Fix it' button
+  - [x] IM5.5: Songs start faster
 
 ## Phase SB: Second brain
 
