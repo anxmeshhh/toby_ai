@@ -35,6 +35,10 @@ Every page, more examples, and how Toby's buddy side behaves. The short version 
   closes again. **After a question** in `/settings` turns it off.
 - **Correct him.** "No, I meant the other one" fixes it now, and the next time you ask the same he gets it right.
   Saying "let's chat" always works, and "back to work" ends it at once.
+- **Two brains.** On the **Config** page (Ctrl+0): Smart (Groq), Unlimited (a model on your PC, with Ollama) or Auto (your PC
+  takes over while Groq's limit or the internet is gone). Not tried with a real Ollama yet.
+- **Toby learns about you** from your own words, says "Learned: …" with UNDO, and keeps it in `about-you.md`. You can open
+  that file from the MEMORY page and change it.
 - **The MEMORY page (Ctrl+9)** shows what Toby learned about you, and when. Fix it, delete it, or
   mark it as work or personal.
 - **The AI now asks before it saves a fact about you.** "Remember that …" still works right away.
@@ -59,6 +63,11 @@ Type in the box at the bottom of the screen, or **hold Ctrl+Space and say it**, 
 - `draft me a message to the team that the demo moves to Friday` (saved in your notes, never sent), later `locate it`
   or `find my draft to the team`
 - `remember that my project folder is D:\work` · `what do you know about me?` · `forget my project folder`
+- `open a terminal and run claude` · `I want Claude to build a login page` (you see the prompt first: `send it`, or say what
+  to change) · `tell Claude to run the tests`
+- `let's work on my-app` · `we decided to use SQLite` · `block discord` · `where were we?` · `stop working`
+- `make a ppt about space` · `make a pdf about software testing` (real files on your Desktop)
+- `play music` · `volume 50` · `stop the music`
 - `close notepad` · `lock my pc` · `shut down` (asks first)
 - `undo that` · `what did you do today?` (both instant, without the AI)
 - `save this as study mode`, later `study mode` · `focus 45 minutes, block Discord`
