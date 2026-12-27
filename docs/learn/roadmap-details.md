@@ -387,6 +387,11 @@ The lesson: [15 Malnutrition](15-malnutrition.md).
   - [x] MN7.1: A question, a timer or listening never takes the keyboard from the app you're in
   - [x] MN7.2: After a button, a rewrite or a song, your window comes back
   - [ ] MN7.3: All tests green; you try it by hand
+- [x] MN8: A broken answer from the AI no longer stops a task (#227)
+  - [x] MN8.1: Toby mends the last brackets of an answer himself; nothing is guessed
+  - [x] MN8.2: Two broken answers? The next model answers
+  - [x] MN8.3: "Write about X in Notepad" always gets the typing skill, not a file on the Desktop
+  - [ ] MN8.4: All tests green; you try it by hand
 
 ## Phase 7: More platforms
 First what helps with every app, then the platforms one by one.
