@@ -457,7 +457,11 @@ class Assistant:
             known = memory.facts()
             if not known:
                 return "Nothing yet. Tell me \"remember that …\" and I will."
-            return "Here's what I remember: " + "; ".join(f["fact"] for f in known[-8:]) + "."
+            newest = [f["fact"] for f in known[-8:]]
+            by_heading = [f"{name}: {'; '.join(f.strip(' .') for f in lines if f in newest)}."
+                          for name, lines in memory.sections().items() if set(lines) & set(newest)]
+            more = f" And {len(known) - 8} more, on the MEMORY page." if len(known) > 8 else ""
+            return f"Here's what I remember. {' '.join(by_heading)}{more}"
         return None
 
     def small_talk(self, t: str) -> str | None:

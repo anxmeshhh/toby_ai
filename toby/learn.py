@@ -143,7 +143,7 @@ def _said_so(fact: str, line: str) -> bool:
     """Whether this line really says it: every name and number in the fact is in it, and a word that tells something."""
     names = [w for w in re.findall(r"[\w'-]+", fact)[1:] if w[0].isupper() or w[0].isdigit()]
     return all(re.search(rf"\b{re.escape(n.removesuffix(chr(39) + 's'))}", line, re.I) for n in names if n not in ("You", "Your", "I", "Toby")) \
-        and bool(chat._telling(fact) & chat._telling(line))
+        and bool(memory.telling(fact) & memory.telling(line))
 
 
 def keep(found: list[dict], lines: list[str]) -> None:

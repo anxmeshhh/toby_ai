@@ -223,3 +223,36 @@ def test_a_crash_while_writing_leaves_the_file_whole(monkeypatch):
     with pytest.raises(RuntimeError):
         memory.remember("you hate onions")
     assert memory.MEMORY_FILE.read_bytes() == whole
+
+
+# ---- what goes with a request --------------------------------------------------------------------------
+
+def test_only_the_lines_that_fit_a_request_go_with_it(monkeypatch):
+    for fact in ("You live in Pune", "Call me Sam", "Your project folder is D:\\work", "You like tea", "Apps you often open: Word"):
+        memory.remember(fact)
+    block, _ = brain.memory_block("open my project")
+    assert "D:\\work" in block and "Pune" in block and "Sam" in block and "tea" not in block and "Word" not in block
+    monkeypatch.setattr(memory, "PROMPT_CHARS", 40)
+    assert memory.for_prompt(query="open my projects") == "- Your project folder is D:\\work"  # what fits goes first
+    monkeypatch.setattr(memory, "PROMPT_CHARS", 1500)
+    monkeypatch.setattr(semantic, "available", lambda: False)
+    assert "tea" in memory.for_prompt(query="open my project")  # it can't tell, so nothing is held back
+
+
+def test_what_do_you_know_goes_by_heading(assistant):
+    for fact in ("your sister is called Ana", "you like tea.", "your boss is called Kim"):
+        memory.remember(fact)
+    assert assistant.handle("what do you know about me?")[0] == (
+        "Here's what I remember. People: your sister is called Ana; your boss is called Kim. Likes and dislikes: you like tea.")
+    for n in range(7):
+        memory.remember(f"number {n} is yours")
+    assert assistant.handle("what do you know about me?")[0].endswith("And 2 more, on the MEMORY page.")
+
+
+def test_why_names_only_lines_that_went_with_the_request(assistant):
+    memory.remember("you like green tea")
+    memory.remember("your project folder is D:\\work")
+    assistant.brain.ask = lambda text: "I opened D:\\work, with your green theme."
+    assistant.handle("could you get my project ready now")
+    said = assistant.handle("why did you say that?")[0]
+    assert "your project folder is D:\\work" in said and "green tea" not in said

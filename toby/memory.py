@@ -309,8 +309,11 @@ def box(fact: dict) -> str:
 
 def boxes(text: str, chat: bool = False) -> set[str]:
     """The boxes that may be used for this request, or for these lines of a chat."""
-    about = {name for name, words in (("work", WORK), ("personal", PERSONAL)) if words.search(text)}
-    return {""} | (about or {"personal" if chat else "work"})
+    return {""} | (_about(text) or {"personal" if chat else "work"})
+
+
+def _about(text: str) -> set[str]:
+    return {name for name, words in (("work", WORK), ("personal", PERSONAL)) if words.search(text)}
 
 
 def next_box(fact: str) -> None:
@@ -574,13 +577,17 @@ def stale(chat: str) -> bool:
 RELATED_MIN = 0.64  # bge-small: related items score 0.66+, unrelated ones reach ~0.62
 
 
-def related(query: str, k: int = 3, min_score: float | None = None, only: set[str] | None = None) -> list[dict]:
-    """Facts and past chats that mean something close to `query`, without the stale ones. only: the boxes that may be used."""
+def related(query: str, k: int = 3, min_score: float | None = None, only: set[str] | None = None,
+            kind: str = "") -> list[dict]:
+    """Facts and past chats that mean something close to `query`, without the stale ones. only: the boxes that may be used.
+    kind: just "fact" or "chat"."""
     if not semantic.available():
         return []
     now = {f["fact"]: box(f) for f in facts()}  # a conversation has no choice of yours, so its words decide
 
     def may(it: dict) -> bool:
+        if kind and it.get("kind") != kind:
+            return False
         if it.get("kind") == "chat" and stale(it["text"]):
             return False
         if it.get("kind") == "fact" and it["text"] not in now:
@@ -595,10 +602,33 @@ def related(query: str, k: int = 3, min_score: float | None = None, only: set[st
         return []
 
 
-def for_prompt(only: set[str] | None = None) -> str:
-    """The newest facts that fit in PROMPT_CHARS, as lines for the system prompt. only: from these boxes."""
+COMMON = set("about after again also always because before being could does doing down each ever every from good have having here "
+             "into just know like likes made make many more most much need only other over please really same should some such take "
+             "than that their them then there these they thing things this those time today very want well were what when where "
+             "which while will with would your yours called".split())
+
+
+def telling(text: str) -> set[str]:
+    """The words that say what a text is about, cut short so "projects" is "project"."""
+    return {w[:6] for w in re.findall(r"\w{3,}", text.lower())} - {w[:6] for w in COMMON} - {"you", "and", "the", "are", "for", "was"}
+
+
+ALWAYS = ("Basics", "How Toby should be")  # who you are and what you want of him: worth it with every request
+_JOBS = {"open", "play", "show", "find", "send", "write", "tell", "close", "search"}  # what Toby does, not what it's about
+
+
+def for_prompt(only: set[str] | None = None, query: str = "") -> str:
+    """The newest facts that fit in PROMPT_CHARS, as lines for the system prompt. only: from these boxes.
+    query: only the facts that go with this request, by their words, meaning or box, and those of ALWAYS."""
+    have = [f for f in facts() if only is None or box(f) in only]
+    if query:
+        near, words = {it["text"] for it in related(query, k=12, only=only, kind="fact")}, telling(query) - _JOBS
+        about = _about(query)  # "who should see the report?" is about work, so about your boss too
+        fits = [f for f in have if f["fact"] in near or telling(f["fact"]) & words or box(f) in about]
+        # without search by meaning Toby can't tell, so then the others come too, as far as there is room
+        have = [f for f in have if f not in fits and (f["section"] in ALWAYS or not semantic.available())] + fits
     lines, size = [], 0
-    for f in reversed([f for f in facts() if only is None or box(f) in only]):
+    for f in reversed(have):
         if size + len(f["fact"]) > PROMPT_CHARS:
             break
         lines.append(f"- {f['fact']}")

@@ -375,19 +375,19 @@ def _note_left(response) -> None:
 
 
 def memory_block(query: str = "") -> tuple[str, bool]:
-    """Newest facts, plus earlier facts and chats related in meaning to this request; and whether one of those chats
-    may have text from others in it."""
+    """The facts about the user that go with this request, and earlier chats related to it in meaning; and whether one of
+    those chats may have text from others in it."""
     from . import memory
 
     with timing.part("remembering"):
         return _memory_block(memory, query)
 
 
-def _memory_block(memory, query: str) -> str:
+def _memory_block(memory, query: str) -> tuple[str, bool]:
     boxes = memory.boxes(query)
-    known = memory.for_prompt(boxes)
+    known = memory.for_prompt(boxes, query)
     out = f"\nWhat you remember about the user (use it; it's their own data):\n{known}" if known else ""
-    extra = [it for it in memory.related(query, only=boxes) if it["text"] not in known] if query else []
+    extra = memory.related(query, only=boxes, kind="chat") if query else []
     if extra:
         out += ("\nRelated from earlier conversations (those are over: background only, never go on with them):\n"
                 + "\n".join(f"- {it['text'][:300]}" for it in extra))

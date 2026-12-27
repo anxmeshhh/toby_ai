@@ -187,20 +187,10 @@ BECAUSE = {"curious": "nothing special: it was a quiet moment, and I was curious
            "follow-up": "you asked me to remember it, and the day in it has just passed."}
 
 
-COMMON = set("about after again also always because before being could does doing down each ever every from good have having here "
-             "into just know like likes made make many more most much need only other over please really same should some such take "
-             "than that their them then there these they thing things this those time today very want well were what when where "
-             "which while will with would your yours called".split())
-
-
-def _telling(text: str) -> set[str]:
-    return {w[:6] for w in re.findall(r"\w{3,}", text.lower())} - {w[:6] for w in COMMON} - {"you", "and", "the", "are", "for", "was"}
-
-
 def _from_memory(known: list[str], said: str) -> str:
     """Which of these memories the answer used, judged by the words they share.
     shortcut: a memory used in completely other words is missed; ask the model to name them if that happens often."""
-    used = [k.removeprefix("- ") for k in known if _telling(k) & _telling(said)]
+    used = [k.removeprefix("- ") for k in known if memory.telling(k) & memory.telling(said)]
     if used:
         return f"of what I remember about you: {'; '.join(used[:3])}. You can fix or delete that on the MEMORY page."
     return "of what you just said. I don't see any of my memories in that answer."
@@ -213,7 +203,7 @@ def why(t: str) -> str | None:
     if isinstance(_because, tuple):
         request, said = _because
         boxes = memory.boxes(request)
-        known = memory.for_prompt(boxes).splitlines() + [it["text"] for it in memory.related(request, only=boxes)
+        known = memory.for_prompt(boxes, request).splitlines() + [it["text"] for it in memory.related(request, only=boxes)
                                                           if not it["text"].startswith(f"You said: {request}\n")]
         return f"Because {_from_memory(list(dict.fromkeys(known)), said)}"
     return f"Because {_because}"
