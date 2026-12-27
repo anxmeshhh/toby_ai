@@ -655,6 +655,20 @@ def test_you_get_it_back_after_a_button_too(toby, desk, monkeypatch):  # noqa: F
     assert desk.front == NOTES  # the menu it opened would close
 
 
+def test_an_app_that_was_just_opened_gets_a_moment_to_appear(toby, desk, monkeypatch):  # noqa: F811
+    del desk.titles[NOTES]
+    looks, windows = [], winapi.windows
+    monkeypatch.setattr(winapi, "windows", lambda: (looks.append(1), len(looks) == 15 and desk.titles.update({NOTES: "Notepad"}), windows())[-1])
+    assert "no open window" in toby.run_tool("type_into", {"window": "notepad", "text": "hi"}) and len(looks) < 5  # nothing was opened
+    monkeypatch.setattr(tools, "_launched", tools.time.monotonic())
+    assert toby.run_tool("type_into", {"window": "notepad", "text": "hi"}).startswith("Typed")
+    assert desk.got[NOTES] == "hi"
+    monkeypatch.setattr(tools, "_launched", tools.time.monotonic())
+    before = tools.time.monotonic()
+    assert "no open window" in toby.run_tool("type_into", {"window": "paint", "text": "hi"})
+    assert tools.time.monotonic() - before < tools.APPEARS + 2  # and then it's really not there
+
+
 def test_a_dialog_of_your_window_stays_open(desk, monkeypatch):  # noqa: F811
     desk.titles[7], desk.exes[7], desk.front = "Save as", "notepad.exe", NOTES
     monkeypatch.setattr(winapi, "family", lambda hwnd: [7, hwnd])

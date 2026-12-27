@@ -89,13 +89,13 @@ def test_toby_says_it_with_the_answer(did, desktop, monkeypatch):
     t = did.task
     t.reply, t.started = "I made it.", time.time()
     assert buddy.finished(t) == "I made it."
-    did("desktop_doc", action="create", name="ideas", text="a lamp")
+    did("desktop_doc", action="create", name="ideas.txt", text="a lamp")
     assert buddy.finished(t) == "I made it. Checked: it worked."
     did("notes", action="add", text="milk")
     assert buddy.finished(t) == "I made it. Checked: all 2 worked."
     monkeypatch.setattr(verify, "file_has", lambda path, text: False)
-    did("desktop_doc", action="append", name="ideas", text="more")
-    assert buddy.finished(t) == "I made it. I couldn't confirm this: adding to 'ideas' on your Desktop."
+    did("desktop_doc", action="append", name="ideas.txt", text="more")
+    assert buddy.finished(t) == "I made it. I couldn't confirm this: adding to 'ideas.txt' on your Desktop."
 
 
 def test_the_ai_hears_when_it_is_not_sure(did, ov, desktop, monkeypatch):

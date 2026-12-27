@@ -77,6 +77,9 @@ def test_other_apps(cfg, text, wanted):
     ("change the song to “straight up by karan aujla”", "straight up by karan aujla"),
     ("play let it be on spotify", "let it be"), ("open spotify and play starboy", "starboy"),
     ("Open Spotify, then play Shake It Off by Taylor Swift.", "Shake It Off by Taylor Swift"),
+    ('Play me a song in spotify named "straiht up"', "straiht up"), ("play a song called halo by beyonce", "halo by beyonce"),
+    ("play me the track titled Me Too on spotify", "Me Too"), ("open spotify and play the song named starboy", "starboy"),
+    ("play halo by beyonce from spotify", "halo by beyonce from spotify"), ("play called out by nobody", "out by nobody"),
     ("go to spotify and play starboy on spotify", "starboy"), ("open spotify, play starboy", "starboy"), ("play my way by frank sinatra", "my way by frank sinatra")])
 def test_a_song_by_name_is_played_in_spotify(cfg, pc, text, what):
     found = ready.find(text, cfg)
@@ -89,6 +92,7 @@ def test_a_song_by_name_is_played_in_spotify(cfg, pc, text, what):
     "play halo by beyonce and lock my pc", "play lofi at 6 pm", "play lofi, then open chrome", "play intro.mp4",
     "open spotify and play some music", "open spotify and play starboy and lock my pc", "open spotify and play it",
     "open spotify and play starboy at 6 pm", "open spotify and play starboy, then open chrome", "open spotify and chrome",
+    "play me starboy", "play me too by meghan trainor", "play me a song", "play a song in spotify", "play a song named",
     "play that song on spotify", "play lofi and then open chrome on spotify"])
 def test_not_a_song_by_name_goes_to_the_ai(cfg, text):
     assert ready.find(text, cfg) is None

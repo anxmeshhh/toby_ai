@@ -16,6 +16,7 @@ dependencies = [
     "sounddevice>=0.4",
     "fastembed>=0.4",
     "keyring>=24",  # sign-ins in Windows Credential Manager
+    "python-docx>=1.1", "python-pptx>=1.0", "openpyxl>=3.1",  # real Word, PowerPoint and Excel files (office.py)
     "pillow>=10.3",  # convert pictures, photo dates, and a picture of one window
     # the natural voice (kokoro.py): text to sounds. misaki's own "en" extra would bring in phonemizer (GPL).
     "misaki>=0.9.4",

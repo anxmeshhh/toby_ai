@@ -80,8 +80,15 @@ _NOT_JUST_A_SONG = re.compile(
     r"|and|then|also|when|until|every|if|tomorrow|tonight|(?:at|in|for|after) (?:\d|an? |half))\b|,|\.\w{3}\b", re.I)
 
 
+# "me a song in spotify named X": the words around the name are no part of it
+_NAMED = re.compile(r"(?:(?:me|us) )?(?:(?:a|an|the|this|that|one|some) )?(?:(?:song|track|music|tune) )?(?:(?:on|in|from) spotify )?"
+                    r"(?:(?:that is|that's|which is) )?(?:named|called|titled|by the name(?: of)?|with the (?:name|title)(?: of)?)[: ]+(?=\S)", re.I)
+
+
 def _song(w: dict, cfg: dict) -> list | None:
-    what = w["what"]
+    what = _NAMED.sub("", w["what"], count=1).strip(" \"“”")
+    if what == w["what"] and re.match(r"(?:me|us) ", what, re.I):  # "play me starboy", or the song "Me Too"? The AI knows
+        return None
     if set(re.findall(r"[\w']+", what.lower())) <= _NO_NAME or _WHICH.match(what) or _MORE_JOBS.search(what):
         return None
     if re.match("play|change", w.get("verb", ""), re.I) and tools.find_app("spotify", 85):

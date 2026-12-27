@@ -145,6 +145,7 @@ def pc(monkeypatch):
     monkeypatch.setattr(winapi, "mic_in_use", lambda: False)
     monkeypatch.setattr(driving, "show_first", False)  # the bar turns it on; no test waits for an outline
     monkeypatch.setattr(driving, "watch_typing", False)  # same
+    monkeypatch.setattr(tools, "_launched", float("-inf"))  # no app was opened just now
     driving.new_step()  # forget which window an earlier test came from
     buddy.start(None)
     chat.reset()
