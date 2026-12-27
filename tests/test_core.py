@@ -1,5 +1,7 @@
 """The assistant: local quick commands and running tools safely."""
 
+import functools
+
 import pytest
 
 from toby import config, core, recipes, tasks, tools
@@ -411,6 +413,28 @@ def test_the_ai_hears_what_was_done_without_it(assistant):
     assistant.handle("open spotify")
     assistant.handle("what time is it")  # nothing you can point at
     assert [(m["role"], m["content"]) for m in assistant.brain.history] == [("user", "open spotify"), ("assistant", "Opening Spotify.")]
+
+
+@pytest.mark.parametrize("said, tool, word", [
+    ("play starboy", "play_song", "starboy"), ("message Sam on WhatsApp that I'll be late", "message_contact", "sam"),
+    ("set a 10 minute timer for tea", "set_timer", "tea"), ("play", "media_keys", "play"), ("open downloads", "open_path", "downloads"),
+    ("start my work", "click_button", "start my work"), ("coding mode", "window_setup", "coding")])
+def test_the_ai_hears_every_kind_of_shortcut(assistant, monkeypatch, said, tool, word):
+    did = functools.wraps(tools.TOOLS[tool]["fn"])(lambda **a: "Did it.")  # with its real argument names
+    look = (lambda a: {**a, "alone": True, "draft": ""}) if tool == "message_contact" else None
+    monkeypatch.setitem(tools.TOOLS, tool, {**tools.TOOLS[tool], "fn": did, "prepare": look})
+    monkeypatch.setattr(core.driving, "last_chance", lambda *a: None)
+    monkeypatch.setattr(core.setups, "understand", lambda t: {"action": "restore", "name": "coding"} if t == "coding mode" else None)
+    recipes.keep("start my work", [["click_button", {"button": "Export", "window": "word", "shown": True}]])
+    assert assistant.handle(said)[1]
+    assert word in str(assistant.brain.history).lower()
+
+
+def test_what_is_off_the_record_is_never_told(assistant, monkeypatch):
+    monkeypatch.setattr(core.chat, "off_record", lambda: True)
+    monkeypatch.setattr(core.chat, "reply", lambda text, brain: "Okay.")
+    assistant.handle("open spotify")
+    assert not assistant.brain.history
 
 
 def test_a_command_that_failed_is_not_told_as_done(assistant, monkeypatch):

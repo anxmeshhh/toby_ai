@@ -99,8 +99,8 @@ TWO_JOBS = re.compile(r"\b(and|then|also|after that)\b|,")
 # "open it", "open the second one": the AI knows what you two were looking at, a list of app names doesn't
 POINTS = re.compile(r"(?:it|this|that|them|these|those|(?:the|that|this) (?:[\w-]+ )?ones?|the (?:first|second|third|other|last|next|previous)"
                     r"(?: [\w-]+)?|number \w+|#?\d{1,2})(?: (?:again|instead|too))?")
-# after these, "it" is about what Toby just did on the screen
-SHOWN = recipes.ACTS | {"focus", "pc_setting"}
+# after these, "it" is about what Toby just did (click_button: steps you showed him)
+SHOWN = recipes.ACTS | {"focus", "pc_setting", "play_song", "message_contact", "click_button"}
 SURE = 85  # how close a name must be to an app's before Toby opens it without the AI
 MEMORY_IN_CHAT = re.compile(r"^remember that\b|^fix memory \d|\b(?:know|remember) about me$")
 
