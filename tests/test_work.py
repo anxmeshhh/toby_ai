@@ -218,3 +218,18 @@ def test_toby_asks_one_thing_at_a_time(desk, monkeypatch):
     assert chat._calm(False)
     buddy.pump(True)
     assert shown == ["Shall I tidy up?"]
+
+
+def test_what_you_allow_may_stay_in_a_focus_session_too(desk, monkeypatch):
+    away = []
+    focus.save_usual(["Discord"])
+    desk.said("let's work on my app")
+    session = focus.Session(45, ["Discord", "reddit"], time.time() + 2700)
+    monkeypatch.setattr(focus, "_session", session)
+    monkeypatch.setattr(winapi, "windows", lambda: [SimpleNamespace(hwnd=1, exe="Discord.exe", title="x")])
+    monkeypatch.setattr(winapi, "minimized", lambda hwnd: False)
+    monkeypatch.setattr(winapi, "show", lambda hwnd, how: away.append(hwnd))
+    assert "Discord may stay" in desk.said("i need discord")
+    focus.tick(session)
+    work.tick()
+    assert not away and session.block == ["reddit"]

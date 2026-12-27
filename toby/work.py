@@ -358,8 +358,12 @@ def handle(text: str, t: str, run_tool, chatted: float = 0.0) -> str | None:
         focus.save_usual(list({n.lower(): n for n in [*focus.usual(), *new]}.values()))  # "allow" was only for today
         _waiting = asked  # Toby's greeting suggests this, so his question for the goal still stands
         return f"Okay, I keep {_and(_block)} away while we work."
-    if (m := ALLOW.fullmatch(t)) and (free := [n for n in _block if focus._site(n) == focus._site(m["what"])]):
-        _block[:], _waiting = [n for n in _block if n not in free], asked
+    lists = [_block, *([focus.current().block] if focus.current() else [])]  # a focus session has its own
+    if (m := ALLOW.fullmatch(t)) and (free := list(dict.fromkeys(
+            n for names in lists for n in names if focus._site(n) == focus._site(m["what"])))):
+        for names in lists:
+            names[:] = [n for n in names if n not in free]
+        _waiting = asked
         return f"Okay, {_and(free)} may stay open today."
     return None
 
