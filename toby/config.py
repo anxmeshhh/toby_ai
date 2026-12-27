@@ -121,7 +121,12 @@ def ensure_home() -> None:
 
 def load() -> dict:
     ensure_home()
-    return {**DEFAULTS, **_read_json(CONFIG_FILE, {})}
+    saved = _read_json(CONFIG_FILE, {})
+    numbers = {k for k, v in DEFAULTS.items() if type(v) in (int, float)}  # not True and False, which are ints too
+    wrong = {k for k in numbers & saved.keys() if type(saved[k]) not in (int, float)}  # changed by hand: "lots", null
+    if wrong:
+        log.warning("not a number in config.json, so the default counts: %s", ", ".join(sorted(wrong)))
+    return {**DEFAULTS, **{k: v for k, v in saved.items() if k not in wrong}}
 
 
 def save(cfg: dict) -> None:
