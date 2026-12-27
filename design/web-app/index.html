@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Toby web app mockup</title>
+<meta name="claude:search" content="A clickable mockup of Toby's web app: a PC assistant used from a phone, tablet or laptop. A beetle drawn in ASCII letters shows his mood, with chat, running jobs, a TALK button, and a YES and NO question before anything is sent. All data is made up and nothing is connected. Dark, near-black and cyan, like a terminal.">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content">
+<meta name="theme-color" content="#05080c">
+<!-- PH0 (#257): a drawing you can click, not the product. It reaches no PC, uses no microphone, and all data is made up. -->
+<link rel="stylesheet" href="fonts.css">
+<link rel="stylesheet" href="app.css">
+</head>
+<body data-mode="chat">
+<header>
+  <h1>TOBY</h1>
+  <p id="link" role="status">PC on</p>
+  <button id="sound">Sound on</button>
+  <button id="demo">Demo</button>
+</header>
+
+<section id="hero" aria-label="Toby">
+  <canvas id="beetle" role="img" aria-label="Toby the beetle"></canvas>
+  <p id="now" role="status">Ready</p>
+  <p id="words" aria-live="polite"></p>
+</section>
+
+<section id="chat" aria-label="Chat"><ol id="log" aria-live="polite" tabindex="0"></ol></section>
+
+<section id="jobs" class="box" aria-label="Jobs">
+  <h2><button id="fold" aria-expanded="true" aria-controls="list">Jobs</button></h2>
+  <ul id="list"></ul>
+</section>
+
+<div id="quick" role="group" aria-label="Quick buttons"></div>
+
+<form id="ask" class="box" aria-label="Toby asks" hidden>
+  <h2 id="q" tabindex="-1"></h2>
+  <dl id="what"></dl>
+  <div class="two"><button type="button" id="no">NO</button><button type="button" id="yes">YES</button></div>
+</form>
+
+<form id="dock">
+  <button type="button" id="cancel" hidden>Cancel</button>
+  <label for="text" class="vh">Write to Toby</label>
+  <input id="text" placeholder="Type here…" autocomplete="off" enterkeyhint="send">
+  <button id="send" hidden>SEND</button>
+  <button type="button" id="talk">TALK</button>
+</form>
+
+<section id="stop" hidden aria-label="Not connected"><h2 id="stopTitle"></h2><p id="stopText"></p><button id="retry">Try again</button></section>
+
+<section id="first" hidden aria-label="First start">
+  <h2>Connect this phone to Toby</h2>
+  <ol>
+    <li><b>Put me on your Home Screen.</b> In Safari, tap Share, then Add to Home Screen. Open me from there.</li>
+    <li><b>Show the code on your PC.</b> In Toby, open Config, then Phone.</li>
+    <li><b>Scan it here,</b> and say yes on your PC.</li>
+  </ol>
+  <button id="scan">Scan the code</button>
+  <p id="scanned" role="status"></p>
+</section>
+
+<dialog id="sheet" aria-labelledby="sheetTitle">
+  <h2 id="sheetTitle">Try the screens</h2>
+  <p>This is a drawing with made-up data. It is not connected to your PC, and it doesn't use your microphone.</p>
+  <div id="scenes"></div>
+  <label for="mood">His mood</label>
+  <select id="mood"></select>
+  <button id="close">Close</button>
+</dialog>
+<script src="beetle.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
