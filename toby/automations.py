@@ -47,18 +47,13 @@ def rules() -> list[dict]:
     global _rules
     with _lock:
         if _rules is None:
-            try:
-                found = json.loads(RULES_FILE.read_text("utf-8"))
-            except (OSError, ValueError):
-                found = []
-            _rules = found if isinstance(found, list) else []
+            _rules = config._read_json(RULES_FILE, [])
         return list(_rules)
 
 
 def _save(found: list[dict]) -> None:
     global _rules
-    config.ensure_home()
-    RULES_FILE.write_text(json.dumps(found), "utf-8")
+    config.write_file(RULES_FILE, json.dumps(found))
     _rules = found
 
 

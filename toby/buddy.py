@@ -105,10 +105,7 @@ def _settings() -> dict:
 
 def _state() -> dict:
     """What happened so far, with the daily parts reset on a new day."""
-    try:
-        state = json.loads(STATE_FILE.read_text("utf-8"))
-    except (OSError, ValueError):
-        state = {}
+    state = config._read_json(STATE_FILE, {})
     today = dt.date.today().isoformat()
     if state.get("date") != today:
         state.update(date=today, nudges=0, quiet=[])
@@ -116,8 +113,7 @@ def _state() -> dict:
 
 
 def _save(state: dict) -> None:
-    config.ensure_home()
-    STATE_FILE.write_text(json.dumps(state), "utf-8")
+    config.write_file(STATE_FILE, json.dumps(state))
 
 
 def once_today(key: str) -> bool:
@@ -332,18 +328,13 @@ def actions() -> list[dict]:
     global _actions
     with _lock:
         if _actions is None:
-            try:
-                found = json.loads(ACTIONS_FILE.read_text("utf-8"))
-            except (OSError, ValueError):
-                found = []
-            _actions = found if isinstance(found, list) else []
+            _actions = config._read_json(ACTIONS_FILE, [])
         return list(_actions)
 
 
 def _save_actions() -> None:
     try:
-        config.ensure_home()
-        ACTIONS_FILE.write_text(json.dumps(_actions), "utf-8")
+        config.write_file(ACTIONS_FILE, json.dumps(_actions))
     except OSError:  # the action itself went fine, so don't report it as failed
         log.warning("couldn't save the action log", exc_info=True)
 

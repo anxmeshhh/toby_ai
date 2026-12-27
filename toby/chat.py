@@ -167,8 +167,7 @@ def _state() -> dict:
 
 
 def _save(state: dict) -> None:
-    config.ensure_home()
-    CHAT_FILE.write_text(json.dumps(state, ensure_ascii=False), "utf-8")
+    config.write_file(CHAT_FILE, json.dumps(state, ensure_ascii=False))
 
 
 def may_open(cfg: dict) -> bool:

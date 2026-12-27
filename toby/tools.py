@@ -1512,7 +1512,7 @@ def _undo_file(path: Path, before: bytes | None) -> None:
     def back():
         if not path.exists() or path.read_bytes() != after:
             raise ToolError(f"{path.name} has changed since, so I left it alone")
-        path.unlink() if before is None else path.write_bytes(before)
+        path.unlink() if before is None else config.write_file(path, before)
 
     buddy.can_undo(back)
 
@@ -1552,7 +1552,7 @@ def _write_office(path: Path, action: str, text: str) -> str:
         return f"that is in {path} already, once. It's done: don't add it again"
     try:
         before = path.read_bytes() if path.exists() else None
-        path.write_bytes(office.make(path, text, before if action == "append" else None))
+        config.write_file(path, office.make(path, text, before if action == "append" else None))
     except PermissionError:  # Word and PowerPoint lock what they show
         raise ToolError(f"{path.name} is open in {office.KINDS[path.suffix.lower()]}, so I changed nothing. Close it there first") from None
     _undo_file(path, before)
@@ -1597,7 +1597,7 @@ def desktop_doc(action: str, name: str, text: str) -> str:
         raise ToolError(f"there is no {path.name} on the Desktop; use create")
     before = path.read_bytes()
     if action == "replace":
-        path.write_text(text, "utf-8")
+        config.write_file(path, text.replace("\n", os.linesep))
         _undo_file(path, before)
         verify.later(lambda: verify.file_has(path, text))
         return f"replaced the text in {path}"

@@ -49,8 +49,7 @@ def saved() -> dict[str, dict]:
 
 def _save(data: dict[str, dict]) -> None:
     newest = sorted(data, key=lambda k: data[k]["last"])[-KEEP:]
-    config.ensure_home()
-    RECIPES_FILE.write_text(json.dumps({k: data[k] for k in newest}, indent=1, ensure_ascii=False), "utf-8")
+    config.write_file(RECIPES_FILE, json.dumps({k: data[k] for k in newest}, indent=1, ensure_ascii=False))
 
 
 def _words(text: str) -> list[str]:

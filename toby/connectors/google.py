@@ -35,9 +35,7 @@ def save_client(app_id: str, secret: str) -> None:
     if not secret:
         raise tools.ToolError("Google needs the client secret too; it's next to the client ID")
     vault.put(SECRET, secret)
-    config.ensure_home()
-    config.CLIENTS_FILE.write_text(json.dumps({**config._read_json(config.CLIENTS_FILE, {}), "google": app_id}),
-                                   "utf-8")
+    config.write_file(config.CLIENTS_FILE, json.dumps({**config._read_json(config.CLIENTS_FILE, {}), "google": app_id}))
 
 
 def sign_in(c: Connector) -> list[str]:

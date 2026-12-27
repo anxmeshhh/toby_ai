@@ -44,11 +44,7 @@ def current() -> Session | None:
 
 
 def usual() -> list[str]:
-    try:
-        found = json.loads(USUAL_FILE.read_text("utf-8"))
-    except (OSError, ValueError):
-        return []
-    return found if isinstance(found, list) else []
+    return config._read_json(USUAL_FILE, [])
 
 
 def _site(name: str) -> str:
@@ -154,8 +150,7 @@ def focus(action: str, minutes: float = 25, block: list[str] | None = None) -> s
             if _session else "no focus is running"
     session = Session(minutes, block or [], time.time() + minutes * 60)
     if block:
-        config.ensure_home()
-        USUAL_FILE.write_text(json.dumps(block), "utf-8")
+        config.write_file(USUAL_FILE, json.dumps(block))
     _session, buddy.focus_until = session, session.ends
     threading.Thread(target=_loop, args=(session,), daemon=True, name="toby-focus").start()
     buddy.can_undo(lambda: stop(session))

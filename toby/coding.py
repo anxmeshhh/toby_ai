@@ -157,16 +157,11 @@ def _git(folder: str | Path, *args: str) -> str:
 
 def agents() -> list[dict]:
     """{branch, path, base, brief, started} for each agent, oldest first."""
-    try:
-        found = json.loads(AGENTS_FILE.read_text("utf-8"))
-    except (OSError, ValueError):
-        return []
-    return found if isinstance(found, list) else []
+    return config._read_json(AGENTS_FILE, [])
 
 
 def _save(found: list[dict]) -> None:
-    config.ensure_home()
-    AGENTS_FILE.write_text(json.dumps(found), "utf-8")
+    config.write_file(AGENTS_FILE, json.dumps(found))
 
 
 def forget_agent(path: str) -> None:

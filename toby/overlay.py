@@ -2031,6 +2031,9 @@ class Overlay:
         try:
             status, detail = check_connection(self.cfg)
             self._post("brain_status", status, detail)
+            for name in config.damaged:
+                buddy.notify(f"One of my files was damaged, so I began a new one. The old one is still in my folder, as {name}.",
+                             "problem", asked=True, quiet=True)
             for problem, where in doctor.to_fix(self.cfg, detail):
                 buddy.notify(problem, "problem", urgent=True, quiet=True, button=("Fix it", functools.partial(self._fix, where)))
         except Exception:

@@ -64,8 +64,7 @@ def look(cfg: dict) -> None:
     for source in SOURCES:
         for note in source(cfg, max(cfg["handoff"], time.time() - OLDEST), seen):
             seen = [*seen, note.id][-200:]
-            config.ensure_home()
-            FILE.write_text(json.dumps(seen), "utf-8")  # before running it: a crash must not repeat it
+            config.write_file(FILE, json.dumps(seen))  # before running it: a crash must not repeat it
             if note.text:
                 log.info("a note from your phone")
                 submit(f"open this link: {note.text}" if re.fullmatch(r"https?://\S+", note.text) else note.text)

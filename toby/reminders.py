@@ -19,8 +19,7 @@ def _load() -> list[dict]:
 
 
 def _save(items: list[dict]) -> None:
-    config.ensure_home()
-    FILE.write_text(json.dumps(items, ensure_ascii=False), "utf-8")
+    config.write_file(FILE, json.dumps(items, ensure_ascii=False))
 
 
 def add(at: dt.datetime, text: str) -> None:

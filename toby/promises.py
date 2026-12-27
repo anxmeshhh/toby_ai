@@ -44,8 +44,7 @@ def look(cfg: dict) -> None:
 
 
 def _save(state: dict) -> None:
-    config.ensure_home()
-    FILE.write_text(json.dumps({**state, "seen": state["seen"][-200:]}, ensure_ascii=False), "utf-8")
+    config.write_file(FILE, json.dumps({**state, "seen": state["seen"][-200:]}, ensure_ascii=False))
 
 
 def _check_mail(cfg: dict, state: dict) -> None:
