@@ -1240,7 +1240,7 @@ WINDOW_CHARS = 4000
 
 
 @tool("Read the text in the window the user is in, for 'what's this error?', 'fix this', 'what does this say?'. "
-      "Explain it simply; suggest a fix and wait for their yes before changing anything.",
+      "Explain it simply and name the fix; change something only if they asked for that.",
       describe=lambda a: f"reading the text in “{shown_as(a['win']) if a.get('win') else 'the window you are in'}”",
       risk="read", prepare=lambda a: {**a, "win": current_window()})
 def read_window(win: winapi.Window | None = None) -> str:
