@@ -56,6 +56,8 @@ CLIENTS_FILE = HOME / "oauth_clients.json"  # IDs of your own sign-in apps (secr
 DEFAULTS = {
     "groq_api_key": "",
     "model": "openai/gpt-oss-120b",
+    "brain": "auto",  # who thinks: "smart" (Groq), "unlimited" (a model on this PC, second.py) or "auto" (Groq, then this PC)
+    "second_model": "",  # which model on this PC; "" = the first one of second.SUGGESTED that is here
     "voice": True,
     "voice_engine": "natural",  # "natural" (Kokoro, see kokoro.py), "phonon", "windows" or, only by hand in config.json, "groq" (orpheus.py)
     "natural_voice": "af_heart",  # which natural voice, or a mix: "af_heart+bf_emma@30" is 30% Emma

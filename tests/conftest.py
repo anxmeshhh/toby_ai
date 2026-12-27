@@ -59,6 +59,7 @@ from toby import (  # noqa: E402  (must come after TOBY_HOME and the keyring are
     learn,
     leaving,
     rewind,
+    second,
     setups,
     shield,
     tasks,
@@ -173,12 +174,19 @@ def vault(monkeypatch):
     def no_network(request, timeout=None):
         raise AssertionError(f"tests must not use the network: {request}")
 
+    def no_ollama(*a, **k):
+        raise second.Refused("The brain on this PC isn't running.")
+
     monkeypatch.setattr(oauth, "urlopen", no_network)
     monkeypatch.setattr(watching, "urlopen", no_network)
     monkeypatch.setattr(kokoro, "available", lambda: False)  # never load or download the voice model
     monkeypatch.setattr(kokoro, "install", lambda: pytest.fail("tests must not install packages"))
     monkeypatch.setattr(kokoro, "urlopen", no_network)
     monkeypatch.setattr(turn, "fetch", lambda: None)
+    monkeypatch.setattr(second, "_ollama", no_ollama)
+    monkeypatch.setattr(second, "_seen", (0.0, []))
+    monkeypatch.setattr(second, "getting", {})
+    monkeypatch.setattr(second, "_used", ("", 0.0))
     FakeKeyring.saved.clear()
     google._access.clear()
     yield FakeKeyring.saved

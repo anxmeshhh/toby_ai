@@ -17,6 +17,8 @@ Staying up when Groq is busy:
   - every Groq model has its own rate limit, so when the main model is maxed out or
     overloaded Toby switches to a backup model for a couple of minutes.
 
+  - with Auto, a model on this PC (second.py) goes on when Groq's limit or the internet is gone.
+
 Safety: tool results (file names, command output, notes) are data, not orders. They
 are sent back clearly marked, and the system prompt says never to follow instructions
 found inside them. Risky tools still ask you first no matter what the AI wants.
@@ -35,7 +37,7 @@ from types import SimpleNamespace
 
 import groq
 
-from . import config, limits, tasks, timing, tools
+from . import config, limits, second, tasks, timing, tools
 
 log = logging.getLogger("toby.brain")
 
@@ -91,6 +93,14 @@ class BrainError(Exception):
     """A problem Toby should just say out loud (no key, offline, rate limit...)."""
 
 
+class GroqAway(BrainError):
+    """Groq can't answer now, but the brain on this PC could. wait: seconds until it's worth asking Groq again."""
+
+    def __init__(self, why: str, wait: float = 60):
+        super().__init__(why)
+        self.wait = wait
+
+
 class Brain:
     """`events` is whatever shows Toby on screen. The brain only calls
     events.thinking(True/False) and events.waiting(seconds, why), never draws itself."""
@@ -109,6 +119,8 @@ class Brain:
         self._mine = threading.local()  # .convo: what the request on this thread works from
         self.backup_model = ""
         self.backup_until = 0.0
+        self.away_until = 0.0  # Groq couldn't answer: until then, Auto asks the brain on this PC first
+        self.told_away = False  # you know that this PC took over; Groq's next answer ends that
         self.last_model = ""  # the model that answered the last call (for toby eval)
         self.last_usage = None
 
@@ -119,12 +131,11 @@ class Brain:
         """Several tasks can ask at once: each works on its own copy of the conversation,
         and only a finished exchange is added back to the shared history (so a failed
         or half-done request never leaves a broken tool exchange behind)."""
-        if not self.client:
-            raise BrainError("I don't have a brain connected yet. Run toby setup and add a Groq API key.")
         with self.lock:
             convo = self._mine.convo = list(self.history)
         mark = len(convo)
         convo.append({"role": "user", "content": text})
+        self._mine.helped = False
         failed: dict[tuple, str] = {}  # calls that didn't work, since the last one that did
         for _ in range(MAX_STEPS):
             msg = self._complete(convo)
@@ -205,15 +216,32 @@ class Brain:
         backup = BACKUP.get(model)
         if not backup or (backup == self.model and model != self.model):  # don't bounce back to a limited main
             return None
+        log.info("%s %s; using %s", model, why, backup)
+        if model != self.current_model():  # a small job on the side (first=): the main model is still fine
+            return backup
         self.backup_model, self.backup_until = backup, time.time() + BACKUP_SECONDS
-        log.info("%s %s; using %s for %ss", model, why, backup, BACKUP_SECONDS)
-        notice = getattr(self.events, "notice", None)
-        if notice:
-            notice(f"Main brain is {why}, using {short_name(backup)} for a bit")
+        self._notice(f"Main brain is {why}, using {short_name(backup)} for a bit")
         return backup
 
+    def _notice(self, text: str) -> None:
+        notice = getattr(self.events, "notice", None)
+        if notice:
+            notice(text)
+
+    def _budget_used(self) -> bool:
+        return config.usage_today()["tokens"] >= self.cfg["daily_token_budget"]
+
+    def groq_away(self) -> bool:
+        """Today's budget is used up, or Groq couldn't answer a moment ago."""
+        return time.time() < self.away_until or self._budget_used()
+
+    def on_pc(self) -> bool:
+        """Whether the next request goes to the brain on this PC. Read every time: the Config tab counts at once."""
+        mode = self.cfg["brain"]
+        return mode == "unlimited" or mode == "auto" and self.groq_away() and bool(second.chosen(self.cfg, second.look()))
+
     def check_budget(self) -> None:
-        if config.usage_today()["tokens"] >= self.cfg["daily_token_budget"]:
+        if self._budget_used() and not self.on_pc():
             raise BrainError("I've used today's AI token budget. Simple commands still work; the rest resets tomorrow.")
 
     def _complete(self, convo: list[dict]):
@@ -228,7 +256,18 @@ class Brain:
         messages = [{"role": "system", "content": SYSTEM.format(
             now=now, user=config.user_name(self.cfg) or "unknown", memory=remembered + work.for_prompt())},
                     *self._window(convo)]
-        return self._send(messages, max_tokens=ANSWER_TOKENS).message
+        choice = self._send(messages, max_tokens=ANSWER_TOKENS)
+        self._mine.on_pc = getattr(choice, "on_pc", False)
+        self._mine.helped = self._mine.on_pc or getattr(self._mine, "helped", False)
+        return choice.message
+
+    def planned_here(self) -> bool:
+        """The brain on this PC thought of the step this thread is at, not Groq."""
+        return getattr(self._mine, "on_pc", False)
+
+    def helped_here(self) -> bool:
+        """The brain on this PC thought of some part of this thread's request."""
+        return getattr(self._mine, "helped", False)
 
     def rewrite(self, text: str, how: str) -> str:
         """`text` changed the way the user asked. A separate request without tools or history,
@@ -241,15 +280,11 @@ class Brain:
 
     def look_up(self, question: str):
         """The question answered by Groq's own web search. Returns Groq's message, with the pages it used."""
-        if not self.client:
-            raise BrainError("I don't have a brain connected yet. Run toby setup and add a Groq API key.")
         return self._send([{"role": "system", "content": LOOK_UP.format(today=f"{dt.date.today():%A %d %B %Y}")},
                            {"role": "user", "content": question}], offer_tools=False, search=True, max_tokens=2048).message
 
     def see(self, jpeg: bytes, question: str) -> str:
         """What the picture shows, for the question. A separate request: the picture isn't kept in the conversation."""
-        if not self.client:
-            raise BrainError("I don't have a brain connected yet. Run toby setup and add a Groq API key.")
         picture = "data:image/jpeg;base64," + base64.b64encode(jpeg).decode()
         choice = self._send([{"role": "system", "content": SEE},
                              {"role": "user", "content": [{"type": "text", "text": question},
@@ -260,16 +295,54 @@ class Brain:
     def aside(self, system: str, data: dict, max_tokens: int, small: bool = False):
         """One request on its own: no tools, no history. Returns Groq's choice.
         small: a job for the small model, so the big one's limit is there for what the user asks."""
-        if not self.client:
-            raise BrainError("I don't have a brain connected yet. Run toby setup and add a Groq API key.")
         return self._send([{"role": "system", "content": system},
                            {"role": "user", "content": json.dumps(data, ensure_ascii=False)}],
                           offer_tools=False, max_tokens=max_tokens, first=SMALL if small else "")
 
     def _send(self, messages: list[dict], only: str = "", first: str = "", **options):
-        """One request, with the backup model, waiting and error messages. Returns Groq's choice.
-        only: the one model that can do this, so there is no backup. first: the model to try first."""
+        """One request, to Groq or to the brain on this PC. Returns the AI's choice, in Groq's shape.
+        only: the one Groq model that can do this. first: the Groq model to try first."""
         limits.check(tasks.current())
+        needs_groq = "look at a window" if only else "search the web" if options.get("search") else ""
+        if needs_groq and self._budget_used():  # the other brain can't take over here
+            raise BrainError(f"I need Groq to {needs_groq}, and I've used today's AI token budget. It resets tomorrow.")
+        if self.on_pc() and not needs_groq:
+            return self._think_here(messages, options)
+        try:
+            choice = self._groq(messages, only, first, **options)
+            self.told_away = False
+            return choice
+        except GroqAway as exc:
+            if needs_groq:
+                raise BrainError(f"I need Groq to {needs_groq}. {exc}") from None
+            if self.cfg["brain"] != "auto" or not second.chosen(self.cfg, second.look()):
+                raise
+            log.info("Groq can't answer (%s), so this PC does", exc)
+            choice = self._think_here(messages, options)
+            if not first:  # the small jobs' models may be used up while the main one isn't
+                self.away_until = time.time() + exc.wait
+            return choice
+
+    def _think_here(self, messages: list[dict], options: dict):
+        """One request to the brain on this PC. It costs nothing, so it isn't counted for today."""
+        model, auto = second.chosen(self.cfg, second.look()), self.cfg["brain"] == "auto"
+        try:
+            second.make_room(model)
+            if auto and options.get("offer_tools", True) and not self.told_away:
+                self.told_away = True
+                self._notice("Groq can't answer right now, so the brain on this PC goes on. That can take a bit longer.")
+            resp = self._call(model, messages, create=second.create, **options)
+        except second.Refused as exc:
+            self.away_until = 0.0  # maybe Groq can again
+            raise BrainError(("Groq can't answer right now. " if auto else "") + str(exc)) from None
+        self.last_model, self.last_usage = model, resp.usage
+        limits.count(tasks.current(), resp.usage.total_tokens)
+        return resp.choices[0]
+
+    def _groq(self, messages: list[dict], only: str = "", first: str = "", **options):
+        """One request to Groq, with the backup model, waiting and error messages."""
+        if not self.client:
+            raise GroqAway("I don't have a brain connected yet. Run toby setup and add a Groq API key.")
         model = only or first or self.current_model()
         tried, waited, broken, dropped = {model}, False, 0, False
         while True:
@@ -292,15 +365,15 @@ class Brain:
                         time.sleep(wait)
                     continue
                 if limited:
-                    raise BrainError("Groq's rate limit is maxed out right now. Give it a minute.") from None
-                raise BrainError("Groq is having trouble right now. Try again in a minute.") from None
+                    raise GroqAway("Groq's rate limit is maxed out right now. Give it a minute.", min(max(wait, 60), 3600)) from None
+                raise GroqAway("Groq is having trouble right now. Try again in a minute.") from None
             except groq.AuthenticationError:
                 raise BrainError("My Groq API key was rejected. Run toby setup to fix it.") from None
             except groq.APITimeoutError:  # (a kind of connection error, so it comes first)
-                raise BrainError("Groq took too long to answer. Try again in a moment.") from None
+                raise GroqAway("Groq took too long to answer. Try again in a moment.", 300) from None
             except groq.APIConnectionError:
                 if dropped:
-                    raise BrainError("I can't reach Groq. Check the internet connection.") from None
+                    raise GroqAway("I can't reach Groq. Check the internet connection.") from None
                 dropped = True  # one lost connection is no reason to give up
                 time.sleep(0.5)
             except groq.BadRequestError as exc:
@@ -343,7 +416,8 @@ class Brain:
 
 
     def _call(self, model: str, messages: list[dict], offer_tools: bool = True, max_tokens: int = 1024,
-              named: str = "", search: bool = False):
+              named: str = "", search: bool = False, create=None):
+        """create: who answers, if not Groq."""
         if search and "gpt-oss" not in model:
             model = "openai/gpt-oss-20b"  # only these can search
         kwargs = dict(model=model, messages=messages, temperature=0.3, max_tokens=max_tokens)
@@ -363,7 +437,7 @@ class Brain:
         self.events.thinking(True)
         try:
             with timing.part("AI thinking"):
-                return self.client.chat.completions.create(**kwargs)
+                return (create or self.client.chat.completions.create)(**kwargs)
         finally:
             self.events.thinking(False)
 
@@ -461,8 +535,10 @@ def _retry_after(exc: groq.APIStatusError) -> float:
 
 
 def check_connection(cfg: dict) -> tuple[str, str]:
-    """Boot check: is there a key, and does Groq accept it? Costs no tokens."""
-    key = config.api_key(cfg)
+    """Boot check: is there a brain on this PC, or a key that Groq accepts? Costs no tokens."""
+    key, here = config.api_key(cfg), "" if cfg["brain"] == "smart" else second.chosen(cfg, second.look())
+    if here and (cfg["brain"] == "unlimited" or not key):
+        return "ok", f"this PC · {here}"
     if not key:
         return "warn", "no API key · run `toby setup`"
     try:
@@ -471,6 +547,6 @@ def check_connection(cfg: dict) -> tuple[str, str]:
     except groq.AuthenticationError:
         return "fail", "API key rejected · run `toby setup`"
     except groq.APIConnectionError:
-        return "warn", "offline · local commands only"
+        return ("ok", f"offline, so this PC · {here}") if here else ("warn", "offline · local commands only")
     except groq.APIStatusError as exc:
         return "warn", f"groq error {exc.status_code}"
