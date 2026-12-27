@@ -33,6 +33,16 @@ def test_only_fitting_skills_are_sent_and_the_rest_are_listed():
     assert set(rest["items"]["enum"]) == set(tools.names({})) - set(names)
 
 
+@pytest.mark.parametrize("request_, in_app", [
+    ("write about software testing in notepad", True), ("Open Notepad and write a poem", True), ("draft a letter in a new Word document", True),
+    ("write a note about testing on my desktop", False), ("write what the word 'open' means to my desktop", False)])
+def test_writing_in_an_app_you_name_is_typing_not_a_file(request_, in_app):
+    names = sent(request_)
+    assert ("desktop_doc" in names) != in_app and ("type_into" in names or not in_app)
+    assert "desktop_doc" in sent(request_, named='{"names": ["desktop_doc"]}')  # the AI can still ask for it
+    assert "type_into" not in sent(request_, {"permissions": {"type_into": "off"}})
+
+
 def test_named_skills_are_always_sent_unless_off():
     request = "control volume and media playback"
     assert "watch" not in sent(request)
