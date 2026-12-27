@@ -139,10 +139,17 @@ class Brain:
         self._mine.helped = False
         failed: dict[tuple, str] = {}  # calls that didn't work, since the last one that did
         slow = set()  # calls that found no window: the app may still be opening, so they get a second try
+        empty = worked = False  # it said nothing once; a step did what it should
         for _ in range(MAX_STEPS):
             msg = self._complete(convo)
             if not msg.tool_calls:
-                reply = (msg.content or "").strip() or "Done."
+                reply = (msg.content or "").strip()
+                if not reply and not empty:  # it happens now and then, and asking again usually helps
+                    empty = True
+                    continue
+                if not reply and not worked:
+                    raise BrainError("The AI gave me an empty answer twice, so it did nothing. Ask me again.")
+                reply = reply or "Done."
                 if trust.retells(reply, self.reads_from()):
                     convo[mark]["others"] = True  # for trust.py: someone else's words live on in this answer
                 convo.append({"role": "assistant", "content": reply})
@@ -178,6 +185,7 @@ class Brain:
                             failed[same] = result.removeprefix("error: ")[:300]
                         else:
                             failed.clear()
+                            worked = worked or call.function.name != "plan" and not result.startswith(tasks.CHANGED)
                 else:
                     result = "error: the arguments were not a valid JSON object. Call the tool again."
                 changed = changed or result.startswith(tasks.CHANGED)
@@ -185,14 +193,15 @@ class Brain:
                               "content": tool_message(result, LONG_OUTPUT.get(call.function.name, MAX_TOOL_OUTPUT))})
         raise BrainError("That took more steps than I expected, so I stopped there.")
 
-    def heard(self, *lines: tuple[str, str]) -> None:
+    def heard(self, *lines: tuple[str, str], others: bool = False) -> None:
         """What was said and done without this AI, as (role, text): a quick command, a chat. So "it" and "the other one"
-        can be about that too. It doesn't count as a turn, or a list you still point at would drop out of sight."""
+        can be about that too. It doesn't count as a turn, or a list you still point at would drop out of sight.
+        others: it may repeat text from others (trust.py)."""
         with self.lock:
             old = [m for m in self.history if m.get("heard")]
             drop = {id(m) for m in old[:max(0, len(old) + len(lines) - KEEP_HEARD)]}
             self.history[:] = [m for m in self.history if id(m) not in drop]
-            self.history += [{"role": role, "content": text, "heard": True} for role, text in lines[-KEEP_HEARD:]]
+            self.history += [{"role": role, "content": text, "heard": True, **({"others": True} if others else {})} for role, text in lines[-KEEP_HEARD:]]
 
     def reads_from(self) -> list[dict]:
         """The conversation this thread's request works from, as far back as Groq still sees any of it."""
@@ -260,7 +269,7 @@ class Brain:
         if others:
             request["others"] = True  # for trust.py, as long as this exchange is in the conversation
         messages = [{"role": "system", "content": SYSTEM.format(
-            now=now, user=config.user_name(self.cfg) or "unknown", memory=remembered + work.for_prompt())},
+            now=now, user=config.user_name(self.cfg) or "unknown", memory=in_front(self.cfg) + remembered + work.for_prompt())},
                     *self._window(convo)]
         choice = self._send(messages, max_tokens=ANSWER_TOKENS, earlier=_answers(convo))
         self._mine.on_pc = getattr(choice, "on_pc", False)
@@ -419,7 +428,8 @@ class Brain:
             limits.count(tasks.current(), resp.usage.total_tokens)
             config.add_usage(resp.usage.total_tokens, model, getattr(resp.usage, "prompt_tokens", 0),
                              getattr(resp.usage, "completion_tokens", 0))
-        return resp.choices[0]
+        return resp.choices[0] if resp.choices else SimpleNamespace(
+            finish_reason="stop", message=SimpleNamespace(content="", tool_calls=None))
 
 
     def _call(self, model: str, messages: list[dict], offer_tools: bool = True, max_tokens: int = 1024,
@@ -481,6 +491,20 @@ def _note_left(response) -> None:
                              int(response.headers["x-ratelimit-limit-requests"]))
     except (KeyError, ValueError):  # it didn't say
         pass
+
+
+def in_front(cfg: dict) -> str:
+    """The app you were in when you asked, for "close this". Only its name: a window's title is text from others, and yours."""
+    from . import chat, clips, setups
+
+    try:
+        win = tools.current_window()
+    except tools.ToolError:
+        return ""
+    exe = win.exe.lower()
+    if not exe or exe == setups.STORE_FRAME or chat.off_record() or clips._private(win.exe, win.title, cfg):  # a Store app's name is only in its title
+        return ""
+    return f' In front: {setups.app_name(win.exe)} ("close this" means that window).'
 
 
 def memory_block(query: str = "") -> tuple[str, bool]:

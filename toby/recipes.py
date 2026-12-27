@@ -40,7 +40,7 @@ PLACES = {"path", "target", "project"}  # must be said by you, or found by a loo
 UNSTABLE = re.compile(
     r"\b(it|its|that|this|these|those|them|they|he|she|him|her|there|here|again|same|other|another|one|ones|both|more"
     r"|instead|first|second|third|latest|newest|oldest|last|recent|recently|current|today|tonight|tomorrow"
-    r"|yesterday|(mon|tues|wednes|thurs|fri|satur|sun)day)\b")
+    r"|rest|remaining|continue|go on|carry on|yesterday|(mon|tues|wednes|thurs|fri|satur|sun)day)\b")
 LOOKS = {"whats_playing", "list"}  # actions whose result is the answer itself
 # one step can't be all of these: a question, a second job, or words that lean on what was said before ("chrome too")
 MORE_THAN_A_STEP = re.compile(r"\b(what|who|whose|when|where|which|why|how|tell|say|explain|and|then|also|too|well)\b")

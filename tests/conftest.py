@@ -87,6 +87,7 @@ def clean_home():
     """Every test starts with an empty settings folder."""
     shutil.rmtree(_HOME, ignore_errors=True)
     os.makedirs(_HOME, exist_ok=True)
+    config.damaged.clear()
     yield
 
 

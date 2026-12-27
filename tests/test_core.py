@@ -2,7 +2,10 @@
 
 import functools
 
+import groq
+import httpx
 import pytest
+from test_brain import FakeGroq, answer, limited, tool_call
 
 from toby import config, core, recipes, tasks, tools
 
@@ -323,6 +326,30 @@ def test_what_was_done_before_it_gave_up_is_not_done_again(assistant, monkeypatc
         assistant._unless_in_use(IN_USE)
     assert "Already done: sending “hi” to “Mom”. Ask me for the rest" in str(told.value)
     assert "again" not in str(told.value)
+
+
+GONE = [groq.APIConnectionError(request=httpx.Request("POST", "https://x"))] * 2
+
+
+@pytest.mark.parametrize("problem, why", [([limited("500")] * 3, "limit"), (GONE, "I can't reach Groq")])
+def test_groq_stops_halfway_and_nothing_is_done_twice(cfg, events, pc, monkeypatch, problem, why):
+    monkeypatch.setattr(core.time, "sleep", lambda s: None)
+    a = core.Assistant(cfg, events)
+    a.brain.client = FakeGroq(answer(calls=[tool_call("open_app", '{"name": "Spotify"}')]), *problem, answer("The rest is done."))
+    said, ok = a.handle("open spotify and tell me about my battery please")
+    assert not ok and why in said and "Already done: opening Spotify." in said and '"do the rest"' in said
+    assert a.handle("do the rest") == ("The rest is done.", True) and len(pc.launched) == 1
+    sent = a.brain.client.requests[-1]["messages"]
+    assert [m["role"] for m in sent] == ["system", "user", "assistant", "user"]
+    assert "battery" in sent[1]["content"] and "Already done: opening Spotify" in sent[2]["content"]
+    assert set(sent[2]) == {"role", "content"} and not recipes.saved()  # "do the rest" is something else next time
+
+
+def test_nothing_done_yet_is_not_called_done(cfg, events):
+    a = core.Assistant(cfg, events)
+    a.brain.client = FakeGroq(answer(calls=[tool_call("open_app", '{"name": "nowhere"}')]), *[limited("500")] * 3)
+    said, ok = a.handle("open nowhere and tell me about my battery please")
+    assert not ok and "done" not in said.lower() and a.brain.history == []
 
 
 # ---- a bare "yes" or "no" -------------------------------------------------------------------------
