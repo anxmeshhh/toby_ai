@@ -11,6 +11,8 @@ AI wrote itself. When in doubt, no recipe: a wrong one is worse than one more AI
 
 If a step fails, the AI finishes the job. After two failures a recipe is retired. Asking
 the same again right away means it wasn't what you wanted, so then the AI does it afresh.
+
+"No, I meant the other one" is kept too, with the request it was about: next time the AI is told, and the old recipe is gone.
 """
 
 from __future__ import annotations
@@ -23,6 +25,7 @@ import time
 from . import buddy, config, tools
 
 RECIPES_FILE = config.HOME / "recipes.json"
+FIXES_FILE = config.HOME / "corrections.json"  # {key: {"text", "said": your correction, "did": what was right then}}
 KEEP = 100
 RETIRE = 2  # failures
 AGAIN = 120  # seconds; the same request within this isn't a routine, something was wrong
@@ -141,6 +144,35 @@ def learn(text: str, trace: list[tuple[str, dict, str]]) -> None:
         else:
             return
         _save(data)
+
+
+def correct(text: str, said: str, trace: list[tuple[str, dict, str]]) -> None:
+    """You corrected what Toby did for this request, and these steps were the right ones."""
+    key = _key(text)
+    if not key or UNSTABLE.search(text.lower()):  # "open it" is something else next time
+        return
+    did = [tools.TOOLS[name]["describe"](args) for name, args, result in trace
+           if name in ACTS and not result.startswith("error")]  # so never the text of a message
+    if not did and UNSTABLE.search(said.lower()):  # "the other one" alone says nothing later
+        return
+    with _lock:
+        fixes = config.cached_json(FIXES_FILE)
+        fixes = {**{k: v for k, v in fixes.items() if k != key}, key: {"text": text, "said": said[:300], "did": "; ".join(did)[:300]}}
+        config.ensure_home()
+        FIXES_FILE.write_text(json.dumps({k: fixes[k] for k in list(fixes)[-KEEP:]}, indent=1, ensure_ascii=False), "utf-8")
+        data = saved()
+        if key in data and not data[key].get("shown"):  # it did the wrong thing
+            _save({k: v for k, v in data.items() if k != key})
+    buddy.record(f"learning what you mean by '{text[:60]}'", tool="recipes", changed=False)
+
+
+def meant(text: str) -> str:
+    """What to tell the AI if you corrected this very request before, else ""."""
+    fix = config.cached_json(FIXES_FILE).get(_key(text))
+    if not fix:
+        return ""
+    did = f" What was right then: {fix['did']}." if fix["did"] else ""
+    return f"(When I said this before, you got it wrong and I told you: \"{fix['said']}\".{did})"
 
 
 # ---- using one ---------------------------------------------------------------------------------

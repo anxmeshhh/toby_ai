@@ -1963,10 +1963,11 @@ def set_timer(minutes: float, label: str = "timer") -> str:
       "Use only when the user asks you to remember, forget or list.",
       {"action": _str("What to do", enum=["remember", "forget", "list"]),
        "fact": _str("The fact, e.g. 'project folder is D:\\work'; for forget, a word it contains")}, ["action"],
-      confirm=lambda a: "write" if a.get("action") == "remember" else "read",  # never quietly: the user sees the words
-      describe=lambda a: {"remember": f"remembering: {a.get('fact', '')}", "forget": "forgetting that"}.get(a.get("action"),
+      confirm=lambda a: "read" if a.get("action") == "list" else "write",  # never quietly: the user sees the words
+      describe=lambda a: {"remember": f"remembering: {a.get('fact', '')}", "forget": f"forgetting: {a.get('fact', '')}"}.get(a.get("action"),
                                                                                          "checking my memory"), risk="read")
 def memory(action: str, fact: str = "") -> str:
+    from . import chat
     from . import memory as mem
 
     if action == "remember":
@@ -1977,10 +1978,12 @@ def memory(action: str, fact: str = "") -> str:
         buddy.can_undo(lambda: mem.forget(fact, exact=True))
         return "saved"
     if action == "forget":
+        have = mem.facts()
         gone = mem.forget(fact)
         if gone:
-            buddy.can_undo(lambda: [mem.remember(g) for g in gone])
-        return f"forgot: {'; '.join(gone)}" if gone else "nothing matched"
+            buddy.can_undo(lambda: mem.put_back([f for f in have if f["fact"] in gone]))
+        all_gone = gone + chat.forget(fact)
+        return f"forgot: {'; '.join(all_gone)}" if all_gone else "nothing matched"
     return mem.for_prompt() or "nothing remembered yet"
 
 

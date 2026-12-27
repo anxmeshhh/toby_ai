@@ -55,6 +55,7 @@ from . import (
     history,
     knowledge,
     kokoro,
+    learn,
     living,
     memory,
     moonshine,
@@ -108,7 +109,8 @@ ICON_GEAR, ICON_SHIELD, ICON_ENTER, ICON_MIC = "\uE713", "\uEA18", "\uE751", "\u
 SPIN = "⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏"
 EXIT_WORDS = {"exit", "quit", "bye toby", "goodbye toby", "go to sleep", "stop toby", "shutdown toby"}
 RECALL_DOC_MIN = 0.7  # documents must be clearly related to pop up on their own
-WAKE_WAIT = 6  # seconds Toby waits for you to go on after "Hey Jarvis"
+WAKE_WAIT = 6  # seconds Toby waits for you to go on after "Hey Jarvis", or to answer his question
+ECHO = 300  # milliseconds after his last word, so the mic doesn't hear himself
 COLLAPSE_AFTER = 40  # seconds of quiet before the bar goes back to its welcome state
 WINDOW_FILE = config.HOME / "window.json"
 READY_SUBTITLE = "What can I do for you?"
@@ -216,7 +218,8 @@ class Overlay:
         self.driving_opened = False  # the bar came up only for that
         self.dictating = False  # you're talking to another app: Toby neither speaks nor listens for its name
         self.dictation_opened = False  # the bar came up only to show that Toby is listening
-        self.talk_source = ""  # "hold" (hotkey held), "click" (mic button) or "wake" ("Hey Jarvis")
+        self.talk_source = ""  # "hold" (hotkey held), "click" (mic button), "wake" ("Hey Jarvis") or "answer" (Toby asked)
+        self.answer_due = False  # Toby is asking something aloud: then the mic opens
         self.wake: wake.Listener | None = None
         self.hotkey_vk = 0x20
         self.hotkey_label = "ctrl+space"
@@ -918,6 +921,11 @@ class Overlay:
             itself = cfg["end_of_turn"]
             button(r, "sends by itself" if itself else "click to send", self._toggle_end_of_turn)
             value(r, "when you've finished your sentence" if itself else "click the mic again when you're done", FAINT)
+            r = row("After a question")
+            opens = cfg["answer_aloud"]
+            button(r, "on" if opens else "off", self._toggle_answer_aloud, OK if opens else DIM)
+            value(r, f"the mic opens for {WAKE_WAIT} seconds, so you can just answer" if opens else
+                  "the mic stays closed until you open it", FAINT)
 
         r = row("Dictate")
         dictating = cfg.get("dictation")
@@ -972,7 +980,7 @@ class Overlay:
         value(r, str(budget))
         button(r, "+", lambda: self._change_nudges(1))
         value(r, f"a day at most · {buddy.nudges_today()} so far today" if budget else
-              "Toby never suggests anything on its own", FAINT)
+              "no tips and no offers", FAINT)
         for kind in never:
             r = row("Never" if kind == never[0] else "")
             value(r, kind.replace("_", " "))
@@ -983,18 +991,23 @@ class Overlay:
         button(r, "on" if on else "off", self._toggle_day_chat, OK if on else DIM)
         value(r, "after the day wrap: how did it go, and what's first tomorrow?", FAINT)
 
-        r = row("Chat")
-        level = cfg.get("chattiness", "off")
+        r = row("Learning")
+        on = cfg.get("learn", True)
+        button(r, "On" if on else "Off", self._toggle_learn, OK if on else DIM)
+        value(r, "Toby notes what is worth knowing about you, and asks first about private things" if on else
+              "Toby only remembers what you tell him to", FAINT)
+
+        r = row("Starts talking")
+        level = cfg["starts_talking"]
         button(r, level.title(), self._cycle_chat, DIM if level == "off" else OK)
-        value(r, {"off": "Toby never starts a chat; \"let's chat\" still works", "sometimes": "Toby may start a chat "
-                  "once a day, at a quiet moment", "chatty": "up to 3 chats a day, at quiet moments"}.get(level, ""), FAINT)
+        value(r, self.starts_talking(), FAINT)
         if level != "off":
             r = row("No chats")
-            for key in ("quiet_from", "quiet_to"):
+            for key in ("chat_quiet_from", "chat_quiet_to"):
                 button(r, "–", lambda k=key: self._move_quiet(k, -30))
                 value(r, cfg.get(key, ""))
                 button(r, "+", lambda k=key: self._move_quiet(k, 30))
-                value(r, "to" if key == "quiet_from" else "Toby won't start one then", FAINT)
+                value(r, "to" if key == "chat_quiet_from" else "Toby won't start one then", FAINT)
 
         r = row("Day wrap")
         at = cfg.get("day_wrap", "")
@@ -1286,11 +1299,21 @@ class Overlay:
             wrap.set_time(self.cfg, wrap.DEFAULT)
         self._save_settings()
 
+    def _toggle_learn(self) -> None:
+        self.cfg["learn"] = not self.cfg.get("learn", True)
+        self._save_settings()
+
     def _cycle_chat(self) -> None:
         levels = list(chat.LEVELS)
-        now = self.cfg.get("chattiness")
-        self.cfg["chattiness"] = levels[(levels.index(now) + 1) % len(levels) if now in levels else 0]
+        now = self.cfg["starts_talking"]
+        self.cfg["starts_talking"] = levels[(levels.index(now) + 1) % len(levels) if now in levels else 0]
         self._save_settings()
+
+    def starts_talking(self) -> str:
+        """What the setting means, for /settings and the CONFIG page."""
+        most = chat.LEVELS.get(self.cfg["starts_talking"], (0,))[0]
+        return (f"Toby starts a chat up to {most} times a day, at quiet moments" if most else
+                "Toby never starts a chat; \"let's chat\" still works")
 
     def _move_quiet(self, key: str, minutes: int) -> None:
         hour, minute = map(int, self.cfg[key].split(":"))
@@ -1455,6 +1478,10 @@ class Overlay:
         self.cfg["end_of_turn"] = not self.cfg["end_of_turn"]
         self._save_settings()
 
+    def _toggle_answer_aloud(self) -> None:
+        self.cfg["answer_aloud"] = not self.cfg["answer_aloud"]
+        self._save_settings()
+
     def _cycle_hotkey(self, step: int) -> None:
         keys = list(HOTKEYS)
         current = self.cfg.get("hotkey", "ctrl+space")
@@ -1509,6 +1536,7 @@ class Overlay:
             self._line(f"“{text}”", FG, icon=ICON_MIC, icon_color=theme.ACCENT, icon_font=self.icon_font)
         else:
             self._line(text, DIM, icon="›", icon_color=theme.ACCENT)
+        self.answer_due = False
         if self.voice:
             self.voice.stop()
         if driving.go_on(text):
@@ -1876,10 +1904,12 @@ class Overlay:
             if not message.quiet:
                 self.speak(message.text, moment=message.kind in ("day chat", "focus"))
         else:
+            if buddy.own(message.kind):  # he starts a conversation, so you hear him
+                self.speak(message.text)
             row = tk.Frame(self.feed, bg=BG)
             row.pack(fill="x", anchor="w", padx=(self._s(22), 0), pady=(self._s(2), self._s(4)))
-            answers = [(message.no, lambda: self._answer_nudge(message, False)),
-                       ("Never", lambda: self._answer_nudge(message, True))]
+            answers = [(message.no, lambda: self._answer_nudge(message, False))] if message.no else []
+            answers.append(("Never", lambda: self._answer_nudge(message, True)))
             if message.button:
                 answers.insert(0, (message.button[0], lambda: self._accept_nudge(message)))
             for label, press in answers:
@@ -1912,7 +1942,7 @@ class Overlay:
 
     def _answer_nudge(self, message: buddy.Message, never: bool) -> None:
         buddy.answer(message, never)
-        if message.kind == "chat":
+        if buddy.own(message.kind):
             chat.close()
         self._close_nudge("Okay, never again. You can change that in /settings." if never else
                           "Okay, I won't." if message.talk else "Okay, not today.")
@@ -1927,6 +1957,9 @@ class Overlay:
             self._close_nudge(said)
 
     def _close_nudge(self, said: str) -> None:
+        self.answer_due = False
+        if self.recorder.recording and self.talk_source == "answer":  # you answered with a button
+            self._cancel_talk()
         if self.nudge_row and self.nudge_row.winfo_exists():
             for child in self.nudge_row.winfo_children():
                 child.destroy()
@@ -1937,12 +1970,15 @@ class Overlay:
     def _pump_buddy(self) -> None:
         if not self.quitting:
             if self.voice and shield.silent(self.cfg):  # sharing may have started mid-sentence
+                self.answer_due = False
                 self.voice.stop()
             self._voice_news()
             self._buddy_break(False)
             try:
                 rewind.tick(self.cfg)
-                chat.tick(self.cfg, bool(self.runner.active()))
+                chat.tick(self.cfg, bool(self.runner.active() or self.recorder.recording or self.dictating
+                                         or self.voice and self.voice.talking()))
+                learn.tick(self.cfg, bool(self.runner.active()))
                 living.tick(self.cfg)
                 away.tick(self.runner, self.cfg)
                 if wrap.due(self.cfg):
@@ -2105,9 +2141,11 @@ class Overlay:
             self._feed_open()
             self._line("Answer the question above first.", DIM, italic=True)
             return
+        self.answer_due = False
         if self.voice:
             self.voice.stop()
-        self._feed_clear()
+        if source != "answer":  # his question stays on the screen
+            self._feed_clear()
         self._feed_open()
         try:
             self.recorder.start(*[self.wake] if source == "wake" else [])
@@ -2117,19 +2155,19 @@ class Overlay:
             self._schedule_collapse()
             return
         self.talk_source = source
-        hands_free = source == "wake"
+        hands_free = source in ("wake", "answer")
         by_itself = source == "click" and self.cfg["end_of_turn"]  # while you hold the key, letting go is the end
         if by_itself and not turn.ready():
             by_itself = False
             threading.Thread(target=turn.fetch, daemon=True, name="toby-turn-model").start()
         by_itself = by_itself or hands_free
         if by_itself:
-            skip = len(self.recorder.so_far()) if hands_free else 0  # "Hey Jarvis" itself is not the sentence
-            threading.Thread(target=self._wait_for_end, args=(self.recorder.started, skip), daemon=True,
+            skip = len(self.recorder.so_far()) if source == "wake" else 0  # "Hey Jarvis" itself is not the sentence
+            threading.Thread(target=self._wait_for_end, args=(self.recorder.started, skip, hands_free), daemon=True,
                              name="toby-turn").start()
         self.activity += 1
         self._set_bug("listening")
-        self._status("Listening… release to send" if source == "hold" else "Listening… I'll send it when you're done"
+        self._status("Listening… release to send" if source == "hold" else "Listening… just answer" if source == "answer" else "Listening… I'll send it when you're done"
                      if by_itself else "Listening… click the mic to send", theme.ACCENT)
         self.input.set_placeholder("")
         self.input.set_hint(ICON_MIC, ERR)
@@ -2140,15 +2178,15 @@ class Overlay:
         if self.wake and not shield.silent(self.cfg):
             self._on_talk_start("wake")
 
-    def _wait_for_end(self, started: float, skip: int = 0) -> None:
-        """Worker thread: listens along until you've finished your sentence."""
+    def _wait_for_end(self, started: float, skip: int = 0, may_give_up: bool = False) -> None:
+        """Worker thread: listens along until you've finished your sentence. may_give_up: close the mic if you say nothing."""
         try:
             while self.recorder.recording and self.recorder.started == started:
                 sound = self.recorder.so_far()[skip:]
                 if turn.finished(sound):
                     self._post("talk_finished", started)
                     return
-                if skip and len(sound) > WAKE_WAIT * 2 * ears.RATE and turn.quiet(sound) is None:
+                if may_give_up and len(sound) > WAKE_WAIT * 2 * ears.RATE and turn.quiet(sound) is None:
                     self._post("talk_nothing", started)
                     return
                 time.sleep(0.2)
@@ -2166,8 +2204,33 @@ class Overlay:
     def _cancel_talk(self) -> None:
         self.recorder.stop()
         self.input.set_hint(ICON_MIC)
+        if self.talk_source == "answer":  # no answer is fine: his question stays on the screen
+            self._listening_over()
+            return
         self._welcome()
         self._set_bug("idle")
+
+    def _listening_over(self) -> None:
+        self._status(READY_SUBTITLE if not self.busy else "Working on it…")
+        self._set_bug("working" if self.busy else "idle")
+        self._schedule_collapse()
+
+    def _question_asked(self) -> None:
+        """Every moment while he asks something aloud: when he's done, the mic opens, so you can just answer."""
+        if not self.answer_due or self.quitting:
+            return
+        if self.voice and self.voice.talking():
+            self.root.after(150, self._question_asked)
+        else:
+            self.root.after(ECHO, self._listen_for_answer)
+
+    def _listen_for_answer(self) -> None:
+        if not self.answer_due:  # you did something else meanwhile
+            return
+        self.answer_due = False
+        typing = self.entry.get() or self.hud_open() and self.hud.entry and self.hud.entry.get()
+        if not (typing or self.pending_confirm or self.dictating or self.muted or shield.silent(self.cfg) or winapi.mic_in_use()):
+            self._on_talk_start("answer")
 
     def _on_talk_stop(self) -> None:
         if not self.recorder.recording:
@@ -2203,6 +2266,9 @@ class Overlay:
         self.thinking_since = None
         if self.talk_source == "wake":
             text = wake.without_phrase(text)
+        if not text and self.talk_source == "answer":  # a cough, or the radio
+            self._listening_over()
+            return
         if not text:
             self._status(READY_SUBTITLE)
             self._set_bug("idle")
@@ -2257,10 +2323,13 @@ class Overlay:
             quiet = late(self.cfg)
             self.voice.say(gentle(text) if sorry else text, slower=sorry + 2 * quiet, volume=60 if quiet else 100,
                            moment=moment)
+            waiting, self.answer_due = self.answer_due, self.cfg["answer_aloud"] and text.rstrip(" \"'”’").endswith("?")
+            if self.answer_due and not waiting:
+                self._question_asked()
 
     def hush(self) -> bool:
         """Stop talking at once (any thread). True if Toby was talking."""
-        voice = self.voice
+        voice, self.answer_due = self.voice, False
         talking = bool(voice and voice.talking())
         if talking:
             voice.stop()

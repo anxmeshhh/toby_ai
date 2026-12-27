@@ -83,6 +83,8 @@ def test_voice_off_speed_and_the_key(page):
     assert page.cfg["voice_rate"] == 2
     click(page, "voice_on")
     assert not page.cfg["voice"] and "OFF" in drawn(page.hud) and "YOUR VOICE" not in drawn(page.hud)
+    click(page, "starts_talking")
+    assert page.cfg["starts_talking"] == "off" and "Toby never starts a chat" in " ".join(drawn(page.hud))
     page.pick_voice("natural", "bf_emma")
     assert page.cfg["voice"]  # picking one switches it on
     assert hud.PAGE_KEYS[9] == "config" and page.hud.win.bind("<Control-Key-0>")

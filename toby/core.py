@@ -31,6 +31,7 @@ from . import (
     details,
     driving,
     history,
+    learn,
     leaving,
     limits,
     living,
@@ -79,7 +80,10 @@ def greeting(cfg: dict) -> str:
     return f"Good {part}{', ' + name if name else ''}. Toby is online."
 
 
-ANSWER_WITHIN = 600  # seconds a "yes" can still be about Toby's last question
+ANSWER_WITHIN = 600  # seconds a "yes" can still be about Toby's last question, and a "no, I meant …" about what he did
+_NO = r"(?:(?:no|nope|nah|wait|sorry|oh|actually),? )"
+CORRECTS = re.compile(rf"{_NO}*i meant .+|{_NO}+(?:i (?:wanted|said|asked for)|not|the|my|that'?s not) .+"
+                      rf"|{_NO}*(?:that'?s )?(?:not (?:that|this)(?: one)?|(?:not )?the (?:wrong|right) (?:one|\w+)|wrong (?:one|\w+))(?:[,.;] ?.+)?")
 REPEAT = re.compile(r"(do )?(that|it) again|again|repeat( that| it)?|one more time|same again")
 
 
@@ -92,6 +96,11 @@ FIND_DRAFT = re.compile(r"(?:locate|find|show|get|where'?s|where is)(?: me)?(?: 
                         r"drafts?(?: (?:message|reply|text))?(?: (?:to|for) (?P<to>.+?))?(?: about (?P<about>.+))?")
 # "open whatsapp and message sam hi": two jobs; a shortcut would do only the first
 TWO_JOBS = re.compile(r"\b(and|then|also|after that)\b|,")
+# "open it", "open the second one": the AI knows what you two were looking at, a list of app names doesn't
+POINTS = re.compile(r"(?:it|this|that|them|these|those|(?:the|that|this) (?:[\w-]+ )?ones?|the (?:first|second|third|other|last|next|previous)"
+                    r"(?: [\w-]+)?|number \w+|#?\d{1,2})(?: (?:again|instead|too))?")
+# after these, "it" is about what Toby just did on the screen
+SHOWN = recipes.ACTS | {"focus", "pc_setting"}
 SURE = 85  # how close a name must be to an app's before Toby opens it without the AI
 MEMORY_IN_CHAT = re.compile(r"^remember that\b|^fix memory \d|\b(?:know|remember) about me$")
 
@@ -111,12 +120,13 @@ class Assistant:
         self.brain.preview = self.preview
         self.last_request = ""
         self._asked = ("", 0.0)  # Toby's last question or offer, if that was the last thing it said, and when
+        self._fixable = ("", "", 0.0)  # what you can correct: your last request, what you corrected so far, and when
         self._did = threading.local()  # .steps: what the AI did for this thread's request, to learn from; .note: about the last one
         tools.rewrite_text = self.brain.rewrite
         tools.look_up = self.brain.look_up
         tools.see = self.brain.see
         tools.ask_you = self._ask_you
-        living.ask_ai = self.brain.aside
+        living.ask_ai = learn.ask_ai = self.brain.aside
 
     def handle(self, text: str) -> tuple[str, bool]:
         """Returns (reply, ok). ok is False when something went wrong."""
@@ -135,7 +145,10 @@ class Assistant:
         t = normalize(text).replace("’", "'")
         if (chat.YES.fullmatch(t) or chat.NO.fullmatch(t)) and not chat.talking():
             return self._answer(text)
-        self._asked = ("", 0.0)  # you went on with something else
+        asked_back, self._asked = bool(self._asked[0]), ("", 0.0)  # you went on with something else
+        about, so_far, when = self._fixable
+        if about and time.time() - when < ANSWER_WITHIN and (so_far if asked_back else CORRECTS.fullmatch(t)):
+            return self._correct(about, f"{so_far} / {text}" if so_far and asked_back else text, text)
         repeat = bool(REPEAT.fullmatch(normalize(text)))
         if repeat:
             if not self.last_request:
@@ -153,19 +166,24 @@ class Assistant:
         if not text:
             return self._limit_the_other(mine), True
         try:
+            self._did.last, self._fixable = "", (text, "", time.time())
+            meant = recipes.meant(text)  # you corrected this before: no shortcut that may be the wrong one again
             with timing.part("understanding"):
-                local = self.quick_intent(text)
+                local = None if meant else self.quick_intent(text)
             if local:
+                self._tell_the_ai(text, local)
                 return local, True
-            if chat.start(normalize(text)) or not repeat and chat.talking():
+            if chat.start(normalize(text)) or not (repeat or meant) and chat.talking():
                 said = chat.reply(text, self.brain)
                 if said is not None:
+                    self._fixable = ("", "", 0.0)  # "no, I meant …" is talk then
                     return said, True
             self._did.said = text
-            learned, left = self._from_recipe(text, repeat)
+            learned, left = self._from_recipe(text, repeat, only_yours=bool(meant))
             if learned:
+                self._tell_the_ai(text, learned)
                 return learned, True
-            reply = self._ask_ai(left or text, said=text)
+            reply = self._ask_ai(left or f"{text}\n{meant}".strip(), said=text)
         except (BrainError, limits.GaveUp) as exc:
             return str(exc), False
         if not left:
@@ -173,8 +191,34 @@ class Assistant:
         chat.answered(text, reply)
         with timing.part("remembering"):
             memory.remember_chat(text, reply, others=trust.has_read(self.brain.reads_from()))
+        refused = any(result.startswith("error: the user declined") for *_, result in self._did.steps)
+        if not (repeat or refused or mine and mine.cancelled.is_set()):
+            memory.learn(text)
         self._note_question(reply)
         return reply, True
+
+    def _correct(self, about: str, said: str, text: str) -> tuple[str, bool]:
+        """"No, I meant the other one": do that now, and keep it for the next time you ask the same.
+        said: everything you said about it, also what you answered when Toby asked back."""
+        task = tasks.current()
+        if task:
+            task.text = f"{about} ({text})"
+        chat.said_something_else()
+        try:
+            reply = self._ask_ai(f"{text}\n(I'm correcting what you did when I said \"{about}\". Do what I meant instead, and first put "
+                                 "right what is in the way of that. If you can't tell what I meant, ask me.)", said=f"{about}\n{text}")
+        except (BrainError, limits.GaveUp) as exc:
+            return str(exc), False
+        self._note_question(reply)
+        self._fixable = (about, said if self._asked[0] else "", time.time())
+        if not self._asked[0]:
+            recipes.correct(about, said, self._did.steps)
+        chat.answered(text, reply)
+        return reply, True
+
+    def _tell_the_ai(self, text: str, reply: str) -> None:
+        if getattr(self._did, "last", "") in SHOWN:
+            self.brain.heard(("user", text), ("assistant", reply))
 
     def _note_question(self, reply: str) -> None:
         self._asked = (reply, time.time()) if memory.ASKS.search(reply.replace("’", "'")) else ("", 0.0)
@@ -242,10 +286,10 @@ class Assistant:
                 "Say \"do that again\" when you're ready."))
         return result
 
-    def _from_recipe(self, text: str, repeat: bool) -> tuple[str, str]:
+    def _from_recipe(self, text: str, repeat: bool, only_yours: bool = False) -> tuple[str, str]:
         """(reply, "") if a recipe did the whole job, else ("", what to ask the AI instead, if some of it is done)."""
         found = recipes.find(text, repeat)
-        key, recipe = found or ("", ready.find(text, self.cfg))  # yours first, then the ready-made ones
+        key, recipe = found or ("", None if only_yours else ready.find(text, self.cfg))  # yours first, then the ready-made ones
         if not recipe:
             return "", ""
         done = []
@@ -360,6 +404,8 @@ class Assistant:
         if not m:
             return self.meaning_intent(t)
         target = m.group(1).strip()
+        if POINTS.fullmatch(target):
+            return None
         if re.fullmatch(r"[\w-]+(\.[\w-]+)+(/\S*)?", target):
             return self._said(self.run_tool("open_web", {"url": target}), f"Opening {target}.")
         if tools.known_folder(target):
@@ -419,6 +465,11 @@ class Assistant:
                 return self._said(blocked)
             told = m.group(1)
             fact = re.sub(r"^my ", "your ", told.strip(" ."), flags=re.I)
+            old = memory.outdated(told)
+            back = old and memory.replace(old, told, text)
+            if back:
+                buddy.record(f"remembering {fact}", back, tool="memory")
+                return f"Got it. I had this, and changed it: {old}."
             if not memory.remember(told, said=text):
                 return f"I already know {fact}."
             buddy.record(f"remembering {fact}", lambda: memory.forget(told, exact=True), tool="memory")
@@ -438,14 +489,17 @@ class Assistant:
             return f"Fixed. I now remember: {new}."
         m = re.fullmatch(r"(?:please )?forget (?:about |that )?(.+)", t, re.I)
         if m and m.group(1).lower() not in ("it", "that", "everything"):
-            blocked = self._blocked("memory", {"action": "forget"})
+            about = re.sub(r"^(my|the) ", "", m.group(1).strip(" ."), flags=re.I)
+            blocked = self._blocked("memory", {"action": "forget", "fact": about},
+                                    approved=tools.permission("memory", self.cfg) == "auto")
             if blocked:
                 return self._said(blocked)
-            about = re.sub(r"^(my|the) ", "", m.group(1).strip(" ."), flags=re.I)
-            gone = memory.forget(about)
+            have = memory.facts()
+            gone, topics = memory.forget(about), chat.forget(about)
             if gone:
-                buddy.record(f"forgetting {'; '.join(gone)}", lambda: [memory.remember(g) for g in gone], tool="memory")
-            return f"Forgotten: {'; '.join(gone)}." if gone else f"I don't have anything about {about}."
+                buddy.record(f"forgetting {'; '.join(gone)}", lambda: memory.put_back([f for f in have if f["fact"] in gone]),
+                             tool="memory")
+            return f"Forgotten: {'; '.join(gone + topics)}." if gone or topics else f"I don't have anything about {about}."
         if re.fullmatch(r"what do you (know|remember) about me|what do you remember|show (your |my )?memory", t.lower()):
             blocked = self._blocked("memory", {"action": "list"})
             if blocked:
@@ -453,7 +507,11 @@ class Assistant:
             known = memory.facts()
             if not known:
                 return "Nothing yet. Tell me \"remember that …\" and I will."
-            return "Here's what I remember: " + "; ".join(f["fact"] for f in known[-8:]) + "."
+            newest = [f["fact"] for f in known[-8:]]
+            by_heading = [f"{name}: {'; '.join(f.strip(' .') for f in lines if f in newest)}."
+                          for name, lines in memory.sections().items() if set(lines) & set(newest)]
+            more = f" And {len(known) - 8} more, on the MEMORY page." if len(known) > 8 else ""
+            return f"Here's what I remember. {' '.join(by_heading)}{more}"
         return None
 
     def small_talk(self, t: str) -> str | None:
@@ -719,5 +777,5 @@ class Assistant:
         report = getattr(self.events, "result", None)  # the HUD turns results into cards
         if report:
             report(name, args, result)
-        self._did.note = verify.note(name, changes, checked)
+        self._did.note, self._did.last = verify.note(name, changes, checked), name
         return result
