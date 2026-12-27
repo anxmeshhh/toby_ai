@@ -25,8 +25,9 @@ from __future__ import annotations
 
 import re
 import textwrap
+import time
 
-from . import buddy, chat, polite, timers
+from . import buddy, chat, coding, polite, timers
 from .core import normalize
 from .tasks import Runner, Task
 
@@ -137,7 +138,8 @@ def route(text: str, runner: Runner) -> tuple[str, str | None]:
         return _steer(KINDS.get(m[1], m[1]), ref, live, runner)
     yours = [x for x in live if not x.work]  # a rule's steps are fixed: there's nothing in it to change
     if yours and ASIDE.fullmatch(t) and not (OWN_JOB.fullmatch(t) or timers.understand(t) or text.rstrip().endswith("?")
-                                             or QUESTION.match(t) or MEDIA.search(t) or chat.talking()):
+                                             or QUESTION.match(t) or MEDIA.search(t) or chat.talking()
+                                             or time.time() - coding.asked_at() < coding.DRAFT_SECONDS):  # it's about that prompt
         note = polite.front(text).rstrip(" .!?")
         if len(yours) == 1:
             return "redirect", _act("redirect", yours, runner, note)

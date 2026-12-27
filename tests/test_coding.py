@@ -1,13 +1,14 @@
 """A team of coding agents (#56), with pretend git and programs: nothing is created or started."""
 
 import json
+import threading
 import time
 from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 
-from toby import coding, core, tasks, tools
+from toby import coding, core, orchestrator, tasks, tools
 from toby.brain import BrainError
 
 ARGS = {"project": "app", "feature": "Dark mode!", "briefs": ["the colors, in theme.py", "the switch, in menu.py"]}
@@ -366,3 +367,14 @@ def test_looking_never_waits_for_git(git, monkeypatch):
     monkeypatch.setattr(coding, "_checking", False)
     assert coding.states() == [] and coding.states() == []
     assert len(started) == 1 and not git.calls
+
+
+@pytest.mark.parametrize("said", ["make it shorter", "also add tests to it"])
+def test_a_change_is_for_the_prompt_on_screen_not_for_a_running_task(ai, said):
+    gate = threading.Event()
+    runner = tasks.Runner(lambda text: (gate.wait(5), ("ok", True))[1], lambda task: None)
+    runner.submit("write a story about rain")
+    assert orchestrator.route(said, runner)[0] == "redirect"
+    ai.said("i want claude to add a login page")
+    assert orchestrator.route(said, runner) == ("new", None)
+    gate.set()
