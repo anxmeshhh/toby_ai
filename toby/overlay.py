@@ -36,6 +36,7 @@ import tkinter as tk
 import tkinter.font as tkfont
 import webbrowser
 from ctypes import wintypes
+from pathlib import Path
 
 from . import (
     ahead,
@@ -1968,7 +1969,18 @@ class Overlay:
 
     def _on_voice_broken(self) -> None:
         self._update_voice_status()
-        self._line("My natural voice doesn't work right now, so you hear the Windows one. To see why, run: toby doctor", WARN)
+        problem = "My natural voice doesn't work right now, so you hear the Windows one."
+        if not buddy.notify(problem, "problem", urgent=True, quiet=True, button=("Fix it", self._fix_voice)):
+            self._line(f"{problem} To see why, run: toby doctor", WARN)
+
+    def _fix_voice(self) -> str:
+        """You said yes: get the voice's files again, as a broken one is the usual cause."""
+        try:
+            kokoro.throw_away()
+        except OSError:
+            return "Its files are still in use. Restart me, then say yes again."
+        threading.Thread(target=self._start_voice, daemon=True, name="toby-voice-init").start()
+        return "Okay, I'm getting it again. Until then you hear the Windows voice."
 
     def _on_voice_kept(self) -> None:
         self._update_voice_status()
@@ -2012,13 +2024,25 @@ class Overlay:
             self._set_status(self.voice_status, FAINT, "Voice starting…")
 
     def _check_brain(self) -> None:
-        """Background: is the AI reachable with this key? (Costs no tokens.)"""
+        """Background: can the AI be reached with this key, and is there a microphone? Costs no tokens, opens no mic."""
+        from . import doctor
         from .brain import check_connection
 
         try:
-            self._post("brain_status", *check_connection(self.cfg))
+            status, detail = check_connection(self.cfg)
+            self._post("brain_status", status, detail)
+            for problem, where in doctor.to_fix(self.cfg, detail):
+                buddy.notify(problem, "problem", urgent=True, quiet=True, button=("Fix it", functools.partial(self._fix, where)))
         except Exception:
-            log.exception("brain check failed")
+            log.exception("the check at the start failed")
+
+    def _fix(self, where: str) -> str:
+        if where == "setup":
+            subprocess.Popen([str(Path(sys.executable).with_name("python.exe")), "-m", "toby", "setup"],
+                             creationflags=subprocess.CREATE_NEW_CONSOLE)
+            return "My setup is open in a new window. It asks for the key, and says where to get a free one."
+        tools.launch("uri", where)
+        return "That's the page in Windows' settings. Once it's right there, just talk to me again."
 
     def _on_brain_status(self, status: str, detail: str) -> None:
         if status == "ok":
@@ -2436,7 +2460,7 @@ def run() -> int:
     """The bar process. Started by the supervisor (supervisor.py), which owns toby.pid
     and restarts this if it crashes. Exit code 0 means "went to sleep on purpose"."""
     config.ensure_home()
-    logging.basicConfig(filename=config.LOG_FILE, level=logging.INFO,
+    logging.basicConfig(filename=config.LOG_FILE, encoding="utf-8", level=logging.INFO,
                         format="%(asctime)s %(levelname)s %(threadName)s %(message)s")
     logging.getLogger("comtypes").setLevel(logging.WARNING)
     sys.excepthook = lambda *exc: log.critical("crash", exc_info=exc)

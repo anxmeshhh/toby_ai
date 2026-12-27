@@ -106,6 +106,16 @@ def test_voice_and_mic_off(cfg):
     assert doctor.check_microphone(cfg).status == "off"
 
 
+@pytest.mark.parametrize("brain, mic, places", [
+    ("groq · x", ("ok", "USB Mic"), []), ("offline · local commands only", ("off", "voice input is off"), []),
+    ("no API key · run `toby setup`", ("ok", "USB Mic"), ["setup"]),
+    ("API key rejected · run `toby setup`", ("fail", "no microphone found"), ["setup", "ms-settings:sound"]),
+    ("groq · x", ("fail", "USB Mic · blocked by Windows privacy settings"), ["ms-settings:privacy-microphone"])])
+def test_what_to_fix_at_the_start(cfg, monkeypatch, brain, mic, places):
+    monkeypatch.setattr(doctor, "check_microphone", lambda cfg: doctor.Result(*mic))
+    assert [where for _, where in doctor.to_fix(cfg, brain)] == places
+
+
 def test_mic_blocked_by_privacy(cfg, monkeypatch):
     import sys
 

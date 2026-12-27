@@ -14,7 +14,7 @@ and with a natural voice.
 
 ## Status
 
-- **Version 0.4.0**, 2703 automated tests.
+- **Version 0.4.0**, 2732 automated tests.
 - What is done and what comes next: [the tree](#roadmap).
 - The newest features have only been tested with stand-ins, not yet with a real microphone, real apps or
   real mail.
@@ -52,7 +52,7 @@ toby autostart   on | off | status: wake Toby when you log in to Windows
 toby hud         open the control room (also works while Toby is asleep)
 toby index       make your documents and Toby's own code searchable by meaning
 toby doctor      check everything and say how to fix each problem
-toby eval        test the AI on 43 real requests and score it (uses tokens)
+toby eval        test the AI on 10 real requests and score it (uses tokens)
 toby logs        what Toby has been doing (-f to follow, -n 100 for more)
 ```
 
@@ -178,19 +178,38 @@ TOBY
 │
 └── ⏳ TO DO
     │
-    ├── Phase IM  IMPROVEMENTS                       ⬜ planned, not started
-    │   ├── ⬜ IM1 Thinks before it acts, and tries another way
-    │   ├── ⬜ IM2 Works with Claude Code: writes the prompt, reads the answer
-    │   ├── ⬜ IM3 Work mode: "let's work on Toby"
-    │   ├── ⬜ IM4 A real conversation: just answer, and corrections stick
-    │   └── ⬜ IM5 More accurate, measured with real requests
+    ├── Phase BH  BUG HUNTING                    🔨 two check cells go through the whole system
+    │   ├── 🔨 BH1 Cell 1, safety and your data: 17 found, being fixed          #253
+    │   └── 🔨 BH2 Cell 2, every feature, speed and intelligence: 23 found     #254
     │
-    ├── Phase SB  SECOND BRAIN                       ⬜ planned, not started
-    │   ├── ⬜ SB1 Brain setting in the Config tab: Smart, Unlimited or Auto
-    │   ├── ⬜ SB2 Pick the Ollama model inside Toby
-    │   ├── ⬜ SB3 Groq's limit reached? The job goes on, on this PC
-    │   ├── ⬜ SB4 Light on the PC: loads only when needed
-    │   └── ⬜ SB5 Tested with real requests before it is trusted
+    ├── Phase KY  KNOWS YOU                      🔨 being built
+    │   ├── 🔨 KY1 One file about you, kept up to date by Toby                  #233
+    │   ├── 🔨 KY2 Learns by himself from what you say and do                   #234
+    │   ├── 🔨 KY3 Uses what he knows                                           #235
+    │   ├── 🔨 KY4 Curious: asks about what he doesn't know yet                 #236
+    │   └── 🔨 KY5 Starts the conversation himself                              #237
+    │
+    ├── Phase IM  IMPROVEMENTS                   🔨 being built
+    │   ├── 👀 IM1 Thinks before it acts, and tries another way                 #238
+    │   ├── 🔨 IM2 Works with Claude Code: writes the prompt, reads the answer  #239
+    │   ├── 🔨 IM3 Work mode: "let's work on Toby"                              #240
+    │   ├── 🔨 IM4 A real conversation: just answer, and corrections stick      #241
+    │   └── 👀 IM5 More accurate, measured with real requests                   #242
+    │
+    ├── Phase SB  SECOND BRAIN                   🔨 being built
+    │   ├── 🔨 SB1 Brain setting in the Config tab: Smart, Unlimited or Auto    #243
+    │   ├── 🔨 SB2 Pick the Ollama model inside Toby                            #244
+    │   ├── 🔨 SB3 Groq's limit reached? The job goes on, on this PC            #245
+    │   ├── 🔨 SB4 Light on the PC: loads only when needed                      #246
+    │   └── 🔨 SB5 Tested with real requests before it is trusted               #247
+    │
+    ├── Phase PH  TOBY ON YOUR PHONE             ⬜ planned, not started
+    │   ├── ⬜ PH1 Connect once: scan a QR code, say yes on the PC
+    │   ├── ⬜ PH2 Chat: same Toby, same memory, all his tasks, and a STOP button
+    │   ├── ⬜ PH3 Talk: hold a button and speak, he answers in his own voice
+    │   ├── ⬜ PH4 Quick buttons: music, volume, lock, battery
+    │   ├── ⬜ PH5 Files: phone to PC, and "send me my resume"
+    │   └── ⬜ PH6 He writes first: a job is done, or he needs your yes
     │
     ├── Phase 7  MORE PLATFORMS
     │   ├── Work       ⬜ GitHub #19  ⬜ Slack #20  ⬜ Notion #24  ⬜ Zoom #23
@@ -209,7 +228,7 @@ TOBY
     └── FUTURE ENHANCEMENTS                          ⬜ ideas, no issues yet
         ├── ⬜ 1 Morning briefing: meetings, important mail, weather
         ├── ⬜ 2 Timers that survive a restart
-        ├── ⬜ 3 Talk to Toby from your phone: WhatsApp or Telegram to the PC
+        ├── ⬜ 3 Talk to Toby from your phone: now Phase PH
         ├── ⬜ 4 Spots repeated work and offers to do it
         ├── ⬜ 5 Meeting helper: live notes and a to-do list
         ├── ⬜ 6 "What's this?" hotkey: explains what's on screen

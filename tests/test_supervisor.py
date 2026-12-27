@@ -1,6 +1,8 @@
 """The supervisor restarts a crashed bar, stops on a clean exit, and gives up on a crash loop.
 Bar runs are faked: each 'run' just returns the next exit code."""
 
+import logging
+
 import pytest
 
 from toby import cli, config, supervisor
@@ -72,3 +74,10 @@ def test_logs_command(capsys):
     assert cli.main(["logs", "-n", "3"]) == 0
     out = capsys.readouterr().out
     assert "boom" in out and "line 48" in out and "line 10" not in out
+
+
+def test_the_log_is_written_the_way_it_is_read(monkeypatch):
+    seen = {}
+    monkeypatch.setattr(logging, "basicConfig", lambda **options: seen.update(options))
+    monkeypatch.setattr(config, "running_pid", lambda: 1)
+    assert supervisor.run() == 1 and seen["encoding"] == "utf-8"

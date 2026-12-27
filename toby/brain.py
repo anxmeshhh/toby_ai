@@ -43,7 +43,9 @@ SYSTEM = """You are Toby, a personal assistant running in a terminal on the user
 - What you SAY is shown in the terminal AND read aloud: 1-3 short sentences, plain text, no markdown, no lists, no emoji.
 - A question ("what is X?", "explain X") is answered by saying it, never with a document.
 - Only when they tell you to write, draft or make a text: what you WRITE into an app or a file is complete and long. "Write about X" means a finished article, at least 250 words unless they give a length: a title, an introduction, one numbered point or paragraph for each part with an explanation and an example, an ending, with blank lines between them and no markdown signs (only desktop_doc's docx, pdf and pptx want # and -). A message or mail is only as long as it needs. Put all of it into the text of ONE call: type_into for an open app, desktop_doc if they name no place. Never ask what to write, and never repeat the text in what you say: only say where it is.
-- Use tools to act on the computer. Never claim you did something unless a tool result says so; if a tool fails, say what happened and what to do next, in one sentence.
+- Use tools to act on the computer. Never claim you did something unless a tool result says so.
+- If a step fails, read why and try another way yourself: another tool, another name, or look first (find_files, read_window). After two other ways, say in one sentence what happened and what to do next. But never work around the user: when they declined, skipped, stopped or are using the PC, or it's turned off, stop and say so.
+- Make every call you can already fill in at once, in one answer.
 - If no tool does what they asked, don't do something that only looks like it. Say "I can't do that yet" and name the closest thing that works.
 - For anything you can do with a specific tool, use it; use run_command only when nothing else fits.
 - Use the conversation for "it", "that", "again" (e.g. "close it" right after opening Spotify means Spotify).
@@ -76,6 +78,12 @@ BACKUP = {
     "qwen/qwen3.8-27b": "openai/gpt-oss-20b",
 }
 BACKUP_SECONDS = 120
+SMALL = "openai/gpt-oss-20b"  # for small jobs on the side: it has its own limit
+
+# several jobs in one, a condition, or something to work out: worth more thinking. The text of a document isn't
+HARD = re.compile(r"\b(?:and then|after that|then|if|unless|until|except|every|each|all (?:my|the|of)|compare|figure out|work out|find out|sort out"
+                  r"|fix|solve|debug|why|plan|organi[sz]e|decide|best|instead of|without)\b", re.I)
+HARD_WORDS = 30
 
 
 class BrainError(Exception):
@@ -93,7 +101,8 @@ class Brain:
         self.events = events
         self.preview = None  # assistant's function: sees all calls of one answer before the first one runs
         key = config.api_key(cfg)
-        self.client = groq.Groq(api_key=key, timeout=40, max_retries=0) if key else None  # retries: _send, without silent waits
+        self.client = groq.Groq(api_key=key, timeout=40, max_retries=0,  # retries: _send, without silent waits
+                                http_client=groq.DefaultHttpxClient(event_hooks={"response": [_note_left]})) if key else None
         self.history: list[dict] = []
         self.lock = threading.Lock()
         self._mine = threading.local()  # .convo: what the request on this thread works from
@@ -115,6 +124,7 @@ class Brain:
             convo = self._mine.convo = list(self.history)
         mark = len(convo)
         convo.append({"role": "user", "content": text})
+        failed: dict[tuple, str] = {}  # calls that didn't work, since the last one that did
         for _ in range(MAX_STEPS):
             msg = self._complete(convo)
             if not msg.tool_calls:
@@ -140,7 +150,16 @@ class Brain:
                 elif isinstance(args, dict) and call.function.name == tools.MORE:
                     result = "loaded. Call them now."  # _call sends every skill named in this conversation
                 elif isinstance(args, dict):
-                    result = self.run_tool(call.function.name, args)
+                    same = call.function.name, json.dumps(args, sort_keys=True)
+                    if same in failed:  # nothing changed since: it would only fail again
+                        result = (f"error: you tried exactly this just now, and it failed: {failed[same]}. "
+                                  "Find another way, or tell the user what went wrong.")
+                    else:
+                        result = self.run_tool(call.function.name, args)
+                        if result.startswith("error"):
+                            failed[same] = result.removeprefix("error: ")[:300]
+                        else:
+                            failed.clear()
                 else:
                     result = "error: the arguments were not a valid JSON object. Call the tool again."
                 changed = changed or result.startswith(tasks.CHANGED)
@@ -226,19 +245,20 @@ class Brain:
                             only=SEES, offer_tools=False)
         return (choice.message.content or "").strip()
 
-    def aside(self, system: str, data: dict, max_tokens: int):
-        """One request on its own: no tools, no history. Returns Groq's choice."""
+    def aside(self, system: str, data: dict, max_tokens: int, small: bool = False):
+        """One request on its own: no tools, no history. Returns Groq's choice.
+        small: a job for the small model, so the big one's limit is there for what the user asks."""
         if not self.client:
             raise BrainError("I don't have a brain connected yet. Run toby setup and add a Groq API key.")
         return self._send([{"role": "system", "content": system},
                            {"role": "user", "content": json.dumps(data, ensure_ascii=False)}],
-                          offer_tools=False, max_tokens=max_tokens)
+                          offer_tools=False, max_tokens=max_tokens, first=SMALL if small else "")
 
-    def _send(self, messages: list[dict], only: str = "", **options):
+    def _send(self, messages: list[dict], only: str = "", first: str = "", **options):
         """One request, with the backup model, waiting and error messages. Returns Groq's choice.
-        only: the one model that can do this, so there is no backup."""
+        only: the one model that can do this, so there is no backup. first: the model to try first."""
         limits.check(tasks.current())
-        model = only or self.current_model()
+        model = only or first or self.current_model()
         tried, waited, broken, dropped = {model}, False, 0, False
         while True:
             try:
@@ -325,7 +345,7 @@ class Brain:
         if search:
             kwargs.update(tools=[{"type": "browser_search"}], tool_choice="required")
         if "gpt-oss" in model:
-            kwargs["extra_body"] = {"reasoning_effort": "low"}  # faster, fewer tokens
+            kwargs["extra_body"] = {"reasoning_effort": _effort(messages) if offer_tools else "low"}
         elif "qwen" in model:
             kwargs["extra_body"] = {"reasoning_effort": "none"}  # or its thinking could end up in the answer
         self.events.thinking(True)
@@ -334,6 +354,24 @@ class Brain:
                 return self.client.chat.completions.create(**kwargs)
         finally:
             self.events.thinking(False)
+
+
+def _effort(messages: list[dict]) -> str:
+    """How long to think: "low" is faster and costs less. More for a request with several parts, and once a step failed."""
+    at = max((i for i, m in enumerate(messages) if m["role"] == "user"), default=0)
+    request = messages[at]["content"] if messages else ""
+    went_wrong = any(m["role"] == "tool" and m["content"].startswith('{"ok": false') for m in messages[at:])
+    return "medium" if went_wrong or HARD.search(request) or len(request.split()) > HARD_WORDS else "low"
+
+
+def _note_left(response) -> None:
+    """Groq says with every answer how many requests are left today. For the Usage page."""
+    try:
+        if response.request.url.path.endswith("/chat/completions"):
+            config.note_left(json.loads(response.request.content)["model"], int(response.headers["x-ratelimit-remaining-requests"]),
+                             int(response.headers["x-ratelimit-limit-requests"]))
+    except (KeyError, ValueError):  # it didn't say
+        pass
 
 
 def memory_block(query: str = "") -> tuple[str, bool]:

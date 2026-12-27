@@ -80,9 +80,17 @@ def make(path: Path, text: str, old: bytes | None = None) -> bytes:
 
 
 def _titled(text: str) -> list[tuple[str, object]]:
-    """The pieces; a short first line of a text without any headings is its title."""
+    """The pieces. In a text without any '#', the short first line is the title, and two or more short lines that each
+    stand above something longer are headings."""
     found = pieces(text)
-    if len(found) > 1 and {k for k, _ in found}.isdisjoint({"title", "head"}) and found[0][0] == "text" and len(found[0][1]) <= LINE:
+    if len(found) < 2 or not {k for k, _ in found}.isdisjoint({"title", "head"}):
+        return found
+    short = [kind == "text" and len(what) <= LINE for kind, what in found]
+    heads = [n for n, (_, what) in enumerate(found[:-1]) if n and short[n] and not short[n + 1] and what[-1] not in ".,:;!?"]
+    if len(heads) > 1:
+        for n in heads:
+            found[n] = ("head", found[n][1])
+    if short[0]:
         found[0] = ("title", found[0][1])
     return found
 

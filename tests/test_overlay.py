@@ -660,6 +660,16 @@ def test_every_hud_page_draws(hud_ov, monkeypatch, page):
     assert wait_until(hud_ov, lambda: not hud_ov.busy)
 
 
+def test_the_usage_page_shows_how_many_requests_are_left_today(hud_ov, monkeypatch):
+    h = hud_ov.hud
+    monkeypatch.setattr(h, "usage", {"tokens": 900, "calls": 3, "models": {
+        "openai/gpt-oss-120b": {"in": 500, "out": 100, "calls": 2, "left": 12, "limit": 100}, "qwen/qwen3.8-27b": {"in": 200, "out": 100, "calls": 1}}})
+    h.set_page("usage")
+    h._frame()
+    shown = {h.c.itemcget(i, "text"): h.c.itemcget(i, "fill") for i in h.c.find_all() if h.c.type(i) == "text"}
+    assert shown["12 of 100"] == hud.AMBER and "–" in shown  # few left; and one that didn't say yet
+
+
 def test_tasks_page_shows_coding_agents_in_pro_mode(hud_ov, monkeypatch):
     from toby import coding
 
@@ -1235,3 +1245,19 @@ def test_one_bad_frame_does_not_stop_the_screen(hud_ov, monkeypatch):
     with pytest.raises(ZeroDivisionError):
         h._frame()
     assert planned == [(1000, h._frame)]
+
+
+def test_at_the_start_a_problem_comes_with_a_button(ov, monkeypatch):
+    from toby import brain, doctor, tools
+
+    told, opened = [], []
+    monkeypatch.setattr(overlay.buddy, "notify", lambda text, kind, **how: told.append((text, how["button"])) or True)
+    monkeypatch.setattr(brain, "check_connection", lambda cfg: ("ok", "groq · x"))
+    monkeypatch.setattr(doctor, "check_microphone", lambda cfg: doctor.Result("fail", "no microphone found"))
+    monkeypatch.setattr(tools, "launch", lambda *what: opened.append(what))
+    ov._check_brain()
+    (said, (label, fix)), = told
+    assert "can't find a microphone" in said and label == "Fix it"
+    assert "Windows' settings" in fix() and opened == [("uri", "ms-settings:sound")]
+    monkeypatch.setattr(overlay.subprocess, "Popen", lambda command, **how: opened.append(command[1:]))
+    assert "asks for the key" in ov._fix("setup") and opened[-1] == ["-m", "toby", "setup"]
