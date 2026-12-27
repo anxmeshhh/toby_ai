@@ -46,6 +46,7 @@ from . import (
     living,
     phonon,
     recipes,
+    second,
     semantic,
     setups,
     shield,
@@ -1612,7 +1613,20 @@ def _brain(h, box) -> None:
         cfg["brain"] = mode
         config.save(cfg)
 
-    y = y1 + rem * 4
+    models, brain = second.peek(), h.ov.assistant.brain if h.ov else None
+    here = second.chosen(cfg, models)
+    on_pc = cfg["brain"] == "unlimited" or bool(cfg["brain"] == "auto" and here and brain and brain.groq_away())
+    model = here if on_pc else brain.current_model() if brain else cfg["model"]
+    h._badge(box, "THIS PC" if on_pc else "GROQ", theme.ACCENT if model else H.AMBER)
+    groq = h.usage.get("models", {}).get(brain.current_model() if brain else cfg["model"], {})
+    left_today = f"{groq['left']} of {groq['limit']} requests" if "left" in groq else \
+        f"{k(max(0, cfg['daily_token_budget'] - h.usage.get('tokens', 0)))} of {k(cfg['daily_token_budget'])} tokens"
+    y = y1 + rem * 3.4
+    for name, value in (("Thinks now", short_model(model) or "nobody: no model here yet"), ("Left at Groq today", left_today)):
+        end = h.c.bbox(h._text(left, y, name, size, H.DIM, "w"))[2] + rem
+        h._text(right, y, h.fit(value, h.px(0.88), right - end, h.mono), h.px(0.88), H.AMBER if value.startswith("nobody") else H.TEXT, "e", font=h.mono)
+        y += rem * 1.7
+    y += rem * 0.8
     for mode, (_, b) in zip(BRAINS, cols(left, right, (1 / 3,) * 3, rem * 0.6)):
         button(h, b, y, mode.upper(), lambda m=mode: pick(m), primary=cfg["brain"] == mode, width=(right - left - rem * 1.2) / 3,
                height=rem * 1.9, tag=f"brain_{mode}")

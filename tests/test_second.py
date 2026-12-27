@@ -153,3 +153,19 @@ def test_the_config_page_picks_the_brain(page, size):  # noqa: F811
         assert page.cfg["brain"] == config.load()["brain"] == page.assistant.brain.cfg["brain"] == mode
         drawn(page.hud, *size)
         assert not [t for box in page.hud.pbox.values() for t in crowded(page.hud, box)]
+
+
+def test_the_config_page_says_who_thinks_and_what_is_left(page, monkeypatch):  # noqa: F811
+    h, b = page.hud, page.assistant.brain
+    monkeypatch.setattr(second, "peek", lambda: [{"name": "qwen3.5:4b", "size": 3 * GB}])
+    h.usage = {"tokens": 50_000}
+    assert {"GROQ", "gpt-oss-120b", "100.0K of 150.0K tokens"} <= drawn(h).keys()  # until Groq said it, what Toby counted
+    h.usage = {"tokens": 1, "models": {"openai/gpt-oss-120b": {"left": 12, "limit": 100}}}
+    assert "12 of 100 requests" in drawn(h)
+    b.away_until = brain.time.time() + 60  # Auto, and Groq's limit is reached
+    assert {"THIS PC", "qwen3.5:4b"} <= drawn(h).keys()
+    page.cfg["brain"] = "smart"
+    assert {"GROQ", "gpt-oss-120b"} <= drawn(h).keys()
+    page.cfg["brain"] = "unlimited"
+    monkeypatch.setattr(second, "peek", lambda: [])
+    assert "nobody: no model here yet" in drawn(h)
