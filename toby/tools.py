@@ -174,9 +174,27 @@ CORE = ("open_app", "run_command", "plan")  # sent with every request
 MORE = "more_skills"  # how the AI asks for a skill that wasn't sent; the brain answers it
 REQUEST_TOKENS = 1300  # about what the skills in one request may cost
 _skill_vectors: tuple = ((), None)  # (skill texts, their embeddings)
+# How people ask for a skill whose description sounds different. Only to pick the skills: Groq never gets these.
+SAYS = {
+    "compose": ("send an email to my teacher", "mail the invoice to sam", "write a mail to my boss that I'm on leave",
+                "add a meeting to my calendar", "schedule a call for monday", "how do I get to the station", "directions to the mall"),
+    "message_contact": ("msg alex hello", "tell mom I'm on my way", "let dad know that I reached", "wish my friend good luck"),
+    "desktop_doc": ("write a letter to the principal", "write an application for leave", "write a report about space"),
+    "find_files": ("where is my marksheet", "where did I save that file"),
+    "open_web": ("open instagram", "open amazon", "open netflix"),
+    "web_answer": ("cricket match score", "who won the game", "gold price today"),
+    "media_keys": ("volume 20", "unmute the sound"),
+    "notes": ("write down that the fees are due", "jot down what I say"),
+    "tidy_folder": ("clean up my downloads", "clear the mess on the desktop"),
+    "set_timer": ("remind me in an hour", "wake me at 7"),
+    "automation": ("remind me every monday to water the plants",),
+    "close_app": ("quit chrome",),
+}
+SAYS_LESS = 0.1  # a short sentence is always closer to yours than a description is: without this, skills with none here lose their place
 
 
 _WRITES = re.compile(r"\b(?:write|type|draft|put)\b", re.I)
+_NOTE = re.compile(r"\s*(?:please\s+)?note\b", re.I)  # "note: call mom at 8" sounds like a reminder
 _TEXT_APP = re.compile(r"\b(?:in|into|to|open)\s+(?:(?:my|the|a|an|new|microsoft|ms)\s+)*(?:notepad|wordpad|vs ?code)\b", re.I)
 
 
@@ -186,7 +204,8 @@ def relevant(cfg: dict, request: str, named: str = "", earlier: str = "") -> lis
     earlier: the request it goes on with and this one, if it's a short answer to Toby's question."""
     offered = {s["function"]["name"]: s for s in schemas(cfg)}
     in_app = "type_into" in offered and _WRITES.search(request) and _TEXT_APP.search(request)  # small models made a file on the Desktop instead
-    send = [n for n in offered if n in CORE or in_app and n == "type_into" or re.search(rf"""["']{n}["'\\]""", named)]
+    always = {*CORE, *(["type_into"] if in_app else []), *(["notes"] if _NOTE.match(request) else [])}
+    send = [n for n in offered if n in always or re.search(rf"""["']{n}["'\\]""", named)]
     size = sum(_tokens(offered[n]) for n in send) + _tokens(_more(list(offered)))
     for name in _closest([request, earlier] if earlier else [request], offered):
         if in_app and name == "desktop_doc":
@@ -215,7 +234,9 @@ def _closest(requests: list[str], offered: dict[str, dict]) -> list[str]:
     global _skill_vectors
     from . import semantic
 
-    texts = tuple(f"{n.replace('_', ' ')}: {s['function']['description']}" for n, s in offered.items())
+    pairs = [(n, f"{n.replace('_', ' ')}: {s['function']['description']}") for n, s in offered.items()]
+    pairs += [(n, said) for n in offered for said in SAYS.get(n, ())]
+    texts = tuple(text for _, text in pairs)
     try:
         if not texts or not semantic.available():
             raise semantic.SemanticUnavailable
@@ -227,7 +248,10 @@ def _closest(requests: list[str], offered: dict[str, dict]) -> list[str]:
     except semantic.SemanticUnavailable:
         words = set(re.findall(r"\w{3,}", " ".join(requests).lower()))
         scores = [len(words & set(re.findall(r"\w{3,}", t.lower()))) for t in texts]
-    return [n for _, n in sorted(zip(scores, offered), key=lambda pair: -pair[0])]
+    best = {}
+    for (n, _), score in zip(pairs, scores):  # the description comes first
+        best[n] = max(best[n], score - SAYS_LESS) if n in best else score
+    return sorted(offered, key=lambda n: -best[n])
 
 
 def check_args(name: str, args: dict) -> tuple[dict, list[str]]:
