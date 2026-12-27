@@ -5,7 +5,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from toby import buddy, coding, core, focus, tools, winapi, work
+from toby import buddy, chat, coding, core, focus, tools, winapi, work
 
 
 @pytest.fixture
@@ -68,6 +68,8 @@ def test_distracting_apps_go_away_until_you_allow_them(desk, monkeypatch):
     assert desk.said("i need discord for a minute") == "Okay, Discord may stay open today."
     work.tick()
     assert len(away) == 1
+    desk.said("block reddit")
+    assert focus.usual() == ["Discord", "reddit"]  # "allow" was only for today
 
 
 def test_the_goal_and_decisions_are_kept_and_go_along_with_every_request(desk):
@@ -122,6 +124,24 @@ def test_the_end_says_what_happened_and_the_next_time_starts_there(desk):
     desk.said("stop working")
     assert "Good night" in desk.said("good night") and not work._last(str(desk.folder))["next"]
     assert len(work._all()[str(desk.folder)]) == 2
+
+
+def test_a_late_answer_or_one_in_a_chat_is_not_the_next_task(desk):
+    for late, chatted in ((work.ANSWER_WITHIN + 1, 0.0), (0, time.time() + 5)):
+        desk.said("let's work on my app")
+        desk.said("stop working")
+        work._waiting = (*work._waiting[:3], time.time() - late)
+        assert work.handle("the pasta was great", "the pasta was great", None, chatted) is None
+        assert not work._last(str(desk.folder))["next"]
+
+
+def test_no_chat_is_written_while_you_work(desk, monkeypatch):
+    monkeypatch.setattr(winapi, "idle_seconds", lambda: 1.0)
+    assert chat._calm(False)
+    desk.said("let's work on my app")
+    assert not chat._calm(False)  # so no AI request is spent on words that would only be held back
+    monkeypatch.setattr(work, "_back", time.time())
+    assert chat._calm(False)
 
 
 def test_another_goal_than_the_one_offered(desk, monkeypatch):

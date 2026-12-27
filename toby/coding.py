@@ -334,6 +334,7 @@ class Draft:
     text: str = ""  # the prompt, once there is one
     when: float = 0.0
     last: bool = True  # nothing else was said since, so a bare "yes" is about this
+    asks: bool = False  # the AI had the last word about it, not Toby's own sentence: "send it" still brings up the question
 
 
 _draft: Draft | None = None
@@ -344,7 +345,7 @@ PROMPT = re.compile(rf"(?:(?:help me )?(?:write|make|create|draft|prepare|with)|
                     rf"|(?:i have|i've got|here's|here is) an idea for {_WHOM} ?[:,-]? ?(?P<idea3>.+)", re.S)
 SEND = re.compile(r"(?:(?:yes|yeah|ok|okay|good|great|perfect),? )*(?:send (?:it|that|this)(?: to claude(?: code)?)?|send)(?:,? (?:now|please|like that))*")
 FINE = re.compile(r"(?:yes|yeah|yep|ok|okay|sure|go ahead|do it|looks good|perfect)(?:,? please)?")
-CHANGE = re.compile(r"(?:(?:no|wait|but|ok|okay|yes|and),? )*(?:change|make|add|also|remove|drop|leave out|take out|use|without|instead|don'?t|do not|say|mention"
+CHANGE = re.compile(r"(?:(?:no|wait|but|ok|okay|yes|and),? )*(?:change|make|add|also|remove|drop|leave out|take out|use|without|instead|don'?t|do not|say|mention|i meant|not the"
                     r"|include|shorter|longer|simpler|.*\bshould)\b.*", re.S)
 NOT_YET = re.compile(r"(?:no,? )?(?:change (?:this|that|it|something)|not (?:quite|yet)|no|nope)")
 DROP = re.compile(r"(?:no,? )?(?:never ?mind|forget it|drop it|don'?t send (?:it|that|this)|do not send (?:it|that|this))")
@@ -361,26 +362,32 @@ def idea_in(text: str) -> dict | None:
     return {"idea": plain[m.start(idea):m.end(idea)], **({"folder": folder} if folder and not LAST.fullmatch(folder) else {})}
 
 
-def heard(t: str) -> str:
+def heard(t: str, chatted: float = 0.0) -> str:
     """What this request (normalized text) is to the prompt being made: "answer", "send", "yes" (which may be
-    about something else Toby said), "change", "what" (you want a change but didn't say which), "drop", or "" for something else."""
+    about something else Toby said), "change", "what" (you want a change but didn't say which), "drop", or "" for something else.
+    chatted: when Toby last said something else (a chat, a suggestion, a question). If that's later, you're answering that."""
     global _draft
     if not _draft or time.time() - _draft.when > DRAFT_SECONDS:
         _draft = None
         return ""
-    last, _draft.last = _draft.last, False
+    last, _draft.last = _draft.last and chatted <= _draft.when, False
     if DROP.fullmatch(t):
         return "drop"
     if not _draft.text:
         return "answer" if last else ""
-    if SEND.fullmatch(t):
-        return "send"
+    if SEND.fullmatch(t):  # your OK only when the prompt was the last thing said: else "it" may be a message to Sam
+        return ("yes" if _draft.asks else "send") if last else "yes" if "claude" in t else ""
     if last and FINE.fullmatch(t):
         return "yes"
     if last and NOT_YET.fullmatch(t):
         _draft.last = True
         return "what"
     return "change" if (last or "prompt" in t) and CHANGE.fullmatch(t) else ""
+
+
+def ask_first() -> None:
+    if _draft:
+        _draft.asks = True
 
 
 def drop() -> None:

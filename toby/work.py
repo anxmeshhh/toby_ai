@@ -58,7 +58,9 @@ class Session:
 
 _session: Session | None = None
 _block: list[str] = []  # apps and sites kept away
-_waiting: tuple[str, Session, str] | None = None  # Toby just asked: ("goal" or "next", about which, the goal he offered)
+# Toby just asked: ("goal" or "next", about which session, the goal he offered, when)
+_waiting: tuple[str, Session, str, float] | None = None
+ANSWER_WITHIN = 600  # seconds
 _away, _back = 0.0, 0.0  # seconds without a key at the last look; when you came back from a break
 
 
@@ -186,7 +188,7 @@ def start(name: str, run_tool, folder: Path) -> str:
     if last.get("decided"):
         said += f" Last time we decided: {'; '.join(last['decided'][-MOST:])}."
     offered = last.get("next") or ""
-    _waiting = "goal", _session, offered
+    _waiting = "goal", _session, offered, time.time()
     return f"{said} Last time you said this comes next: {offered}. Is that today's goal?" if offered else \
         f"{said} What's today's goal?"
 
@@ -262,7 +264,7 @@ def stop() -> str:
     buddy.at_break = None
     s.ended, s.did = time.time(), _done(s)
     _save(s)
-    _waiting = "next", s, ""
+    _waiting = "next", s, "", time.time()
     return (f"We worked {tools._dur(s.ended - s.started)} on {s.name}." + (f" The goal was: {s.goal}." if s.goal else "")
             + (f" Done: {_named(s.did)}." if s.did else " I saw no new commits.")
             + (f" We decided: {_named(s.decided)}." if s.decided else "")
@@ -271,7 +273,7 @@ def stop() -> str:
 
 # ---- your words, without the AI ------------------------------------------------------------------
 
-_SO = r"(?:(?:ok|okay|so|and|then|right|alright|great),? )*"
+_SO = r"(?:(?:ok|okay|so|and|then|right|alright|great|no|actually),? )*"
 START = re.compile(rf"{_SO}(?:(?:let'?s|let us|time to|start) (?:(?:start|get to|get|go) )?(?:to )?work(?:ing)?(?: (?:on|in) (?P<a>.+))?"
                    r"|(?:i want to|i need to|we should|i'?m ready to) (?:start )?work(?:ing)? on (?P<c>.+))|(?:(?:start|begin) )?(?P<mode>work mode)(?: (?:on|for|in) (?P<b>.+))?")
 END = re.compile(rf"{_SO}(?:let'?s )?(?:(?:stop|end|finish|quit|exit|leave) (?:the |this )?work(?:ing)?(?: mode| session)?"
@@ -294,10 +296,13 @@ def _yours(text: str, what: str) -> str:
     return " ".join(text.strip().rstrip(".!? ")[-len(what):].split())
 
 
-def handle(text: str, t: str, run_tool) -> str | None:
-    """Everything above, for a request and the same in normalized form. None: it's about something else."""
+def handle(text: str, t: str, run_tool, chatted: float = 0.0) -> str | None:
+    """Everything above, for a request and the same in normalized form. None: it's about something else.
+    chatted: when the chat that's open last went on. If that's after Toby's question, you're answering there."""
     global _waiting
     asked, _waiting = _waiting, None  # Toby's question stands only for the very next thing you say
+    if asked and (chatted > asked[3] or time.time() - asked[3] > ANSWER_WITHIN):
+        asked = None
     m = START.fullmatch(t)
     if m:
         name = m["a"] or m["b"] or m["c"] or ""
@@ -335,7 +340,7 @@ def handle(text: str, t: str, run_tool) -> str | None:
     if m := BLOCK.fullmatch(t):
         new = [n.strip() for n in re.split(r",| and ", _yours(text, m["what"])) if focus._site(n)]
         _block[:] = list({n.lower(): n for n in [*_block, *new]}.values())
-        focus.save_usual(_block)
+        focus.save_usual(list({n.lower(): n for n in [*focus.usual(), *new]}.values()))  # "allow" was only for today
         _waiting = asked  # Toby's greeting suggests this, so his question for the goal still stands
         return f"Okay, I keep {_and(_block)} away while we work."
     if (m := ALLOW.fullmatch(t)) and (free := [n for n in _block if focus._site(n) == focus._site(m["what"])]):
@@ -355,17 +360,17 @@ def _set_goal(s: Session, goal: str) -> str:
     return f"Good, today's goal: {goal}. I'll be quiet while you work. Tell me what you decide, and I'll note it."
 
 
-def _answered(asked: tuple[str, Session, str], text: str, t: str) -> str | None:
+def _answered(asked: tuple[str, Session, str, float], text: str, t: str) -> str | None:
     """Your answer to "What's today's goal?" or "What's next?". None: it's something else."""
     global _waiting
-    kind, s, offered = asked
+    kind, s, offered, _ = asked
     if kind == "goal" and s is not _session:
         return None
     if offered and chat.YES.fullmatch(t):
         return _set_goal(s, offered)
     if SKIP.fullmatch(t):
         if offered:
-            _waiting = kind, s, ""
+            _waiting = kind, s, "", time.time()
             return "Then what's the goal today?"
         return "Okay, no goal then." if kind == "goal" else "Okay. See you next time."
     m = GOAL.fullmatch(t) or re.fullmatch(r"(?:(?:next|it)(?: is|'s)?|i want to|we'?ll|i'?ll) (?:to )?(?P<what>.+)", t)

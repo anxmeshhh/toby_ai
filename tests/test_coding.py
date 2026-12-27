@@ -123,13 +123,43 @@ def test_a_change_makes_a_new_prompt(ai, git):
     assert ai.said("never mind") == "Okay, I sent nothing." and coding.heard("send it") == ""
 
 
+def test_i_meant_changes_the_prompt_and_an_older_question_is_closed(ai, assistant, git):
+    ai.says = [READY, READY]
+    assistant._asked, assistant._fixable = ("Shall I open Spotify?", time.time()), ("open the page", "", time.time())
+    ai.said("i want claude to add a login page")
+    assert not assistant._asked[0] and not assistant._fixable[0]
+    assert "send it" in ai.said("no, I meant a signup page") and ai.got[1]["change"] == "no, I meant a signup page"
+
+
+def test_an_answer_in_a_chat_is_not_about_the_prompt(ai, git):
+    ai.said("i want claude to add a login page")
+    later = time.time() + 5
+    assert coding.heard("yes", later) == "" and coding.heard("make it a quiet evening", later) == ""
+    assert coding.heard("send it", later) == "" and coding.heard("send it to claude", later) == "yes"  # yes: it still asks
+
+
+def test_send_it_after_something_else_is_not_about_the_prompt(ai, assistant, git, events):
+    ai.said("i want claude to add a login page")
+    assistant.brain.ask = lambda text: "Here is your message to Sam. Shall I send it?" if "Sam" in text else "Sent to Sam."
+    ai.said("write Sam a message that I am late")
+    assert ai.said("send it") == "Sent to Sam." and not git.started
+    events.allow = False
+    assert ai.said("send it to claude") == "Okay, I won't." and "confirm" in events.kinds() and not git.started
+
+
+def test_the_ai_had_the_last_word_so_send_it_still_asks(ai, git):
+    coding.claude_prompt("add a login page")
+    coding.ask_first()
+    assert coding.heard("send it") == "yes"
+
+
 def test_another_request_in_between_is_just_that(ai, assistant, git):
     ai.says = [READY, {"other": True}]
     ai.said("i want claude to add a login page")
     assistant.brain.ask = lambda text: "Added milk."
     assert ai.said("add milk to my shopping list") == "Added milk."
     assert "wasn't waiting" in ai.said("yes") and not git.started  # a bare yes isn't about the prompt any more
-    assert "Started" in ai.said("send it")
+    assert coding.heard("send it") == ""
 
 
 def test_without_the_ai_your_own_words_are_the_prompt(ai, git):
