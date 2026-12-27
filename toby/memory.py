@@ -26,6 +26,7 @@ import hashlib
 import json
 import os
 import re
+import subprocess
 import threading
 import time
 from types import SimpleNamespace
@@ -230,6 +231,16 @@ def sections() -> dict[str, list[str]]:
     for f in facts():
         found.setdefault(f["section"], []).append(f["fact"])
     return found
+
+
+def open_file() -> None:
+    """Open about-you.md in your own editor; Notepad when no app is set up for .md files."""
+    if not MEMORY_FILE.exists():
+        _replace(MEMORY_FILE, "\n".join(NEW_FILE) + "\n")
+    try:
+        os.startfile(MEMORY_FILE)
+    except OSError:
+        subprocess.Popen(["notepad.exe", str(MEMORY_FILE)])
 
 
 def unwanted(fact: str) -> bool:

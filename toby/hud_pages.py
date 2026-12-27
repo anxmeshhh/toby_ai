@@ -1553,7 +1553,7 @@ def _chats(h, box) -> None:
 
 
 def _facts(h, box) -> None:
-    """Everything Toby remembers, newest first: when, what you said, and Delete."""
+    """What Toby knows about you, under the headings of about-you.md: when, what you said, and Delete."""
     from . import memory
 
     x1, y1, x2, y2 = box
@@ -1573,10 +1573,24 @@ def _facts(h, box) -> None:
         if number:
             type_for_you(h, f"fix memory {number}: {fact}")
 
-    room = max(1, int((y2 - y1 - 56) // 40))
-    # shortcut: shows as many as fit, newest first; "forget …" and about-you.md reach the rest
-    for i, f in enumerate(reversed(have[-room:])):
-        y, fact = y1 + 48 + i * 40, f["fact"]
+    def open_file():
+        memory.open_file()
+        h.step_aside()
+
+    _links(h, x2 - 18, y2 - 26, [("memfile", "OPEN THE FILE", open_file)])
+    # shortcut: shows as many as fit, the newest ones; "forget …" and the file reach the rest
+    shown, room = {}, y2 - y1 - 82
+    for f in reversed(have):
+        room -= 40 + 24 * (f["section"] not in shown)
+        if room < 0 and shown:
+            break
+        shown.setdefault(f["section"], []).append(f)
+    y = y1 + 48
+    for section, f in [(s, f) for s in [*memory.SECTIONS, *(s for s in shown if s not in memory.SECTIONS)] for f in shown.get(s, [])]:
+        if f is shown[section][0]:
+            h._text(x1 + 18, y, h.fit(section, 9, x2 - x1 - 36), 9, theme.ACCENT)
+            y += 24
+        fact = f["fact"]
         tag = fact.encode().hex()
         left = _links(h, x2 - 18, y + 2, [(f"memdel_{tag}", "DELETE", lambda w=fact: delete(w)),
                                           (f"memfix_{tag}", "FIX", lambda w=fact: fix(w)),
@@ -1585,6 +1599,7 @@ def _facts(h, box) -> None:
         h._text(x1 + 18, y, h.fit(fact, 10, left - x1 - 30), 10, H.TEXT)
         source = f"{f.get('added', '')}   you said: {f['said']}" if f.get("said") else f.get("added", "")
         h._text(x1 + 18, y + 18, h.fit(source, 8, x2 - x1 - 36), 8, H.DIM)
+        y += 40
 
 
 # ------------------------------------------------------------------ config -----------

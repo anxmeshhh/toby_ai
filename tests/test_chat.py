@@ -431,6 +431,30 @@ def test_memory_page_shows_everything_and_deletes(hud_ov, monkeypatch):  # noqa:
     assert buddy.undo()[1] and sorted(memory.facts(), key=str) == sorted(before, key=str)  # with its date and your words
 
 
+def test_the_page_has_your_headings_and_opens_the_file(hud_ov, monkeypatch, pc):  # noqa: F811
+    h, clicks = hud_ov.hud, {}
+    monkeypatch.setattr(h, "_bind_once", clicks.setdefault)
+    aside = []
+    monkeypatch.setattr(h, "step_aside", lambda: aside.append(1))
+    h.set_page("memory")
+    h._frame()
+    clicks["memfile"]()  # also when there is nothing in it yet
+    assert pc.opened == [str(memory.MEMORY_FILE)] and "## People" in memory.MEMORY_FILE.read_text("utf-8") and aside
+    for fact in ("you like tea", "your cat is called Tom", "your sister is called Ana", "you like cake"):
+        memory.remember(fact)
+    h._frame()
+    shown = page_text(h)
+    order = [shown.index(t) for t in ("Basics", "your cat", "People", "your sister", "Likes and dislikes", "you like cake", "you like tea")]
+    assert order == sorted(order) and "Habits" not in shown
+
+    def nothing_for_md(path):
+        raise OSError(0, "no app", None, 1155)
+
+    monkeypatch.setattr("os.startfile", nothing_for_md)
+    memory.open_file()
+    assert pc.popen == [["notepad.exe", str(memory.MEMORY_FILE)]]
+
+
 def test_a_hundred_long_facts_still_fit(hud_ov):  # noqa: F811
     h = hud_ov.hud
     for i in range(100):
