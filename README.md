@@ -128,6 +128,20 @@ Phonon, 2 voices, 12 seconds:
 
 https://github.com/user-attachments/assets/0b8dd4a4-042f-4c24-b995-6099aa3226f6
 
+## Toby on your phone (preview)
+
+Not connected yet: this is a drawing with made-up data. You will talk or type on the phone, and Toby will do the work on
+your PC.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="design/web-app/preview/dark.webp">
+  <img src="design/web-app/preview/light.webp" alt="Four phone screens: the chat with the state of the PC, the question before a message is sent, Toby listening, and the page with jobs, music and timers">
+</picture>
+
+From left to right: the chat, Toby asks before he sends something, he listens, and what he is working on.
+
+**Try it:** download this repo and open `design/web-app/index.html` in a browser.
+
 ## Safety
 
 - **Just runs:** everyday changes, like typing, normal buttons, closing an app or a PC setting. Many can be undone.
@@ -221,8 +235,8 @@ TOBY
     ├── Phase SB  SECOND BRAIN, the last part
     │   └── ⬜ SB5 Tested with real requests before it is trusted               #247
     │
-    ├── Phase PH  TOBY'S WEB APP: phone, tablet, laptop   ⏳ the look first
-    │   ├── ⬜ PH0 The look: a page you can click, with made-up data            #257
+    ├── Phase PH  TOBY'S WEB APP: phone, tablet, laptop   ⏳ connecting comes next
+    │   ├── ✅ PH0 The look: a page you can click, with made-up data            #257
     │   ├── ⬜ PH1 Connect once: scan a QR code, say yes on the PC              #259
     │   ├── ⬜ PH2 Chat: same Toby, same memory, all his tasks, and a STOP button #260
     │   ├── ⬜ PH3 Talk: hold a button and speak, he answers in his own voice
