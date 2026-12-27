@@ -399,7 +399,7 @@ def test_remember_when_and_forget_about_are_talk_in_a_chat(desk, assistant, ai):
 def test_a_memory_keeps_when_and_what_you_said(mentioned):
     submit(mentioned, "yes")
     (fact,) = memory.facts()
-    assert fact == {"fact": "Your sister is called Ana", "added": dt.date.today().isoformat(), "said": "let's chat"}
+    assert fact == {"fact": "Your sister is called Ana", "section": "People", "added": dt.date.today().isoformat(), "said": "let's chat"}
 
 
 def test_remember_that_keeps_your_words_too(assistant):
@@ -806,7 +806,7 @@ def test_a_held_back_follow_up_is_not_lost(cfg, desk, shown, assistant):
     memory.change(1, "my interview is on 6 March")
     assert "asked" not in memory.facts()[0]
     memory.forget("interview")
-    assert not any(b"interview" in p.read_bytes() for p in (chat.CHAT_FILE, buddy.STATE_FILE, memory.MEMORY_FILE))
+    assert not any(b"interview" in p.read_bytes() for p in (chat.CHAT_FILE, buddy.STATE_FILE, memory.MEMORY_FILE, memory.DETAILS_FILE))
 
 
 # ---- off the record ------------------------------------------------------------------------------------

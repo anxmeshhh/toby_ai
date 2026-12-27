@@ -1,8 +1,23 @@
 """Memory: storage, the local intents, the tool, and what reaches the AI prompt."""
 
+import json
+import os
+import time
+
 import pytest
 
-from toby import brain, core, memory, tools
+from toby import brain, config, core, memory, semantic, tools
+
+
+def by_hand(old, new):
+    """You change the file in your own editor."""
+    text = memory.MEMORY_FILE.read_text("utf-8")
+    assert old in text
+    memory.MEMORY_FILE.write_text(text.replace(old, new), "utf-8")
+
+
+def known():
+    return [f["fact"] for f in memory.facts()]
 
 
 def test_remember_forget_and_dedupe():
@@ -73,3 +88,92 @@ def test_memory_tool():
     assert run("forget", "python").startswith("forgot")
     with pytest.raises(tools.ToolError):
         run("remember", " ")
+
+
+# ---- about-you.md -----------------------------------------------------------------------------------
+
+@pytest.mark.parametrize("fact, section", [
+    ("your sister is called Ana", "People"), ("you like tea", "Likes and dislikes"), ("my project folder is D:\\work", "Work and projects"),
+    ("you go running every morning", "Habits"), ("call me Sam", "How Toby should be"), ("you live in Pune", "Basics")])
+def test_a_fact_goes_under_the_heading_that_fits(fact, section):
+    memory.remember(fact)
+    assert memory.sections()[section] == [fact] and list(memory.sections()) == list(memory.SECTIONS)
+    text = memory.MEMORY_FILE.read_text("utf-8")
+    assert text.startswith("# About you\n") and f"## {section}\n- {fact}\n" in text and "added" not in text
+
+
+def test_the_section_you_name_wins_and_an_unknown_one_doesnt():
+    memory.remember("tea at five", section="Habits")
+    memory.remember("you like coffee", section="Nonsense")
+    assert memory.sections()["Habits"] == ["tea at five"] and memory.sections()["Likes and dislikes"] == ["you like coffee"]
+
+
+def test_what_you_change_by_hand_counts_and_your_own_text_stays():
+    memory.remember("you like tea", said="I like tea")
+    by_hand("- you like tea", "- you like tea\n* you hate onions.\nno dash here\n\n## Garden\n- roses need water\n")
+    assert known() == ["you like tea", "you hate onions.", "no dash here", "roses need water"]
+    assert memory.facts()[0]["said"] == "I like tea" and memory.sections()["Garden"] == ["roses need water"]
+    memory.remember("your sister is called Ana")
+    memory.forget("no dash")
+    text = memory.MEMORY_FILE.read_text("utf-8")
+    assert "* you hate onions.\n" in text and "## Garden\n- roses need water" in text and "no dash" not in text
+
+
+def test_a_line_you_delete_is_gone_everywhere_and_not_learned_again():
+    memory.remember("I live in Pune")
+    memory.remember("you like tea")
+    by_hand("- I live in Pune\n", "")
+    assert known() == ["you like tea"] and not any(it["text"] == "I live in Pune" for it in semantic.index("memory").items)
+    assert memory.unwanted("Lives in Pune.") and not memory.unwanted("you like tea")
+    assert "Pune" not in memory.DETAILS_FILE.read_text("utf-8")
+    assert memory.remember("I live in Pune") and not memory.unwanted("I live in Pune")  # you said so yourself
+    memory.forget("Pune")
+    assert memory.unwanted("I live in Pune")
+
+
+def test_only_other_capitals_is_not_deleting():
+    memory.remember("you like tea")
+    by_hand("you like tea", "You like tea")
+    assert known() == ["You like tea"] and not memory.unwanted("you like tea")
+
+
+def test_an_empty_file_while_your_editor_saves_loses_nothing():
+    memory.remember("you like tea")
+    whole = memory.MEMORY_FILE.read_text("utf-8")
+    memory.MEMORY_FILE.write_text("", "utf-8")
+    assert known() == []
+    memory.MEMORY_FILE.write_text(whole, "utf-8")
+    assert known() == ["you like tea"] and not memory.unwanted("you like tea")
+    memory.MEMORY_FILE.write_text("", "utf-8")
+    os.utime(memory.MEMORY_FILE, (time.time() - 60,) * 2)  # you really emptied it
+    assert known() == [] and memory.unwanted("you like tea")
+
+
+@pytest.mark.parametrize("encoding", ["utf-8-sig", "utf-16", "cp1252"])
+def test_any_editor_may_save_it(encoding):
+    memory.remember("you like tea")
+    memory.MEMORY_FILE.write_text("# About you\n\n## Basics\n- caf\u00e9 at nine\n", encoding)
+    assert known() == ["caf\u00e9 at nine"]
+    memory.remember("you like tea a lot")
+    assert "- caf\u00e9 at nine" in memory.MEMORY_FILE.read_text("utf-8")
+
+
+def test_undo_puts_a_line_back_where_it_was():
+    memory.remember("tea at five", said="tea at five please", section="Habits")
+    before = memory.facts()
+    memory.put_back(memory.delete("tea at five"))
+    assert memory.facts() == before and not memory.unwanted("tea at five")
+
+
+def test_old_memories_move_over_and_the_old_file_goes():
+    old = [{"fact": "your sister is called Ana", "added": "2026-12-01", "said": "my sister Ana", "box": "work"},
+           {"fact": "# odd - one", "added": "2026-12-02"}, {"fact": "your exam is on friday", "added": "2026-12-03", "on": "2026-12-04", "asked": True}]
+    memory.OLD_FILE.write_text(json.dumps(old), "utf-8")
+    assert [{k: v for k, v in f.items() if k != "section"} for f in memory.facts()] == old
+    assert not memory.OLD_FILE.exists() and memory.sections()["People"] == ["your sister is called Ana"]
+
+
+def test_a_damaged_old_file_stays_where_it_is():
+    memory.OLD_FILE.write_text("[{broken", "utf-8")
+    assert memory.remember("you like tea") and known() == ["you like tea"] and memory.OLD_FILE.exists()
+    assert not list(config.HOME.glob("*.new"))

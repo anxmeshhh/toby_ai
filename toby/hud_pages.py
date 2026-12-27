@@ -350,7 +350,7 @@ def _wiring(h, box) -> None:
     top = ("TOBY", "BACKUP ACTIVE" if on_backup else "WORKING" if busy else "READY", short_model(model))
     kids = [("EARS", "OFF" if not cfg.get("voice_input", True) else "LISTENING" if rec else "READY", "whisper"),
             ("VOICE", "MUTED" if ov and ov.muted else "SPEAKING" if h.mood == "talking" else "READY", "windows voice"),
-            ("MEMORY", f"{h.facts} FACTS", "memory.json"),
+            ("MEMORY", f"{h.facts} FACTS", "about-you.md"),
             ("BACKUP", "IN USE" if on_backup and br.backup_model == b1 else "STANDBY", short_model(b1) or "none"),
             ("BACKUP 2", "IN USE" if on_backup and br.backup_model == b2 else "STANDBY", short_model(b2) or "none"),
             ("SEARCH", "READY" if semantic.available() else "OFF", "bge-small")]
@@ -1574,7 +1574,7 @@ def _facts(h, box) -> None:
             type_for_you(h, f"fix memory {number}: {fact}")
 
     room = max(1, int((y2 - y1 - 56) // 40))
-    # shortcut: shows as many as fit, newest first; "forget …" and memory.json reach the rest
+    # shortcut: shows as many as fit, newest first; "forget …" and about-you.md reach the rest
     for i, f in enumerate(reversed(have[-room:])):
         y, fact = y1 + 48 + i * 40, f["fact"]
         tag = fact.encode().hex()

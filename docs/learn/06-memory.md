@@ -6,9 +6,16 @@
 - Every AI request carries what Toby remembers, so "open my project" just works.
 
 ## How it works (`toby/memory.py`)
-- **Storage:** a plain JSON list in `~/.toby/memory.json`, like
-  `[{"fact": "...", "added": "2026-12-21"}]`. You can open and edit it yourself.
-  A damaged file reads as empty, so Toby never crashes on it.
+- **Storage:** `~/.toby/about-you.md`, a file made to be read: headings (Basics, Work and
+  projects, People, Likes and dislikes, Habits, How Toby should be) with one line per fact.
+  Change it in any editor: it counts as soon as you save. Toby only touches the one line he
+  adds, changes or removes, so your own headings and text stay.
+- **The details** (when, your own words, the work or personal box) are in `about-you.json`,
+  by the text of the line, so they don't clutter the file.
+- **What you delete stays deleted:** Toby keeps a fingerprint of it, not the words, so he
+  doesn't learn it by himself again. "Remember that …" always works.
+- **From before:** the old `memory.json` is moved over once, and only removed when every fact is
+  in the new file.
 - **Two ways in:**
   1. **Local intents** (`Assistant.memory_intent`): "remember that…", "forget…",
      "what do you know about me" are handled by regex. They're instant and cost no tokens.
