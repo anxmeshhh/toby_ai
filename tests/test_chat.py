@@ -21,6 +21,7 @@ from toby.tasks import Runner, Task
 NOON = dt.datetime(2030, 3, 5, 12, 0)
 MOMENTS = ("first", "back", "job", "quiet")
 WANTS_LINES = chat._wants_lines  # conftest.py turns it off
+ABOUT_YOU = chat._about_you  # off below, except in the tests about it
 
 
 @pytest.fixture
@@ -60,6 +61,7 @@ def sat_down(monkeypatch, request):
     """You've been at the PC today already, except in the tests about sitting down."""
     if "sitting" not in request.keywords:
         monkeypatch.setattr(chat, "_first_today", lambda cfg: False)
+    monkeypatch.setattr(chat, "_about_you", lambda cfg: [])
 
 
 @pytest.fixture
@@ -1089,6 +1091,87 @@ def test_topics_can_be_forgotten_and_get_old(cfg, desk, assistant):
     assert not chat._topics()
 
 
+# ---- getting to know you -------------------------------------------------------------------------
+
+@pytest.fixture
+def curious(cfg, desk, shown, monkeypatch):
+    """Toby wants to know something; he has no other reason to talk."""
+    monkeypatch.setattr(chat, "reasons", lambda *a: [])
+    monkeypatch.setattr(chat, "_about_you", ABOUT_YOU)
+    return shown
+
+
+def test_he_asks_about_an_empty_part_once_a_day(cfg, desk, curious):
+    memory.remember("You live in Pune", section="Basics")
+    for _ in range(3):
+        job(cfg, desk)
+        chat.close()
+        desk.later(3600)
+    assert [m.kind for m in curious] == ["asking about: Work and projects"]
+    assert curious[0].text in chat.QUESTIONS["Work and projects"] and buddy.nudges_today() == 0
+    desk.now = NOON + dt.timedelta(days=1)
+    job(cfg, desk)
+    assert len(curious) == 2 and curious[1].text != curious[0].text
+
+
+def test_no_questions_when_he_knows_it_all_or_may_not_learn(cfg, desk, curious):
+    cfg["learn"] = False
+    job(cfg, desk)
+    cfg["learn"] = True
+    for n, part in enumerate(memory.SECTIONS):
+        memory.remember(f"You have fact number {n}", section=part)
+    job(cfg, desk)
+    assert curious == []
+
+
+@pytest.mark.parametrize("fact, saved", [("You live in Pune.", True), ("Your doctor is in Pune.", False), ("You live in Goa.", False)])
+def test_your_answer_goes_into_that_part_of_the_file(cfg, desk, curious, assistant, ai, fact, saved):
+    job(cfg, desk)
+    ai.says("Nice city.", remember=fact)
+    said = "I live in Pune, near my doctor"
+    assert assistant.handle(said) == ("Nice city.", True) and ai.seen[0]["getting_to_know"] == "Basics"
+    chat.offer()
+    assert memory.sections()["Basics"] == (["You live in Pune"] if saved else [])
+    if saved:
+        assert curious[-1].text == "Learned: You live in Pune." and buddy.undo()[1] and not memory.facts()
+    elif "doctor" in fact:  # private: he asks first
+        assert buddy.current().kind == "remember"
+    ai.says("Good.", remember="You have a cat.")  # what you mention after it isn't about that part
+    assistant.handle("I have a cat too")
+    assert "getting_to_know" not in ai.seen[1]
+
+
+def test_what_the_file_gets_comes_with_the_question(cfg, desk, curious, assistant):
+    job(cfg, desk)
+    assert "MEMORY page" in assistant.handle("why did you ask that?")[0]
+
+
+@pytest.mark.parametrize("said, never, chats", [("not now", False, True), ("never", True, True), ("no, never ask me that again", True, True),
+                                                ("leave me alone", False, False)])
+def test_not_now_and_never_are_for_that_question(cfg, desk, curious, said, never, chats):
+    job(cfg, desk)
+    assert orchestrator.route(said, Runner(None, None))[0] == "chat"
+    assert not chat.talking() and not buddy.current()
+    assert cfg["nudge_never"] == (["asking about: Basics"] if never else [])
+    assert buddy.notify("How are you?", "chat") is chats
+    chat.close()
+    desk.now = NOON + dt.timedelta(days=1)
+    job(cfg, desk)
+    assert curious[-1].kind == ("asking about: Work and projects" if never else "asking about: Basics")
+
+
+def test_the_buttons_do_the_same(ov, desk, monkeypatch):  # noqa: F811
+    monkeypatch.setattr(chat, "reasons", lambda *a: [])
+    monkeypatch.setattr(chat, "_about_you", ABOUT_YOU)
+    buddy.start(ov._on_buddy, ov.cfg)
+    job(ov.cfg, desk)
+    assert chat.talking().lines[0]["said"] in ov.spoken
+    ov._answer_nudge(buddy.current(), True)
+    assert not chat.talking() and ov.cfg["nudge_never"] == ["asking about: Basics"]
+    ov._show_settings()
+    assert "asking about: Basics" in texts(ov)
+
+
 # ---- off the record ------------------------------------------------------------------------------------
 
 def say(o, text):
@@ -1174,7 +1257,7 @@ def test_every_reason_can_be_explained(desk, monkeypatch):
     desk.later(chat.TOPIC_REST)
     chat._meeting, chat._job = ("Budget", desk.now), ("sort my downloads", 0.0)
     kinds = {kind for moment in MOMENTS for _, kind, _ in chat.reasons(moment, 1e6)}
-    assert kinds == set(chat.BECAUSE)
+    assert kinds | {"getting to know"} == set(chat.BECAUSE)
 
 
 def test_why_a_chat_answer(desk, assistant, ai):

@@ -64,6 +64,7 @@ for Often.
 | A job that took a minute or more is done | 55 |
 | You're back after 45 minutes or more | 50 |
 | You two haven't said a word for two hours | 45 |
+| A part of `about-you.md` is still empty | 40 |
 | Just curious, or a remark | 35 |
 
 The same kind of reason as last time loses 25 points, so questions and remarks take turns. The
@@ -86,6 +87,13 @@ you can say something back within a minute.
 
 Leave a question unanswered, and the next thing Toby says is a remark. After two unanswered
 questions on one day, remarks are all he says until tomorrow.
+
+## Getting to know you
+A friend asks. When a part of `about-you.md` is still empty, Toby asks one question about it, at most
+once a day: "What kind of music do you like?" Your answer goes under that heading, he says
+"Learned: …", and "undo that" takes it back. Private things, like health or money, he asks about
+before he saves them. **Not now** and **Never** count for that part only. With **Learning** off in
+`/settings` he doesn't ask at all.
 
 ## Going on where you were
 When a chat is over, only a few words of it stay: "painting your room". Another time Toby asks

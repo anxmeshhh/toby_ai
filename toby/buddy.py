@@ -42,7 +42,8 @@ KEEP_ACTIONS, KEEP_UNDOS = 1000, 50
 OFFER_UNDO = 30  # seconds the UNDO button stays up after a change
 STATE_FILE = config.HOME / "buddy.json"  # today's count and Not nows; tips given
 LONG_TASK = 60  # seconds; after this you've probably moved on, so say what the answer is about
-OWN_COUNT = {"chat", "remark"}  # not from the budget: chat.py counts these
+OWN_COUNT = {"chat", "remark"}  # not from the budget: chat.py counts these, and
+ASKING = "asking about: "  # + a part of about-you.md: a question to get to know you. Not now and Never count for that part
 NAME_EVERY = 3600  # seconds between two uses of your name
 NUDGE_SECONDS = 60  # an unanswered suggestion makes room for the next one after this long
 TYPING_SECONDS = 4  # no key or mouse for this long counts as a pause
@@ -162,9 +163,19 @@ def nudges_today() -> int:
     return _state()["nudges"]
 
 
+def own(kind: str) -> bool:
+    """Whether Toby starts a conversation with this."""
+    return kind in OWN_COUNT or kind.startswith(ASKING)
+
+
+def turned_down(kind: str) -> bool:
+    """You said Never to this kind, or Not now today."""
+    return bool({*_settings().get("nudge_never", []), *_state()["quiet"]} & {kind, *["chat"] * own(kind)})
+
+
 def _mark(text: str, kind: str) -> str:
     """How the list of things said knows this one. A chat may quote your memories, so its words aren't kept."""
-    return hashlib.sha1(text.encode()).hexdigest() if kind in OWN_COUNT else text
+    return hashlib.sha1(text.encode()).hexdigest() if own(kind) else text
 
 
 def said_before(text: str, kind: str) -> bool:
@@ -177,9 +188,7 @@ def _welcome(message: Message) -> bool:
     cfg, state = _settings(), _state()
     if message.talk:
         return message.kind not in cfg.get("nudge_never", [])
-    own = message.kind in OWN_COUNT
-    unwelcome = {*cfg.get("nudge_never", []), *state["quiet"]}
-    return ((own or state["nudges"] < cfg.get("nudge_budget", 3)) and not unwelcome & {message.kind, *["chat"] * own}
+    return ((own(message.kind) or state["nudges"] < cfg.get("nudge_budget", 3)) and not turned_down(message.kind)
             and not said_before(message.text, message.kind))
 
 
@@ -231,7 +240,7 @@ def _deliver(message: Message) -> None:
     message.shown = time.time()
     if not message.asked and not message.talk:
         state = _state()
-        state["nudges"] += message.kind not in OWN_COUNT
+        state["nudges"] += not own(message.kind)
         state["said"] = (state.get("said", []) + [_mark(message.text, message.kind)])[-200:]
         if message.tip:
             state.setdefault("tips", {})[message.tip] = state["date"]

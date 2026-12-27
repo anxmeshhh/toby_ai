@@ -1886,7 +1886,7 @@ class Overlay:
             if not message.quiet:
                 self.speak(message.text, moment=message.kind in ("day chat", "focus"))
         else:
-            if message.kind in buddy.OWN_COUNT:  # he starts a conversation, so you hear him
+            if buddy.own(message.kind):  # he starts a conversation, so you hear him
                 self.speak(message.text)
             row = tk.Frame(self.feed, bg=BG)
             row.pack(fill="x", anchor="w", padx=(self._s(22), 0), pady=(self._s(2), self._s(4)))
@@ -1924,7 +1924,7 @@ class Overlay:
 
     def _answer_nudge(self, message: buddy.Message, never: bool) -> None:
         buddy.answer(message, never)
-        if message.kind in buddy.OWN_COUNT:
+        if buddy.own(message.kind):
             chat.close()
         self._close_nudge("Okay, never again. You can change that in /settings." if never else
                           "Okay, I won't." if message.talk else "Okay, not today.")
