@@ -58,6 +58,14 @@ header button{border-color:transparent;background:none;color:var(--dim);padding:
 .small #hero{flex-direction:row;align-items:center;gap:12px;padding-bottom:0}.small #beetle{flex:none;width:132px;height:92px;margin:0}.small #now{text-align:left}
 .typing #jobs,.typing #quick{display:none}.typing{grid-template-rows:auto 0 minmax(0,1fr) auto auto auto}.typing #hero{visibility:hidden}
 
+/* start of ask */
+#ask{grid-area:dock;z-index:2;margin:4px var(--r) max(12px,env(safe-area-inset-bottom,0px)) var(--l);padding:22px 20px 20px;background:#17120a}
+#ask>i{color:var(--amber)}#ask>.t::after,#ask>.b::after{background:none}#ask h2{font-size:1.3rem;color:var(--amber);outline:0}
+#what{display:grid;grid-template-columns:auto minmax(0,1fr);gap:2px 14px;margin:10px 0 16px;max-height:30vh;overflow:auto}#what dt{color:var(--dim)}#what dd{overflow-wrap:anywhere;font-weight:500}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:12px}.two button{min-height:64px;font-size:1.3rem;letter-spacing:.06em}
+#yes{background:var(--amber);border-color:var(--amber);color:#1a1000}
+[data-mode=ask] :is(#dock,#quick,#jobs){display:none}
+/* end of ask */
 
 /* start of voice */
 [data-mode=voice]{grid-template:"top" auto "hero" minmax(0,1fr) "dock" auto/minmax(0,1fr)}
