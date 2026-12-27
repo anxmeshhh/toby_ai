@@ -12,7 +12,7 @@ Which file does what, and where your data is.
 | `toby/office.py` | real Word, PowerPoint, Excel and PDF files, from a text; new rows in an Excel sheet |
 | `toby/canvas.py` | the main screen's canvas: only what changed is painted again |
 | `toby/hud.py` | the control room (main screen), its header and tabs, and mini mode |
-| `toby/hud_pages.py` | the other pages: Skills, Approvals, Tasks, Schedule, Usage, Connections, Log, Memory |
+| `toby/hud_pages.py` | the other pages: Skills, Approvals, Tasks, Schedule, Usage, Connections, Log, Memory, Config |
 | `toby/theme.py`, `toby/finder.py`, `toby/cursor.py` | colours, fonts and sizes for every window; the Ctrl+K search; Toby's own small cursors |
 | `toby/tasks.py` | several requests at once: queue, running, cancel |
 | `toby/buddy.py` | when Toby may speak up, suggestions, undo and the action log |
@@ -20,6 +20,8 @@ Which file does what, and where your data is.
 | `toby/automations.py`, `toby/focus.py`, `toby/coding.py` | "whenever X, do Y", focus sessions, Claude Code |
 | `toby/meetings.py`, `toby/promises.py`, `toby/handoff.py`, `toby/reminders.py`, `toby/timers.py` | meeting prep, promise catcher, phone handoff, saved reminders, timers by words |
 | `toby/steps.py`, `toby/verify.py`, `toby/details.py`, `toby/limits.py` | how each step ended, the second look, the exact details in a question, limits per task |
+| `toby/work.py` | work mode: "let's work on my-app", the goal, what was decided, what is next |
+| `toby/polite.py`, `toby/orchestrator.py` | drops "pls", "can you" and the like; whether your words are a new job or change a running one |
 | `toby/timing.py` | where a task's time goes |
 | `toby/living.py`, `toby/history.py`, `toby/away.py` | living summaries, "do that again", while you were away |
 | `toby/driving.py`, `toby/uia.py` | whose turn it is on the keyboard, STOP; reading and pressing an app's buttons |
@@ -31,6 +33,7 @@ Which file does what, and where your data is.
 | `toby/dictate.py`, `toby/clips.py` | dictate anywhere, clipboard history and snippets |
 | `toby/core.py` | the assistant: local commands, tools, asking before risky ones |
 | `toby/brain.py` | Groq AI, the tool-calling loop, backup models |
+| `toby/second.py` | the second brain: a model on your PC, with Ollama |
 | `toby/tools.py` | what Toby can do on the PC |
 | `toby/ears.py` | recording and speech-to-text (Groq Whisper) |
 | `toby/turn.py`, `toby/wake.py`, `toby/moonshine.py` | end of a sentence, "Hey Jarvis", offline speech-to-text |
@@ -50,5 +53,5 @@ Your settings and data live in `%USERPROFILE%\.toby`, outside the repo, so they 
 committed: `config.json` (settings, API key), `about-you.md` (what Toby knows about you, yours to edit) with `about-you.json`,
 `vectors/` (search index), `usage.json` and `usage_history.json` (tokens per day and model),
 `decisions.json` (your Allow/Deny answers), `actions.json` (what Toby did), `buddy.json`
-(today's suggestions), `chat.json` (when Toby last started a chat), `voice/` (voice models), `setups.json`, `recipes.json`, `corrections.json` ("no, I meant …"), `automations.json`, `rewind/` (encrypted), `tasks.json` (past jobs), `living.json` (living summaries),
+(today's suggestions), `chat.json` (when Toby last started a chat), `voice/` (voice models), `setups.json`, `recipes.json`, `corrections.json` ("no, I meant …"), `automations.json`, `work.json` (work mode), `rewind/` (encrypted), `tasks.json` (past jobs), `living.json` (living summaries),
 `notes.md`, `toby.log`.

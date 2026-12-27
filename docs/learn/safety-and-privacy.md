@@ -27,12 +27,24 @@ What Toby saves, what it sends, and what it can't do. The short version is in th
 - System processes (explorer, csrss, ...) are never closed.
 - The daily AI token budget (150K, under Groq's free 200K/day) is enforced. Past it,
   local commands still work.
-- The mic is only on while you hold a talk key, or after you click the mic until you've finished.
+- The mic is only on while you hold a talk key, after you click the mic until you've finished, or for 6 seconds
+  after Toby asked something aloud (**After a question** in `/settings` turns that off).
   Only if you turn on **"Hey Jarvis"** does it stay open; that listening happens on your PC. Audio
   is never saved to disk; there is a daily voice limit (30 min).
 - What you say goes to Groq to be turned into text, unless you turn on offline speech-to-text.
 - Memory, past chats and the document index stay on your PC. Only the few snippets
   relevant to a request go to the AI, inside that request.
+- **Learning:** at most 4 times a day, some of your own recent requests go to Groq (or to the brain on your PC) once more,
+  to find what is worth remembering. It is saved in `about-you.md`, with UNDO. Health, money, beliefs and other people's
+  private things need your yes; passwords and card or ID numbers are never saved. **Learning** in `/settings` turns it off.
+- **Password managers and private windows** are not read. Chrome doesn't show in its title that a window is private, so
+  Toby can't tell those from normal ones.
+- **The brain on your PC** (Ollama) only talks to Ollama on this PC. It asks before it sends or deletes anything. Web answers
+  and looking at a window still go to Groq.
+- **Claude Code:** opening it doesn't ask, sending it a prompt does. Toby reads its answer in the terminal, sends a part of it
+  to the AI for a short version, and never answers Claude's questions for you.
+- **Work mode** keeps your goal, what was decided and what is next in `work.json` on your PC. The goal and the decisions go
+  along with your requests while it runs.
 - The action log stays on your PC too (`actions.json`, the last 1,000 actions). To pick a
   good moment, Toby checks window names and how long ago you last used the keyboard or mouse,
   never what you type; none of that is saved or sent.
