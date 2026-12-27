@@ -1597,15 +1597,40 @@ VOICE_GROUPS = (("natural", "KOKORO", "Natural. On this PC, works offline."),
                 ("windows", "WINDOWS", "Came with your PC. Speaks when no other voice can."))
 
 
+BRAINS = {"smart": "Groq thinks. The smartest, with a free limit for each day.",
+          "unlimited": "This PC thinks. No limit and no internet needed, but it is less smart.",
+          "auto": "Groq thinks. This PC takes over while Groq's limit or the internet is gone."}
+
+
+def _brain(h, box) -> None:
+    """Who thinks: Groq, a model on this PC (second.py), or whichever can."""
+    x1, y1, x2, y2 = box
+    cfg, rem, size = h.cfg, h._layout(*h.size[:2])["rem"], h.px(1)
+    left, right = x1 + rem * 0.95, x2 - rem * 0.95
+
+    def pick(mode: str) -> None:
+        cfg["brain"] = mode
+        config.save(cfg)
+
+    y = y1 + rem * 4
+    for mode, (_, b) in zip(BRAINS, cols(left, right, (1 / 3,) * 3, rem * 0.6)):
+        button(h, b, y, mode.upper(), lambda m=mode: pick(m), primary=cfg["brain"] == mode, width=(right - left - rem * 1.2) / 3,
+               height=rem * 1.9, tag=f"brain_{mode}")
+    lines(h, left, y + rem * 1.6, BRAINS[cfg["brain"]], size, H.DIM, right - left)
+
+
 def static_config(h, C) -> None:
     x1, y1, x2, y2 = C
     g = int(h.size[0] * 0.012)
     foot = y2 - int(h._layout(*h.size[:2])["rem"] * 8.4)
-    h.pbox = {"speak": (x1, foot + g, x2, y2)}
-    for (engine, title, _), (a, b) in zip(VOICE_GROUPS, cols(x1, x2, (0.4, 0.3, 0.3), g)):
-        h.pbox[engine] = (a, y1, b, foot)
+    (a1, a2), (b1, b2), (c1, c2) = cols(x1, x2, (0.31, 0.31, 0.38), g)
+    half = (y1 + foot - g) // 2
+    h.pbox = {"natural": (a1, y1, a2, foot), "phonon": (b1, y1, b2, half), "windows": (b1, half + g, b2, foot),
+              "speak": (a1, foot + g, b2, y2), "brain": (c1, y1, c2, y2)}
+    for engine, title, _ in VOICE_GROUPS:
         h._panel(h.pbox[engine], title)
     h._panel(h.pbox["speak"], "HOW I SPEAK")
+    h._panel(h.pbox["brain"], "BRAIN")
     h.voices_here = None
 
 
@@ -1657,6 +1682,7 @@ def live_config(h, t) -> None:
             cost = "about 209 MB" if engine == "natural" else phonon.SIZE
             h._text(left, y + rem * 0.4, h.fit(f"{cost}, once. Free.", size, right - left - rem * 7), size, H.DIM, "w")
 
+    _brain(h, h.pbox["brain"])
     x1, y1, x2, y2 = h.pbox["speak"]
     x, y, high = x1 + rem * 0.95, y1 + rem * 3.6, rem * 1.9
     if not ov:

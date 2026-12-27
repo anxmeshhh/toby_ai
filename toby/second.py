@@ -1,0 +1,158 @@
+"""Toby's second brain: an AI model on this PC, run by Ollama (ollama.com). Free, no daily limit, no internet.
+
+    Smart      ─► Groq, as always
+    Unlimited  ─► the model on this PC
+    Auto       ─► Groq, and this PC while Groq's limit or the internet is gone (brain._send decides)
+
+It only ever talks to Ollama on this PC, never to another address. Ollama can also list "cloud" models, which send
+your words to the internet: those are left out everywhere. The answers have the shape of Groq's, so the rest of the
+brain doesn't notice who answered.
+"""
+
+from __future__ import annotations
+
+import contextlib
+import http.client
+import json
+import logging
+import threading
+import time
+from types import SimpleNamespace
+
+from . import tasks
+
+log = logging.getLogger("toby.second")
+
+HOST, PORT = "127.0.0.1", 11434
+# Good at calling skills, small enough for a normal PC. The first one that is here is used, until you pick one.
+SUGGESTED = {"qwen3.5:4b": 3.3e9, "qwen3:4b-instruct": 2.5e9, "granite4.1:3b": 2.1e9, "qwen3.5:9b": 6.6e9}
+CONTEXT = 8192  # tokens it reads and writes at once. Ollama's own 4096 would silently cut off Toby's rules or skills
+PATIENCE = 180  # seconds without a word: it may still be loading, or busy with another task
+FRESH = 5  # seconds a look at Ollama counts
+
+_seen: tuple[float, list[dict] | None] = (0.0, None)
+
+
+class Refused(Exception):
+    """It can't answer now. The message is what Toby says."""
+
+
+@contextlib.contextmanager
+def _ollama(method: str, path: str, body: dict | None = None, patience: float = 5):
+    """Ollama's open answer. http.client, because it never goes through a proxy."""
+    line = http.client.HTTPConnection(HOST, PORT, timeout=patience)
+    try:
+        line.request(method, path, json.dumps(body) if body else None, {"Content-Type": "application/json"})
+        answer = line.getresponse()
+        if answer.status != 200:
+            raise Refused(_in_words(answer.read().decode("utf-8", "replace")))
+        yield answer
+    except TimeoutError:
+        raise Refused("The brain on this PC took too long to answer.") from None
+    except (OSError, http.client.HTTPException):
+        raise Refused("The brain on this PC isn't running. Start Ollama from the Start menu.") from None
+    finally:
+        line.close()
+
+
+def _parts(answer):
+    """Ollama sends one JSON object per line while it works."""
+    for line in answer:
+        part = json.loads(line)
+        if part.get("error"):
+            raise Refused(_in_words(part["error"]))
+        yield part
+
+
+def _in_words(error: str) -> str:
+    log.warning("Ollama: %s", error[:500])
+    if "does not support tools" in error:
+        return "That model on this PC can't use my skills. Pick another one on the Config tab."
+    if "not found" in error:
+        return "That model isn't on this PC any more. Pick another one on the Config tab."
+    return "The brain on this PC ran into a problem. Run  toby logs  to see what."
+
+
+# ---- which models are here ------------------------------------------------------------
+
+def look(fresh: float = FRESH) -> list[dict] | None:
+    """The models on this PC: {"name", "size"}. None when Ollama isn't running; finding that out can take 2 seconds."""
+    global _seen
+    if time.time() - _seen[0] > fresh:
+        try:
+            with _ollama("GET", "/api/tags") as answer:
+                found = [{"name": m["name"], "size": m["size"]} for m in json.load(answer)["models"]
+                         if not m.get("remote_host") and not m["name"].endswith("cloud")]
+        except (Refused, ValueError, KeyError):
+            found = None
+        _seen = time.time(), found
+    return _seen[1]
+
+
+_looking = threading.Lock()
+
+
+def peek() -> list[dict] | None:
+    """What the last look found, at once, for the screen. An old one is done again in the background."""
+    def again() -> None:
+        with _looking:
+            look()
+
+    if time.time() - _seen[0] > FRESH and not _looking.locked():
+        threading.Thread(target=again, daemon=True, name="toby-second-look").start()
+    return _seen[1]
+
+
+def chosen(cfg: dict, models: list[dict] | None) -> str:
+    """The model to use: yours, else the first suggested one that is here. "" if there is none."""
+    here = {m["name"] for m in models or []}
+    return next((n for n in (cfg["second_model"], *SUGGESTED) if n in here), "")
+
+
+# ---- one answer -----------------------------------------------------------------------
+
+def create(model: str, messages: list[dict], max_tokens: int, temperature: float = 0.3, tools: list | None = None, **_):
+    """One answer, asked for and given back like Groq's. Raises Refused."""
+    if not model:
+        raise Refused("There's no brain on this PC yet. Pick one on the Config tab." if look() is not None else
+                      "The brain on this PC isn't running. Start Ollama, or get it on the Config tab.")
+    task = tasks.current()
+    said, calls, end = "", [], {}
+    with _ollama("POST", "/api/chat", {
+            "model": model, "messages": _for_ollama(messages), "tools": tools or [], "stream": True, "think": False,
+            "options": {"num_ctx": CONTEXT, "num_predict": max_tokens, "temperature": temperature}}, PATIENCE) as answer:
+        for part in _parts(answer):
+            if task and task.cancelled.is_set():
+                raise Refused("Cancelled.")  # closing the line makes Ollama stop too
+            message, end = part.get("message", {}), part
+            said += message.get("content") or ""
+            calls += [c["function"] for c in message.get("tool_calls") or []]
+    if not end.get("done"):
+        raise Refused("The brain on this PC stopped halfway. Ask me again.")
+    calls = [SimpleNamespace(id=f"pc_{time.time_ns()}_{n}", type="function", function=SimpleNamespace(
+        name=c["name"], arguments=json.dumps(c.get("arguments") or {}, ensure_ascii=False))) for n, c in enumerate(calls)]
+    read, wrote = end.get("prompt_eval_count", 0), end.get("eval_count", 0)
+    why = "tool_calls" if calls else "length" if end.get("done_reason") == "length" else "stop"
+    return SimpleNamespace(
+        choices=[SimpleNamespace(message=SimpleNamespace(content=said, tool_calls=calls or None), finish_reason=why)],
+        usage=SimpleNamespace(total_tokens=read + wrote, prompt_tokens=read, completion_tokens=wrote))
+
+
+def _for_ollama(messages: list[dict]) -> list[dict]:
+    """The same conversation the way Ollama wants it: arguments as an object, and a result with its skill's name."""
+    names, out = {}, []
+    for m in messages:
+        new = {"role": m["role"], "content": m["content"]}
+        if m.get("tool_calls"):
+            new["tool_calls"] = []
+            for c in m["tool_calls"]:
+                names[c["id"]] = c["function"]["name"]
+                try:
+                    args = json.loads(c["function"]["arguments"] or "{}")
+                except ValueError:
+                    args = {}
+                new["tool_calls"].append({"function": {"name": names[c["id"]], "arguments": args if isinstance(args, dict) else {}}})
+        if m["role"] == "tool":
+            new["tool_name"] = names.get(m["tool_call_id"], "")
+        out.append(new)
+    return out
