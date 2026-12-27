@@ -183,6 +183,24 @@ def memory_hog() -> tuple[str, float] | None:
     return (best[0].removesuffix(".exe").capitalize(), best[1] / 2**30) if best else None
 
 
+HOG = {"app": None, "looking": False}
+
+
+def look_for_hog() -> None:
+    """Find it in the background: asking every process takes a second or more. Like watch_internet, it holds no window."""
+    if HOG["looking"]:
+        return
+    HOG["looking"] = True
+
+    def look():
+        try:
+            HOG["app"] = memory_hog()
+        finally:
+            HOG["looking"] = False
+
+    threading.Thread(target=look, daemon=True, name="toby-memory").start()
+
+
 user32 = ctypes.windll.user32
 ONLINE = {"ok": True, "watching": False}
 
@@ -381,7 +399,7 @@ class Hud:
         self.results_seen = len(ov.results) if ov is not None else 0
         self.related_seen = len(ov.related) if ov is not None else 0
         self.online = None  # None = use the shared watcher; tests can force True/False
-        self.hog, self.playing, self.ticks = None, "", 0
+        self.playing, self.ticks = "", 0
         self.size = (0, 0)
         self.mouse = (-1, -1)
         self.moved = self.mouse, 0.0  # where the mouse was, and when it last moved
@@ -478,12 +496,12 @@ class Hud:
                 self.history = config.usage_history()
         self.token_hist.append(self.usage.get("tokens", 0))
         if d["mem"] >= 90 and self.ticks % 10 == 1:
-            self.hog = memory_hog()
+            look_for_hog()
         if self.ticks % 2 == 1:
             self.playing = now_playing()
         live = set()
         online = ONLINE["ok"] if self.online is None else self.online
-        for key, title, detail in alerts(d, online, self.hog):
+        for key, title, detail in alerts(d, online, HOG["app"]):
             live.add(f"alert:{key}")
             self.upsert(Card(f"alert:{key}", "alert", title, [detail], ttl=None))
         if self.playing:

@@ -1,5 +1,7 @@
 """The HUD: helpers, and a frame drawn in a hidden window (never shown or focused)."""
 
+import threading
+import time
 import tkinter as tk
 
 import pytest
@@ -85,6 +87,26 @@ def test_result_cards(name, args, result, kind, title):
 def test_found_files_are_clickable():
     _, _, lines, links = hud.card_for_result("find_files", {}, "C:\\a\\resume.pdf")
     assert lines == ["resume.pdf"] and links == ["C:\\a\\resume.pdf"]
+
+
+def test_a_full_memory_never_holds_up_the_window(root, cfg, monkeypatch):
+    look = threading.Event()
+    monkeypatch.setitem(hud.HOG, "app", None)
+    monkeypatch.setattr(hud, "memory_hog", lambda: look.wait(5) and ("Chrome", 3.1))  # as slow as on a full PC
+    monkeypatch.setattr(hud, "now_playing", lambda: "")
+    full = {**hud.sample(), "mem": 93.0}
+    monkeypatch.setattr(hud, "sample", lambda prev=None: dict(full))
+    h = hud.Hud(root, cfg)
+    h.ticks = 0
+    start = time.perf_counter()
+    h._sample()
+    assert time.perf_counter() - start < 2 and hud.HOG["looking"] and "alert:memory" in h.cards
+    look.set()
+    while hud.HOG["looking"]:
+        time.sleep(0.01)
+    h._sample()
+    assert h.cards["alert:memory"].lines == ["Chrome is using 3.1 GB."]
+    h._destroy()
 
 
 def test_timer_card_and_alert_cards(root, cfg, monkeypatch):
