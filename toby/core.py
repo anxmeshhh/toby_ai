@@ -47,6 +47,7 @@ from . import (
     tools,
     trust,
     verify,
+    work,
     wrap,
 )
 from .apps import ready
@@ -135,7 +136,7 @@ class Assistant:
                 return str(exc), False
         t = normalize(text).replace("’", "'")
         try:
-            said = self._prompt_for_claude(text, t)
+            said = self._prompt_for_claude(text, t) or work.handle(text, t, self.run_tool)
         except limits.GaveUp as exc:
             return str(exc), False
         if said:

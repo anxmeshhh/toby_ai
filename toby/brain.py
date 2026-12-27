@@ -207,6 +207,8 @@ class Brain:
             raise BrainError("I've used today's AI token budget. Simple commands still work; the rest resets tomorrow.")
 
     def _complete(self, convo: list[dict]):
+        from . import work
+
         self.check_budget()
         now = dt.datetime.now().strftime("%A %d %B %Y, %I:%M %p")
         request = next((m for m in reversed(convo) if m["role"] == "user"), {"content": ""})
@@ -214,7 +216,7 @@ class Brain:
         if others:
             request["others"] = True  # for trust.py, as long as this exchange is in the conversation
         messages = [{"role": "system", "content": SYSTEM.format(
-            now=now, user=config.user_name(self.cfg) or "unknown", memory=remembered)},
+            now=now, user=config.user_name(self.cfg) or "unknown", memory=remembered + work.for_prompt())},
                     *self._window(convo)]
         return self._send(messages, max_tokens=ANSWER_TOKENS).message
 

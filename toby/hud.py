@@ -56,6 +56,7 @@ from . import (
     voice,
     web,
     winapi,
+    work,
 )
 from .canvas import LiveCanvas
 from .theme import (
@@ -1362,6 +1363,10 @@ class Hud:
         session = focus.current()
         if session:
             return f"Focus: {countdown(focus.left(session))} until your break", [("STOP", focus.stop)]
+        working = work.current() if self.ov else None
+        if working:
+            return f"Working on {working.name}" + (f": {working.goal}" if working.goal else ""), \
+                [("DONE", lambda: self.ov._submit("stop working"))]
         return None
 
     def _strip_click(self, label: str) -> None:

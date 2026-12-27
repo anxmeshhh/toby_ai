@@ -218,6 +218,7 @@ class Follow:
 
 
 _follows: list[Follow] = []
+finished: list[tuple[float, str]] = []  # what Claude did since Toby started: (when, in short)
 
 
 def follow(where: str, hwnd: int = 0, before: set[int] | None = None) -> None:
@@ -270,8 +271,9 @@ def _look_at(f: Follow) -> str | None:
     f.resting += 1
     if f.resting < 2:  # between two steps it rests for a moment
         return None
-    answer = _last_answer(lines)
-    return f"Claude is finished in {f.where}" + (f": {_in_short(answer)}" if answer else ". I couldn't read its answer.")
+    answer = _in_short(_last_answer(lines))
+    finished.append((now, answer or f"something in {f.where}"))
+    return f"Claude is finished in {f.where}" + (f": {answer}" if answer else ". I couldn't read its answer.")
 
 
 def _question(lines: list[str]) -> str:
