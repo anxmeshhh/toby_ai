@@ -285,3 +285,31 @@ def test_undoing_forget_brings_back_the_date_and_the_heading(assistant):
     tools.TOOLS["memory"]["fn"]("forget", "roses")
     buddy.take_undo()()
     assert memory.facts() == before
+
+
+@pytest.mark.parametrize("about, gone", [
+    ("cat", ["your cat is called Tom"]), ("CAT", ["your cat is called Tom"]), ("vacation", ["your vacation starts in May"]),
+    ("c++", ["you code in C++"]), ("vac", []), ("a", ["you want a boat"]), ("", [])])
+def test_forget_takes_only_whole_words(about, gone):
+    for fact in ("your cat is called Tom", "your vacation starts in May", "you code in C++", "you want a boat"):
+        memory.remember(fact)
+    assert memory.forget(about) == gone and len(memory.facts()) == 4 - len(gone)
+
+
+def test_forget_and_undo_in_your_own_words(assistant):
+    memory.remember("your cat is called Tom", said="my cat Tom", section="Habits")
+    memory.remember("your vacation starts in May")
+    memory.next_box("your cat is called Tom")
+    before = memory.facts()
+    assert assistant.handle("forget my cat")[0] == "Forgotten: your cat is called Tom." and known() == ["your vacation starts in May"]
+    assert buddy.undo()[1] and sorted(memory.facts(), key=str) == sorted(before, key=str)
+
+
+def test_forgetting_is_a_change_like_remembering(assistant, events):
+    memory.remember("you like tea")
+    assert [tools.risk_of("memory", {"action": a}) for a in ("remember", "forget", "list")] == ["write", "write", "read"]
+    events.allow = False  # the AI's idea: with Changes on Ask, you see what goes
+    assert "declined" in assistant.run_tool("memory", {"action": "forget", "fact": "tea"})
+    assert known() == ["you like tea"] and "forgetting: tea" in events.log[0][1]
+    assistant.handle("forget tea")  # your own words are the yes
+    assert known() == [] and events.kinds().count("confirm") == 1

@@ -1948,8 +1948,8 @@ def set_timer(minutes: float, label: str = "timer") -> str:
       "Use only when the user asks you to remember, forget or list.",
       {"action": _str("What to do", enum=["remember", "forget", "list"]),
        "fact": _str("The fact, e.g. 'project folder is D:\\work'; for forget, a word it contains")}, ["action"],
-      confirm=lambda a: "write" if a.get("action") == "remember" else "read",  # never quietly: the user sees the words
-      describe=lambda a: {"remember": f"remembering: {a.get('fact', '')}", "forget": "forgetting that"}.get(a.get("action"),
+      confirm=lambda a: "read" if a.get("action") == "list" else "write",  # never quietly: the user sees the words
+      describe=lambda a: {"remember": f"remembering: {a.get('fact', '')}", "forget": f"forgetting: {a.get('fact', '')}"}.get(a.get("action"),
                                                                                          "checking my memory"), risk="read")
 def memory(action: str, fact: str = "") -> str:
     from . import chat
