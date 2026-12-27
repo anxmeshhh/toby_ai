@@ -76,7 +76,7 @@ def pretend(desk, monkeypatch):  # noqa: F811
     monkeypatch.setattr(spotify, "window", lambda: winapi.Window(9, "Spotify Premium", "Spotify.exe"))
     monkeypatch.setattr(spotify, "playing", lambda win: plays[-1] if plays else None)
     monkeypatch.setattr(spotify, "_page", lambda win: None)
-    monkeypatch.setattr(spotify, "_button", lambda win, asked: spotify.Song(asked, "Sam"))
+    monkeypatch.setattr(spotify, "_finder", lambda win, asked, last: lambda: spotify.Song(asked, "Sam"))
     monkeypatch.setattr(uia, "press", lambda song: plays.append(song) or "pressed")
     return clock
 

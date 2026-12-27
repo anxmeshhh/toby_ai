@@ -188,6 +188,22 @@ def check_microphone(cfg) -> Result:
     return Result("ok", str(device["name"]))
 
 
+def to_fix(cfg, brain: str) -> list[tuple[str, str]]:
+    """At the start: what keeps you from using Toby, and where to fix it: "setup", or a page of Windows' settings.
+    brain: what check_connection() said."""
+    out = []
+    if "no API key" in brain or "rejected" in brain:
+        out.append(("My AI has no key yet, so I can only do simple things." if "no API" in brain else
+                    "Groq doesn't take my key any more, so I can only do simple things.", "setup"))
+    mic = check_microphone(cfg)
+    if mic.status == "fail" and "sounddevice" not in mic.detail:
+        blocked = "blocked" in mic.detail
+        out.append(("Windows doesn't let me use the microphone, so I can't hear you." if blocked else
+                    "I can't find a microphone, so I can't hear you.",
+                    "ms-settings:privacy-microphone" if blocked else "ms-settings:sound"))
+    return out
+
+
 def check_hotkey(cfg) -> Result:
     from .overlay import HOTKEYS, MOD_NOREPEAT
 
