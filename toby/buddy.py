@@ -313,6 +313,7 @@ CAN_UNDO = {"desktop_doc", "window_control", "clipboard", "calendar_add", "set_t
 _actions: list[dict] | None = None  # the log, read from disk once
 # shortcut: the ways back live in memory (they can hold a document's old text), so they are gone when Toby stops
 _undos: dict[str, tuple] = {}  # this session's changes, oldest first: id → (how to undo it or None, when, what)
+_by_himself: set[str] = set()  # of those, what you didn't ask for
 _step = threading.local()
 
 
@@ -349,10 +350,11 @@ def _save_actions() -> None:
 
 
 def record(action: str, undo=None, *, tool: str = "", changed: bool = True, allowed: str = "",
-           ok: bool = True) -> str:
+           ok: bool = True, himself: bool = False) -> str:
     """Log something Toby did, and return its id for undo(). undo: a function that puts it back, or None if nothing can.
     allowed: "you" (you said yes), "auto" (your Auto setting) or "" (harmless, or you asked for it directly).
-    changed: False for things that only look something up or open it."""
+    changed: False for things that only look something up or open it.
+    himself: Toby did it without a request, so after OFFER_UNDO "undo that" is about what you asked for again."""
     task = tasks.current()
     entry = {"id": uuid.uuid4().hex, "when": time.time(), "what": action, "tool": tool, "changed": changed,
              "allowed": allowed, "task": task.text if task else "", "ok": ok, "undone": False}
@@ -365,6 +367,8 @@ def record(action: str, undo=None, *, tool: str = "", changed: bool = True, allo
             if task:
                 task.did.append(entry["id"])
             _undos[entry["id"]] = (undo, entry["when"], action)
+            if himself:
+                _by_himself.add(entry["id"])
             while len(_undos) > KEEP_UNDOS:
                 del _undos[next(iter(_undos))]
     return entry["id"]
@@ -383,10 +387,16 @@ def just_changed() -> tuple[str, str] | None:
         return (action_id, what) if back and time.time() - when < OFFER_UNDO else None
 
 
+def _latest() -> str:
+    """The change "undo that" is about."""
+    old = time.time() - OFFER_UNDO
+    return next((i for i in reversed(_undos) if i not in _by_himself or _undos[i][1] > old), next(reversed(_undos)))
+
+
 def last_change(among: list[str] | None = None) -> str:
     """The id of the latest change that isn't undone yet, of these if given; "" if there is none."""
     with _lock:
-        return next((i for i in reversed(_undos) if among is None or i in among), "")
+        return _latest() if among is None and _undos else next((i for i in reversed(_undos) if i in (among or ())), "")
 
 
 def undo(action_id: str = "") -> tuple[str, bool]:
@@ -397,7 +407,7 @@ def undo(action_id: str = "") -> tuple[str, bool]:
     with _lock:
         if not _undos:
             return "There's nothing to undo since I woke up.", True
-        action_id = action_id or next(reversed(_undos))
+        action_id = action_id or _latest()
         if action_id not in _undos:
             return "That's already undone.", True
         back, when, what = _undos[action_id]

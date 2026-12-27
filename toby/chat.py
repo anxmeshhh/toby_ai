@@ -458,16 +458,22 @@ def offer() -> None:
         return
     fact, words, talk.offer = talk.offer, talk.words, ""
     talk.offered.add(fact.lower())
-    if any(f["fact"].lower() == fact.lower().strip(" .") for f in memory.facts()):
+    ask_to_remember(fact, words)
+
+
+def ask_to_remember(fact: str, words: str, section: str = "", seconds: float = 60) -> None:
+    """words: yours, that it comes from. seconds: how long the question may wait for a good moment."""
+    if memory.unwanted(fact) or any(f["fact"].lower() == fact.lower().strip(" .") for f in memory.facts()):
         return
+    memory.dont_learn(fact)  # your yes takes that back
 
     def yes() -> str:
-        if memory.remember(fact, said=words):
+        if memory.remember(fact, words, section):
             buddy.record(f"remembering {fact.strip(' .')}", lambda: memory.forget(fact, exact=True), tool="memory",
                          allowed="you")
         return "Got it, I'll remember that."
 
-    buddy.notify(f"Shall I remember that: {fact}", "remember", button=("Yes", yes), talk=True, until=time.time() + 60)
+    buddy.notify(f"Shall I remember that: {fact.strip(' .')}.", "remember", button=("Yes", yes), talk=True, until=time.time() + seconds)
 
 
 def _about(lines: list[dict], cfg: dict, private: bool) -> dict:

@@ -31,6 +31,7 @@ from . import (
     details,
     driving,
     history,
+    learn,
     leaving,
     limits,
     living,
@@ -116,7 +117,7 @@ class Assistant:
         tools.look_up = self.brain.look_up
         tools.see = self.brain.see
         tools.ask_you = self._ask_you
-        living.ask_ai = self.brain.aside
+        living.ask_ai = learn.ask_ai = self.brain.aside
 
     def handle(self, text: str) -> tuple[str, bool]:
         """Returns (reply, ok). ok is False when something went wrong."""
@@ -173,6 +174,9 @@ class Assistant:
         chat.answered(text, reply)
         with timing.part("remembering"):
             memory.remember_chat(text, reply, others=trust.has_read(self.brain.reads_from()))
+        refused = any(result.startswith("error: the user declined") for *_, result in self._did.steps)
+        if not (repeat or refused or mine and mine.cancelled.is_set()):
+            memory.learn(text)
         self._note_question(reply)
         return reply, True
 

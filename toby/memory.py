@@ -94,7 +94,7 @@ def _load() -> SimpleNamespace:
     lines, details = _read_file(), config._read_json(DETAILS_FILE, {})
     details = details if isinstance(details, dict) else {}
     about, here = dict(details.get("facts", {})), [fact for _, _, fact in _parse(lines)]
-    doc = SimpleNamespace(lines=lines, about=about, gone=list(details.get("gone", [])), new=[f for f in here if f not in about],
+    doc = SimpleNamespace(lines=lines, read=list(lines), about=about, gone=list(details.get("gone", [])), new=[f for f in here if f not in about],
                           deleted=[f for f in about if f not in here])
     _forgotten(doc, doc.deleted)
     for fact in doc.new:
@@ -107,9 +107,11 @@ def _load() -> SimpleNamespace:
 
 
 def _store(doc: SimpleNamespace) -> None:
-    text = "\n".join(doc.lines).rstrip() + "\n"
-    if doc.lines != _read_file():  # untouched when only the details changed, so your editor has nothing to reload
-        _replace(MEMORY_FILE, text)
+    if doc.lines != doc.read:  # untouched when only the details changed, so your editor has nothing to reload
+        if _read_file() != doc.read:  # you saved it just now: _edit() starts again from what is there
+            raise PermissionError("about-you.md was changed meanwhile")
+        _replace(MEMORY_FILE, "\n".join(doc.lines).rstrip() + "\n")
+        doc.read = _read_file()
     _replace(DETAILS_FILE, json.dumps({"facts": doc.about, "gone": doc.gone[-1000:]}, indent=1, ensure_ascii=False))
     if (doc.new or doc.deleted) and semantic.available():
         deleted, new = set(doc.deleted), set(doc.new)
@@ -135,11 +137,17 @@ def _edit(change):
 
 
 def _move_over(doc: SimpleNamespace) -> None:
-    """memory.json from before: every fact gets its line, and only when all of them are there does the old file go."""
+    """memory.json from before: every fact gets its line, and only when all of them are there does the old file go.
+    A damaged one is never thrown away: it's put aside, and Toby says so."""
     try:
-        old = [f for f in json.loads(OLD_FILE.read_text("utf-8")) if isinstance(f, dict) and f.get("fact")]
-    except (OSError, ValueError):  # damaged: left where it is
+        if time.time() - OLD_FILE.stat().st_mtime < SAVING:  # maybe half written: look again later
+            return
+        found = json.loads(OLD_FILE.read_text("utf-8"))
+    except OSError:
         return
+    except ValueError:
+        found = None
+    old = [f for f in found if isinstance(f, dict) and f.get("fact")] if isinstance(found, list) else []
     for f in old:
         fact = " ".join(str(f["fact"]).split())
         if fact and not _find(doc, fact) and _key(fact) not in doc.gone:
@@ -147,13 +155,30 @@ def _move_over(doc: SimpleNamespace) -> None:
             _known(doc, fact, {k: v for k, v in f.items() if k != "fact"})
     _store(doc)
     there = {fact.lower() for _, _, fact in _parse(_read_file())}
-    if all(" ".join(str(f["fact"]).split()).lower() in there or _key(str(f["fact"])) in doc.gone for f in old):
+    if isinstance(found, list) and len(old) == len(found) and all(
+            " ".join(str(f["fact"]).split()).lower() in there or _key(str(f["fact"])) in doc.gone for f in old):
         OLD_FILE.unlink()
+        return
+    from . import buddy
+
+    aside = OLD_FILE.with_name(f"memory-damaged-{int(time.time())}.json")
+    OLD_FILE.rename(aside)
+    buddy.notify(f"My old memory file is damaged, so I couldn't take over everything. I kept it as {aside.name}, next to about-you.md.",
+                 "memory", asked=True)
 
 
 def _find(doc: SimpleNamespace, fact: str) -> str:
     """The fact in the file that says the same, as it is written there, or ""."""
     return next((f for _, _, f in _parse(doc.lines) if f.lower().strip(" .") == fact.lower().strip(" .")), "")
+
+
+def dont_learn(fact: str) -> None:
+    """Toby asks about this once: without your yes he doesn't bring it up again, also after a restart."""
+    def change(doc):
+        doc.gone.append(_key(fact))
+        return True
+
+    _edit(change)
 
 
 def _add_line(doc: SimpleNamespace, fact: str, section: str = "") -> None:
@@ -194,6 +219,8 @@ def _key(fact: str) -> str:
 
 
 def _forgotten(doc: SimpleNamespace, facts_: list[str]) -> None:
+    if not facts_:  # nearly always, and the HUD looks for every frame
+        return
     for fact in facts_:
         doc.about.pop(fact, None)
     still = {_key(f) for _, _, f in _parse(doc.lines)}  # you only changed how it's written
@@ -344,6 +371,13 @@ def remember(fact: str, said: str = "", section: str = "") -> bool:
         return False
     _index_add([fact], [{"kind": "fact", "added": dt.date.today().isoformat()}])
     return True
+
+
+def learn(said: str) -> None:
+    """Your own words, from a request or a chat, for the next quiet moment (learn.py). Never text by others."""
+    from . import learn
+
+    learn.heard(said)
 
 
 FOLLOW_UP = 3  # days after the day in a fact in which Toby may still ask how it went

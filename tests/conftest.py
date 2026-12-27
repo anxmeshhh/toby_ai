@@ -56,6 +56,7 @@ from toby import (  # noqa: E402  (must come after TOBY_HOME and the keyring are
     driving,
     focus,
     kokoro,
+    learn,
     leaving,
     rewind,
     setups,
@@ -149,6 +150,7 @@ def pc(monkeypatch):
     driving.new_step()  # forget which window an earlier test came from
     buddy.start(None)
     chat.reset()
+    learn.reset()
     for name, fresh in (("_rules", None), ("_run", None), ("_open", None), ("_last", 0.0), ("_due", []), ("_ran", {}),
                         ("_low", set())):
         monkeypatch.setattr(automations, name, fresh)

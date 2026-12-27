@@ -54,6 +54,7 @@ from . import (
     history,
     knowledge,
     kokoro,
+    learn,
     living,
     memory,
     moonshine,
@@ -1925,6 +1926,7 @@ class Overlay:
             try:
                 rewind.tick(self.cfg)
                 chat.tick(self.cfg, bool(self.runner.active()))
+                learn.tick(self.cfg, bool(self.runner.active()))
                 living.tick(self.cfg)
                 away.tick(self.runner, self.cfg)
                 if wrap.due(self.cfg):

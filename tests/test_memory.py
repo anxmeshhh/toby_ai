@@ -6,7 +6,7 @@ import time
 
 import pytest
 
-from toby import brain, config, core, memory, semantic, tools
+from toby import brain, buddy, config, core, memory, semantic, tools
 
 
 def by_hand(old, new):
@@ -165,15 +165,61 @@ def test_undo_puts_a_line_back_where_it_was():
     assert memory.facts() == before and not memory.unwanted("tea at five")
 
 
+def old_file(text, age=60):
+    memory.OLD_FILE.write_text(text, "utf-8")
+    os.utime(memory.OLD_FILE, (time.time() - age,) * 2)
+
+
 def test_old_memories_move_over_and_the_old_file_goes():
     old = [{"fact": "your sister is called Ana", "added": "2026-12-01", "said": "my sister Ana", "box": "work"},
            {"fact": "# odd - one", "added": "2026-12-02"}, {"fact": "your exam is on friday", "added": "2026-12-03", "on": "2026-12-04", "asked": True}]
-    memory.OLD_FILE.write_text(json.dumps(old), "utf-8")
+    old_file(json.dumps(old))
     assert [{k: v for k, v in f.items() if k != "section"} for f in memory.facts()] == old
     assert not memory.OLD_FILE.exists() and memory.sections()["People"] == ["your sister is called Ana"]
 
 
-def test_a_damaged_old_file_stays_where_it_is():
-    memory.OLD_FILE.write_text("[{broken", "utf-8")
-    assert memory.remember("you like tea") and known() == ["you like tea"] and memory.OLD_FILE.exists()
-    assert not list(config.HOME.glob("*.new"))
+@pytest.mark.parametrize("text, kept", [("[{broken", []), ("", []), ('{"fact": "x"}', []), ('[{"fact": "you like tea"}, "half', []),
+                                        ('[{"fact": "you like tea"}, 7]', ["you like tea"])])
+def test_a_damaged_old_file_is_kept_and_mentioned_once(text, kept):
+    said = []
+    buddy.start(said.append)
+    old_file(text)
+    assert known() == kept and known() == kept
+    [aside] = config.HOME.glob("memory-damaged-*.json")
+    assert aside.read_text("utf-8") == text and not memory.OLD_FILE.exists()
+    assert len(said) == 1 and aside.name in said[0].text
+    assert memory.remember("you hate onions") and known() == [*kept, "you hate onions"]
+
+
+def test_a_half_written_old_file_gets_time_to_be_finished():
+    old_file('[{"fact": "you like', age=0)
+    assert known() == [] and memory.OLD_FILE.exists() and not memory.MEMORY_FILE.exists()
+    old_file('[{"fact": "you like tea"}]')
+    assert known() == ["you like tea"] and not memory.OLD_FILE.exists()
+
+
+def test_your_edit_between_reading_and_writing_is_not_lost(monkeypatch):
+    memory.remember("you like tea")
+    add_line = memory._add_line
+
+    def you_save_first(doc, *args):
+        monkeypatch.setattr(memory, "_add_line", add_line)
+        by_hand("- you like tea", "- you like tea\n- you hate onions")
+        add_line(doc, *args)
+
+    monkeypatch.setattr(memory, "_add_line", you_save_first)
+    assert memory.remember("your sister is called Ana")
+    assert sorted(known()) == ["you hate onions", "you like tea", "your sister is called Ana"]
+
+
+def test_a_crash_while_writing_leaves_the_file_whole(monkeypatch):
+    memory.remember("you like tea")
+    whole = memory.MEMORY_FILE.read_bytes()
+
+    def crash(*_):
+        raise RuntimeError("the power went out")
+
+    monkeypatch.setattr(memory.os, "replace", crash)
+    with pytest.raises(RuntimeError):
+        memory.remember("you hate onions")
+    assert memory.MEMORY_FILE.read_bytes() == whole

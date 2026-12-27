@@ -37,6 +37,7 @@ Which file does what, and where your data is.
 | `toby/voice.py` | speaking, on a background thread, with the Windows voice (SAPI) as backup |
 | `toby/kokoro.py`, `toby/phonon.py` | the two natural voices on your PC (`toby/orpheus.py`, Groq's expressive one, is switched off) |
 | `toby/memory.py` | facts about you (`about-you.md`) and past chats, work and personal apart |
+| `toby/learn.py` | learns about you from your own words and habits, asks first about private things |
 | `toby/semantic.py` | local embeddings and the vector store (search by meaning) |
 | `toby/intents.py` | common commands understood by meaning, without the AI |
 | `toby/knowledge.py` | indexing your documents and Toby's own code |

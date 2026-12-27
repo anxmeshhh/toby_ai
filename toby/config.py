@@ -75,6 +75,7 @@ DEFAULTS = {
     "chattiness": "sometimes",  # Toby starting a casual chat: "off", "sometimes" or "chatty" (chat.py)
     "quiet_from": "21:00",  # no chats from Toby between these two; the same time twice = no quiet hours
     "quiet_to": "08:00",
+    "learn": True,  # learn about you by himself, from your own words and what you often do (learn.py)
     "day_chat": False,  # after the day wrap, ask how it went and what's first tomorrow (chat.py)
     "day_wrap": "",  # when to give the end-of-day wrap, like "18:00"; "" = off
     "rewind": False,  # remember which windows you were in, encrypted, for 7 days (rewind.py)
