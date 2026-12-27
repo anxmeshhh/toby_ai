@@ -7,6 +7,7 @@
     "pause 3" / "resume the mail one"     → pause, resume
     "task 2: don't answer them"           → redirect: the note reaches the AI at its next step
     "also CC Sam", "actually skip the PDF" → the same, for the one task that's going
+    "make it shorter", "change it to snow" → the same
     "what did you do today?"              → a summary of the action log
     "do task 3 first"                     → priority
     "do task 4 before task 2"             → before, after, last: the order of what's waiting
@@ -54,17 +55,26 @@ MOVE = re.compile(rf"(?:do|run|start|put|move) (?P<a>{REF}|\d+) (?:(?P<how>befor
 NOTE = re.compile(rf"(?:for )?(?:(?P<a>{REF})\s*[:,;–—-]\s*|(?P<b>{NUM}) (?=(?:don't|do not|just|only|instead|skip)\b))(?P<note>.+)",
                   re.S)
 DROP = re.compile(r"(?:(?:oh|no|wait|sorry|actually|and),? )*(?:skip|leave out|drop|don't|do not|never mind|no need|without|not )\b")
-ADD = re.compile(r"(?:(?:oh|wait|and),? )*(?:also|plus|add|include|as well)\b|.*\b(?:too|as well)$", re.S)
+ADD = re.compile(r"(?:(?:oh|wait|and),? )*(?:also|plus|add|include|as well)\b|.*\b(?:too|as well|also)$", re.S)
 # A change that doesn't name the task. "Also open Spotify" is a new request: it isn't about the task's own work.
 ABOUT_IT = r"(?:b?cc|include|add|mention|attach|copy|put|write|say) .+|(?:.* )?(?:it|them|that|there)(?: .*)?"
-ASIDE = re.compile(rf"(?:(?:oh|wait|and),? )*(?:(?:also|plus),? (?:{ABOUT_IT})|(?:{ABOUT_IT}) (?:too|as well)|b?cc .+)"
+ASIDE = re.compile(rf"(?:(?:oh|wait|and),? )*(?:(?:also|plus),? (?:{ABOUT_IT})|(?:{ABOUT_IT}) (?:too|as well|also)|b?cc .+)"
                    r"|(?:(?:oh|no|wait),? )*(?:actually|i meant|on second thought|no,? wait),? .+"
                    r"|(?:(?:oh|no|wait),? )*(?:skip|leave out|never mind) the .+"
                    r"|(?:(?:oh|no|wait),? )*(?:skip|leave out|(?:don't|do not) (?:include|add|attach|mention|send|b?cc)) .+"
-                   r"|(?:use|make it|send|write|say|put) .+ instead", re.S)
+                   r"|(?:use|send|write|say|put) .+ instead|(?:make it|change it (?:in)?to) .+"
+                   r"|keep it (?:(?:very|more|nice and) )?(?:short|brief|simple|formal|casual|friendly|polite|under|below)\b.*", re.S)
+# "also message Mom that I'll be late": a job of its own, not an extra for the task that's going. "Also open it" isn't
+OWN_JOB = re.compile(r"(?:(?:oh|no|wait|and|also|plus|actually),? )*(?:remind me|add an? (?:\S+ )?(?:reminder|timer|alarm)"
+                     r"|send (?!them|him|her)(?:\S+ )?an? (?:message|text|e?-?mail)"
+                     r"|(?:message|msg|text|whatsapp|e?-?mail|call|tell(?! me)|find(?: me)?|open|play)"
+                     r"(?! (?:it|them|him|her|that|this|those|these|the (?:\S+ )?ones?)\b))\b"
+                     r"(?!.*(?:\binstead|\bthere$|\bwhen (?:it|you|that)\b)).+", re.S)
 QUESTION = re.compile(r"(?:.*\b(?:actually|also|plus|and|wait),? )?(?:what|who|when|where|why|how|which|is|are|was|do|does|did"
                       r"|can|could|will|would|should)(?:'s|'re)? (?!not\b)")
-MEDIA = re.compile(r"\b(?:music|songs?|tracks?|playlist|video|sound|audio|volume)\b")
+# the music, or the PC itself: "make it louder", "make it full screen"
+MEDIA = re.compile(r"\b(?:music|songs?|tracks?|playlist|video|sound|audio|volume)\b"
+                   r"|\bmake it (?:(?:a|bit|little|much|way|more|less|even|too) )*(?:quiet|loud|soft|bright|dark|dim|big|small|full|stop|play|pause)")
 KINDS = {"abort": "cancel", "stop": "cancel", "hold": "pause", "unpause": "resume", "continue": "resume",
          "continue with": "resume", "carry on with": "resume"}
 
@@ -126,7 +136,7 @@ def route(text: str, runner: Runner) -> tuple[str, str | None]:
             ref = f"task {offered[at].id}"
         return _steer(KINDS.get(m[1], m[1]), ref, live, runner)
     yours = [x for x in live if not x.work]  # a rule's steps are fixed: there's nothing in it to change
-    if yours and ASIDE.fullmatch(t) and not (text.rstrip().endswith("?") or QUESTION.match(t) or MEDIA.search(t)
+    if yours and ASIDE.fullmatch(t) and not OWN_JOB.fullmatch(t) and not (text.rstrip().endswith("?") or QUESTION.match(t) or MEDIA.search(t)
                                              or chat.talking()):
         note = text.strip().rstrip(".!?")[-len(t):]
         if len(yours) == 1:
