@@ -5,7 +5,7 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 from types import SimpleNamespace as NS
 
 import pytest
-from test_brain import FakeGroq, answer, limited
+from test_brain import FakeGroq, answer, limited, tool_call
 from test_overlay import crowded, drawn, hud_ov, ov  # noqa: F401
 from test_voices_page import click, page  # noqa: F401
 
@@ -169,3 +169,13 @@ def test_the_config_page_says_who_thinks_and_what_is_left(page, monkeypatch):  #
     page.cfg["brain"] = "unlimited"
     monkeypatch.setattr(second, "peek", lambda: [])
     assert "nobody: no model here yet" in drawn(h)
+
+
+def test_the_choice_counts_at_once_even_halfway_a_job(make, ollama):
+    ollama.says = [says("Done")]
+    b = make(answer(calls=[tool_call("open_app", '{"name": "Spotify"}')]), answer("Groq again"), mode="smart")
+    run = b.run_tool
+    b.run_tool = lambda name, args: b.cfg.update(brain="unlimited") or run(name, args)  # you click it while he works
+    assert b.ask("open spotify") == "Done" and len(b.ran) == 1
+    b.cfg["brain"] = "smart"
+    assert b.ask("x") == "Groq again"
