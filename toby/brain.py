@@ -205,8 +205,10 @@ class Brain:
         backup = BACKUP.get(model)
         if not backup or (backup == self.model and model != self.model):  # don't bounce back to a limited main
             return None
+        log.info("%s %s; using %s", model, why, backup)
+        if model != self.current_model():  # a small job on the side (first=): the main model is still fine
+            return backup
         self.backup_model, self.backup_until = backup, time.time() + BACKUP_SECONDS
-        log.info("%s %s; using %s for %ss", model, why, backup, BACKUP_SECONDS)
         self._notice(f"Main brain is {why}, using {short_name(backup)} for a bit")
         return backup
 
@@ -297,7 +299,8 @@ class Brain:
                 raise
             log.info("Groq can't answer (%s), so this PC does", exc)
             choice = self._think_here(messages, options)
-            self.away_until = time.time() + exc.wait
+            if not first:  # the small jobs' models may be used up while the main one isn't
+                self.away_until = time.time() + exc.wait
             return choice
 
     def _think_here(self, messages: list[dict], options: dict):

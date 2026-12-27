@@ -32,7 +32,7 @@ def ollama(monkeypatch):
             if self.path not in lists:
                 fake.asked.append((self.command, self.path, body))
             lines = [{"models": lists[self.path]}] if self.path in lists else fake.says.pop(0)
-            self.send_response(lines[0].get("code", 200))
+            self.send_response(lines[0].get("code", 200) if isinstance(lines[0], dict) else 200)
             self.end_headers()
             for line in lines:
                 self.wfile.write(json.dumps(line).encode() + b"\n")
@@ -135,7 +135,7 @@ def test_no_groq_key_is_no_problem_with_a_brain_here(make, ollama):
     ([{"code": 400, "error": "registry/x does not support tools"}], "can't use my skills"),
     ([{"code": 404, "error": "model 'x' not found"}], "isn't on this PC any more"),
     ([{"message": {"content": "Half"}}, {"error": "GGML_ASSERT"}], "ran into a problem"),
-    ([{"message": {"content": "Half"}}], "stopped halfway")])
+    ([{"message": {"content": "Half"}}], "stopped halfway"), (["not an object"], "broken answer")])
 def test_its_problems_in_plain_words(make, ollama, said, words):
     ollama.says = [said]
     b = make(mode="unlimited")
@@ -376,9 +376,9 @@ def test_what_it_did_is_no_recipe_yet(assistant, ollama, monkeypatch):
     assert [text for text, _ in learned] == ["do the smart thing for me"]
 
 
-def memory_free(monkeypatch, card, pc):
+def memory_free(monkeypatch, card, ram):
     monkeypatch.setattr(second, "graphics", lambda: (6 * GB, card * GB))
-    monkeypatch.setattr(second.psutil, "virtual_memory", lambda: NS(total=16 * GB, available=pc * GB))
+    monkeypatch.setattr(second.psutil, "virtual_memory", lambda: NS(total=16 * GB, available=ram * GB))
 
 
 def test_it_leaves_the_memory_after_a_few_quiet_minutes(make, ollama):
@@ -387,13 +387,13 @@ def test_it_leaves_the_memory_after_a_few_quiet_minutes(make, ollama):
     assert ollama.asked[0][2]["keep_alive"] == 300  # Ollama counts the seconds, so it also leaves when Toby is gone
 
 
-@pytest.mark.parametrize("card, pc, loaded, fine", [
+@pytest.mark.parametrize("card, ram, loaded, fine", [
     (5, 1, [], True),  # all of it fits on the graphics card
     (0, 8, [], True), (0, 7, [], False), (2, 5, [], False),  # a 3 GB model, and 3 GB stay free for the rest
     (0, 1, [{"name": "qwen3.5:4b", "size": 3 * GB}], True),  # it's there already
     (0, 1, [{"name": "other:4b", "size": 5 * GB, "size_vram": 5 * GB}], True)])  # Ollama takes that one out first
-def test_with_too_little_memory_he_says_so(make, ollama, monkeypatch, card, pc, loaded, fine):
-    memory_free(monkeypatch, card, pc)
+def test_with_too_little_memory_he_says_so(make, ollama, monkeypatch, card, ram, loaded, fine):
+    memory_free(monkeypatch, card, ram)
     ollama.loaded, ollama.says = loaded, [says("ok")]
     b = make(mode="unlimited")
     if fine:
@@ -464,3 +464,10 @@ def test_setup_tests_a_key_at_groq_and_nowhere_else(cfg, monkeypatch):
     monkeypatch.setattr(onboarding, "_continue", lambda: None)
     onboarding.step_brain(cfg)  # a model on this PC says nothing about the key
     assert asked == [("new-key", "smart")] and (cfg["groq_api_key"], cfg["brain"]) == ("new-key", "auto")
+
+
+def test_a_small_job_never_takes_groq_away_from_you(make, ollama):
+    ollama.says = [says("small")]
+    b = make(limited("600"), limited("600"), answer("groq"))  # the two small models are used up, the big one isn't
+    assert b.aside("s", {}, 10, small=True).message.content == "small"
+    assert b.ask("x") == "groq" and b.client.requests[-1]["model"] == "openai/gpt-oss-120b"

@@ -58,6 +58,9 @@ def _ollama(method: str, path: str, body: dict | None = None, patience: float = 
         yield answer
     except TimeoutError:
         raise Refused("The brain on this PC took too long to answer.") from None
+    except (ValueError, AttributeError):  # not the JSON it should be
+        log.warning("a broken answer from Ollama", exc_info=True)
+        raise Refused("The brain on this PC sent a broken answer. Ask me again.") from None
     except (OSError, http.client.HTTPException):
         raise Refused("The brain on this PC isn't running. Start Ollama from the Start menu.") from None
     finally:
@@ -111,7 +114,7 @@ def look(fresh: float | None = None) -> list[dict] | None:
             with _ollama("GET", "/api/tags") as answer:
                 here = {m["name"]: m["size"] for m in json.load(answer)["models"]
                         if not m.get("remote_host") and not m["name"].endswith("cloud")}
-        except (Refused, ValueError, KeyError):
+        except (Refused, KeyError):
             _seen = time.time(), None
         else:
             # what the graphics card can't hold goes to the normal memory, which is slow: a quarter of that at most
@@ -170,7 +173,7 @@ def _get(name: str) -> None:
                     getting["percent"] = min(99, int(sum(d for d, _ in files.values()) * 100 / whole))
                 if part.get("status") == "success":
                     news = f"{name} is here. I can think on this PC now."
-    except (Refused, ValueError) as exc:
+    except Refused as exc:
         news = f"I couldn't get {name}. {exc}"
     look(0)
     getting.clear()
