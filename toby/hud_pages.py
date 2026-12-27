@@ -1600,7 +1600,7 @@ VOICE_GROUPS = (("natural", "KOKORO", "Natural. On this PC, works offline."),
 
 
 BRAINS = {"smart": "Groq thinks. The smartest, with a free limit for each day.",
-          "unlimited": "This PC thinks. No limit and no internet needed, but it is less smart.",
+          "unlimited": "This PC thinks. No limit, but less smart. Web answers and looking at a window still go to Groq.",
           "auto": "Groq thinks. This PC takes over while Groq's limit or the internet is gone."}
 
 

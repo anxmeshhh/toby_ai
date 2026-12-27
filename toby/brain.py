@@ -119,6 +119,7 @@ class Brain:
         self.backup_model = ""
         self.backup_until = 0.0
         self.away_until = 0.0  # Groq couldn't answer: until then, Auto asks the brain on this PC first
+        self.told_away = False  # you know that this PC took over; Groq's next answer ends that
         self.last_model = ""  # the model that answered the last call (for toby eval)
         self.last_usage = None
 
@@ -206,10 +207,13 @@ class Brain:
             return None
         self.backup_model, self.backup_until = backup, time.time() + BACKUP_SECONDS
         log.info("%s %s; using %s for %ss", model, why, backup, BACKUP_SECONDS)
+        self._notice(f"Main brain is {why}, using {short_name(backup)} for a bit")
+        return backup
+
+    def _notice(self, text: str) -> None:
         notice = getattr(self.events, "notice", None)
         if notice:
-            notice(f"Main brain is {why}, using {short_name(backup)} for a bit")
-        return backup
+            notice(text)
 
     def _budget_used(self) -> bool:
         return config.usage_today()["tokens"] >= self.cfg["daily_token_budget"]
@@ -277,9 +281,13 @@ class Brain:
         if self.on_pc() and not needs_groq:
             return self._think_here(messages, options)
         try:
-            return self._groq(messages, only, first, **options)
+            choice = self._groq(messages, only, first, **options)
+            self.told_away = False
+            return choice
         except GroqAway as exc:
-            if needs_groq or self.cfg["brain"] != "auto" or not second.chosen(self.cfg, second.look()):
+            if needs_groq:
+                raise BrainError(f"I need Groq to {'look at a window' if only else 'search the web'}. {exc}") from None
+            if self.cfg["brain"] != "auto" or not second.chosen(self.cfg, second.look()):
                 raise
             log.info("Groq can't answer (%s), so this PC does", exc)
             choice = self._think_here(messages, options)
@@ -289,6 +297,9 @@ class Brain:
     def _think_here(self, messages: list[dict], options: dict):
         """One request to the brain on this PC. It costs nothing, so it isn't counted for today."""
         model = second.chosen(self.cfg, second.look())
+        if self.cfg["brain"] == "auto" and options.get("offer_tools", True) and not self.told_away:
+            self.told_away = True
+            self._notice("Groq can't answer right now, so the brain on this PC goes on. That can take a bit longer.")
         try:
             resp = self._call(model, messages, create=second.create, **options)
         except second.Refused as exc:

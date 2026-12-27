@@ -321,3 +321,26 @@ def test_auto_goes_on_where_the_job_was(make, ollama, monkeypatch, gone):
     sent = ollama.asked[0][2]["messages"]  # what Groq did already is there for it to read
     assert sent[-2]["tool_calls"][0]["function"]["name"] == "open_app" and "open_app ok" in sent[-1]["content"]
     assert [m["role"] for m in b.history] == ["user", "assistant", "tool", "assistant", "tool", "assistant"]
+
+
+def test_he_says_it_once_and_goes_back_by_himself(make, ollama, events, monkeypatch):
+    ollama.says = [says("one"), says("two"), says("three")]
+    b = make(*[limited("600")] * 3, answer("groq"), *[limited("600")] * 3)
+    b.aside("s", {}, 10)  # a small job of his own: nothing you asked for, so not a word
+    notices = lambda: [e[1] for e in events.log if e[0] == "notice" and "this PC" in e[1]]  # noqa: E731
+    assert notices() == [] and b.ask("a") == "two" and len(notices()) == 1
+    b.away_until = 0.0  # ten minutes later
+    b.backup_until = 0.0
+    assert b.ask("b") == "groq" and len(notices()) == 1
+    assert b.ask("c") == "three" and len(notices()) == 2
+
+
+@pytest.mark.parametrize("mode", ["auto", "unlimited"])
+def test_the_web_and_pictures_need_groq_and_he_says_so(make, ollama, mode):
+    b = make(answer("3.14"), *[limited("600")] * 4, mode=mode)
+    assert b.look_up("latest python?").content == "3.14"  # Groq still does these two
+    with pytest.raises(brain.BrainError, match="I need Groq to search the web. Groq's rate limit"):
+        b.look_up("latest python?")
+    with pytest.raises(brain.BrainError, match="I need Groq to look at a window. Groq's rate limit"):
+        b.see(b"jpeg", "what's wrong?")
+    assert ollama.asked == []
