@@ -120,6 +120,7 @@ class Brain:
         self._mine = threading.local()  # .convo: what the request on this thread works from
         self.backup_model = ""
         self.backup_until = 0.0
+        self.gone: set[str] = set()  # models Groq doesn't give us any more, until Toby starts again
         self.away_until = 0.0  # Groq couldn't answer: until then, Auto asks the brain on this PC first
         self.told_away = False  # you know that this PC took over; Groq's next answer ends that
         self.last_model = ""  # the model that answered the last call (for toby eval)
@@ -222,14 +223,21 @@ class Brain:
                 if i >= full_from or not (m["role"] == "tool" or m.get("tool_calls"))]
 
     def current_model(self) -> str:
-        if self.backup_model and time.time() < self.backup_until:
-            return self.backup_model
-        return self.model
+        model = self.backup_model if self.backup_model and time.time() < self.backup_until else self.model
+        return self._next(model) or model if model in self.gone else model
 
-    def _use_backup(self, model: str, why: str) -> str | None:
-        """Switch to the backup for `model` (once per request). Returns it, or None."""
-        backup = BACKUP.get(model)
-        if not backup or (backup == self.model and model != self.model):  # don't bounce back to a limited main
+    def _next(self, model: str, tried=()) -> str | None:
+        """The model that takes over from this one, or None. Never the main one: that would bounce back to where it began."""
+        for _ in BACKUP:
+            model = BACKUP.get(model, SMALL)
+            if model not in tried and model not in self.gone and model != self.model:
+                return model
+        return None
+
+    def _use_backup(self, model: str, why: str, tried: set[str]) -> str | None:
+        """Switch to the backup for `model`. Returns it, or None."""
+        backup = self._next(model, tried)
+        if not backup:
             return None
         log.info("%s %s; using %s", model, why, backup)
         if model != self.current_model():  # a small job on the side (first=): the main model is still fine
@@ -237,6 +245,32 @@ class Brain:
         self.backup_model, self.backup_until = backup, time.time() + BACKUP_SECONDS
         self._notice(f"Main brain is {why}, using {short_name(backup)} for a bit")
         return backup
+
+    def _lost(self, model: str, tried: set[str]) -> str | None:
+        """Groq has no such model any more, or not for this key. Returns the next one, and says so the first time."""
+        first = model not in self.gone
+        self.gone.add(model)
+        backup = self._next(model, tried)
+        if first:
+            log.warning("Groq doesn't offer %s; using %s", model, backup)
+            if backup:
+                self._notice(f"Groq doesn't offer {short_name(model)} to me any more, so {short_name(backup)} takes over."
+                             + (" You can pick another one in /settings." if model == self.model else ""))
+        return backup
+
+    def _hold_on(self, waits: dict[str, tuple[float, bool]], waited: bool) -> str:
+        """No model can answer now. waits: {model: (seconds, whether it's a limit)}. Waits for the first one that can again
+        and returns it, or raises how long it takes."""
+        model = min(waits, key=waits.get)
+        wait, limited = waits[model]
+        if waited or wait > 30:
+            if limited:
+                raise GroqAway(f"Groq's rate limit is maxed out {_until(wait)}", min(max(wait, 60), 3600))
+            raise GroqAway("Groq is having trouble right now. Try again in a minute.")
+        self.events.waiting(wait, "Groq rate limit, retrying" if limited else "Groq is busy, retrying")
+        with timing.part("waiting for Groq"):
+            time.sleep(wait)
+        return model
 
     def _notice(self, text: str) -> None:
         notice = getattr(self.events, "notice", None)
@@ -360,29 +394,28 @@ class Brain:
         if not self.client:
             raise GroqAway("I don't have a brain connected yet. Run toby setup and add a Groq API key.")
         model = only or first or self.current_model()
-        tried, waited, broken, dropped = {model}, False, 0, False
+        tried, waits, waited, broken, dropped = {model}, {}, False, 0, False
         while True:
             try:
                 resp = self._call(model, messages, **options)
                 break
             except (groq.RateLimitError, groq.InternalServerError) as exc:
                 limited = isinstance(exc, groq.RateLimitError)
-                if not only and BACKUP.get(model) not in tried:  # each model has its own limits: the next one answers now
-                    backup = self._use_backup(model, "rate-limited" if limited else "overloaded")
-                    if backup:
-                        tried.add(backup)
-                        model = backup
-                        continue
-                wait = _retry_after(exc) if limited else 3.0
-                if not waited and wait <= 30:
-                    waited = True
-                    self.events.waiting(wait, "Groq rate limit, retrying" if limited else "Groq is busy, retrying")
-                    with timing.part("waiting for Groq"):
-                        time.sleep(wait)
-                    continue
-                if limited:
-                    raise GroqAway("Groq's rate limit is maxed out right now. Give it a minute.", min(max(wait, 60), 3600)) from None
-                raise GroqAway("Groq is having trouble right now. Try again in a minute.") from None
+                waits[model] = _retry_after(exc) if limited else 3.0, limited
+                # each model has its own limits: the next one answers now
+                backup = None if only else self._use_backup(model, "rate-limited" if limited else "overloaded", tried)
+                model, waited = (backup, waited) if backup else (self._hold_on(waits, waited), True)
+                tried.add(model)
+            except (groq.NotFoundError, groq.PermissionDeniedError):
+                if options.get("search") and "gpt-oss" not in model:
+                    model = SMALL  # that's the one _call asked
+                backup = None if only else self._lost(model, tried)
+                if not backup and not waits:
+                    raise GroqAway(f"Groq doesn't offer {short_name(only)} to me any more." if only else
+                                   f"Groq doesn't offer {short_name(self.model)} to me any more, nor the ones I'd use instead. "
+                                   "Pick another one in /settings.") from None
+                model, waited = (backup, waited) if backup else (self._hold_on(waits, waited), True)
+                tried.add(model)
             except groq.AuthenticationError:
                 raise BrainError("My Groq API key was rejected. Run toby setup to fix it.") from None
             except groq.APITimeoutError:  # (a kind of connection error, so it comes first)
@@ -416,10 +449,6 @@ class Brain:
                 if "tool_use_failed" in str(exc):
                     raise BrainError("Groq's AI kept sending me broken answers. Your words were fine, so just ask again.") from None
                 raise BrainError("Groq didn't accept that request. Try rephrasing.") from None
-            except groq.NotFoundError:
-                raise BrainError(f"The model {model} isn't available. Pick another one in /settings.") from None
-            except groq.PermissionDeniedError:
-                raise BrainError(f"Your Groq key can't use {model}. Pick another model in /settings.") from None
             except groq.APIStatusError as exc:
                 raise BrainError(f"Groq returned an error ({exc.status_code}). Try again shortly.") from None
 
@@ -586,6 +615,17 @@ def _retry_after(exc: groq.APIStatusError) -> float:
         return float(exc.response.headers.get("retry-after", 10))
     except (TypeError, ValueError):
         return 10.0
+
+
+def _until(wait: float) -> str:
+    """When Groq can again, in words that are true for a minute's limit and for the day's."""
+    if wait <= 90:
+        return "right now. Give it a minute."
+    if wait < 3600:
+        return f"right now. Ask me again in about {round(wait / 60)} minutes."
+    now = dt.datetime.now()
+    at = now + dt.timedelta(seconds=wait)
+    return f"until about {at:%I:%M %p}".replace(" 0", " ") + (" tomorrow." if at.date() != now.date() else ".")
 
 
 def check_connection(cfg: dict) -> tuple[str, str]:

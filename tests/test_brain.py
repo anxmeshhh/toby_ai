@@ -1,6 +1,8 @@
 """The brain's tool-calling loop, against a fake Groq client (no network, no tokens)."""
 
+import datetime as dt
 import json
+import re
 from types import SimpleNamespace as NS
 
 import groq
@@ -215,6 +217,53 @@ def test_long_rate_limit_gives_up(make, monkeypatch):
     b = make(*[limited("120")] * 3)
     with pytest.raises(brain.BrainError, match="rate limit"):
         b.ask("x")
+
+
+@pytest.mark.parametrize("hour, waits, words", [
+    (14, (40, 50, 60), "right now. Give it a minute."), (14, (5400, 1200, 7000), "right now. Ask me again in about 20 minutes."),
+    (14, (5400, 9000, 7000), "until about 3:30 PM."), (23, (5400, 9000, 7000), "until about 12:30 AM tomorrow.")])
+def test_a_limit_says_how_long_it_really_takes(make, monkeypatch, hour, waits, words):
+    class Clock(dt.datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return cls(2026, 3, 4, hour, 0)
+
+    monkeypatch.setattr(brain.dt, "datetime", Clock)
+    with pytest.raises(brain.BrainError, match=re.escape(f"Groq's rate limit is maxed out {words}")):
+        make(*[limited(str(w)) for w in waits]).ask("x")  # the first model that can again counts
+
+
+def lost(cls=groq.NotFoundError, code=404):
+    return status_error(cls, code, "model_not_found")
+
+
+@pytest.mark.parametrize("gone", [lost(), lost(groq.PermissionDeniedError, 403)])
+@pytest.mark.parametrize("main", ["openai/gpt-oss-120b", "llama/old-one"])
+def test_a_model_that_is_gone_is_replaced_and_he_says_it_once(make, events, gone, main):
+    events.notice = lambda text: events.log.append(("notice", text))
+    b = make(gone, answer("one"), answer("two"))
+    b.model = main
+    assert b.ask("x") == "one" and b.ask("y") == "two"
+    assert [r["model"] for r in b.client.requests] == [main, "openai/gpt-oss-20b", "openai/gpt-oss-20b"]
+    said = [e[1] for e in events.log if e[0] == "notice"]
+    assert len(said) == 1 and "any more, so gpt-oss-20b takes over" in said[0] and "/settings" in said[0]
+
+
+def test_a_backup_that_is_gone_is_not_your_problem(make, monkeypatch):
+    monkeypatch.setattr(brain.time, "sleep", lambda s: None)
+    b = make(limited("20"), lost(), lost(), answer("done"))  # the main one is only busy for 20 seconds: it goes on
+    assert b.ask("x") == "done" and b.client.requests[-1]["model"] == "openai/gpt-oss-120b"
+    b = make(limited("1200"), lost(), lost())
+    with pytest.raises(brain.BrainError, match="about 20 minutes"):
+        b.ask("x")
+
+
+def test_a_search_blames_the_model_that_searches(make):
+    b = make(lost())
+    b.model = "qwen/qwen3.8-27b"
+    with pytest.raises(brain.BrainError):
+        b.look_up("x")
+    assert b.gone == {"openai/gpt-oss-20b"} and b.current_model() == "qwen/qwen3.8-27b"
 
 
 def test_tool_results_are_labelled_data(make):
