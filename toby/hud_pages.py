@@ -1334,7 +1334,7 @@ def live_usage(h, t) -> None:
     h._badge(B["models"], "TODAY", theme.ACCENT)
     w = x2 - x1
     cxs = [(x1 + 18, "MODEL", "nw"), (x1 + w * 0.45, "TOKENS IN", "ne"), (x1 + w * 0.6, "TOKENS OUT", "ne"),
-           (x1 + w * 0.75, "CALLS", "ne"), (x2 - 18, "PER CALL", "ne")]
+           (x1 + w * 0.75, "CALLS", "ne"), (x2 - 18, "LEFT TODAY", "ne")]
     header_row(h, x1, y1 + 54, [(n, x, a) for x, n, a in cxs])
     y = y1 + 78
     if not today_models:
@@ -1342,10 +1342,13 @@ def live_usage(h, t) -> None:
     for m, v in sorted(today_models.items(), key=lambda kv: -(kv[1].get("in", 0) + kv[1].get("out", 0))):
         if y + 24 > y2 - 8:
             break
-        total, calls = v.get("in", 0) + v.get("out", 0), max(1, v.get("calls", 0))
-        values = [short_model(m), k(v.get("in", 0)), k(v.get("out", 0)), str(v.get("calls", 0)), k(total / calls)]
-        for (x, _, anchor), value in zip(cxs, values):
-            h._text(x, y, value, 10, theme.ACCENT if anchor == "nw" else H.TEXT, anchor, font=h.mono)
+        left, limit = v.get("left"), v.get("limit")  # as Groq said with its last answer
+        few = left is not None and left < limit / 5
+        values = [short_model(m), k(v.get("in", 0)), k(v.get("out", 0)), str(v.get("calls", 0)),
+                  "–" if left is None else f"{left} of {limit}"]
+        for (x, label, anchor), value in zip(cxs, values):
+            h._text(x, y, value, 10, H.AMBER if few and label == "LEFT TODAY" else theme.ACCENT if anchor == "nw" else H.TEXT,
+                    anchor, font=h.mono)
         h.c.create_line(x1 + 12, y + 20, x2 - 12, y + 20, fill=H.LINE, tags="live")
         y += 26
 

@@ -402,3 +402,67 @@ def test_a_picture_goes_only_to_the_model_that_can_see(make, monkeypatch):
     assert text["text"] == "what's wrong?" and image["image_url"]["url"] == "data:image/jpeg;base64,anBlZw=="
     assert "tools" not in b.client.requests[0]
     assert b.history == [] and b.current_model() == "openai/gpt-oss-120b"  # other requests keep their model
+
+
+# ---- IM1: thinks before he acts, and tries another way --------------------------------------------
+
+@pytest.mark.parametrize("request_, effort", [
+    ("open spotify", "low"), ("write about the history of tea in notepad", "low"), ("how's my battery?", "low"),
+    ("open spotify and then lock the pc", "medium"), ("find out why my build fails", "medium"),
+    ("close all my chrome windows except the one with mail", "medium"), ("word " * 31, "medium")])
+def test_a_hard_request_gets_more_thinking(make, request_, effort):
+    b = make(answer("Done."))
+    b.ask(request_)
+    assert b.client.requests[0]["extra_body"] == {"reasoning_effort": effort}
+
+
+def test_after_a_failed_step_it_thinks_harder_until_the_next_request(make):
+    b = make(answer(calls=[tool_call("open_app", '{"name": "x"}')]), answer("I can't find x."), answer("Hi."),
+             run_tool=lambda name, args: "error: no app called x")
+    b.ask("open x")
+    b.ask("hello")
+    assert [r["extra_body"]["reasoning_effort"] for r in b.client.requests] == ["low", "medium", "low"]
+
+
+def test_the_same_failed_call_is_not_run_again(make):
+    again = answer(calls=[tool_call("open_app", '{"name": "x"}')])
+    ran = []
+    b = make(again, again, answer("No x here."), run_tool=lambda name, args: ran.append(args) or "error: no app called x")
+    b.ask("open x")
+    assert len(ran) == 1
+    assert "exactly this" in b.client.requests[2]["messages"][-1]["content"] and "no app called x" in b.client.requests[2]["messages"][-1]["content"]
+
+
+def test_after_something_else_worked_the_same_call_may_work_too(make):
+    type_it, results = tool_call("type_into", '{"window": "notepad", "text": "hi"}'), iter(["error: no open window", "opened", "Typed"])
+    ran = []
+    b = make(answer(calls=[type_it]), answer(calls=[tool_call("open_app", '{"name": "notepad"}')]), answer(calls=[type_it]), answer("Done."),
+             run_tool=lambda name, args: ran.append(name) or next(results))
+    assert b.ask("type hi in notepad") == "Done." and ran == ["type_into", "open_app", "type_into"]
+
+
+def test_the_ai_is_told_to_try_another_way_but_never_around_a_no(make):
+    b = make(answer("Hi."))
+    b.ask("hello")
+    said = b.client.requests[0]["messages"][0]["content"]
+    assert "try another way" in said and "never work around the user" in said
+
+
+def test_a_small_job_goes_to_the_small_model_first(make):
+    b = make(limited(), answer("ok"))
+    assert b.aside("x", {}, 10, small=True).message.content == "ok"
+    assert [r["model"] for r in b.client.requests] == ["openai/gpt-oss-20b", "qwen/qwen3.8-27b"]
+
+
+def test_groq_says_how_many_requests_are_left_today(cfg):
+    def said(url, **headers):
+        request = httpx.Request("POST", url, json={"model": "openai/gpt-oss-120b"})
+        brain._note_left(httpx.Response(200, request=request, headers=headers))
+
+    left = {"x-ratelimit-remaining-requests": "43", "x-ratelimit-limit-requests": "100"}
+    said("https://api.groq.com/openai/v1/audio/transcriptions", **left)
+    said("https://api.groq.com/openai/v1/chat/completions")
+    assert "models" not in config.usage_today()
+    said("https://api.groq.com/openai/v1/chat/completions", **left)
+    config.add_usage(10, "openai/gpt-oss-120b", 6, 4)
+    assert config.usage_today()["models"]["openai/gpt-oss-120b"] == {"in": 6, "out": 4, "calls": 1, "left": 43, "limit": 100}
