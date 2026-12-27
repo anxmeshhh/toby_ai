@@ -432,7 +432,7 @@ def start(way: tuple[str, str, str]) -> str:
 
 
 _launched = float("-inf")  # when Toby last opened an app
-APPEARS = 8  # seconds an app gets to show its window
+APPEARS = 20  # seconds an app gets to show its window: Word needs 12 on a busy PC
 
 
 def find_window_soon(name: str) -> winapi.Window:
@@ -496,6 +496,9 @@ def close_app(name: str) -> str:
 
 # ==== windows =======================================================================
 
+NO_WINDOW_YET = "there is no open window matching"  # brain.py lets the AI try that once more
+
+
 def find_window(name: str) -> winapi.Window:
     """The most recently used window of the app `name`, else one with `name` in its title or app."""
     q = re.sub(r"\s+window$", "", _normal(name))
@@ -503,7 +506,7 @@ def find_window(name: str) -> winapi.Window:
     found = winapi.windows()
     hits = [w for w in found if w.exe.lower() == exe] or [w for w in found if q in f"{w.title}\n{w.exe}".lower()]
     if not q or not hits:
-        raise ToolError(f"there is no open window matching '{name}'")
+        raise ToolError(f"{NO_WINDOW_YET} '{name}'")
     return min(hits, key=lambda w: w.exe.lower() == PAGE)  # the app's own window rather than the page in it
 
 

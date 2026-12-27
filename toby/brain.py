@@ -126,6 +126,7 @@ class Brain:
         mark = len(convo)
         convo.append({"role": "user", "content": text})
         failed: dict[tuple, str] = {}  # calls that didn't work, since the last one that did
+        slow = set()  # calls that found no window: the app may still be opening, so they get a second try
         for _ in range(MAX_STEPS):
             msg = self._complete(convo)
             if not msg.tool_calls:
@@ -159,7 +160,9 @@ class Brain:
                                   "Find another way, or tell the user what went wrong.")
                     else:
                         result = self.run_tool(call.function.name, args)
-                        if result.startswith("error"):
+                        if result.startswith(f"error: {tools.NO_WINDOW_YET}") and same not in slow:
+                            slow.add(same)
+                        elif result.startswith("error"):
                             failed[same] = result.removeprefix("error: ")[:300]
                         else:
                             failed.clear()

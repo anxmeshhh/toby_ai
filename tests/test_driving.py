@@ -664,6 +664,7 @@ def test_an_app_that_was_just_opened_gets_a_moment_to_appear(toby, desk, monkeyp
     assert toby.run_tool("type_into", {"window": "notepad", "text": "hi"}).startswith("Typed")
     assert desk.got[NOTES] == "hi"
     monkeypatch.setattr(tools, "_launched", tools.time.monotonic())
+    monkeypatch.setattr(tools, "APPEARS", 1)
     before = tools.time.monotonic()
     assert "no open window" in toby.run_tool("type_into", {"window": "paint", "text": "hi"})
     assert tools.time.monotonic() - before < tools.APPEARS + 2  # and then it's really not there

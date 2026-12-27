@@ -7,7 +7,7 @@ import groq
 import httpx
 import pytest
 
-from toby import brain, config
+from toby import brain, config, tools
 
 
 def tool_call(name, args="{}", cid="c1"):
@@ -444,6 +444,13 @@ def test_the_same_failed_call_is_not_run_again(make):
     b.ask("open x")
     assert len(ran) == 1
     assert "exactly this" in b.client.requests[2]["messages"][-1]["content"] and "no app called x" in b.client.requests[2]["messages"][-1]["content"]
+
+
+def test_a_slow_app_gets_a_second_try_but_no_third(make):
+    type_it, ran = answer(calls=[tool_call("type_into", '{"window": "word", "text": "hi"}')]), []
+    b = make(type_it, type_it, type_it, answer("Word isn't opening."),
+             run_tool=lambda name, args: ran.append(name) or f"error: {tools.NO_WINDOW_YET} 'word'")
+    assert b.ask("type hi in word") == "Word isn't opening." and len(ran) == 2
 
 
 def test_after_something_else_worked_the_same_call_may_work_too(make):
