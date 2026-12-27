@@ -176,13 +176,20 @@ REQUEST_TOKENS = 1300  # about what the skills in one request may cost
 _skill_vectors: tuple = ((), None)  # (skill texts, their embeddings)
 
 
+_WRITES = re.compile(r"\b(?:write|type|draft|put)\b", re.I)
+_TEXT_APP = re.compile(r"\b(?:in|into|to|open)\s+(?:(?:my|the|a|an|new|microsoft|ms)\s+)*(?:notepad|wordpad|word|vs ?code)\b", re.I)
+
+
 def relevant(cfg: dict, request: str, named: str = "") -> list[dict]:
     """The skills to send with this request: the core, those quoted in `named` (what the AI
     called or asked for), then the closest in meaning while they fit. MORE lists the rest."""
     offered = {s["function"]["name"]: s for s in schemas(cfg)}
-    send = [n for n in offered if n in CORE or re.search(rf"""["']{n}["'\\]""", named)]
+    in_app = "type_into" in offered and _WRITES.search(request) and _TEXT_APP.search(request)  # small models made a file on the Desktop instead
+    send = [n for n in offered if n in CORE or in_app and n == "type_into" or re.search(rf"""["']{n}["'\\]""", named)]
     size = sum(_tokens(offered[n]) for n in send) + _tokens(_more(list(offered)))
     for name in _closest(request, offered):
+        if in_app and name == "desktop_doc":
+            continue
         if name not in send and size + _tokens(offered[name]) <= REQUEST_TOKENS:
             send.append(name)
             size += _tokens(offered[name])
