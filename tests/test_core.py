@@ -622,3 +622,15 @@ def test_forget_never_takes_what_you_did_not_name(assistant, said):
 def test_remember_this_with_the_fact_after_it(assistant):
     assistant.handle("remember this: my locker is number 12")
     assert [f["fact"] for f in memory.facts()] == ["my locker is number 12"]
+
+
+def test_a_yes_is_not_for_an_older_question_when_a_suggestion_came_after_it(asking, monkeypatch):
+    from toby import buddy
+
+    asking.reply = "Shall I delete the old ones?"
+    asking.handle("tidy my notes")
+    later = time.time() + buddy.NUDGE_SECONDS + 1
+    monkeypatch.setattr(time, "time", lambda: later)
+    buddy.start(lambda message: None, asking.cfg)
+    assert buddy.notify("You promised Sam a call. Shall I remind you?", "promise", button=("Yes", lambda: "Okay."))
+    assert "use its buttons" in asking.handle("yes")[0] and asking.sent == ["tidy my notes"]

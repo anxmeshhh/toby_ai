@@ -305,7 +305,9 @@ class Assistant:
 
     def _answer(self, text: str) -> tuple[str, bool]:
         """A bare yes or no: only ever the answer to Toby's last question. Never a command, a recipe or a memory."""
-        asked, question = self._asked, self._open_question()
+        asked, question, offer = self._asked, self._open_question(), buddy.current()
+        if offer and offer.button and offer.shown > asked[1]:  # your yes is more likely about that, and its button does it
+            question = ""
         if not question or time.time() - asked[1] > ANSWER_WITHIN:
             return ("Okay. I wasn't waiting for an answer, so I did nothing. "
                     "If there's a question on the screen, use its buttons."), True
