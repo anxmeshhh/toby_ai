@@ -302,15 +302,16 @@ class Brain:
 
     def _think_here(self, messages: list[dict], options: dict):
         """One request to the brain on this PC. It costs nothing, so it isn't counted for today."""
-        model = second.chosen(self.cfg, second.look())
-        if self.cfg["brain"] == "auto" and options.get("offer_tools", True) and not self.told_away:
-            self.told_away = True
-            self._notice("Groq can't answer right now, so the brain on this PC goes on. That can take a bit longer.")
+        model, auto = second.chosen(self.cfg, second.look()), self.cfg["brain"] == "auto"
         try:
+            second.make_room(model)
+            if auto and options.get("offer_tools", True) and not self.told_away:
+                self.told_away = True
+                self._notice("Groq can't answer right now, so the brain on this PC goes on. That can take a bit longer.")
             resp = self._call(model, messages, create=second.create, **options)
         except second.Refused as exc:
             self.away_until = 0.0  # maybe Groq can again
-            raise BrainError(str(exc)) from None
+            raise BrainError(("Groq can't answer right now. " if auto else "") + str(exc)) from None
         self.last_model, self.last_usage = model, resp.usage
         limits.count(tasks.current(), resp.usage.total_tokens)
         return resp.choices[0]
@@ -509,8 +510,10 @@ def _retry_after(exc: groq.APIStatusError) -> float:
 
 
 def check_connection(cfg: dict) -> tuple[str, str]:
-    """Boot check: is there a key, and does Groq accept it? Costs no tokens."""
-    key = config.api_key(cfg)
+    """Boot check: is there a brain on this PC, or a key that Groq accepts? Costs no tokens."""
+    key, here = config.api_key(cfg), "" if cfg["brain"] == "smart" else second.chosen(cfg, second.look())
+    if here and (cfg["brain"] == "unlimited" or not key):
+        return "ok", f"this PC · {here}"
     if not key:
         return "warn", "no API key · run `toby setup`"
     try:
@@ -519,6 +522,6 @@ def check_connection(cfg: dict) -> tuple[str, str]:
     except groq.AuthenticationError:
         return "fail", "API key rejected · run `toby setup`"
     except groq.APIConnectionError:
-        return "warn", "offline · local commands only"
+        return ("ok", f"offline, so this PC · {here}") if here else ("warn", "offline · local commands only")
     except groq.APIStatusError as exc:
         return "warn", f"groq error {exc.status_code}"

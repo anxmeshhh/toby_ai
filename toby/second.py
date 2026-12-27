@@ -22,7 +22,7 @@ from types import SimpleNamespace
 
 import psutil
 
-from . import buddy, tasks
+from . import buddy, tasks, winapi
 
 log = logging.getLogger("toby.second")
 
@@ -33,7 +33,11 @@ CONTEXT = 8192  # tokens it reads and writes at once. Ollama's own 4096 would si
 PATIENCE = 180  # seconds without a word: it may still be loading, or busy with another task
 FRESH = 5  # seconds a look at Ollama counts
 ROOM = 1.5e9  # bytes of memory a model needs next to its own size, to hold CONTEXT
+SPARE = 3e9  # bytes of the PC's normal memory that stay free for everything else
+KEEP = 300  # quiet seconds until the model leaves the memory
 DOWNLOAD = "https://ollama.com/download"
+
+TOO_LITTLE = "There's too little memory free for the brain on this PC, and it would make everything slow. Close something big, then ask me again."
 
 _seen: tuple[float, list[dict] | None] = (0.0, [])  # when, and what look() found then
 
@@ -75,6 +79,8 @@ def _in_words(error: str) -> str:
         return "That model on this PC can't use my skills. Pick another one on the Config tab."
     if "not found" in error:
         return "That model isn't on this PC any more. Pick another one on the Config tab."
+    if "more system memory" in error or "out of memory" in error:
+        return TOO_LITTLE
     if "no space" in error or "not enough space" in error:
         return "There isn't enough free disk space."
     if "dial tcp" in error or "no such host" in error:
@@ -185,17 +191,63 @@ def remove(name: str) -> None:
     threading.Thread(target=gone, daemon=True, name="toby-second-remove").start()
 
 
+# ---- light on the PC ------------------------------------------------------------------
+
+_used = ("", 0.0)  # the model that answered last, and when
+
+
+def _full_screen() -> bool:
+    front = winapi.front_window()
+    return bool(front and front.full_screen)
+
+
+def make_room(model: str) -> None:
+    """Before every answer: raises Refused when the model would be in the way of a game, or of the PC itself."""
+    if not model:
+        raise Refused("There's no brain on this PC yet. Pick one on the Config tab." if look() is not None else
+                      "The brain on this PC isn't running. Start Ollama, or get it on the Config tab.")
+    if _full_screen():
+        _leave()
+        raise Refused("You're in full screen, so I leave the graphics card to that. Ask me again when you're out of it.")
+    with _ollama("GET", "/api/ps") as answer:
+        loaded = json.load(answer).get("models") or []
+    if any(m["name"] == model for m in loaded):
+        return
+    size = next((m["size"] for m in look() or [] if m["name"] == model), 0)
+    on_card = sum(m.get("size_vram", 0) for m in loaded)  # Ollama takes a quiet model out for the next one
+    free = psutil.virtual_memory().available + sum(m.get("size", 0) for m in loaded) - on_card
+    if size + ROOM - graphics()[1] - on_card > max(0, free - SPARE):
+        raise Refused(TOO_LITTLE)
+
+
+def _leave() -> None:
+    """Take the model out of the memory now, if it may still be there."""
+    global _used
+    model, when = _used
+    _used = "", 0.0
+    if model and time.time() - when < KEEP:
+        try:
+            with _ollama("POST", "/api/chat", {"model": model, "messages": [], "keep_alive": 0}):
+                pass
+        except Refused:  # Ollama is gone, and the model with it
+            pass
+
+
+def tick() -> None:
+    """Every second, from the bar: a game that starts gets the graphics card at once."""
+    if _used[0] and _full_screen():
+        threading.Thread(target=_leave, daemon=True, name="toby-second-leave").start()
+
+
 # ---- one answer -----------------------------------------------------------------------
 
 def create(model: str, messages: list[dict], max_tokens: int, temperature: float = 0.3, tools: list | None = None, **_):
     """One answer, asked for and given back like Groq's. Raises Refused."""
-    if not model:
-        raise Refused("There's no brain on this PC yet. Pick one on the Config tab." if look() is not None else
-                      "The brain on this PC isn't running. Start Ollama, or get it on the Config tab.")
-    task = tasks.current()
+    global _used
+    task, _used = tasks.current(), (model, time.time())
     said, calls, end = "", [], {}
     with _ollama("POST", "/api/chat", {
-            "model": model, "messages": _for_ollama(messages), "tools": tools or [], "stream": True, "think": False,
+            "model": model, "messages": _for_ollama(messages), "tools": tools or [], "stream": True, "think": False, "keep_alive": KEEP,
             "options": {"num_ctx": CONTEXT, "num_predict": max_tokens, "temperature": temperature}}, PATIENCE) as answer:
         for part in _parts(answer):
             if task and task.cancelled.is_set():
@@ -203,6 +255,7 @@ def create(model: str, messages: list[dict], max_tokens: int, temperature: float
             message, end = part.get("message", {}), part
             said += message.get("content") or ""
             calls += [c["function"] for c in message.get("tool_calls") or []]
+    _used = model, time.time()
     if not end.get("done"):
         raise Refused("The brain on this PC stopped halfway. Ask me again.")
     calls = [SimpleNamespace(id=f"pc_{time.time_ns()}_{n}", type="function", function=SimpleNamespace(

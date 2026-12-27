@@ -21,15 +21,17 @@ MODEL = {"name": "qwen3.5:4b", "size": 3 * GB, "here": True, "fits": True}
 
 @pytest.fixture
 def ollama(monkeypatch):
-    """A fake Ollama. .models: what is here; .says: its answers to /api/chat, each a list of lines; .asked: what it got."""
-    fake = NS(models=[{"name": "qwen3.5:4b", "size": 3 * GB}], says=[], asked=[])
+    """A fake Ollama. .models: what is here; .says: its answers to /api/chat, each a list of lines; .asked: what it got;
+    .loaded: what /api/ps says is in the memory (None: every model that is here)."""
+    fake = NS(models=[{"name": "qwen3.5:4b", "size": 3 * GB}], says=[], asked=[], loaded=None)
 
     class Handler(BaseHTTPRequestHandler):
         def answer(self):
             body = json.loads(self.rfile.read(int(self.headers.get("Content-Length") or 0)) or "null")
-            if self.path != "/api/tags":
+            lists = {"/api/tags": fake.models, "/api/ps": fake.models if fake.loaded is None else fake.loaded}
+            if self.path not in lists:
                 fake.asked.append((self.command, self.path, body))
-            lines = [{"models": fake.models}] if self.path == "/api/tags" else fake.says.pop(0)
+            lines = [{"models": lists[self.path]}] if self.path in lists else fake.says.pop(0)
             self.send_response(lines[0].get("code", 200))
             self.end_headers()
             for line in lines:
@@ -42,6 +44,7 @@ def ollama(monkeypatch):
 
     server = HTTPServer(("127.0.0.1", 0), Handler)
     threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True).start()
+    server.handle_error = lambda *a: None  # Toby hangs up on purpose when you stop something
     monkeypatch.setattr(second, "_ollama", REAL)
     monkeypatch.setattr(second, "PORT", server.server_port)
     monkeypatch.setattr(second, "FRESH", 0)
@@ -371,3 +374,82 @@ def test_what_it_did_is_no_recipe_yet(assistant, ollama, monkeypatch):
         ollama.says = [says("Done")]
         assistant.handle(f"do the {mode} thing for me")
     assert [text for text, _ in learned] == ["do the smart thing for me"]
+
+
+def memory_free(monkeypatch, card, pc):
+    monkeypatch.setattr(second, "graphics", lambda: (6 * GB, card * GB))
+    monkeypatch.setattr(second.psutil, "virtual_memory", lambda: NS(total=16 * GB, available=pc * GB))
+
+
+def test_it_leaves_the_memory_after_a_few_quiet_minutes(make, ollama):
+    ollama.says = [says("ok")]
+    make(mode="unlimited").ask("x")
+    assert ollama.asked[0][2]["keep_alive"] == 300  # Ollama counts the seconds, so it also leaves when Toby is gone
+
+
+@pytest.mark.parametrize("card, pc, loaded, fine", [
+    (5, 1, [], True),  # all of it fits on the graphics card
+    (0, 8, [], True), (0, 7, [], False), (2, 5, [], False),  # a 3 GB model, and 3 GB stay free for the rest
+    (0, 1, [{"name": "qwen3.5:4b", "size": 3 * GB}], True),  # it's there already
+    (0, 1, [{"name": "other:4b", "size": 5 * GB, "size_vram": 5 * GB}], True)])  # Ollama takes that one out first
+def test_with_too_little_memory_he_says_so(make, ollama, monkeypatch, card, pc, loaded, fine):
+    memory_free(monkeypatch, card, pc)
+    ollama.loaded, ollama.says = loaded, [says("ok")]
+    b = make(mode="unlimited")
+    if fine:
+        assert b.ask("x") == "ok"
+    else:
+        with pytest.raises(brain.BrainError, match="too little memory free"):
+            b.ask("x")
+        assert ollama.asked == [] and b.history == []
+
+
+def test_when_neither_brain_can_he_says_both(make, ollama, events, monkeypatch):
+    memory_free(monkeypatch, 0, 2)
+    ollama.loaded = []
+    b = make(*[limited("600")] * 3, answer("groq"))
+    with pytest.raises(brain.BrainError, match="Groq can't answer right now. There's too little memory"):
+        b.ask("x")
+    assert not [e for e in events.log if e[0] == "notice" and "this PC goes on" in e[1]]  # it didn't
+    b.backup_until = 0.0
+    assert b.ask("x") == "groq"  # Groq is asked again right away
+
+
+def test_a_game_gets_the_graphics_card(make, ollama, monkeypatch):
+    monkeypatch.setattr(second.threading, "Thread", lambda target, **k: NS(start=target))
+    front = [None]
+    monkeypatch.setattr(second.winapi, "front_window", lambda: front[0])
+    second.tick()
+    ollama.says = [says("ok"), [{"done": True}]]
+    b = make(mode="unlimited")
+    b.ask("x")
+    second.tick()
+    assert len(ollama.asked) == 1
+    front[0] = NS(full_screen=True)
+    second.tick()  # you start a game: it goes at once
+    second.tick()
+    assert [a[2].get("keep_alive") for a in ollama.asked] == [300, 0] and ollama.asked[1][2]["messages"] == []
+    with pytest.raises(brain.BrainError, match="full screen"):
+        b.ask("x")
+    assert len(ollama.asked) == 2  # and it isn't loaded while you play
+
+
+def test_cancel_stops_it_halfway(make, ollama, monkeypatch):
+    task = core.tasks.Task(1, "x", status="running")
+    task.cancelled.set()
+    monkeypatch.setattr(core.tasks._local, "task", task, raising=False)
+    ollama.says = [says("a long text")]
+    with pytest.raises(brain.BrainError, match="Cancelled"):
+        make(mode="unlimited").ask("x")
+
+
+def test_the_boot_check_knows_the_brain_on_this_pc(cfg, ollama, monkeypatch):
+    def offline(**k):
+        raise _timeout(groq.APIConnectionError)
+
+    monkeypatch.setattr(brain.groq, "Groq", offline)
+    assert brain.check_connection(cfg) == ("ok", "offline, so this PC · qwen3.5:4b")
+    cfg["brain"] = "unlimited"
+    assert brain.check_connection(cfg) == ("ok", "this PC · qwen3.5:4b")
+    cfg["brain"] = "smart"
+    assert brain.check_connection(cfg)[0] == "warn"

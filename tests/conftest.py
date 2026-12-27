@@ -178,6 +178,7 @@ def vault(monkeypatch):
     monkeypatch.setattr(second, "_ollama", no_ollama)
     monkeypatch.setattr(second, "_seen", (0.0, []))
     monkeypatch.setattr(second, "getting", {})
+    monkeypatch.setattr(second, "_used", ("", 0.0))
     FakeKeyring.saved.clear()
     google._access.clear()
     yield FakeKeyring.saved
