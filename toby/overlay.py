@@ -112,6 +112,7 @@ WAKE_WAIT = 6  # seconds Toby waits for you to go on after "Hey Jarvis"
 COLLAPSE_AFTER = 40  # seconds of quiet before the bar goes back to its welcome state
 WINDOW_FILE = config.HOME / "window.json"
 READY_SUBTITLE = "What can I do for you?"
+READ_FIRST = 0.5  # seconds a question is on screen before Enter can say yes to it
 
 # Shown on the welcome screen: (label, what it runs). All work without the AI.
 SUGGESTIONS = (
@@ -190,6 +191,8 @@ class Overlay:
         self.visible = True
         self.quitting = False
         self.pending_confirm = None  # (event, box, row) while asking allow/deny
+        self.confirm_since = 0.0  # when that question came up
+        self.enter_down, self.enter_at = False, 0.0  # Enter is held; when it was last pressed
         self.actions: dict[int, dict] = {}
         self.action_ids = itertools.count(1)
         self.turn_ok = True
@@ -350,6 +353,7 @@ class Overlay:
     def _bind(self) -> None:
         e = self.entry
         e.bind("<Return>", self._on_enter)
+        e.bind("<KeyRelease-Return>", self._enter_up)
         e.bind("<Escape>", self._on_escape)
         e.bind("<Up>", lambda ev: self._recall(-1))
         e.bind("<Down>", lambda ev: self._recall(1))
@@ -727,10 +731,22 @@ class Overlay:
             self.hide()
         return "break"
 
+    def _enter_up(self, _ev=None) -> None:
+        self.enter_down = False
+
+    def fresh_enter(self, ev=None) -> bool:
+        """Whether this Enter can be a yes: pressed for this question, not still held or tapped twice for what came before."""
+        now = time.monotonic()
+        held = self.enter_down and now - self.enter_at < 1.1  # Windows repeats a held key within a second; a release can get lost
+        if ev is not None:
+            self.enter_down, self.enter_at = True, now
+        return not held and now - self.confirm_since >= READ_FIRST
+
     def _on_enter(self, _ev=None) -> str:
-        text = self.entry.get().strip()
+        text, fresh = self.entry.get().strip(), self.fresh_enter(_ev)
         if self.pending_confirm and not text:  # typed words ("cancel task 1") are never an Allow
-            self._answer_confirm(True)
+            if fresh:
+                self._answer_confirm(True)
             return "break"
         if not text:
             return "break"
@@ -1677,6 +1693,7 @@ class Overlay:
         self._undo(action_id)
 
     def _on_confirm(self, question: str, done: threading.Event, box: dict, entry: dict | None = None) -> None:
+        self.confirm_since = time.monotonic()
         keys = self._come_by()
         self._feed_open()
         self._line(question, FG, icon="?", icon_color=WARN)

@@ -338,7 +338,8 @@ class Hud:
         self.win.attributes("-fullscreen", True)
         self.win.bind("<Escape>", self._on_escape)
         self.win.bind("<Control-m>", lambda e: self.toggle_mini())
-        self.win.bind("<Return>", lambda e: self.approve())
+        self.win.bind("<Return>", lambda e: self.ov and self.ov.fresh_enter(e) and self.approve())
+        self.win.bind("<KeyRelease-Return>", lambda e: self.ov and self.ov._enter_up())
         for n, page in enumerate(PAGE_KEYS, 1):  # the tenth is Ctrl+0, as on the keyboard
             self.win.bind(f"<Control-Key-{n % 10}>", lambda e, page=page: self.set_page(page))
         for key in ("<Control-k>", "<Control-K>"):  # the second one: with Caps Lock on
@@ -763,9 +764,10 @@ class Hud:
     def _on_enter(self, _ev=None) -> str:
         """Hand what was typed to the bar, exactly as if typed there."""
         ov = self.ov
-        text = self.entry.get().strip()
+        text, fresh = self.entry.get().strip(), ov.fresh_enter(_ev)
         if ov.pending_confirm and not text:
-            self.approve()
+            if fresh:
+                self.approve()
             return "break"
         if text:
             self.entry.delete(0, "end")

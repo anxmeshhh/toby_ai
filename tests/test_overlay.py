@@ -53,6 +53,7 @@ def ov(cfg, monkeypatch):
     monkeypatch.setattr(overlay.Overlay, "show", lambda self, focus=True: None)
     monkeypatch.setattr(overlay.Overlay, "hide", lambda self: setattr(self, "visible", False))
     monkeypatch.setattr(overlay.Overlay, "_focus", lambda self, ev=None: None)
+    monkeypatch.setattr(overlay, "READ_FIRST", 0)  # these tests press Enter at once
     # Creating many Tk windows in one process sometimes fails while Tcl loads its
     # library ("invalid command name tcl_findLibrary"), a known Windows quirk. Retry.
     for attempt in range(5):
