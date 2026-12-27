@@ -49,5 +49,5 @@ Your settings and data live in `%USERPROFILE%\.toby`, outside the repo, so they 
 committed: `config.json` (settings, API key), `memory.json` (facts, editable),
 `vectors/` (search index), `usage.json` and `usage_history.json` (tokens per day and model),
 `decisions.json` (your Allow/Deny answers), `actions.json` (what Toby did), `buddy.json`
-(today's suggestions), `chat.json` (when Toby last started a chat), `voice/` (voice models), `setups.json`, `recipes.json`, `automations.json`, `rewind/` (encrypted), `tasks.json` (past jobs), `living.json` (living summaries),
+(today's suggestions), `chat.json` (when Toby last started a chat), `voice/` (voice models), `setups.json`, `recipes.json`, `corrections.json` ("no, I meant …"), `automations.json`, `rewind/` (encrypted), `tasks.json` (past jobs), `living.json` (living summaries),
 `notes.md`, `toby.log`.

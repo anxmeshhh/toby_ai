@@ -33,6 +33,7 @@ Every page, more examples, and how Toby's buddy side behaves. The short version 
   CONFIG page makes it less, or turns it off.
 - **Just answer.** After Toby asked something aloud, the mic opens for 6 seconds and the screen says so. Say nothing, and it
   closes again. **After a question** in `/settings` turns it off.
+- **Correct him.** "No, I meant the other one" fixes it now, and the next time you ask the same he gets it right.
   Saying "let's chat" always works, and "back to work" ends it at once.
 - **The MEMORY page (Ctrl+9)** shows what Toby learned about you, and when. Fix it, delete it, or
   mark it as work or personal.
