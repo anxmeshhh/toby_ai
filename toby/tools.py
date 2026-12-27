@@ -517,23 +517,24 @@ def find_window(name: str) -> winapi.Window:
       + f" the {a.get('name', '')} window", risk="read")
 def window_control(action: str, name: str) -> str:
     win = find_window(name)
+    app = _app_name(win)  # not its title: that can be the words of a web page, and the AI reads this (trust.py)
     if action == "focus":
         if not winapi.focus(win.hwnd):
-            raise ToolError(f"Windows wouldn't let me bring '{shown_as(win)}' to the front")
-        return f"switched to '{shown_as(win)}'"
+            raise ToolError(f"Windows wouldn't let me bring {app} to the front")
+        return f"switched to {app}"
     if action == "close":
         if win.exe.lower() in NEVER_CLOSE:
             raise ToolError(f"I don't close {win.exe} windows")
         winapi.close(win.hwnd)
-        return f"asked '{shown_as(win)}' to close; {MAY_STAY}"
+        return f"asked {app} to close; {MAY_STAY}"
     before = winapi.placement(win.hwnd)
     buddy.can_undo(lambda: winapi.put_back(win.hwnd, before))
     if action.startswith("snap_"):
         side = action.removeprefix("snap_")
         winapi.snap(win.hwnd, side)
-        return f"snapped '{shown_as(win)}' to the {side}"
+        return f"snapped {app} to the {side}"
     winapi.show(win.hwnd, action)
-    return f"{action.removesuffix('e')}ed '{shown_as(win)}'"
+    return f"{action.removesuffix('e')}ed {app}"
 
 
 # ==== typing into apps ==============================================================
@@ -889,7 +890,7 @@ def _write_in(win: winapi.Window, box: int, text: str) -> None:
 
 
 def _prepare_typing(a: dict) -> dict:
-    a = {**a, "text": _typable(a["text"]), "win": find_window_soon(a["window"]), "search": ""}
+    a = {**a, "text": _typable(a["text"]), "win": find_window_soon(a["window"]), "search": "", "to": ""}
     a["box"] = 0 if _messenger(a["win"]) else winapi.text_box(a["win"].hwnd)
     if not a["text"]:
         raise ToolError("there is nothing to type")
@@ -902,9 +903,17 @@ def _prepare_typing(a: dict) -> dict:
             a["search"] = _search_box(a["win"])
             if not a["search"] and before != a["win"].hwnd:
                 winapi.focus(before)  # you'll be asked first, so stay where you were
+    if a.get("press_enter") and not a["search"] and _messenger(a["win"]):
+        a["to"] = _chat_in(a["win"])
     if _typing_is_risky(a) and len(a["text"]) > SHOWN_IN_FULL:
         raise ToolError(f"that's too long to show in full for approval; keep it under {SHOWN_IN_FULL} characters")
     return a
+
+
+def _chat_in(win: winapi.Window) -> str:
+    """Who gets it if Enter is pressed there. "" when that isn't clear."""
+    boxes = uia.message_boxes(read_through(win))
+    return _open_chat(_messenger(win), win._replace(title=winapi.title(win.hwnd)), boxes[0]) if len(boxes) == 1 else ""
 
 
 def _typing_is_risky(a: dict) -> bool:
@@ -917,7 +926,9 @@ def _typing_is_risky(a: dict) -> bool:
 def _typing_line(a: dict) -> str:
     text, win = a.get("text", ""), a.get("win")
     shown = text if len(text) <= SHOWN_IN_FULL else f"{text[:SHOWN_IN_FULL]}… ({len(text)} characters)"
+    sends = a.get("press_enter") and win and not a.get("search") and _messenger(win)
     return (f"typing “{shown}” into “{shown_as(win) if win else a.get('window', '')}”"
+            + (f", to “{a['to']}”" if a.get("to") else " (I can't see which chat is open, so check it first)" if sends else "")
             + (" to search" if SEARCH_BOX.search(a.get("search", "")) else " and pressing Enter" if a.get("press_enter") and not a.get("box") else ""))
 
 
@@ -926,8 +937,9 @@ def _typing_line(a: dict) -> str:
        "press_enter": {"type": "boolean"}}, ["window", "text"],
       confirm=_typing_is_risky, describe=_typing_line, risk="write", prepare=_prepare_typing)
 def type_into(window: str, text: str, press_enter: bool = False, win: winapi.Window | None = None, search: str = "",
-              box: int = 0) -> str:
+              box: int = 0, to: str = "") -> str:
     """search: the search box it was in when this was allowed. Enter anywhere else could send something.
+    to: the chat that was open then.
     box: the app's own text box, which needs no keyboard."""
     win = win or find_window(window)
     if box:
@@ -947,6 +959,8 @@ def type_into(window: str, text: str, press_enter: bool = False, win: winapi.Win
         if search and _search_box(win) != search:
             raise ToolError("the cursor isn't in the search box any more, so I typed nothing")
         if app and press_enter and not search:
+            if _chat_in(win) != to:
+                raise ToolError("another chat is open now, so I typed nothing")
             boxes = uia.message_boxes(read_through(win))
             name = boxes[0].name if len(boxes) == 1 else None
             held = _type_and_send(win, text, app, ("enter",), same_box)
@@ -1201,9 +1215,11 @@ WINDOW_CHARS = 4000
       describe=lambda a: f"reading the text in “{shown_as(a['win']) if a.get('win') else 'the window you are in'}”",
       risk="read", prepare=lambda a: {**a, "win": current_window()})
 def read_window(win: winapi.Window | None = None) -> str:
-    from . import setups
+    from . import clips, setups
 
     win = win or current_window()
+    if clips._private(win.exe, win.title, config.load()):
+        raise ToolError("that window is private, so I don't read it")
     hidden = win.exe.lower() in setups.BROWSERS and not uia.shares_page(win.hwnd)
     text = "" if hidden else uia.read(win.hwnd)  # hidden: it would be the browser's own buttons
     if not text and not is_terminal(win):  # the app doesn't share its text
@@ -1445,7 +1461,10 @@ def open_web(url: str = "", query: str = "", site: str = "google") -> str:
 
 _SHELL_FOLDERS = {"desktop": "Desktop", "documents": "Personal", "pictures": "My Pictures", "music": "My Music",
                   "videos": "My Video", "downloads": "{374DE290-123F-4565-9164-39C4925E467B}"}
-RUNNABLE = {".exe", ".bat", ".cmd", ".ps1", ".vbs", ".js", ".msi", ".scr", ".com", ".lnk", ".reg", ".jar"}
+# Their app only shows or plays these. Anything else may run something, so Toby asks first.
+JUST_SHOWN = set(".txt .md .log .csv .tsv .rtf .pdf .doc .docx .odt .xls .xlsx .ods .ppt .pptx .odp .epub .srt .json .yaml .yml "
+                 ".toml .png .jpg .jpeg .gif .bmp .webp .heic .tif .tiff .ico .mp3 .wav .m4a .flac .ogg .opus .aac .wma "
+                 ".mp4 .mkv .mov .avi .webm .wmv .m4v .zip .7z .rar".split())
 
 
 def known_folder(name: str) -> Path | None:
@@ -1474,12 +1493,19 @@ def _resolve(path: str) -> Path:
     return known_folder(path) or Path(os.path.expandvars(os.path.expanduser(path.strip().strip('"'))))
 
 
+def _may_run(path: Path) -> bool:
+    """Whether opening this could start a program. Not when there is nothing to open."""
+    return path.suffix.lower() not in JUST_SHOWN and not path.is_dir() and (bool(path.suffix) or path.exists())
+
+
 @tool("Open a file or folder. Accepts 'downloads', 'desktop', 'documents' etc., or a full path.",
       {"path": _str("Folder name or full path")}, ["path"],
-      confirm=lambda a: _resolve(a.get("path", "")).suffix.lower() in RUNNABLE,
+      confirm=lambda a: _may_run(_resolve(a.get("path", ""))),
       describe=lambda a: f"opening {a.get('path', '')}", risk="read")
 def open_path(path: str) -> str:
     target = _resolve(path)
+    if ":" in str(target)[2:]:  # "report.exe:x.pdf": a second file hidden behind the first
+        raise ToolError(f"{target} isn't a normal path")
     if not target.exists():
         raise ToolError(f"{target} doesn't exist")
     os.startfile(target)
@@ -1868,6 +1894,9 @@ ONLY_LOOKS = re.compile(rf"(?:tasklist|(?:get-process|get-service)(?: +(?:-Name 
                         rf"(?: *\| *{_PART})*", re.I | re.A)
 
 
+COMMAND_SECONDS = 60
+
+
 def only_looks(command: str) -> bool:
     return bool(ONLY_LOOKS.fullmatch(command.strip(" ")))
 
@@ -1876,15 +1905,17 @@ def only_looks(command: str) -> bool:
       {"command": _str("PowerShell command")}, ["command"], confirm=lambda a: not only_looks(a.get("command", "")),
       describe=lambda a: f"running: {a.get('command', '')}", risk="read")
 def run_command(command: str) -> str:
+    shell = subprocess.Popen(
+        ["powershell", "-NoProfile", "-NonInteractive", "-Command",
+         "[Console]::OutputEncoding=[Text.Encoding]::UTF8;" + command],
+        stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, creationflags=NO_WINDOW)
     try:
-        out = subprocess.run(
-            ["powershell", "-NoProfile", "-NonInteractive", "-Command",
-             "[Console]::OutputEncoding=[Text.Encoding]::UTF8;" + command],
-            capture_output=True, timeout=60, creationflags=NO_WINDOW)
-    except subprocess.TimeoutExpired:
-        raise ToolError("timed out after 60s") from None
-    text = (out.stdout + out.stderr).decode("utf-8", "replace").strip()
-    return f"exit code {out.returncode}\n{text[-2500:] or '(no output)'}"
+        out, errors = shell.communicate(timeout=COMMAND_SECONDS)
+    except subprocess.TimeoutExpired:  # with what it started: killing only PowerShell leaves that running
+        subprocess.run(["taskkill", "/T", "/F", "/PID", str(shell.pid)], capture_output=True, creationflags=NO_WINDOW)
+        raise ToolError(f"timed out after {COMMAND_SECONDS}s, so I stopped it") from None
+    text = (out + errors).decode("utf-8", "replace").strip()
+    return f"exit code {shell.returncode}\n{text[-2500:] or '(no output)'}"
 
 
 # ==== timers & notes ================================================================

@@ -499,7 +499,7 @@ class Assistant:
         if self._off(name):
             return self._off(name)
         task, same = tasks.current(), None if what else details.repeat(name, args)
-        for_good = "" if what else details.for_good(name, args)
+        for_good = "" if what or foreign else details.for_good(name, args)
         approved = approved or bool(task and same and same in task.allowed) or bool(for_good) and for_good in self.cfg.get("allowed", [])
         if not approved and (foreign or tools.needs_ok(name, args, self.cfg) and not details.covered(task, name, args)):
             if task:
@@ -610,7 +610,7 @@ class Assistant:
         if plans.asking(plan, self.cfg) < 2:
             plan.each = True
             return True
-        task.asking = ("plan", {"steps": [s.what for s in plan.steps]})
+        task.asking = ("plan", {"steps": [s.what for s in plan.steps], "calls": [{"tool": s.tool, "args": s.args} for s in plan.steps]})
         with limits.your_turn(task):
             agreed = self.events.confirm(plans.question(plan))
         if agreed:

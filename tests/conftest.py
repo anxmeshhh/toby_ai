@@ -97,7 +97,12 @@ def pc(monkeypatch):
     monkeypatch.setattr(tools.webbrowser, "open", lambda url: log.browser.append(url))
     monkeypatch.setattr(tools.os, "startfile", lambda p: log.opened.append(str(p)))
     monkeypatch.setattr(tools, "_press", lambda vk, times=1: log.keys.append((vk, times)))
-    monkeypatch.setattr(tools.subprocess, "Popen", lambda *a, **k: log.popen.append(a[0]))
+
+    def fake_popen(cmd, *a, **k):
+        log.popen.append(cmd)
+        return SimpleNamespace(pid=0, returncode=0, communicate=lambda timeout=None: (b"fake output", b""))
+
+    monkeypatch.setattr(tools.subprocess, "Popen", fake_popen)
 
     def fake_run(cmd, **kwargs):
         log.run.append(cmd)

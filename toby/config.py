@@ -31,6 +31,7 @@ import functools
 import json
 import logging
 import os
+import re
 import threading
 import time
 from pathlib import Path
@@ -202,8 +203,9 @@ def running_pid() -> int | None:
     except (OSError, ValueError):
         return None
     try:
-        proc = psutil.Process(pid)
-        if "toby" in " ".join(proc.cmdline()).lower():
+        program, *words = psutil.Process(pid).cmdline() or [""]
+        # Windows gives an old number to another program, and an editor can have a folder with "toby" in its name open
+        if re.match(r"(python|toby)", Path(program).stem, re.I) and any(Path(w).stem.lower() == "toby" for w in (program, *words)):
             return pid
     except psutil.Error:
         pass

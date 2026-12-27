@@ -84,25 +84,33 @@ def repeat(name: str, args: dict) -> tuple | None:
     return None
 
 
-# A command with one of these is asked about every time: it deletes, stops, installs, moves, sends or changes something.
-ASK_AGAIN = re.compile(r"\b(remove|del|delete|rm|rd|rmdir|erase|ri|clear|cls|format|stop|kill|taskkill|spps|shutdown|restart|logoff|uninstall|install|"
-                       r"add|set|sp|si|reg|sc|net|netsh|invoke|iex|iwr|irm|icm|curl|wget|send|start|saps|move|mv|mi|copy|cp|cpi|xcopy|robocopy|rename|ren|"
-                       r"new|ni|out|push|reset|clean|disable|enable|schtasks|diskpart|cipher|icacls|takeown|vssadmin|bcdedit)\b|[>;&]|::|\s-e(?:nc|c)?", re.I)
+# Commands that only read, word for word. Any other one is asked about every time: no list could name all that change something.
+JUST_READS = re.compile(r"ipconfig(?: /all)?|systeminfo|whoami|hostname|getmac|driverquery|git (?:status|log|branch)|pip list|winget list|"
+                        r"get-(?:computerinfo|psdrive|location|netipaddress|netadapter|netipconfiguration)|"
+                        r"(?:python|node|npm|git|java|pip) (?:--version|-v)|"
+                        r"(?:dir|ls|get-childitem|tree|ping|tracert|nslookup|test-connection|netstat)(?: [\w .:/\\-]+)?", re.I | re.A)
 
 
 def for_good(name: str, args: dict) -> str:
     """What one yes covers from then on, until you forget it in /settings: this very command. "" for all the others:
     a picture of the same app can show something else next time."""
     command = args.get("command", "") if name == "run_command" else ""
-    return f"{name}: {command}" if command and not ASK_AGAIN.search(command) else ""
+    return f"{name}: {command}" if JUST_READS.fullmatch(command) else ""
 
 
 # ---- for the screen: a question that is waiting (overlay.confirm) ------------------------------
 
 def of(entry: dict) -> list[tuple[str, str]]:
-    """The details of a waiting question; [] for a plan, which lists its own steps."""
-    name = entry.get("tool", "")
-    return rows(name, entry.get("args") or {}) if name in tools.TOOLS and name != "plan" else []
+    """The details of a waiting question. For a plan or a rule: what its steps would do with, as far as the list of steps
+    in the question doesn't say it."""
+    name, args = entry.get("tool", ""), entry.get("args") or {}
+    if name not in tools.TOOLS:
+        return []
+    steps = args.get("calls") if name == "plan" else (args.get("rule") or {}).get("steps") if name == "automation" else None
+    shown = entry.get("question", "").lower()
+    return ([] if name == "plan" else rows(name, args)) + [
+        (f"Step {n}: {label}", value) for n, step in enumerate(steps or [], 1) for label, value in rows(step["tool"], step["args"])
+        if label != "Button" and value.lower() not in shown]
 
 
 def may_ok_rest(entry: dict | None) -> bool:

@@ -469,13 +469,13 @@ def screen(monkeypatch):
 
 
 @pytest.mark.parametrize("action, name, did, said", [
-    ("focus", "chrome", ("focus", 2), "switched to 'Mail - Google Chrome'"),  # the app, not a page about it
-    ("minimize", "the VS Code window", ("minimize", 4), "minimized 'core.py"),
-    ("maximize", "docs", ("maximize", 3), "maximized 'Docs"),
+    ("focus", "chrome", ("focus", 2), "switched to Google Chrome"),  # the app, not a page about it
+    ("minimize", "the VS Code window", ("minimize", 4), "minimized Visual Studio Code"),
+    ("maximize", "docs", ("maximize", 3), "maximized "),
     ("restore", "CORE.PY", ("restore", 4), "restored"),
     ("snap_left", "edge", ("left", 1), "to the left"),
     ("snap_right", "downloads", ("right", 5), "to the right"),
-    ("close", "mail", ("close", 2), "asked 'Mail"),
+    ("close", "mail", ("close", 2), "asked Google Chrome"),
 ])
 def test_window_control(screen, action, name, did, said):
     assert said in tools.window_control(action, name)
