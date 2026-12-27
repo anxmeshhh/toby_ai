@@ -145,6 +145,10 @@ def test_asks_again_when_you_could_not_read_it_all_or_it_goes_elsewhere(ai, git,
     assert ai.said("send it") == "Okay, I won't." and not git.started
     question, = [e[1] for e in events.log if e[0] == "confirm"]
     assert PROMPT in question
+    events.in_full, events.log[:] = lambda: True, []
+    ai.says = [READY]
+    ai.said("i want claude to add a login page")
+    assert ai.said("yes") == "Okay, I won't." and "confirm" in events.kinds()  # it may be about something else, so it asks
     ai.open, ai.says = [SimpleNamespace(hwnd=5, title="✳ fixing tests")], [READY]
     assert "“fixing tests”" in ai.said("i want claude to add a login page")
     assert coding.sending() == ({"message": PROMPT, "session": "fixing tests"}, True)

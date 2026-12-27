@@ -362,8 +362,8 @@ def idea_in(text: str) -> dict | None:
 
 
 def heard(t: str) -> str:
-    """What this request (normalized text) is to the prompt being made: "answer", "send", "change", "what" (you want a
-    change but didn't say which), "drop", or "" for something else."""
+    """What this request (normalized text) is to the prompt being made: "answer", "send", "yes" (which may be
+    about something else Toby said), "change", "what" (you want a change but didn't say which), "drop", or "" for something else."""
     global _draft
     if not _draft or time.time() - _draft.when > DRAFT_SECONDS:
         _draft = None
@@ -373,8 +373,10 @@ def heard(t: str) -> str:
         return "drop"
     if not _draft.text:
         return "answer" if last else ""
-    if SEND.fullmatch(t) or last and FINE.fullmatch(t):
+    if SEND.fullmatch(t):
         return "send"
+    if last and FINE.fullmatch(t):
+        return "yes"
     if last and NOT_YET.fullmatch(t):
         _draft.last = True
         return "what"

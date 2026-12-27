@@ -285,7 +285,8 @@ ALLOW = re.compile(r"(?:allow|unblock|stop blocking|i need) (?P<what>.+?)(?: (?:
 SKIP = re.compile(rf"{_SO}(?:no(?:pe|ne)?|skip(?: it| that)?|not? (?:sure|goal|idea)(?: yet)?|nothing|i don'?t know(?: yet)?|no idea)(?:,? (?:thanks|today|yet))?")
 # after a question of Toby's: this is a request, not the answer
 REQUEST = re.compile(r"(?:open|close|play|pause|search|google|look up|send|message|text|mail|call|remind|set|turn|tell|ask|show|run claude|i want claude"
-                     r"|what|who|when|where|why|how|which|is|are|do|does|did|can|could|will|would|hey|hi|hello|thanks|thank you|undo|note)\b")
+                     r"|what|who|when|where|why|how|which|is|are|do|does|did|can|could|will|would|hey|hi|hello|thanks|thank you|undo|note"
+                     r"|good (?:night|morning|afternoon|evening)|bye|goodbye|see you|lock|wrap up)\b")
 
 
 def _yours(text: str, what: str) -> str:

@@ -196,10 +196,10 @@ class Assistant:
             return "Okay, I sent nothing."
         if what == "what":
             return "What should I change?"
-        if what == "send":
+        if what in ("send", "yes"):
             args, same = coding.sending()
             in_full = getattr(self.events, "in_full", None)  # whether you could read all of it: then this is your OK
-            result = self.run_tool("tell_claude", args, approved=same and (not in_full or in_full()))
+            result = self.run_tool("tell_claude", args, approved=what == "send" and same and (not in_full or in_full()))
             if result.startswith("error"):
                 return self._said(result) or f"I didn't send it: {result.removeprefix('error: ')}."
             coding.drop()

@@ -120,7 +120,8 @@ def test_the_end_says_what_happened_and_the_next_time_starts_there(desk):
     assert "Last time we decided: use SQLite." in said and "Write the docs. Is that today's goal?" in said
     assert "today's goal: Write the docs" in desk.said("yes")
     desk.said("stop working")
-    assert desk.said("no") == "Okay. See you next time." and len(work._all()[str(desk.folder)]) == 2
+    assert "Good night" in desk.said("good night") and not work._last(str(desk.folder))["next"]
+    assert len(work._all()[str(desk.folder)]) == 2
 
 
 def test_another_goal_than_the_one_offered(desk, monkeypatch):
