@@ -660,6 +660,16 @@ def test_every_hud_page_draws(hud_ov, monkeypatch, page):
     assert wait_until(hud_ov, lambda: not hud_ov.busy)
 
 
+def test_the_usage_page_shows_how_many_requests_are_left_today(hud_ov, monkeypatch):
+    h = hud_ov.hud
+    monkeypatch.setattr(h, "usage", {"tokens": 900, "calls": 3, "models": {
+        "openai/gpt-oss-120b": {"in": 500, "out": 100, "calls": 2, "left": 12, "limit": 100}, "qwen/qwen3.8-27b": {"in": 200, "out": 100, "calls": 1}}})
+    h.set_page("usage")
+    h._frame()
+    shown = {h.c.itemcget(i, "text"): h.c.itemcget(i, "fill") for i in h.c.find_all() if h.c.type(i) == "text"}
+    assert shown["12 of 100"] == hud.AMBER and "–" in shown  # few left; and one that didn't say yet
+
+
 def test_tasks_page_shows_coding_agents_in_pro_mode(hud_ov, monkeypatch):
     from toby import coding
 
