@@ -285,10 +285,20 @@ WHERE = re.compile(r"where (?:were|are) we|what(?:'s| is| was) (?:the|my|our|tod
 BLOCK = re.compile(r"block (?P<what>.+)")
 ALLOW = re.compile(r"(?:allow|unblock|stop blocking|i need) (?P<what>.+?)(?: (?:now|again|for a (?:bit|moment|minute)))?")
 SKIP = re.compile(rf"{_SO}(?:no(?:pe|ne)?|skip(?: it| that)?|not? (?:sure|goal|idea)(?: yet)?|nothing|i don'?t know(?: yet)?|no idea)(?:,? (?:thanks|today|yet))?")
-# after a question of Toby's: this is a request, not the answer
-REQUEST = re.compile(r"(?:open|close|play|pause|search|google|look up|send|message|text|mail|call|remind|set|turn|tell|ask|show|run claude|i want claude"
+# after a question of Toby's: this is a request, not the answer. _JOB also after "I want to": there "open" or "set up" may be the goal
+_JOB = (r"play|pause|resume|skip|stop|send|message|text|mail|email|call|remind|listen|watch|(?:next|previous) (?:song|track|video)"
+        r"|(?:start|set|add|make|create|write|take) (?:(?:an?|another|new|the) )*(?:[\w.]+[ -]?(?:sec|second|min|minute|hour|hr)s? )?"
+        r"(?:timer|alarm|reminder|note|meeting|appointment)|(?:read|check) (?:(?:my|the|new|latest|last|unread) )*"
+        r"(?:e?-?mails?|inbox|messages|calendar|notifications|news|weather)|\w+ .+ (?:to|on|in|from|off) my (?:\w+ )?(?:list|calendar|notes)")
+REQUEST = re.compile(rf"(?:(?:i want to|we'?ll|i'?ll) (?:{_JOB})|{_JOB}|open|close|search|google|look up|set|turn|tell|ask|show|run claude|i want claude"
                      r"|what|who|when|where|why|how|which|is|are|do|does|did|can|could|will|would|hey|hi|hello|thanks|thank you|undo|note"
                      r"|good (?:night|morning|afternoon|evening)|bye|goodbye|see you|lock|wrap up)\b")
+
+
+def _distracts(name: str) -> bool:
+    """Whether that's an app or a website. "Two hours on my calendar" is something else to block."""
+    return bool(name.lower() in map(str.lower, [*_block, *focus.usual()]) or re.fullmatch(r"(?:https?://)?[\w-]+(?:\.[\w-]+)+(?:/\S*)?", name)
+                or tools.way_to(name, 85))
 
 
 def _yours(text: str, what: str) -> str:
@@ -337,8 +347,9 @@ def handle(text: str, t: str, run_tool, chatted: float = 0.0) -> str | None:
     if (m := GOES_WITH.fullmatch(t)) and not text.rstrip().endswith("?"):
         _decide(s, _yours(text, m["what"]))  # and it may be the answer to a question, so it goes on to the AI
         return None
-    if m := BLOCK.fullmatch(t):
-        new = [n.strip() for n in re.split(r",| and ", _yours(text, m["what"])) if focus._site(n)]
+    m = BLOCK.fullmatch(t)
+    new = [n.strip() for n in re.split(r",| and ", _yours(text, m["what"])) if focus._site(n)] if m else []
+    if new and all(map(_distracts, new)):
         _block[:] = list({n.lower(): n for n in [*_block, *new]}.values())
         focus.save_usual(list({n.lower(): n for n in [*focus.usual(), *new]}.values()))  # "allow" was only for today
         _waiting = asked  # Toby's greeting suggests this, so his question for the goal still stands
@@ -373,7 +384,8 @@ def _answered(asked: tuple[str, Session, str, float], text: str, t: str) -> str 
             _waiting = kind, s, "", time.time()
             return "Then what's the goal today?"
         return "Okay, no goal then." if kind == "goal" else "Okay. See you next time."
-    m = GOAL.fullmatch(t) or re.fullmatch(r"(?:(?:next|it)(?: is|'s)?|i want to|we'?ll|i'?ll) (?:to )?(?P<what>.+)", t)
+    m = GOAL.fullmatch(t) or not REQUEST.match(t) and re.fullmatch(
+        r"(?:(?:next|it)(?: is|'s)|i want to|we'?ll|i'?ll) (?:to )?(?P<what>.+)", t)
     if not m and (len(t.split()) < 2 or text.rstrip().endswith("?") or REQUEST.match(t) or END.fullmatch(t) or DECIDED.fullmatch(t)
                   or kind == "goal" and (BLOCK.fullmatch(t) or ALLOW.fullmatch(t))):
         return None

@@ -433,6 +433,7 @@ def write_prompt(words: str = "") -> str | None:
     """Make the prompt, or ask first. words: your answer to the questions, or the change you want. Returns what to
     say, and after an empty line the prompt itself; None when the words were about something else."""
     from .brain import BrainError
+    from .work import REQUEST
 
     d, note = _draft, ""
     data = {"project": d.where, "idea": d.idea}
@@ -458,6 +459,8 @@ def write_prompt(words: str = "") -> str | None:
             d.last = True
             why = str(exc) if isinstance(exc, BrainError) else "My AI gave me no usable answer."
             return f"{why} The prompt is still as it was: say \"send it\", or try the change again."
+        if REQUEST.match(words.lower()) or words.rstrip().endswith("?"):  # no AI to tell, and it doesn't sound like an answer
+            return None
         text = textwrap.shorten(f"{d.idea}. {words}".rstrip(". "), tools.SHOWN_IN_FULL, placeholder="…")
         note = " I couldn't use my AI for it, so these are your own words."
     d.text, d.when, d.last = _message(text), time.time(), True

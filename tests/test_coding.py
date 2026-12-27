@@ -169,6 +169,16 @@ def test_without_the_ai_your_own_words_are_the_prompt(ai, git):
     assert "still as it was" in ai.said("make it shorter") and "No limit left" in ai.said("make it shorter")
 
 
+def test_without_the_ai_another_request_is_not_the_answer(ai):
+    asks = {"questions": ["Which pages?"]}
+    ai.says = [asks, BrainError("Offline."), asks, BrainError("Offline.")]
+    ai.said("i want claude to add a login page")
+    assert "It's" in ai.said("what time is it") and not coding._draft.text
+    ai.said("i want claude to add a login page")
+    ai.said("only the first page")
+    assert coding._draft.text == "add a login page. only the first page"
+
+
 def test_asks_again_when_you_could_not_read_it_all_or_it_goes_elsewhere(ai, git, events):
     ai.said("i want claude to add a login page")
     events.in_full, events.allow = lambda: False, False

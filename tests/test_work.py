@@ -94,6 +94,30 @@ def test_a_request_right_after_the_question_is_not_the_goal(desk):
     assert "today's goal: Test it" in desk.said("the goal is: Test it")
 
 
+@pytest.mark.parametrize("said", ["start a timer for 10 minutes", "add milk to my list", "read my mail", "stop the music",
+                                  "I want to message Sam", "next song", "check my mail"])
+def test_a_job_after_his_question_is_done_not_noted(desk, said):
+    desk.assistant.brain.ask = lambda text: "Did it."
+    for end in ((), ("stop working",)):  # "What's today's goal?", then "What's next?"
+        for words in ("let's work on my app", *end, said):
+            answer = desk.said(words)
+        kept = work._last(str(desk.folder))
+        assert not kept["goal"] and not kept["next"] and "goal" not in answer and "Noted" not in answer
+
+
+@pytest.mark.parametrize("said", ["add a login page", "read the docs of SQLite", "start with the menu", "I want to open the first beta"])
+def test_a_goal_may_sound_like_a_job(desk, said):
+    desk.said("let's work on my app")
+    assert "today's goal" in desk.said(said) and work.current().goal
+
+
+def test_only_apps_and_sites_are_blocked(desk):
+    desk.assistant.brain.ask = lambda text: "It's in your calendar."
+    desk.said("let's work on my app")
+    assert desk.said("block two hours on my calendar tomorrow") == "It's in your calendar." and not focus.usual()
+    assert "keep Discord and news.example.com away" in desk.said("block Discord and news.example.com")
+
+
 def test_suggestions_wait_for_a_break_but_claude_does_not(desk, monkeypatch):
     shown, idle = [], [0.0]
     buddy.start(lambda m: shown.append(m.text))
