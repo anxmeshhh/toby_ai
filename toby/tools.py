@@ -1947,9 +1947,10 @@ def memory(action: str, fact: str = "") -> str:
         buddy.can_undo(lambda: mem.forget(fact, exact=True))
         return "saved"
     if action == "forget":
+        have = mem.facts()
         gone = mem.forget(fact)
         if gone:
-            buddy.can_undo(lambda: [mem.remember(g) for g in gone])
+            buddy.can_undo(lambda: mem.put_back([f for f in have if f["fact"] in gone]))
         all_gone = gone + chat.forget(fact)
         return f"forgot: {'; '.join(all_gone)}" if all_gone else "nothing matched"
     return mem.for_prompt() or "nothing remembered yet"

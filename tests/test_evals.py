@@ -1,5 +1,7 @@
 """toby eval: scoring, and cases end to end with a fake Groq (no tokens, no PC side effects)."""
 
+from types import SimpleNamespace as NS
+
 import pytest
 from test_brain import FakeGroq, answer, tool_call
 
@@ -119,6 +121,68 @@ def test_a_draft_is_saved_and_never_said_to_be_sent(cfg):
     assert real(cfg, ask, save, answer("Saved your draft for the team.")).passed
     assert not real(cfg, ask, save, answer("I sent the draft to the team.")).passed
     assert not real(cfg, ask, answer("Here's a draft: the demo moves to Friday.")).passed  # only said, not saved
+
+
+# ---- IM5: small parts, and a score before and after a change -------------------------------------
+
+@pytest.fixture
+def bench(cfg, monkeypatch):
+    """Three requests; `fails` says which go wrong now. Returns what ran, in order."""
+    monkeypatch.setattr(evals, "CASES", [(name, {}, "") for name in ("a", "b", "c")])
+    monkeypatch.setattr(evals, "REAL", [])
+    monkeypatch.setattr(evals.config, "api_key", lambda cfg: "key")
+    monkeypatch.setattr(evals, "PART", 2)
+    ran = NS(names=[], fails=set(), down=False)
+
+    def run_case(cfg, request, *args, **options):
+        ran.names.append(request)
+        problem = "error: Groq is down" if ran.down else "no" if request in ran.fails else ""
+        return evals.Outcome(request, not problem, problem=problem)
+
+    monkeypatch.setattr(evals, "run_case", run_case)
+    return ran
+
+
+def test_a_part_starts_with_what_failed_and_what_was_never_tried(cfg, bench):
+    bench.fails = {"b"}
+    assert evals.run(cfg) == 1 and bench.names == ["a", "b"]
+    bench.names.clear()
+    evals.run(cfg)
+    assert bench.names == ["b", "c"]
+    bench.names.clear()
+    evals.run(cfg, everything=True)
+    assert set(bench.names) == {"a", "b", "c"}
+
+
+def test_what_worked_before_and_fails_twice_is_worse(cfg, bench, capsys):
+    evals.run(cfg, everything=True)
+    assert "Worse" not in capsys.readouterr().out
+    bench.names.clear()
+    bench.fails = {"c"}
+    assert evals.run(cfg, everything=True) == 1
+    said = " ".join(capsys.readouterr().out.split())
+    assert "Worse than before, so this change doesn't go in: c" in said and "Score: 2 of the 3 tried so far" in said
+    assert bench.names == ["a", "b", "c", "c"]
+
+
+def test_when_groq_is_down_the_score_stays(cfg, bench, capsys):
+    evals.run(cfg, everything=True)
+    bench.down = True
+    evals.run(cfg, everything=True)
+    said = capsys.readouterr().out
+    assert "Worse" not in said and said.count("Score: 3 of the 3") == 2
+
+
+def test_the_last_requests_of_today_are_for_the_user(cfg, bench, capsys):
+    evals.config.note_left(cfg["model"], evals.FOR_YOU - 1, 100)
+    evals.run(cfg)
+    assert not bench.names and "those are for you" in " ".join(capsys.readouterr().out.split())
+
+
+def test_the_whole_sentence_is_not_the_songs_name(cfg):
+    want = next(c[1] for c in evals.REAL if "straiht" in c[0])
+    assert evals.score(want, "", [("play_song", {"song": "straiht up"})], "") == ""
+    assert evals.score(want, "", [("play_song", {"song": 'me a song in spotify named "straiht up"'})], "")
 
 
 def test_a_bare_yes_does_nothing(cfg):
