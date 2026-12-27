@@ -325,14 +325,14 @@ class Brain:
                     continue
                 if limited:
                     raise GroqAway("Groq's rate limit is maxed out right now. Give it a minute.", min(max(wait, 60), 3600)) from None
-                raise BrainError("Groq is having trouble right now. Try again in a minute.") from None
+                raise GroqAway("Groq is having trouble right now. Try again in a minute.") from None
             except groq.AuthenticationError:
                 raise BrainError("My Groq API key was rejected. Run toby setup to fix it.") from None
             except groq.APITimeoutError:  # (a kind of connection error, so it comes first)
-                raise BrainError("Groq took too long to answer. Try again in a moment.") from None
+                raise GroqAway("Groq took too long to answer. Try again in a moment.", 300) from None
             except groq.APIConnectionError:
                 if dropped:
-                    raise BrainError("I can't reach Groq. Check the internet connection.") from None
+                    raise GroqAway("I can't reach Groq. Check the internet connection.") from None
                 dropped = True  # one lost connection is no reason to give up
                 time.sleep(0.5)
             except groq.BadRequestError as exc:

@@ -1,9 +1,12 @@
 """The second brain: a model on this PC, against a fake Ollama on this PC."""
 import json
+import re
 import threading
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from types import SimpleNamespace as NS
 
+import groq
+import httpx
 import pytest
 from test_brain import FakeGroq, answer, limited, tool_call
 from test_overlay import crowded, drawn, hud_ov, ov  # noqa: F401
@@ -49,7 +52,7 @@ def ollama(monkeypatch):
 
 def says(text="", *calls, why="stop"):
     """Ollama's lines for one answer: the words in pieces, the skill calls, and the end with what it read and wrote."""
-    return [*({"message": {"content": w}} for w in text.split(" ") if w),
+    return [*({"message": {"content": w}} for w in re.findall(r"\S+ ?", text)),
             {"message": {"content": "", "tool_calls": [{"function": {"name": n, "arguments": a}} for n, a in calls]}},
             {"message": {"content": ""}, "done": True, "done_reason": why, "prompt_eval_count": 90, "eval_count": 10}]
 
@@ -302,3 +305,19 @@ def test_the_page_gets_uses_and_removes_models(page, ollama, told, monkeypatch, 
     assert {"STOP", "getting it, 43%"} <= now and "GET" not in now  # one at a time
     click(page, "brain_STOP_granite4.1:3b")
     assert second.getting["stop"]
+
+
+def _timeout(cls):
+    return cls(request=httpx.Request("POST", "https://api.groq.com/x"))
+
+
+@pytest.mark.parametrize("gone", [[limited("600")] * 3, [_timeout(groq.APIConnectionError)] * 2, [_timeout(groq.APITimeoutError)]])
+def test_auto_goes_on_where_the_job_was(make, ollama, monkeypatch, gone):
+    monkeypatch.setattr(brain.time, "sleep", lambda s: None)
+    ollama.says = [says("", ("set_timer", {"minutes": 5})), says("Both done")]
+    b = make(answer(calls=[tool_call("open_app", '{"name": "Spotify"}')]), *gone)
+    assert b.ask("open spotify and set a 5 minute timer") == "Both done"
+    assert b.ran == [("open_app", {"name": "Spotify"}), ("set_timer", {"minutes": 5})]  # nothing twice, nothing left out
+    sent = ollama.asked[0][2]["messages"]  # what Groq did already is there for it to read
+    assert sent[-2]["tool_calls"][0]["function"]["name"] == "open_app" and "open_app ok" in sent[-1]["content"]
+    assert [m["role"] for m in b.history] == ["user", "assistant", "tool", "assistant", "tool", "assistant"]
