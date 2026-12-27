@@ -555,7 +555,9 @@ class Assistant:
         from . import memory
 
         t = polite.front(text).rstrip("!?")
-        m = re.fullmatch(r"remember (?:that )?(?!to )(.+?)(?:,? (?:please|pl[sz]+))?", t, re.I)
+        if re.fullmatch(r"remember (?:this|that|it)", polite.bare(text), re.I):  # which words, only you know
+            return None if chat.talking() else "What should I remember? Say it like \"remember that my exam is on Friday\"."
+        m = re.fullmatch(r"remember (?:that |this[:,] ?)?(?!to )(.+?)(?:,? (?:please|pl[sz]+))?", t, re.I)
         if m:
             # you asked for exactly this, so only your own Ask setting makes it ask again
             blocked = self._blocked("memory", {"action": "remember", "fact": m.group(1)},

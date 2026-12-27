@@ -107,3 +107,13 @@ def test_stop_the_timer_never_stops_a_job(cfg, events):
     runner.submit("set a timer and write about rain")
     assert orchestrator.route("cancel the timer", runner) == ("new", None)
     assert orchestrator.route("also add 5 minutes to the timer", runner) == ("new", None)
+
+
+def test_make_it_15_minutes_is_the_timer_if_there_is_one(say):
+    runner = tasks.Runner(lambda text: (time.sleep(0.5), ("", True))[1], lambda t: None)
+    tools.set_timer(10, "tea")
+    runner.submit("write a talk about rain")
+    assert orchestrator.route("make it 15 minutes", runner) == ("new", None)
+    assert orchestrator.route("make it shorter", runner)[0] == "redirect"
+    say("cancel the timer")
+    assert orchestrator.route("make it 15 minutes", runner)[0] == "redirect"  # the talk

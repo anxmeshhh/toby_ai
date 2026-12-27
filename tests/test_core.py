@@ -9,7 +9,7 @@ import httpx
 import pytest
 from test_brain import FakeGroq, answer, limited, tool_call
 
-from toby import config, core, recipes, tasks, tools
+from toby import config, core, memory, recipes, tasks, tools
 
 
 @pytest.mark.parametrize("text", ["what time is it", "Hey Toby, what's the time?", "time"])
@@ -592,3 +592,15 @@ def test_too_late_or_with_nothing_before_it_is_just_a_request(assistant, wrong):
     assistant._fixable = (*assistant._fixable[:2], 0.0)
     assistant.handle("I meant Firefox")
     assert wrong.asked == ["I meant Firefox"]
+
+
+@pytest.mark.parametrize("bare", ["remember this", "Remember that.", "please remember it!", "Toby, remember this please"])
+def test_remember_this_alone_asks_what(assistant, bare):
+    assistant.brain.ask = lambda text: pytest.fail("no AI needed")
+    said, ok = assistant.handle(bare)
+    assert ok and said.startswith("What should I remember?") and memory.facts() == []
+
+
+def test_remember_this_with_the_fact_after_it(assistant):
+    assistant.handle("remember this: my locker is number 12")
+    assert [f["fact"] for f in memory.facts()] == ["my locker is number 12"]
