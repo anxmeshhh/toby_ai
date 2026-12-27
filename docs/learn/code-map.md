@@ -18,7 +18,7 @@ Which file does what, and where your data is.
 | `toby/buddy.py` | when Toby may speak up, suggestions, undo and the action log |
 | `toby/setups.py`, `toby/recipes.py`, `toby/wrap.py`, `toby/rewind.py` | saved window setups, learned jobs, end-of-day wrap, Rewind |
 | `toby/automations.py`, `toby/focus.py`, `toby/coding.py` | "whenever X, do Y", focus sessions, Claude Code |
-| `toby/meetings.py`, `toby/promises.py`, `toby/handoff.py`, `toby/reminders.py` | meeting prep, promise catcher, phone handoff, saved reminders |
+| `toby/meetings.py`, `toby/promises.py`, `toby/handoff.py`, `toby/reminders.py`, `toby/timers.py` | meeting prep, promise catcher, phone handoff, saved reminders, timers by words |
 | `toby/steps.py`, `toby/verify.py`, `toby/details.py`, `toby/limits.py` | how each step ended, the second look, the exact details in a question, limits per task |
 | `toby/timing.py` | where a task's time goes |
 | `toby/living.py`, `toby/history.py`, `toby/away.py` | living summaries, "do that again", while you were away |
