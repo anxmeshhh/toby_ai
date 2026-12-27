@@ -168,8 +168,8 @@ def _mark(text: str, kind: str) -> str:
 
 
 def said_before(text: str, kind: str) -> bool:
-    """The same suggestion is never made twice. Chats may use the same words again after a few others."""
-    return _mark(text, kind) in _state().get("said", [])[-7 if kind in OWN_COUNT else 0:]
+    """The same thing is never said twice."""
+    return _mark(text, kind) in _state().get("said", [])
 
 
 def _welcome(message: Message) -> bool:

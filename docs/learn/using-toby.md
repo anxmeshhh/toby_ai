@@ -29,7 +29,8 @@ Every page, more examples, and how Toby's buddy side behaves. The short version 
 - **Handy helpers:** answers from the web with links, tidy a folder, change PC settings in plain
   words, convert files, ask about one window. **Off until you turn them on:** dictation in any app
   (hold **Ctrl+Alt+D**) and clipboard history ("Copied text" in `/settings`).
-- **Toby can start a chat, if you want it to.** "Chat" in `/settings` starts at **Sometimes**: once a day at most.
+- **Toby starts a chat himself**, at quiet moments: up to 10 times a day. **Starts talking** in `/settings` and on the
+  CONFIG page makes it less, or turns it off.
   Saying "let's chat" always works, and "back to work" ends it at once.
 - **The MEMORY page (Ctrl+9)** shows what Toby learned about you, and when. Fix it, delete it, or
   mark it as work or personal.

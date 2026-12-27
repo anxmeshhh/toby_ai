@@ -20,6 +20,7 @@ from toby.tasks import Runner, Task
 
 NOON = dt.datetime(2030, 3, 5, 12, 0)
 MOMENTS = ("first", "back", "job", "quiet")
+WANTS_LINES = chat._wants_lines  # conftest.py turns it off
 
 
 @pytest.fixture
@@ -86,7 +87,7 @@ def ai(monkeypatch):
     def says(say, **more):
         ai.answers.append(json.dumps({"say": say, "request": False, **more}))
 
-    def aside(self, system, data, max_tokens):
+    def aside(self, system, data, max_tokens, small=False):
         ai.seen.append(data)
         answer = ai.answers.pop(0)
         return SimpleNamespace(message=SimpleNamespace(content=answer() if callable(answer) else answer))
@@ -767,14 +768,91 @@ def test_the_same_reason_twice_is_worth_less(cfg, desk, shown, monkeypatch):
     assert len(shown) == 2 and "sort my downloads" in shown[1].text
 
 
-def test_the_ways_to_start_do_not_run_out(cfg, desk, shown):
-    for day in range(30):
+def test_never_the_same_twice(cfg, desk, shown, monkeypatch):
+    monkeypatch.setattr(chat, "_remarks", list)
+    for day in range(12):
         desk.now = NOON + dt.timedelta(days=2 * day)
         job(cfg, desk, took=5)
         chat.close()
-    said = [m.text for m in shown]
-    assert len(said) == 30 and set(said) <= set(chat.CURIOUS)
-    assert all(len(set(said[i:i + 8])) == 8 for i in range(23))  # but not the same one again soon
+    assert sorted(m.text for m in shown) == sorted(chat.CURIOUS)  # without the AI he runs out, and then he's silent
+
+
+# ---- made for you ----------------------------------------------------------------------------------
+
+@pytest.fixture
+def writer(ai, cfg, monkeypatch):
+    """The AI may write lines; it does so at once."""
+    monkeypatch.setattr(chat, "_wants_lines", WANTS_LINES)
+    monkeypatch.setattr(chat.threading, "Thread", lambda target, args=(), **k: SimpleNamespace(start=lambda: target(*args)))
+    ai.writes = lambda **lines: ai.answers.append(json.dumps(lines))
+    return ai
+
+
+def test_what_he_says_is_made_for_you(cfg, desk, shown, writer, monkeypatch):
+    memory.remember("you like hiking")
+    memory.remember("your boss is called Kim")
+    monkeypatch.setattr(buddy, "done_today", lambda: [{"task": "plan my trip"}, {"task": "Rule: every day at 9"}, {"task": ""}])
+    writer.writes(curious=["Great question, isn't it?", "I missed you. How are you?", 7, "No question here.", "Any hiking plans this week?"],
+                  remark=["Is this a remark?", "Tuesday noon, and the trip is planned."])
+    job(cfg, desk, took=5)
+    chat.close()
+    desk.later(3600)
+    job(cfg, desk, took=5)
+    assert [(m.kind, m.text) for m in shown] == [("chat", "Any hiking plans this week?"), ("remark", "Tuesday noon, and the trip is planned.")]
+    (asked,) = writer.seen  # one request for both
+    assert asked["known"] == ["- you like hiking"] and asked["today"] == ["plan my trip"] and "first" not in asked["moments"]
+    assert not any(b"hiking" in p.read_bytes() for p in (chat.CHAT_FILE, buddy.STATE_FILE))
+
+
+def test_why_a_line_with_a_memory_and_then_the_memory_rests(cfg, desk, shown, writer, assistant):
+    memory.remember("you like hiking")
+    writer.writes(curious=["Any hiking plans this week?"])
+    job(cfg, desk, took=5)
+    assert "you like hiking" in assistant.handle("why did you ask that?")[0]
+    chat.close()
+    desk.later(6 * 3600)  # the evening
+    writer.writes()
+    job(cfg, desk, took=5)
+    assert len(writer.seen) == 2 and writer.seen[1]["known"] == []
+
+
+def test_a_deleted_memory_is_not_used_any_more(cfg, desk, shown, writer):
+    memory.remember("you like hiking")
+    writer.writes(curious=["Any hiking plans this week?"], remark=["The hills are green."])
+    job(cfg, desk, took=5)
+    chat.close()
+    memory.forget("hiking")
+    desk.later(3600)
+    writer.writes(remark=["A calm Tuesday."])
+    job(cfg, desk, took=5)
+    assert shown[-1].text == "A calm Tuesday."
+
+
+@pytest.mark.parametrize("answer", ["no json", '{"curious": "Hi?"}', '{"curious": null}', lambda: 1 / 0])
+def test_without_a_good_answer_theres_a_sentence_of_his_own(cfg, desk, shown, writer, answer):
+    writer.answers.append(answer)
+    job(cfg, desk, took=5)
+    assert len(writer.seen) == 1 and shown[0].text in chat.CURIOUS
+
+
+@pytest.mark.parametrize("used, left, asks", [(0, 40, True), (0, 30, False), (110_000, 90, False)])
+def test_the_last_third_of_the_limit_is_yours(cfg, desk, shown, writer, used, left, asks):
+    config.add_usage(used)
+    config.note_left("openai/gpt-oss-20b", left, 100)
+    writer.writes()
+    job(cfg, desk, took=5)
+    assert bool(writer.seen) is asks and len(shown) == 1
+
+
+def test_no_chat_while_the_lines_are_being_written(cfg, desk, shown, writer, monkeypatch):
+    work = []
+    monkeypatch.setattr(chat.threading, "Thread", lambda target, args=(), **k: SimpleNamespace(start=lambda: work.append((target, args))))
+    writer.writes(curious=["How is Tuesday?"])
+    job(cfg, desk, 20, took=5)
+    assert shown == [] and len(work) == 1
+    work[0][0](*work[0][1])
+    seconds(cfg, desk, 1)
+    assert shown[0].text == "How is Tuesday?"
 
 
 def test_other_suggestions_are_still_made_only_once_ever(cfg, desk, shown):
