@@ -125,7 +125,7 @@ def test_a_change_makes_a_new_prompt(ai, git):
 
 def test_i_meant_changes_the_prompt_and_an_older_question_is_closed(ai, assistant, git):
     ai.says = [READY, READY]
-    assistant._asked, assistant._fixable = ("Shall I open Spotify?", time.time()), ("open the page", "", time.time())
+    assistant._asked, assistant._fixable = ("Shall I open Spotify?", time.time(), None), ("open the page", "", time.time())
     ai.said("i want claude to add a login page")
     assert not assistant._asked[0] and not assistant._fixable[0]
     assert "send it" in ai.said("no, I meant a signup page") and ai.got[1]["change"] == "no, I meant a signup page"

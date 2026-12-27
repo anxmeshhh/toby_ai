@@ -165,7 +165,7 @@ class Assistant:
         except limits.GaveUp as exc:
             return str(exc), False
         if said:
-            self._asked, self._fixable = ("", 0.0), ("", "", 0.0)  # a later "yes" or "no, I meant …" isn't about older things
+            self._asked, self._fixable = ("", 0.0, None), ("", "", 0.0)  # a later "yes" or "no, I meant …" isn't about older things
             return said, True
         if (chat.YES.fullmatch(t) or chat.NO.fullmatch(t)) and not chat.talking():
             return self._answer(text)
