@@ -1,0 +1,80 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Toby web app mockup</title>
+<meta name="claude:search" content="A clickable mockup of Toby's web app: a PC assistant used from a phone, tablet or laptop. One calm chat with round bubbles, a small beetle logo with his status at the top, a list of running jobs, voice with a sound wave drawn in letters, and a card that asks before anything is sent. All data is made up and nothing is connected. Light and dark.">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content">
+<!-- PH0 (#257): a drawing you can click, not the product. It reaches no PC, uses no microphone, and all data is made up. -->
+<link rel="stylesheet" href="fonts.css">
+<link rel="stylesheet" href="app.css">
+</head>
+<body data-mode="chat">
+<svg hidden>
+  <symbol id="i-list" viewBox="0 0 24 24"><path d="M4 8h16M4 16h11"/></symbol>
+  <symbol id="i-call" viewBox="0 0 24 24"><path d="M6.6 3.8 9 3.5l1.7 4-1.9 1.7a13 13 0 0 0 6 6l1.7-1.9 4 1.7-.3 2.4a2.4 2.4 0 0 1-2.4 2.1A14 14 0 0 1 4.5 6.200a2.400 2.400 0 0 1 2.100-2.400Z"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="i-close" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
+  <symbol id="i-send" viewBox="0 0 24 24"><path d="M12 19V5M6 11l6-6 6 6"/></symbol>
+  <symbol id="i-mic" viewBox="0 0 24 24"><rect x="9" y="3.500" width="6" height="11" rx="3"/><path d="M5.500 11.500a6.500 6.500 0 0 0 13 0M12 18v3"/></symbol>
+  <symbol id="i-stop" viewBox="0 0 24 24"><rect x="7" y="7" width="10" height="10" rx="2" fill="currentColor"/></symbol>
+  <symbol id="i-back" viewBox="0 0 24 24"><path d="m15 5-7 7 7 7"/></symbol>
+  <symbol id="i-next" viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></symbol>
+  <symbol id="i-pause" viewBox="0 0 24 24"><path d="M9 6v12M15 6v12"/></symbol>
+  <symbol id="i-play" viewBox="0 0 24 24"><path d="M8 5.500v13l10-6.500Z"/></symbol>
+  <symbol id="i-redo" viewBox="0 0 24 24"><path d="M19 12a7 7 0 1 1-2-4.900M17.500 3v4.500H13"/></symbol>
+</svg>
+
+<aside id="side" aria-label="Everything else">
+  <div id="bar"><button id="back" class="round" aria-label="Back" hidden><svg><use href="#i-back"/></svg></button><h1 id="title">Toby</h1><button id="shut" class="round" aria-label="Close"><svg><use href="#i-close"/></svg></button></div>
+  <div id="home">
+    <div class="who"><canvas class="logo" aria-hidden="true"></canvas><p class="now"></p></div>
+    <input id="find" type="search" placeholder="Find a page or setting" aria-label="Find a page or setting" autocomplete="off">
+    <ul id="hits" class="group" hidden></ul>
+  </div>
+  <div id="page"><section id="jobs"><h2>Working on</h2><ul id="busy"></ul><h2 id="pastTitle" hidden>Finished</h2><ul id="past"></ul></section></div>
+  <div id="screens"><h2>Try the screens</h2><div id="scenes"></div>
+  <p class="note">This is a drawing with made-up data. It isn't connected to your PC, and it doesn't use your microphone.</p></div>
+  <p id="toast" role="status" hidden></p>
+</aside>
+<main>
+  <header>
+    <button id="menu" class="round" aria-label="Jobs and settings" aria-controls="side"><svg><use href="#i-list"/></svg></button>
+    <button id="me" aria-controls="side"><canvas class="logo" aria-hidden="true"></canvas><span class="pill"><b>Toby</b><span class="now" role="status"></span></span></button>
+    <button id="call" class="round" aria-label="Talk hands-free"><svg><use href="#i-call"/></svg></button>
+  </header>
+
+  <ol id="log" role="log" aria-label="Chat" tabindex="0"></ol>
+
+  <form id="dock">
+    <div id="more" role="group" aria-label="Quick actions" hidden></div>
+    <button type="button" id="plus" class="round" aria-label="Quick actions" aria-expanded="false" aria-controls="more"><svg><use href="#i-plus"/></svg></button>
+    <button type="button" id="cancel" class="round" aria-label="Cancel" hidden><svg><use href="#i-close"/></svg></button>
+    <textarea id="text" rows="1" aria-label="Write to Toby" placeholder="Ask Toby" autocomplete="off" enterkeyhint="send"></textarea>
+    <canvas id="wave" aria-hidden="true" hidden></canvas>
+    <button id="send" class="round go" aria-label="Send" hidden><svg><use href="#i-send"/></svg></button>
+    <button type="button" id="talk" class="round go" aria-label="Talk: hold, or tap for hands-free"><svg><use href="#i-mic"/></svg></button>
+  </form>
+
+  <section id="stop" hidden><h2 id="stopTitle"></h2><p id="stopText"></p><button id="retry" class="big">Try again</button></section>
+</main>
+
+<section id="first" hidden aria-label="First start">
+  <canvas class="logo" aria-hidden="true"></canvas>
+  <h2>Connect to Toby</h2>
+  <ol>
+    <li><b>Put me on your Home Screen</b>In Safari, tap Share, then Add to Home Screen. Open me from there.</li>
+    <li><b>Show the code on your PC</b>In Toby, open Config, then Phone.</li>
+    <li><b>Scan it here</b>Then say yes on your PC.</li>
+  </ol>
+  <button id="scan" class="big">Scan the code</button>
+  <p id="scanned" role="status"></p>
+</section>
+<script src="beetle.js"></script>
+<script src="app.js"></script>
+<script src="ask.js"></script>
+<script src="voice.js"></script>
+<script src="pages.js"></script>
+<script src="scenes.js"></script>
+</body>
+</html>
