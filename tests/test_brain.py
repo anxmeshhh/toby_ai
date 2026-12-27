@@ -7,7 +7,7 @@ import groq
 import httpx
 import pytest
 
-from toby import brain, chat, config, tools, winapi
+from toby import brain, chat, config, tasks, tools, winapi
 
 
 def tool_call(name, args="{}", cid="c1"):
@@ -285,6 +285,33 @@ def test_bad_key_message(make):
     b = make(status_error(groq.AuthenticationError, 401))
     with pytest.raises(brain.BrainError, match="toby setup"):
         b.ask("x")
+
+
+def no_choices():
+    empty = answer()
+    empty.choices = []
+    return empty
+
+
+@pytest.mark.parametrize("empty", [answer(""), answer(None), answer(" \n"), no_choices()])
+def test_an_empty_answer_is_asked_for_again_and_is_not_done(make, empty):
+    b = make(empty, answer("It's Tuesday."), empty, empty)
+    assert b.ask("which day is it") == "It's Tuesday."
+    with pytest.raises(brain.BrainError, match="it did nothing"):
+        b.ask("tell sam about friday")
+    assert len(b.client.requests) == 4 and len(b.history) == 2
+
+
+@pytest.mark.parametrize("skill, result, done", [
+    ("open_app", "opened", True), ("open_app", "error: no such app", False), ("plan", "go ahead. Do the steps now", False),
+    ("open_app", f"{tasks.CHANGED}: \"no\"", False)])
+def test_done_is_only_said_when_a_step_worked(make, skill, result, done):
+    b = make(answer(calls=[tool_call(skill)]), answer(""), answer(""), run_tool=lambda n, a: result)
+    if done:
+        assert b.ask("open spotify") == "Done."
+    else:
+        with pytest.raises(brain.BrainError, match="it did nothing"):
+            b.ask("open spotify")
 
 
 def test_too_many_steps(make):

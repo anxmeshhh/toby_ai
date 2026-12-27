@@ -128,10 +128,17 @@ class Brain:
         convo.append({"role": "user", "content": text})
         failed: dict[tuple, str] = {}  # calls that didn't work, since the last one that did
         slow = set()  # calls that found no window: the app may still be opening, so they get a second try
+        empty = worked = False  # it said nothing once; a step did what it should
         for _ in range(MAX_STEPS):
             msg = self._complete(convo)
             if not msg.tool_calls:
-                reply = (msg.content or "").strip() or "Done."
+                reply = (msg.content or "").strip()
+                if not reply and not empty:  # it happens now and then, and asking again usually helps
+                    empty = True
+                    continue
+                if not reply and not worked:
+                    raise BrainError("The AI gave me an empty answer twice, so it did nothing. Ask me again.")
+                reply = reply or "Done."
                 if trust.retells(reply, self.reads_from()):
                     convo[mark]["others"] = True  # for trust.py: someone else's words live on in this answer
                 convo.append({"role": "assistant", "content": reply})
@@ -167,6 +174,7 @@ class Brain:
                             failed[same] = result.removeprefix("error: ")[:300]
                         else:
                             failed.clear()
+                            worked = worked or call.function.name != "plan" and not result.startswith(tasks.CHANGED)
                 else:
                     result = "error: the arguments were not a valid JSON object. Call the tool again."
                 changed = changed or result.startswith(tasks.CHANGED)
@@ -345,7 +353,8 @@ class Brain:
             limits.count(tasks.current(), resp.usage.total_tokens)
             config.add_usage(resp.usage.total_tokens, model, getattr(resp.usage, "prompt_tokens", 0),
                              getattr(resp.usage, "completion_tokens", 0))
-        return resp.choices[0]
+        return resp.choices[0] if resp.choices else SimpleNamespace(
+            finish_reason="stop", message=SimpleNamespace(content="", tool_calls=None))
 
 
     def _call(self, model: str, messages: list[dict], offer_tools: bool = True, max_tokens: int = 1024,
