@@ -32,7 +32,7 @@ from pathlib import Path
 
 import psutil
 
-from . import buddy, config, driving, tasks, timing, uia, verify, winapi
+from . import buddy, config, driving, office, tasks, timing, uia, verify, winapi
 
 log = logging.getLogger("toby.tools")
 NO_WINDOW = subprocess.CREATE_NO_WINDOW
@@ -177,7 +177,7 @@ _skill_vectors: tuple = ((), None)  # (skill texts, their embeddings)
 
 
 _WRITES = re.compile(r"\b(?:write|type|draft|put)\b", re.I)
-_TEXT_APP = re.compile(r"\b(?:in|into|to|open)\s+(?:(?:my|the|a|an|new|microsoft|ms)\s+)*(?:notepad|wordpad|word|vs ?code)\b", re.I)
+_TEXT_APP = re.compile(r"\b(?:in|into|to|open)\s+(?:(?:my|the|a|an|new|microsoft|ms)\s+)*(?:notepad|wordpad|vs ?code)\b", re.I)
 
 
 def relevant(cfg: dict, request: str, named: str = "") -> list[dict]:
@@ -1517,13 +1517,21 @@ def _undo_file(path: Path, before: bytes | None) -> None:
     buddy.can_undo(back)
 
 
-def _doc_path(name: str) -> Path:
-    """Where a Desktop document called `name` lives. Always a .md/.txt file directly on the Desktop."""
+def _doc_path(name: str, real: bool = False) -> Path:
+    """Where a Desktop document called `name` lives, always directly on the Desktop: a .md or .txt file.
+    real: it can be a Word, PowerPoint or Excel file too, and it's a Word file when the name doesn't say."""
     clean = re.sub(r'[<>:"/\\|?*\x00-\x1f]+', " ", name).strip(" .")
     if not clean:
         raise ToolError("the document needs a name")
-    if not clean.lower().endswith((".md", ".txt")):
-        clean += ".md"
+    ending = Path(clean).suffix.lower()
+    if real and ending in office.OLD:
+        clean, ending = clean[:-len(ending)] + office.OLD[ending], office.OLD[ending]
+    if ending not in (".md", ".txt", *(office.KINDS if real else ())):
+        if real and re.fullmatch(r"\.[a-z]{2,5}\d?", ending):  # never a file that only looks like what they asked for
+            raise ToolError(f"I can't make a {ending} file. I can make Word (.docx), PowerPoint (.pptx), Excel (.xlsx), "
+                            ".md and .txt")
+        there = [e for e in (".docx", ".md", ".txt") if real and (known_folder("desktop") / (clean + e)).exists()]
+        clean += there[0] if there else ".docx" if real else ".md"
     if re.match(r"(con|prn|aux|nul|com\d|lpt\d)\s*\.", clean, re.I):
         raise ToolError(f"Windows doesn't allow a file called '{clean}'")
     desktop = known_folder("desktop").resolve()
@@ -1533,16 +1541,37 @@ def _doc_path(name: str) -> Path:
     return path
 
 
-@tool("Write a text/markdown document on the user's Desktop.",
+def _write_office(path: Path, action: str, text: str) -> str:
+    before = path.read_bytes() if path.exists() else None
+    new = office.make(path, text, before if action == "append" else None)
+    try:
+        path.write_bytes(new)
+    except PermissionError:  # Word and PowerPoint lock what they show
+        raise ToolError(f"{path.name} is open in {office.KINDS[path.suffix.lower()]}, so I changed nothing. Close it there first") from None
+    _undo_file(path, before)
+    verify.later(lambda: office.holds(path, text))
+    return f"{ {'create': 'created', 'replace': 'replaced everything in'}.get(action, 'added to')} {path}"
+
+
+@tool("Make a file on the user's Desktop: a Word document (doc), a PowerPoint presentation (ppt, slides), an Excel sheet, "
+      "or plain text.",
       {"action": _str("create a new one, append to the end, or replace all its text",
                       enum=["create", "append", "replace"]),
-       "name": _str("File name, e.g. 'ideas'; .md unless it ends in .txt"),
-       "text": _str("The text to write; an article they asked for: all of it, 250+ words with line breaks")}, ["action", "name", "text"],
+       "name": _str("File name with its ending: .docx for a document, .pptx for slides, .xlsx for a table, .txt for plain text"),
+       "text": _str("All of its text; an article: 250+ words. docx and pptx: '# title', '## heading' (pptx: a new slide, 5 or more, "
+                    "each with 3 to 5 '- ' lines that say something, 8 to 15 words). xlsx: a line for each row, '| a | b |', names of the columns first")},
+      ["action", "name", "text"],
       confirm=lambda a: a.get("action") == "replace",  # overwriting loses the old text
       describe=lambda a: {"append": "adding to", "replace": "replacing everything in"}.get(
           a.get("action"), "creating") + f" '{a.get('name', '')}' on your Desktop", risk="write")
 def desktop_doc(action: str, name: str, text: str) -> str:
-    path = _doc_path(name)
+    path = _doc_path(name, real=True)
+    if path.suffix.lower() in office.KINDS:
+        if action == "create" and path.exists():
+            raise ToolError(f"{path.name} already exists; use append, or replace to overwrite it")
+        if action != "create" and not path.exists():
+            raise ToolError(f"there is no {path.name} on the Desktop; use create")
+        return _write_office(path, action, text)
     text = text.rstrip("\n") + "\n"
     if action == "create":
         try:

@@ -34,8 +34,9 @@ def test_only_fitting_skills_are_sent_and_the_rest_are_listed():
 
 
 @pytest.mark.parametrize("request_, in_app", [
-    ("write about software testing in notepad", True), ("Open Notepad and write a poem", True), ("draft a letter in a new Word document", True),
-    ("write a note about testing on my desktop", False), ("write what the word 'open' means to my desktop", False)])
+    ("write about software testing in notepad", True), ("Open Notepad and write a poem", True), ("type hello into vs code", True),
+    ("draft a letter in a new Word document", False),
+    ("write a note about testing on my desktop", False), ("write a document about vs code on my desktop", False)])
 def test_writing_in_an_app_you_name_is_typing_not_a_file(request_, in_app):
     names = sent(request_)
     assert ("desktop_doc" in names) != in_app and ("type_into" in names or not in_app)
@@ -327,7 +328,7 @@ def desktop(tmp_path, monkeypatch):
 
 
 def test_desktop_doc_create_append_replace(desktop):
-    assert "created" in tools.desktop_doc("create", "ideas", "one")
+    assert "created" in tools.desktop_doc("create", "ideas.md", "one")
     file = desktop / "ideas.md"
     tools.desktop_doc("append", "ideas", "two")
     assert file.read_text("utf-8") == "one\ntwo\n"
@@ -341,13 +342,14 @@ def test_desktop_doc_create_append_replace(desktop):
 def test_desktop_doc_create_never_overwrites(desktop):
     (desktop / "ideas.md").write_text("precious", "utf-8")
     with pytest.raises(tools.ToolError, match="already exists"):
-        tools.desktop_doc("create", "ideas", "x")
+        tools.desktop_doc("create", "ideas", "x")  # that's the one you mean, not a new ideas.docx
     assert (desktop / "ideas.md").read_text("utf-8") == "precious"
 
 
 @pytest.mark.parametrize("name, file", [
-    ("notes.txt", "notes.txt"), ("run.bat", "run.bat.md"), ("a: b?", "a  b.md"),
-    ("..\\..\\evil", "evil.md"), ("C:/Windows/x.txt", "C Windows x.txt"), ("ideas.md:hidden", "ideas.md hidden.md"),
+    ("notes.txt", "notes.txt"), ("MCP.docx", "MCP.docx"), ("MCP", "MCP.docx"), ("a: b?", "a  b.docx"), ("plan v1.2", "plan v1.2.docx"),
+    ("Talk.ppt", "Talk.pptx"), ("costs.XLSX", "costs.XLSX"), ("old.doc", "old.docx"),
+    ("..\\..\\evil", "evil.docx"), ("C:/Windows/x.txt", "C Windows x.txt"), ("ideas.md:hidden", "ideas.md hidden.docx"),
 ])
 def test_desktop_doc_names_stay_on_the_desktop(desktop, name, file):
     tools.desktop_doc("create", name, "x")
@@ -355,10 +357,15 @@ def test_desktop_doc_names_stay_on_the_desktop(desktop, name, file):
     assert [p.name for p in desktop.parent.iterdir()] == ["Desktop"]
 
 
-@pytest.mark.parametrize("name", ["", " .. ", "???", "con", "NUL.txt", "com1.x"])
+@pytest.mark.parametrize("name", ["", " .. ", "???", "con", "NUL.txt", "com1.x", "report.pdf", "run.bat", "song.mp3"])
 def test_desktop_doc_bad_names(desktop, name):
     with pytest.raises(tools.ToolError):
         tools.desktop_doc("create", name, "x")
+    assert not list(desktop.iterdir())  # no "report.pdf.md" that only looks like it
+
+
+def test_a_living_document_stays_plain_text(desktop):
+    assert tools._doc_path("news").name == "news.md" and tools._doc_path("news.docx").name == "news.docx.md"
 
 
 def test_desktop_doc_wont_garble_or_invent_files(desktop):
