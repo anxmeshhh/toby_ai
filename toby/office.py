@@ -544,22 +544,22 @@ def _sheet(name: str, text: str, old: bytes | None) -> bytes:
 
 # ---- looking again -----------------------------------------------------------------------
 
-def words(path: Path) -> str:
-    """All words in the file, read the way Word, PowerPoint or Excel would."""
-    kind = path.suffix.lower()
+def words(path: Path, content: bytes | None = None) -> str:
+    """All words in the file, read the way Word, PowerPoint or Excel would. content: read this instead, as a file of that kind."""
+    kind, path = path.suffix.lower(), path if content is None else io.BytesIO(content)
     if kind == ".docx":
         from docx import Document
 
-        doc = Document(str(path))
+        doc = Document(path if content else str(path))
         said = [p.text for p in doc.paragraphs] + [c.text for t in doc.tables for row in t.rows for c in row.cells]
     elif kind == ".pptx":
         from pptx import Presentation
 
-        said = [s.text_frame.text for slide in Presentation(str(path)).slides for s in slide.shapes if s.has_text_frame]
+        said = [s.text_frame.text for slide in Presentation(path if content else str(path)).slides for s in slide.shapes if s.has_text_frame]
     elif kind == ".pdf":
         from pypdf import PdfReader
 
-        said = [page.extract_text() for page in PdfReader(str(path)).pages]
+        said = [page.extract_text() for page in PdfReader(path if content else str(path)).pages]
     else:
         from openpyxl import load_workbook
 
@@ -569,18 +569,42 @@ def words(path: Path) -> str:
     return "\n".join(said)
 
 
-def holds(path: Path, text: str) -> bool:
-    """The file opens, and everything from the text is in it."""
+def holds(path: Path, text: str, old: bytes | None = None) -> bool | None:
+    """The file opens, and everything from the text is in it. old: what the text was added to; then None (can't tell) when
+    its words aren't there more often than before."""
+    if old is None or not _holds(path, text):
+        return _holds(path, text)
+    now, was = (words(path, content) for content in (None, old))
+    said = _cells(_rows(text), was) if path.suffix.lower() == ".xlsx" else _said(text)
+    said = [c for c in ("".join(c.split()).casefold() for c in said) if c]
+    if not said:  # only numbers, which a sheet may write in another way
+        return len(now.split()) > len(was.split()) or None
+    now, was = ("".join(w.split()).casefold() for w in (now, was))
+    return all(now.count(c) >= was.count(c) + said.count(c) for c in set(said)) or None
+
+
+def _said(text: str) -> list[str]:
+    return [_plain(c) for kind, what in pieces(text) for c in (what if kind == "row" else [what])]
+
+
+def _cells(rows: list[list[str]], was: str) -> list[str]:
+    """The words in new rows. The first row may only repeat the names of the columns, and those aren't written again."""
+    if len(rows) > 1 and {c.casefold() for c in rows[0]} <= set(was.casefold().split("\n")):
+        rows = rows[1:]
+    return [c for row in rows for c in row if not _NUMBER.fullmatch(c) and not _SUM.fullmatch(c)]
+
+
+def _holds(path: Path, text: str) -> bool:
     if not path.is_file():
         return False
     there = " ".join(words(path).split())
     if path.suffix.lower() == ".xlsx":
         there = there.casefold()
         return all(c.casefold() in there or _NUMBER.fullmatch(c) or _SUM.fullmatch(c) for row in _rows(text) for c in (" ".join(c.split()) for c in row))
-    said = [c for kind, what in pieces(text) for c in (what if kind == "row" else [what])]
+    said = _said(text)
     if path.suffix.lower() == ".pdf":  # its lines break anywhere, and Hindi letters come back in another order
         def simple(words: str) -> str:
             return "".join(c for c in words if c.isascii() and not c.isspace())
 
-        return all(simple(_plain(c)) in simple(there) for c in said)
-    return all(" ".join(_plain(c).split()) in there for c in said)
+        return all(simple(c) in simple(there) for c in said)
+    return all(" ".join(c.split()) in there for c in said)
