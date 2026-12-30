@@ -1,0 +1,105 @@
+"""Carrying something from one app to another. Pretend apps only: no real window, chat, mail or clipboard."""
+
+import re
+
+import pytest
+
+from toby import carry, tasks, tools
+
+SHOP = "Chrome: Shop page"
+ADDRESS = "12 High Street,\n  Springfield 62704"
+
+
+def in_task(number):
+    tasks._local.task = tasks.Task(number, "x")
+
+
+@pytest.fixture(autouse=True)
+def no_task():
+    yield
+    tasks._local.task = None
+
+
+# ---- XA3.1: he holds what he took ----------------------------------------------------------
+
+@pytest.mark.parametrize("kind, value, line", [
+    ("text", ADDRESS, '[[item 1]] text, 35 letters, from Chrome: Shop page: "Contact". Starts: 12 High Street, Springfield 62704'),
+    ("link", "https://shop.example/lamp?id=7", '[[item 1]] link, 30 letters, from Chrome: Shop page: "Contact". Starts: https://shop.example/lamp?id=7'),
+    ("table", [["Lamp", "$30"], ["Desk", 120, None]], '[[item 1]] table, 2 rows x 3, from Chrome: Shop page: "Contact". Starts: Lamp | $30 Desk | 120 |')])
+def test_he_holds_it_letter_for_letter_and_the_ai_sees_one_line(kind, value, line):
+    n = carry.keep(kind, value, "Contact", SHOP)
+    assert carry.line(n) == line
+    assert carry.get(n).value == (value if kind != "table" else (("Lamp", "$30"), ("Desk", "120", "")))
+
+
+@pytest.mark.parametrize("kind", ["picture", "file"])
+def test_a_picture_or_a_file_is_its_path(tmp_path, kind):
+    path = tmp_path / "lamp.png"
+    path.write_bytes(b"x" * 3000)
+    n = carry.keep(kind, path, "", "Downloads")
+    assert carry.get(n).value == str(path) and carry.line(n) == f"[[item 1]] {kind}, lamp.png, 2 KB, from Downloads."
+
+
+@pytest.mark.parametrize("kind, value, why", [
+    ("text", " \n ", "nothing in it"), ("table", [], "nothing in it"), ("table", [["", None]], "nothing in it"),
+    pytest.param("text", "a " * carry.LONGEST, "too long", id="too long"), ("link", "javascript:alert(1)", "isn't a link"), ("link", "https://a.example b", "isn't a link"),
+    ("file", "C:/no/such/file.txt", "isn't on this PC"), ("file", r"\\server\share\a.txt", "isn't on this PC")])
+def test_what_cannot_be_handed_on_says_why(kind, value, why):
+    with pytest.raises(tools.ToolError, match=why):
+        carry.keep(kind, value, "", SHOP)
+    assert not carry.items()
+
+
+@pytest.mark.parametrize("name", [".env", "id_rsa", "server.pem", "vault.kdbx"])
+def test_a_file_of_keys_is_not_picked_up(tmp_path, name):
+    (tmp_path / name).write_text("x")
+    with pytest.raises(tools.ToolError, match="keys or passwords"):
+        carry.keep("file", tmp_path / name, "", "Desktop")
+
+
+SECRETS = ["482913", "Your login code is 482 913.", "482913 is your code", "Hi Sam\npassword: rosebud", "PIN is 4821", "Tr0ub4dor&3",
+           "the wifi one is Tr0ub4dor&3, ok", "card 4111 1111 1111 1111 exp 12/30", "key gsk_" + "a1B2" * 6,
+           "https://site.example/reset?token=abcdef123", "-----BEGIN PRIVATE KEY-----"]
+
+
+@pytest.mark.parametrize("text", SECRETS)
+def test_passwords_codes_and_cards_are_never_picked_up(text):
+    # a bare number in a table is an amount or an order, not a code
+    for kind, value in [("text", text)] + [("table", [["a", "b"], ["c", text]])] * (not text.isdigit()):
+        with pytest.raises(tools.ToolError, match="password, a code or a card number"):
+            carry.keep(kind, value, "", SHOP)
+    assert not carry.items()
+
+
+@pytest.mark.parametrize("text", [
+    "$1,299.00", "+919876543210", "Call +91 98765 43210 or write to sam@example.com", "Lamp 30 USD, desk 120 USD", "Order 7 lamps by 31/12/2026",
+    "Forgot your password? Click here", "ZIP code 62704, Springfield", "https://shop.example/lamp?id=7&color=red"])
+def test_prices_phones_and_dates_are_no_secrets(text):
+    assert carry.get(carry.keep("text", text, "", SHOP)).value == text
+
+
+def test_two_items_and_numbers_that_never_come_back():
+    in_task(1)
+    first, second = carry.keep("text", "one", "", SHOP), carry.keep("text", "two", "", SHOP)
+    assert [i.value for i in carry.items()] == ["one", "two"] and first != second
+    in_task(2)  # another task holds nothing of it, and its own numbers are new ones
+    assert carry.items() == [] and carry.keep("text", "three", "", SHOP) not in (first, second)
+    with pytest.raises(tools.ToolError, match=re.escape("no item 1 (any more). There is [[item 3]]")):
+        carry.get(first)
+
+
+def test_an_item_ends_and_the_oldest_goes_when_there_are_too_many(monkeypatch):
+    for n in range(carry.MOST + 2):
+        carry.keep("text", f"word {n}", "", SHOP)
+    assert len(carry.items()) == carry.MOST and carry.items()[0].value == "word 2"
+    now = carry.time.monotonic()
+    monkeypatch.setattr(carry.time, "monotonic", lambda: now + carry.LASTS + 1)
+    with pytest.raises(tools.ToolError, match="Read it again"):
+        carry.get(5)
+
+
+def test_nothing_is_written_to_disk():
+    from toby import config
+
+    carry.keep("text", ADDRESS, "Contact", SHOP)
+    assert not [f for f in config.HOME.rglob("*") if f.is_file()]
