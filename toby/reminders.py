@@ -27,6 +27,7 @@ _lock = threading.RLock()  # never call buddy while holding it: buddy calls _sho
 _out: dict[str, buddy.Message] = {}  # given to the bar: waiting for a good moment, or on the screen
 _shown: set[str] = set()  # also those the file couldn't be told about
 _seen: set[str] = set()  # by you, but not yet taken out of the file
+_rang: list[tuple[float, dict]] = []  # (when, item) of what went off, newest last: "snooze" is about these
 
 
 def reset() -> None:
@@ -34,7 +35,7 @@ def reset() -> None:
     with _lock:
         for item_id in list(_running):
             _stop(item_id)
-        for known in (_out, _shown, _seen):
+        for known in (_out, _shown, _seen, _rang):
             known.clear()
 
 
@@ -111,17 +112,48 @@ def _changed(item_id: str) -> None:
     _out.pop(item_id, None)
     _shown.discard(item_id)
     _seen.discard(item_id)
+    _rang[:] = [(at, i) for at, i in _rang if i["id"] != item_id]
 
 
 def put(item: dict):
-    """Keep it, in place of the one with its id if there is one. Returns the function that takes it back."""
+    """Keep it, in place of the one with its id if there is one. Returns the function that takes it back (for undo)."""
     item = {"id": uuid.uuid4().hex, **item}
+    item.pop("shown", None)  # it's still to come now
     with _lock:
         _save([*(i for i in _load() if i["id"] != item["id"]), item])
         _changed(item["id"])
         if "total" in item:
             _start(item)
-    return lambda: drop(item["id"])
+
+    def back() -> None:
+        with _lock:
+            _coming(item["id"])
+            drop(item["id"])
+    return back
+
+
+def _coming(item_id: str) -> dict:
+    """The one with this id, if it didn't go off yet."""
+    from .tools import ToolError
+
+    for i in settle():
+        if i["id"] == item_id and "shown" not in i:
+            return i
+    raise ToolError("it has already gone off, or it's cancelled")
+
+
+def change(item: dict):
+    """Put this in place of the one with its id. Returns the function that puts the old one back (for undo)."""
+    with _lock:
+        before = _coming(item["id"])
+        put(item)
+    return lambda: change(before)
+
+
+def rang() -> list[tuple[float, dict]]:
+    """(when, item) of what went off in the last hour."""
+    with _lock:
+        return [(at, i) for at, i in _rang if time.monotonic() - at < 3600]
 
 
 def drop(item_id: str) -> None:
@@ -181,6 +213,7 @@ def _showing(item: dict, message: buddy.Message) -> bool:
         if _out.get(item["id"]) is not message:
             return False
         _shown.add(item["id"])
+        _rang[:] = [(at, i) for at, i in _rang if i["id"] != item["id"]][-20:] + [(time.monotonic(), item)]
         try:
             _save([{**i, "shown": time.time()} if i["id"] == item["id"] else i for i in _load()])
         except OSError:  # rather said twice than not at all

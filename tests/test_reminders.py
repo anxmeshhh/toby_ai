@@ -358,3 +358,17 @@ def test_a_timer_while_you_share_your_screen_keeps_its_name_for_later(ov, monkey
     assert shown == [ring, ring]
     ov._on_buddy(ring)
     assert "Time's up: the clinic" in texts(ov) and ring.drawn
+
+
+def test_snoozing_one_that_was_said_again_makes_it_new(bar):
+    due(bar)
+    bar.idle = 900
+    bar.later(61)
+    bar.later(100)
+    bar.idle = 1
+    bar.later(5)
+    assert bar.said == ["Reminder: call Sam", AGAIN]
+    tools.set_timer(10, action="snooze")
+    bar.idle = 900
+    bar.later(601)
+    assert bar.said[2:] == ["Reminder: call Sam"]

@@ -3,6 +3,7 @@
     "cancel the tea timer", "stop all timers"                     → gone (undo brings it back)
     "add 5 minutes", "make it 15 minutes", "take 2 minutes off"   → it rings later or sooner
     "how long is left", "what timers are running"                 → what is left
+    "snooze", "snooze the tea timer for 5 minutes"                → what just went off comes again
     "remind me in 3 days to pay the rent"                         → a new one
 
 Words that don't name a timer ("add 5 minutes") only count while one is running. The work itself is tools.set_timer.
@@ -29,6 +30,8 @@ WORDS = [(action, re.compile(pattern)) for action, pattern in (
     ("less", rf"(?:take|cut|remove) {AMOUNT} ?{UNIT} (?:off|from)(?: {IT})?"),
     ("less", rf"(?:shorten|reduce) {IT} by {AMOUNT} ?{UNIT}"),
     ("change", rf"(?:make|change) {IT} (?:to |for )?{AMOUNT} ?{UNIT}"),
+    ("snooze", rf"snooze(?: {IT})?(?: (?:for |by )?{AMOUNT} ?(?:more )?{UNIT})?"),
+    ("snooze", rf"remind me (?:about (?:it|that) )?again in {AMOUNT} ?{UNIT}"),
     ("cancel", rf"(?:cancel|stop|end|delete|remove|clear|kill|(?:turn|switch) off) {ONE}"),
     ("list", rf"(?:how (?:long|much time|many minutes)(?: is| do i have)?|(?:what|how much) time(?: is)?|time)(?: still)? (?:left|remaining)(?: (?:on|for|in) {IT})?"),
     ("list", rf"(?:(?:what|which|how many|show(?: me)?|list|check|do i have|are there|is there|any|all|my|the|a) )+{KIND}"
@@ -54,7 +57,10 @@ def understand(t: str) -> dict | None:
                                  "reminder" if said.get("kind") == "reminder" else "") if w)
     if re.search(r"\b(?:and|then|also)\b|,", which):
         return None
-    if said.get("kind") != "timer":  # "it", or a reminder that may be one of your automations: only if there is one here
+    if action == "snooze":
+        if not tools.which_timers(which, rang=True):
+            return None
+    elif said.get("kind") != "timer":  # "it", or a reminder that may be one of your automations: only if there is one here
         if not tools.which_timers(which, later="reminder" in which) or not said.get("kind") and chat.talking():
             return None
     args = {"action": "add" if action == "less" else action, "label": which}
