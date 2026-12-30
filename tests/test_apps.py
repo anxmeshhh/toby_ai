@@ -625,6 +625,12 @@ def test_a_file_is_sent_after_you_ok_who_and_which(preview, toby, phone, desk, e
     assert desk.clip == [(8, b"a picture")]  # what you had copied is back
 
 
+def test_a_file_that_changed_after_your_yes_is_not_sent(preview, toby, events):  # noqa: F811
+    events.confirm = lambda question: preview.file.write_bytes(b"%PDF" * 501) or True
+    assert "was changed after the user said yes to it, so I sent nothing" in toby.run_tool("send_file", {"to": "mom", "file": "report"})
+    assert not preview.waits and not preview.sent
+
+
 def test_a_file_needs_your_yes_whatever_is_on_auto(preview, toby, events):  # noqa: F811
     toby.cfg["write_actions"], events.allow = "auto", False
     with pytest.raises(ValueError, match="sensitive"):

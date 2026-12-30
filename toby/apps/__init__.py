@@ -380,6 +380,12 @@ def _size(n: int) -> str:
     return f"{n / 1e6:.1f} MB" if n >= 1e6 else f"{max(1, round(n / 1e3))} KB"
 
 
+def _stamp(path: Path) -> tuple[int, int]:
+    """Changes when the file does."""
+    now = path.stat()
+    return now.st_size, now.st_mtime_ns
+
+
 def _prepare_file(a: dict) -> dict:
     """Finds the file and the chat before asking, so you approve the real ones."""
     path = filework.find(a["file"])
@@ -387,7 +393,7 @@ def _prepare_file(a: dict) -> dict:
     if not size or size > BIGGEST:
         raise ToolError(f"{path.name} is {'empty' if not size else 'over 2 GB, too big for WhatsApp'}")
     win, name, _ = open_chat(APPS["WhatsApp"], a["to"])
-    return {"to": name, "file": str(path), "size": _size(size), "win": win}
+    return {"to": name, "file": str(path), "size": _size(size), "win": win, "stamp": _stamp(path)}
 
 
 def _send_buttons(win: winapi.Window) -> list[uia.Control]:
@@ -402,7 +408,7 @@ def _send_buttons(win: winapi.Window) -> list[uia.Control]:
             describe=lambda a: f"sending the file {Path(a.get('file', '')).name}{' (' + a['size'] + ')' if a.get('size') else ''} "
                                f"to “{a.get('to', '')}” in WhatsApp",
             risk="sensitive", prepare=_prepare_file)
-def send_file(to: str, file: str, size: str = "", win: winapi.Window | None = None) -> str:
+def send_file(to: str, file: str, size: str = "", win: winapi.Window | None = None, stamp: tuple[int, int] | None = None) -> str:
     path, app, nothing = Path(file), APPS["WhatsApp"], "sent nothing"
     with driving.hands(f"sending {path.name} in {app.name}"):
         tools.bring_to_front(win, nothing)
@@ -415,6 +421,8 @@ def send_file(to: str, file: str, size: str = "", win: winapi.Window | None = No
             raise ToolError(f"{app.name} is already about to send something else, so I {nothing}. Ask the user to look")
         if not path.is_file():
             raise ToolError(f"{path.name} isn't there any more, so I {nothing}")
+        if stamp and _stamp(path) != stamp:
+            raise ToolError(f"{path.name} was changed after the user said yes to it, so I {nothing}. Call this again to ask about the new one")
         if not tools._cursor_in_message_box(win, box):
             raise ToolError(f"I couldn't put the cursor in the message box, so I {nothing}")
         with tools._borrowed_clipboard():

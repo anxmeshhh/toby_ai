@@ -1,11 +1,13 @@
 """One set of rules, whichever way a request comes in (TR5). Everything is pretend: no real window, key, mail or AI."""
 
 import inspect
+import json
+import time
 
 import pytest
 from test_hands import CHAT, asked, desk  # noqa: F401  (desk: a fixture)
 
-from toby import automations, recipes, tasks, tools
+from toby import automations, details, recipes, tasks, tools
 
 READ_A_MAIL = [{"role": "user", "content": "x"},
                {"role": "assistant", "content": "", "tool_calls": [{"function": {"name": "gmail_read", "arguments": "{}"}}]},
@@ -124,3 +126,99 @@ def test_a_yes_to_a_plan_is_none_for_what_a_mail_filled_in(assistant, events, di
     by_the_ai(assistant, *RUN)
     by_the_ai(assistant, *CLOSE)
     assert did == [RUN] and len(asked(events)) == 2
+
+
+# ---- a yes counts for exactly what you saw (TR5.3) -----------------------------------------------
+
+@pytest.fixture
+def gmail(vault):
+    """Signed in as someone. Returns a function that signs in as someone else."""
+    from toby import connectors
+    from toby.connectors import gmail
+
+    def sign_in(who):
+        vault["toby", "gmail"] = json.dumps({"refresh_token": who, "scopes": list(gmail.CONNECTOR.scopes)})
+        connectors.refresh()
+
+    sign_in("me")
+    return sign_in
+
+
+MAIL = {"to": "sam@x.com", "subject": "Hi", "body": "See you"}
+
+
+def test_what_a_yes_is_tied_to(gmail, monkeypatch):
+    job = tasks.Task(1, "x")
+    yes = details.ok_for(job, "gmail_send", MAIL)
+    assert yes.holds(job, "gmail_send", dict(reversed(MAIL.items())))
+    assert "See you" not in repr(yes) and "sam@x.com" not in repr(yes)
+    assert not yes.holds(tasks.Task(2, "x"), "gmail_send", MAIL)
+    assert not yes.holds(job, "gmail_draft", MAIL)
+    for other in ({"to": "kim@x.com"}, {"body": "See you!"}, {"bcc": "kim@x.com"}):
+        assert not yes.holds(job, "gmail_send", {**MAIL, **other})
+    gmail("someone else")
+    assert not yes.holds(job, "gmail_send", MAIL)
+    gmail("me")
+    assert yes.holds(job, "gmail_send", MAIL)
+    now = time.monotonic()
+    with monkeypatch.context() as m:
+        m.setattr(details.time, "monotonic", lambda: now + details.OK_LASTS + 1)
+        assert not yes.holds(job, "gmail_send", MAIL)
+    job.changes.append({"kind": "change", "note": "to Kim", "seen": False})  # it counts at once, not when the AI has read it
+    assert not yes.holds(job, "gmail_send", MAIL)
+
+
+@pytest.mark.parametrize("over", ["restart", "private"])
+def test_no_yes_outlives_a_restart_or_going_private(over, monkeypatch, assistant, events, did, task):
+    details.ok_rest(task, "close_app")
+    assert details.covered(task, *CLOSE)
+    if over == "private":
+        details.end_all()
+    else:  # a new Toby has a new mark, even if someone saved the yes
+        monkeypatch.setattr(details, "_run", "another start")
+    assert not details.covered(task, *CLOSE)
+    assistant.run_tool(*CLOSE)
+    assert len(asked(events)) == 1
+
+
+@pytest.mark.parametrize("change", ["old", "another account"])
+def test_a_yes_to_an_old_question_is_asked_once_more(assistant, events, task, gmail, monkeypatch, change):
+    sent, clock = [], time.monotonic
+    monkeypatch.setitem(tools.TOOLS["gmail_send"], "fn", lambda to, subject, body: sent.append(to) or "sent")
+    late = [0.0]
+    monkeypatch.setattr(details.time, "monotonic", lambda: clock() + late[0])
+
+    def confirm(question):
+        events.log.append(("confirm", question))
+        if len(asked(events)) == 1:
+            if change == "old":
+                late[0] = details.OK_LASTS + 1
+            else:
+                gmail("someone else")
+        else:
+            assert not sent
+        return True
+
+    events.confirm = confirm
+    assert assistant.run_tool("gmail_send", dict(MAIL)) == "sent"
+    assert sent == ["sam@x.com"] and len(asked(events)) == 2 and "so I ask once more. Allow?" in asked(events)[1]
+
+
+def test_the_yes_to_a_plan_ends_too(assistant, events, did, task, monkeypatch):
+    assistant.cfg["write_actions"] = "ask"
+    assistant.run_tool("plan", {"steps": [{"tool": n, "args": a} for n, a in (CLOSE, RUN)]})
+    assistant.run_tool(*CLOSE)
+    assert did == [CLOSE] and len(asked(events)) == 1
+    now = time.monotonic()
+    monkeypatch.setattr(details.time, "monotonic", lambda: now + details.OK_LASTS + 1)
+    events.allow = False
+    assert "declined" in assistant.run_tool(*RUN) and did == [CLOSE]
+
+
+def test_using_a_yes_does_not_make_it_last_longer(assistant, events, did, task, monkeypatch):
+    now, late = time.monotonic(), [0.0]
+    monkeypatch.setattr(details.time, "monotonic", lambda: now + late[0])
+    for minutes in (0, 10, 20):
+        late[0] = minutes * 60
+        assistant.run_tool(*RUN)
+    assert len(did) == 3 and len(asked(events)) == 2

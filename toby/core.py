@@ -88,6 +88,7 @@ def greeting(cfg: dict) -> str:
 # The other skills that send or delete are sensitive, so they always ask.
 DELETES = {"delete", "delete_snippet", "clear", "forget"}
 UNPROVEN = " The brain on this PC thought of this one, so I check with you first."
+AGAIN = " My question was old or something changed since, so I ask once more."  # a yes only counts for what is true now
 ANSWER_WITHIN = 600  # seconds a "yes" can still be about Toby's last question, and a "no, I meant …" about what he did
 NO_QUESTION = ("", 0.0, None)  # what he asked, when, and the task that asked it
 _NO = r"(?:(?:no|nope|nah|wait|sorry|oh|actually),? )"
@@ -696,25 +697,33 @@ class Assistant:
             return self._off(name)
         task, same = tasks.current(), None if what else details.repeat(name, args)
         for_good = "" if what or foreign else details.for_good(name, args)
-        approved = approved or bool(task and same and same in task.allowed) or bool(for_good) and for_good in self.cfg.get("allowed", [])
+        approved = approved or bool(task and same and any(ok.holds(task, name, same) for ok in list(task.allowed))) \
+            or bool(for_good) and for_good in self.cfg.get("allowed", [])
         if not approved and (foreign or unproven or tools.needs_ok(name, args, self.cfg) and not details.covered(task, name, args)):
             if task:
                 task.asking = (name, args)
             warning = ((trust.ASKING if foreign else "") + (UNPROVEN if unproven else "") + (" I can't undo this." if plans.final(name, args) else "")
                        + (" I'll ask only this once." if for_good else ""))
-            with limits.your_turn(task):
-                allowed = self.events.confirm(f"Toby wants to: {what or tools.TOOLS[name]['describe'](args)}.{warning} "
-                                              f"{self._before_you_go(name, args) or 'Allow?'}")
-            steered = self._steered(name, task)  # you may have cancelled or changed it while it asked
-            if steered:
-                return steered
-            if not allowed:
-                return "error: the user declined. Do not try again unless they ask."
+            while True:
+                seen = details.ok_for(task, name, args)
+                with limits.your_turn(task):
+                    allowed = self.events.confirm(f"Toby wants to: {what or tools.TOOLS[name]['describe'](args)}.{warning} "
+                                                  f"{self._before_you_go(name, args) or 'Allow?'}")
+                steered = self._steered(name, task)  # you may have cancelled or changed it while it asked
+                if steered:
+                    return steered
+                if not allowed:
+                    return "error: the user declined. Do not try again unless they ask."
+                if seen.holds(task, name, args):
+                    break
+                warning = warning.removesuffix(AGAIN) + AGAIN
+                if task:
+                    task.asking = (name, args)
             if for_good:
                 self.cfg["allowed"] = [*self.cfg.get("allowed", []), for_good]
                 config.save(self.cfg)
-        if task and same:
-            task.allowed.add(same)
+            if task and same:
+                task.allowed.add(details.ok_for(task, name, same))
         return self._off(name)  # it may have been turned off while the question was open
 
     def _ask_you(self, question: str, name: str, args: dict) -> bool:
@@ -772,7 +781,7 @@ class Assistant:
             return f"error: invalid arguments: {'; '.join(problems)}. Fix them and call {name} again."
         if name == "plan":
             return self._plan(args["steps"], task)
-        step, approved = task.plan.find(name, args) if task and task.plan else (None, approved)
+        step, approved = task.plan.find(name, args, task) if task and task.plan else (None, approved)
         if step and step.status == "skipped":
             return "error: the user skipped this step. Don't do it another way; go on with the rest."
         if step:
@@ -807,9 +816,17 @@ class Assistant:
         if plans.asking(plan, self.cfg) < 2:
             plan.each = True
             return True
-        task.asking = ("plan", {"steps": [s.what for s in plan.steps], "calls": [{"tool": s.tool, "args": s.args} for s in plan.steps]})
-        with limits.your_turn(task):
-            agreed = self.events.confirm(plans.question(plan, trust.ASKING if self._not_yours(plan) else ""))
+        asking = task.asking = ("plan", {"steps": [s.what for s in plan.steps], "calls": [{"tool": s.tool, "args": s.args} for s in plan.steps]})
+        warning = trust.ASKING if self._not_yours(plan) else ""
+        while True:
+            for s in plan.steps:
+                s.ok = details.ok_for(task, s.tool, s.args)
+            with limits.your_turn(task):
+                agreed = self.events.confirm(plans.question(plan, warning))
+            if not agreed or task.inbox or all(s.ok.holds(task, s.tool, s.args) for s in plan.steps):
+                break
+            warning = warning.removesuffix(AGAIN) + AGAIN
+            task.asking = asking
         if agreed:
             return True
         if task.cancelled.is_set() or task.inbox:  # you changed the task instead of answering

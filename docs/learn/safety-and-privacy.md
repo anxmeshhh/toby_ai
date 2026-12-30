@@ -9,9 +9,11 @@ What Toby saves, what it sends, and what it can't do. The short version is in th
 - **Always asks first** (Enter or Approve = yes, Esc or Deny = no): shutdown, restart, sleep, sign out,
   PowerShell commands that do more than look, opening `.exe`/script files, replacing a whole document, sending
   mail or a reply, a picture of a window for the AI, and buttons like Send, Post, Delete or Pay. You see exactly
-  who, what and how much. If you change the task, your earlier yes no longer counts.
+  who, what and how much.
+- **A yes counts for exactly what you saw:** this task, this account, these details, for 15 minutes. Change the task, sign in
+  as someone else or restart Toby, and it's over. If you answer an old question, Toby asks it once more.
 - **Commands that only look** run without a question: a list of programs or services, the date, the drives.
-- **One yes is enough for the very same command**, from then on. Not for one that deletes, stops, installs,
+- **One yes is enough for the very same command that only looks**, from then on. Not for one that deletes, stops, installs,
   moves or sends something: that asks every time. Take it back with **Forget** in `/settings`.
 - In one task, one yes covers more pictures of the same window. Paying, posting or deleting twice asks twice.
 - **A message asks first**, also in your own words. For one person in one app you can switch on "send at once": say "send my

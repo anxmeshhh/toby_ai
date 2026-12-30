@@ -1790,7 +1790,7 @@ class Overlay:
     def allow_rest(self, entry: dict) -> None:
         """Yes to this step, and to more like it in the same task."""
         if entry.get("shown") and details.may_ok_rest(entry):
-            entry["of"].allowed.add(entry["tool"])
+            details.ok_rest(entry["of"], entry["tool"])
             self._answer_confirm(True)
 
     def _on_withdraw(self, done: threading.Event) -> None:
