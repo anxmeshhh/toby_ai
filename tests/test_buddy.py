@@ -453,6 +453,17 @@ def test_toby_says_what_it_cannot_undo_before_doing_it(assistant, events, tmp_pa
     assert first.endswith("I can't undo this. Allow?") and "can't undo" not in second
 
 
+@pytest.mark.parametrize("name, args, says", [
+    ("clips", {"action": "clear"}, True), ("clips", {"action": "delete_snippet"}, False), ("window_control", {"action": "close", "name": "x"}, True),
+    ("close_app", {"name": "x"}, True), ("power", {"action": "shutdown"}, True), ("power", {"action": "lock"}, False),
+    ("type_into", {"window": "x", "text": "x", "press_enter": True}, True),
+    ("type_into", {"window": "x", "text": "x", "box": 5}, False), ("desktop_doc", {"action": "replace"}, False), ("tidy_folder", {}, False), ("find_files", {"name": "x"}, False)])
+def test_which_steps_have_no_way_back(name, args, says):
+    from toby import plans
+
+    assert plans.final(name, args) == says
+
+
 @pytest.mark.parametrize("text, kind", [
     ("undo that", "undo"), ("Toby, undo that!", "undo"), ("Oops, undo that", "undo"), ("undo", "undo"),
     ("undo the last change please", "undo"), ("take that back", "undo"), ("undo the git commit", "new"),

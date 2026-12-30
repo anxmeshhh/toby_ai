@@ -140,10 +140,12 @@ def repeatable(name: str, args: dict) -> bool:
 
 def reaches_out(name: str, args: dict) -> bool:
     """Whether this step may reach someone or something outside this PC, or can't be taken back. When in doubt: yes."""
+    from . import tools
+
     if repeatable(name, args) or name in ON_THIS_PC:
         return False
     if name == "type_into":
-        return bool(args.get("press_enter"))
+        return tools.risk_of(name, args) == "sensitive"  # with Enter, or in a terminal
     return not (name == "reply_here" and args.get("send") is False)
 
 
