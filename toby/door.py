@@ -21,7 +21,7 @@ from collections import deque
 from websockets.exceptions import ConnectionClosed
 from websockets.sync.server import serve
 
-from . import chat, lock, phones, winapi
+from . import chat, lock, ngrok, phones, winapi
 
 log = logging.getLogger("toby.phone")
 logging.getLogger("websockets").setLevel(logging.CRITICAL)  # its log quotes what strangers send
@@ -91,6 +91,7 @@ class Door:
         self.wrong: list[float] = []  # when
         self.shut = 0.0  # until then no new lines
         self.server = None
+        self.road = ngrok.Road(lambda: post("phone_road"))
         self.state: dict = {}  # what the phones were told last
 
     # ---- open and closed -------------------------------------------------------------
@@ -102,12 +103,15 @@ class Door:
                 self.server = serve(self._come_in, "127.0.0.1", 0, max_size=BIGGEST, compression=None, close_timeout=2,
                                     open_timeout=GREET_SECONDS, server_header=None)
                 threading.Thread(target=self.server.serve_forever, daemon=True, name="toby-door").start()
-            return self.server.socket.getsockname()[1]
+            port = self.server.socket.getsockname()[1]
+            self.road.start(port)
+            return port
 
     def close(self) -> None:
         with self.lock:
             server, self.server = self.server, None
             self._hang_up(list(self.lines))
+            self.road.close()
         if server:
             server.shutdown()
 

@@ -6,7 +6,7 @@ import threading
 import time
 
 import pytest
-from test_overlay import ov, stub_window_manager  # noqa: F401  (ov: a fixture)
+from test_overlay import ov, stub_window_manager, texts  # noqa: F401  (ov: a fixture)
 from websockets.exceptions import ConnectionClosed
 from websockets.sync.client import connect
 
@@ -236,5 +236,11 @@ def test_it_is_off_until_you_switch_it_on(ov):  # noqa: F811
     assert not ov.cfg["phone"] and not ov.door.server
     ov._toggle_phone()
     assert wait(lambda: ov.door.server) and config.load()["phone"]
+    ov._show_settings()
+    assert "one step to go" in texts(ov) and "ngrok key" in texts(ov)
+    ov._save_ngrok_key("not a key")
+    ov._save_ngrok_key("made-up-key-made-up-key")
+    ov._on_phone_got("")
+    assert safe.get("ngrok") == "made-up-key-made-up-key" and "made-up" not in texts(ov) and "set ✓" in texts(ov)
     ov._toggle_phone()
     assert wait(lambda: not ov.door.server) and not config.load()["phone"]

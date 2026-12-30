@@ -60,6 +60,7 @@ from . import (
     living,
     memory,
     moonshine,
+    ngrok,
     orchestrator,
     orpheus,
     phonon,
@@ -78,7 +79,8 @@ from . import (
     winapi,
     wrap,
 )
-from .core import Assistant, greeting
+from .connectors import vault
+from .core import Assistant, friendly, greeting
 from .theme import AMBER as WARN
 from .theme import (
     BADGE_LINE,
@@ -217,6 +219,7 @@ class Overlay:
                                    again=lambda text: self.assistant.go_on(text), ahead=True)
         inbox, runner = self.inbox, self.runner
         self.door = door.Door(lambda *message: inbox.put(message), lambda: list(runner.tasks))  # for your phone; closed until _apply_phone()
+        self.phone_getting = False  # ngrok is on its way
         self.confirm_lock = threading.Lock()  # Allow/Deny prompts from different tasks take turns
         self.driving: tuple | None = None  # what the "Toby is driving" row shows: (the job or recording, why it's your turn)
         self.shown_steps: showme.Recording | None = None  # what you're showing Toby, or just showed it
@@ -1118,7 +1121,61 @@ class Overlay:
         r = row("Phone")
         on = self.cfg.get("phone")
         button(r, "On" if on else "Off", self._toggle_phone, OK if on else DIM)
-        value(r, "Toby's web app can reach this PC" if on else "talk to Toby from your phone, with his web app", FAINT)
+        road, has_key = self.door.road, bool(vault.get(ngrok.KEY))
+        value(r, "talk to Toby from your phone, with his web app" if not on else road.problem if road.problem else
+              "your phone can reach this PC" if road.address else "one step to go" if not (ngrok.ready() and has_key) else "getting ready…",
+              WARN if on and road.problem else FAINT)
+        if not on:
+            return
+        if not ngrok.ready():
+            r = row("ngrok")
+            if self.phone_getting:
+                value(r, "getting it…", FAINT)
+            else:
+                button(r, "Get it", self._get_ngrok)
+                value(r, f"{ngrok.SIZE} from ngrok's own site · it brings your phone here, and can't read what is sent", FAINT)
+        r = row("ngrok key")
+        entry = tk.Entry(r, bg=SURFACE, fg=FG, insertbackground=theme.ACCENT, relief="flat", bd=0, font=(self.font, 11), width=18,
+                         highlightthickness=0, show="•")
+        entry.pack(side="left", padx=(0, self._s(6)), ipady=self._s(2), ipadx=self._s(4))
+        entry.bind("<Return>", lambda e: (self._save_ngrok_key(entry.get()), "break")[1])
+        button(r, "Save", lambda: self._save_ngrok_key(entry.get()))
+        button(r, "Where is it?", lambda: webbrowser.open("https://dashboard.ngrok.com/get-started/your-authtoken"))
+        value(r, "set ✓" if has_key else "free, with an account at ngrok", OK if has_key else FAINT)
+
+    def _get_ngrok(self) -> None:
+        """You pressed Get it: that's your yes to the download."""
+        self.phone_getting, inbox = True, self.inbox
+
+        def get() -> None:
+            try:
+                ngrok.get()
+                inbox.put(("phone_got", ""))
+            except Exception as exc:
+                log.info("couldn't get ngrok: %s", type(exc).__name__)
+                inbox.put(("phone_got", friendly(exc)))
+        threading.Thread(target=get, daemon=True, name="toby-get-ngrok").start()
+        self._on_phone_road()
+
+    def _on_phone_got(self, problem: str) -> None:
+        self.phone_getting = False
+        if problem:
+            buddy.notify(f"I couldn't get ngrok: {problem}.", "phone", asked=True)
+        self._apply_phone()
+        self._on_phone_road()
+
+    def _save_ngrok_key(self, key: str) -> None:
+        try:
+            ngrok.save_key(key)
+        except tools.ToolError as exc:
+            buddy.notify(f"I didn't save that: {exc}.", "phone", asked=True)
+            return
+        self._apply_phone()
+        self._on_phone_road()
+
+    def _on_phone_road(self) -> None:
+        if self.settings_open:
+            self._show_settings("Phone")
 
     def _toggle_phone(self) -> None:
         self.cfg["phone"] = not self.cfg.get("phone")
