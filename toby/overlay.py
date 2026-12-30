@@ -62,6 +62,7 @@ from . import (
     orchestrator,
     orpheus,
     phonon,
+    reminders,
     rewind,
     second,
     semantic,
@@ -1908,6 +1909,7 @@ class Overlay:
             self.show(focus=False)
         self._feed_open()
         self._line(message.text, FG, icon="◆", icon_color=theme.ACCENT)
+        message.drawn = time.monotonic()
         if message.asked:
             if not message.quiet:
                 self.speak(message.text, moment=message.kind in ("day chat", "focus"))
@@ -2520,7 +2522,14 @@ class Overlay:
         if self.voice:
             self.voice.stop()
             self.speak("Going to sleep. See you soon.")
-        self.root.after(6000 if waiting else 2200, lambda: self._fade(0.0, self.root.destroy))
+        self.root.after(6000 if waiting else 2200, self._asleep)
+
+    def _asleep(self) -> None:
+        try:
+            reminders.settle()  # those you just saw aren't said again next time
+        except OSError:
+            log.exception("couldn't save the reminders")
+        self._fade(0.0, self.root.destroy)
 
     def run(self) -> None:
         self.assistant = Assistant(self.cfg, self)
