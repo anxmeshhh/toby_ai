@@ -15,7 +15,7 @@ from urllib.request import Request, urlopen
 
 import psutil
 
-from . import buddy, config, tasks, tools
+from . import buddy, config, private, tasks, tools
 from .tools import ToolError
 
 PARTIAL = (".crdownload", ".part", ".partial", ".opdownload", ".download")  # browsers' unfinished downloads
@@ -110,9 +110,12 @@ def _get(url: str) -> str:
     if not re.match(r"https?://", url, re.I):
         url = "https://" + url
     try:
-        with urlopen(Request(url, headers={"User-Agent": "Mozilla/5.0 (compatible; Toby)"}), timeout=15) as answer:
+        with private.out("a look at a page you watch"), \
+                urlopen(Request(url, headers={"User-Agent": "Mozilla/5.0 (compatible; Toby)"}), timeout=15) as answer:
             charset = answer.headers.get_content_charset() or "utf-8"
             return answer.read(MAX_PAGE).decode(charset, "replace")
+    except private.Private:
+        raise
     except (OSError, ValueError, LookupError) as exc:  # includes HTTP errors
         raise ToolError(f"the page didn't open ({getattr(exc, 'code', '') or type(exc).__name__})") from None
 

@@ -16,7 +16,7 @@ import re
 import threading
 import time
 
-from . import buddy, config, rewind, semantic, tools, winapi
+from . import buddy, config, private, rewind, semantic, tools, winapi
 from .tools import ToolError
 
 log = logging.getLogger("toby.clips")
@@ -82,7 +82,7 @@ def _private(exe: str, title: str, cfg: dict) -> bool:
 def look(cfg: dict) -> None:
     """Keep what was just copied, once the counter has stood still for one look."""
     global _seen, _new
-    if not cfg.get("clipboard_history"):
+    if not cfg.get("clipboard_history") or private.on():
         _seen = None
         return
     count = winapi.clipboard_count()
@@ -99,11 +99,11 @@ def look(cfg: dict) -> None:
         if count != winapi.clipboard_count():
             return
         _seen = count
-        text, owner, private = winapi.copied()
+        text, owner, secret = winapi.copied()
     finally:
         tools._hands.release()
     front = winapi.window(winapi.front())
-    if private or not text.strip() or len(text) > LONGEST or not (front and front.exe) or looks_secret(text):
+    if secret or not text.strip() or len(text) > LONGEST or not (front and front.exe) or looks_secret(text):
         return
     if _private(front.exe, front.title, cfg) or (owner and _private(owner, "", cfg)):
         return

@@ -23,6 +23,7 @@ Everything lives in %USERPROFILE%\\.toby (outside the repo, so your API key is n
                earlier chats were about
   work.json    work mode: per project the last sessions, with the goal, what was done, decided and next
   setups.json  the window setups you saved ("study mode")
+  private      only there while Toby is private (private.py)
   buddy.json   suggestions made today, and the ones you answered Not now
   handoff.json ids of the notes from your phone that are done
   reminders.json, promises.json  reminders you said yes to, and promises Toby may still offer one for
@@ -73,6 +74,9 @@ DEFAULTS = {
     "voice_rate": 1,  # -10 (slow) .. 10 (fast)
     "quiet_hours": "22:00",  # from then until 7:00 Toby speaks quieter and slower; "" = off
     "user_name": "",
+    "answers": "short",  # how he talks (manner.py): "short" or "long"; never what he may do
+    "tone": "relaxed",  # "relaxed" or "formal"
+    "humor": "on",  # "on" or "off"
     # Groq's free tier allows ~200K tokens/day on gpt-oss-120b; stay safely under it.
     "daily_token_budget": 150_000,
     "hotkey": "ctrl+space",  # shows/hides the bar; see overlay.HOTKEYS for the choices
@@ -102,6 +106,7 @@ DEFAULTS = {
     "handoff": 0,  # do what you mail yourself from your phone: 0 = off, else when you turned it on
     "handoff_tag": "toby:",  # how the subject of such a mail starts
     "screen_shield": True,  # cover private things on the HUD, and stay silent, while you share your screen
+    "presenting": False,  # your own switch: private things are covered and Toby is silent, until you end it (shield.py)
     "clipboard_history": False,  # remember copied text for a week, encrypted (clips.py)
     "show_first": False,  # Toby's own cursor, and an outline around what it's about to use, with a moment to say stop
     "watch_typing": True,  # type messages letter by letter, so you can follow and stop it
@@ -109,7 +114,8 @@ DEFAULTS = {
     "dictation": False,  # hold Ctrl+Alt+D in any app, talk, and the words are typed there
     "voice_input": True,  # hold the hotkey to talk (Groq Whisper)
     "end_of_turn": True,  # after a click on the mic, send by itself when you've finished (turn.py)
-    "answer_aloud": True,  # after Toby asked something aloud, the mic opens for a few seconds, so you can just answer
+    # a new name: "answer_aloud" was on for everyone, and a microphone that opens by itself is something to say yes to
+    "listen_after": False,  # after Toby asked something aloud, the mic opens for a few seconds, so you can just answer
     "wake_word": False,  # keep the mic open and wait for "Hey Jarvis" (wake.py)
     "stt_offline": False,  # understand speech on this PC (moonshine.py) instead of with Groq Whisper
     "stt_model": "whisper-large-v3-turbo",

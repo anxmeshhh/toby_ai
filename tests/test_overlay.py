@@ -826,6 +826,7 @@ def test_the_ask_box_says_what_it_is_for_and_asks_only_what_you_typed(hud_ov, mo
     h, clicks, sent = hud_ov.hud, {}, []
     monkeypatch.setattr(h, "_clickable", lambda tag, action: clicks.__setitem__(tag, action))
     monkeypatch.setattr(h, "_on_enter", lambda: sent.append(h.entry.get()))
+    monkeypatch.setattr(h, "_lively", lambda now: False)  # nothing happens: the hint still goes with your first letter
     h.bound.clear()
     drawn(h)
     h._frame()
@@ -925,9 +926,11 @@ def test_the_header_is_one_row(hud_ov):
     h.ov = hud_ov
 
 
+@pytest.mark.parametrize("presenting", [False, True])
 @pytest.mark.parametrize("size", [(1280, 720), (1366, 768), (1536, 864), (1920, 1080), (2560, 1440), (3440, 1440)])
-def test_the_fullest_header_still_fits_on_one_row(hud_ov, monkeypatch, size):
+def test_the_fullest_header_still_fits_on_one_row(hud_ov, monkeypatch, size, presenting):
     h = hud_ov.hud
+    hud_ov.cfg["presenting"] = presenting
     monkeypatch.setattr(hud_ov.runner, "tasks", [
         *(task(n, "t") for n in range(3)), task(4, "t", "queued"), task(5, "t", "queued"), task(6, "t", "paused")])
     hud_ov.wake = type("Wake", (), {"phrase": "Hey Jarvis", "close": lambda self: None})()
@@ -939,7 +942,8 @@ def test_the_fullest_header_still_fits_on_one_row(hud_ov, monkeypatch, size):
                  if h.c.type(i) == "text" and (box := h.c.bbox(i)) and y1 < (box[1] + box[3]) / 2 < head)
     words = [t for _, t in row]
     assert words[0] == "TOBY" and words[1].startswith("3 running · 2") and words[2:12] == [t for _, t in hud.PAGE_TITLES]
-    assert words[12] == "1 needs you" and words[13].startswith("Mic on") and len(words) == 15
+    assert words[12:-3] == ["● Presenting: end"] * presenting + ["Go private"]
+    assert words[-3] == "1 needs you" and words[-2].startswith("Mic on")
     assert all(a[2] < b[0] for (a, _), (b, _) in zip(row, row[1:])), row
     assert x1 < row[0][0][0] and row[-1][0][2] < x2
     hud_ov.wake, hud_ov.confirm_waiting = None, []

@@ -7,7 +7,7 @@ import time
 import pytest
 from test_hands import CHAT, asked, desk  # noqa: F401  (desk: a fixture)
 
-from toby import automations, details, recipes, tasks, tools
+from toby import automations, details, private, recipes, tasks, tools
 
 READ_A_MAIL = [{"role": "user", "content": "x"},
                {"role": "assistant", "content": "", "tool_calls": [{"function": {"name": "gmail_read", "arguments": "{}"}}]},
@@ -18,7 +18,7 @@ READ_A_MAIL = [{"role": "user", "content": "x"},
 def did(monkeypatch):
     """The skills only note that they ran."""
     ran = []
-    for name in ("open_app", "close_app", "run_command", "power"):
+    for name in ("open_app", "close_app", "run_command", "power", "media_keys"):
         def fn(_name=name, **kw):
             ran.append((_name, kw))
             return "ok"
@@ -173,7 +173,8 @@ def test_no_yes_outlives_a_restart_or_going_private(over, monkeypatch, assistant
     details.ok_rest(task, "close_app")
     assert details.covered(task, *CLOSE)
     if over == "private":
-        details.end_all()
+        private.go()
+        private.leave()
     else:  # a new Toby has a new mark, even if someone saved the yes
         monkeypatch.setattr(details, "_run", "another start")
     assert not details.covered(task, *CLOSE)
@@ -222,3 +223,27 @@ def test_using_a_yes_does_not_make_it_last_longer(assistant, events, did, task, 
         late[0] = minutes * 60
         assistant.run_tool(*RUN)
     assert len(did) == 3 and len(asked(events)) == 2
+
+
+# ---- Hindi goes the same way ---------------------------------------------------------------------
+
+HINDI = "volume 40 kar do aur awaaz band karo"
+
+
+def test_hindi_asks_like_everything_else(assistant, events, did):
+    tools.set_permission("media_keys", "ask", assistant.cfg)
+    assistant.handle(HINDI)
+    assert len(did) == 2 and len(asked(events)) == 2
+    events.allow = False
+    did.clear()
+    assistant.handle(HINDI)
+    assert not did
+    tools.set_permission("media_keys", "off", assistant.cfg)
+    events.log.clear()
+    assert "turned off" in assistant.handle(HINDI)[0] and not did and not asked(events)
+
+
+def test_stop_also_ends_the_second_half_of_a_hindi_sentence(assistant, did, task, monkeypatch):
+    monkeypatch.setattr(assistant, "_said", lambda *a, real=assistant._said: task.cancelled.set() or real(*a))  # just after the first
+    assistant.handle(HINDI)
+    assert len(did) == 1

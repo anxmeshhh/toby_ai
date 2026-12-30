@@ -30,7 +30,7 @@ import winreg
 from ctypes import wintypes
 from pathlib import Path
 
-from . import config, setups, tools, winapi, wrap
+from . import config, private, setups, tools, winapi, wrap
 
 log = logging.getLogger("toby.rewind")
 FOLDER = config.HOME / "rewind"
@@ -151,7 +151,7 @@ def tick(cfg: dict) -> None:
             flush()
             _day, _entries, _open = today, _read(today), False
             _forget_old()
-        front = winapi.front_window() if cfg.get("rewind") else None
+        front = winapi.front_window() if cfg.get("rewind") and not private.on() else None
         title = _keep(front.exe, winapi.title_of(front.hwnd), cfg) if front else None
         if title is None or winapi.idle_seconds() > AWAY:
             _open = False

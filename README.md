@@ -232,43 +232,75 @@ TOBY
 │
 └── ⏳ TO DO
     │
-    ├── Phase SB  SECOND BRAIN, the last part
-    │   └── ⬜ SB5 Tested with real requests before it is trusted               #247
+    ├── Phase TR  TRUST FIRST   ⏳ being built now
+    │   ├── ⬜ TR1 He checks files properly                                            #286
+    │   ├── ⬜ TR2 Honest results everywhere                                           #287
+    │   ├── ⬜ TR3 Reminders and timers never get lost                                 #288
+    │   ├── ⬜ TR4 "Toby, go private"                                                  #289
+    │   ├── ⬜ TR5 One set of rules for every way in                                   #290
+    │   ├── ⬜ TR6 Tasks survive a crash                                               #291
+    │   ├── ⬜ TR7 Undo that lasts                                                     #292
+    │   └── ⬜ TR8 Several tasks without getting in each other's way                   #293
     │
-    ├── Phase PH  TOBY'S WEB APP: phone, tablet, laptop   ⏳ connecting comes next
-    │   ├── ✅ PH0 The look: a page you can click, with made-up data            #257
-    │   ├── ⬜ PH1 Connect once: scan a QR code, say yes on the PC              #259
-    │   ├── ⬜ PH2 Chat: same Toby, same memory, all his tasks, and a STOP button #260
-    │   ├── ⬜ PH3 Talk: hold a button and speak, he answers in his own voice
-    │   ├── ⬜ PH4 Quick buttons: music, volume, lock, battery
-    │   ├── ⬜ PH5 Files: phone to PC, "send me my resume", and on WhatsApp     #261
-    │   └── ⬜ PH6 He writes first: a job is done, or he needs your yes
+    ├── Phase XA  ANY APP, ANY JOB
+    │   ├── ⬜ XA1 Reads any app you name                                              #264
+    │   ├── ⬜ XA2 Works in web pages, step by step                                    #265
+    │   ├── ⬜ XA3 Carries things between apps                                         #266
+    │   ├── ⬜ XA4 Puts it anywhere                                                    #267
+    │   ├── ⬜ XA5 Long jobs to the end                                                #268
+    │   ├── ⬜ XA6 "Get everything ready for the meeting"                              #269
+    │   ├── ⬜ XA7 Just talking, also during a job                                     #270
+    │   └── ⬜ XA8 Proof: 20 real jobs across apps                                     #271
+    │
+    ├── Phase CX  KNOWS THE CONTEXT
+    │   ├── ⬜ CX1 Knows what you mean by "it" and "the previous version"              #294
+    │   ├── ⬜ CX2 A memory you can check                                              #295
+    │   ├── ⬜ CX3 "Continue where I left off"                                         #296
+    │   ├── ⬜ CX4 Knows when to be quiet                                              #297
+    │   └── ⬜ CX5 The day's review, and routines you can change                       #298
+    │
+    ├── Phase HI  SPEAKS LIKE YOU
+    │   ├── ⬜ HI1 English, Hindi and Hinglish                                         #299
+    │   └── ⬜ HI2 His character, set by you                                           #300
+    │
+    ├── Phase PH  TOBY'S WEB APP: phone, tablet, laptop
+    │   ├── ✅ PH0 The look: a page you can click, with made-up data                   #257
+    │   ├── ⬜ PH1 Connect once: scan a QR code, say yes on the PC                     #259
+    │   ├── ⬜ PH2 Chat: same Toby, all his tasks, and a STOP button                   #260
+    │   ├── ⬜ PH3 Talk: he answers in his own voice                                   #272
+    │   ├── ⬜ PH4 Quick buttons and the nine pages                                    #273
+    │   ├── ⬜ PH5 Files: phone to PC and back, and on WhatsApp                        #261
+    │   └── ⬜ PH6 He writes first: a job is done, or he needs your yes                #274
+    │
+    ├── Phase DL  DAILY LIFE
+    │   ├── ⬜ DL1 Timers that survive a restart                                       #275
+    │   ├── ⬜ DL2 Offers fixes: "Chrome uses 4 GB, close it?"                         #276
+    │   ├── ⬜ DL3 Morning briefing: meetings, important mail, weather                 #277
+    │   ├── ⬜ DL4 Spots repeated work and offers to do it                             #278
+    │   ├── ⬜ DL5 "What's this?" key: explains what's on screen                       #279
+    │   ├── ⬜ DL6 Meeting helper: notes and a to-do list                              #280
+    │   └── ⬜ DL7 Shield against tricks in web pages and mails                        #281
     │
     ├── Phase 7  MORE PLATFORMS
-    │   ├── Work       ⬜ GitHub #19  ⬜ Slack #20  ⬜ Notion #24  ⬜ Zoom #23
-    │   ├── Microsoft  ⬜ Outlook, Teams, OneDrive #21
-    │   ├── Google     ⬜ Drive, Docs, Sheets #22
-    │   └── Later      ⬜ Instagram/Facebook, Shopify, Stripe, smart lights, health, finance
-    │
-    ├── Phase 8  PROACTIVE TOBY
-    │   └── ⬜ Offer fixes: "Chrome uses 4 GB, close it?"
+    │   ├── ⬜ CN1 GitHub                                                              #19
+    │   ├── ⬜ CN2 Notion                                                              #24
+    │   ├── ⬜ CN3 Slack                                                               #20
+    │   ├── ⬜ CN4 Google Drive, Docs and Sheets                                       #22
+    │   ├── ⬜ CN5 Outlook, Teams, OneDrive                                            #21
+    │   └── ⬜ CN6 Zoom                                                                #23
     │
     ├── Phase 9  POLISH AND SHIP
-    │   ├── ⬜ Sounds, reduced motion
-    │   ├── ⬜ Speed + accessibility
-    │   └── ⬜ Final user guide
+    │   ├── ⬜ PS1 Sounds and less motion                                              #282
+    │   ├── ⬜ PS2 Speed and accessibility                                             #283
+    │   ├── ⬜ PS3 The final guide                                                     #284
+    │   └── ⬜ PS4 Installer and updates                                               #285
     │
-    └── FUTURE ENHANCEMENTS                          ⬜ ideas, no issues yet
-        ├── ⬜ 1 Morning briefing: meetings, important mail, weather
-        ├── ⬜ 2 Timers that survive a restart
-        ├── ⬜ 3 Talk to Toby from your phone: now Phase PH
-        ├── ⬜ 4 Spots repeated work and offers to do it
-        ├── ⬜ 5 Meeting helper: live notes and a to-do list
-        ├── ⬜ 6 "What's this?" hotkey: explains what's on screen
-        ├── ⬜ 7 Safety shield: ignores tricks hidden in web pages or emails
-        └── ⬜ 8 Installer and auto-update
+    ├── Phase SB  SECOND BRAIN, the last part (needs Ollama)
+    │   └── ⬜ SB5 Tested with real requests before it is trusted                      #247
+    │
+    └── LATER   ⬜ Instagram/Facebook, Shopify, Stripe, smart lights, health, finance
 
-Later: browser actions · plug-in tools
+Later: plug-in tools
 ```
 
 What each item means: [Roadmap in detail](docs/learn/roadmap-details.md).

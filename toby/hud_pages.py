@@ -31,7 +31,6 @@ import hashlib
 import math
 import threading
 import time
-import webbrowser
 
 from . import (
     automations,
@@ -60,6 +59,8 @@ from . import (
 )
 from . import hud as H
 from .apps import ready
+
+BADGE = {verify.VERIFIED: "CHECKED", verify.UNVERIFIED: "NOT CONFIRMED", verify.PARTLY: "PARTLY DONE", verify.CHECK_FAILED: "DIDN'T WORK"}
 
 GROQ_FREE_DAILY = 200_000  # Groq's free tier for gpt-oss-120b, tokens per day
 
@@ -950,7 +951,7 @@ def live_tasks(h, t) -> None:
             sh = 16 * (len(rows) + bool(more)) + 6 if rows else 0
             took = time_lines(h, task, c1 - c0 - 24)
             th = 16 * len(took) + 6 * bool(took)
-            badge = "" if task.active else "NOT CONFIRMED" if verify.unsure(task) else "CHECKED" * bool(verify.confirmed(task))
+            badge = "" if task.active else BADGE.get(verify.result(task), "")
             again = task.status in ("done", "failed") and not task.work and task.text != chat.HIDDEN
             extra = _steer_height(task)  # only while it's going; the badge and RE-RUN come after
             ch = (86 if needs else 66) + ph + sh + th + extra + 26 * bool(badge or again)
@@ -1503,7 +1504,7 @@ def live_log(h, t) -> None:
             h._text(x2 - 50, y, H.spaced("UNDO"), 7, H.TEXT, "center", font=h.font, tag=("live", tag))
             h._bind_once(tag, lambda action_id=a["id"]: ov._undo(action_id))
         else:
-            word, color = ("UNDONE", H.DIM) if a["undone"] else ("DONE", H.MINT) if a["ok"] else ("DIDN'T WORK", H.RED)
+            word, color = ("UNDONE", H.DIM) if a["undone"] else ("DIDN'T WORK", H.RED) if not a["ok"] else ("NOT CONFIRMED", H.AMBER) if buddy.unsure(a) else ("DONE", H.MINT)
             h._text(cx[4], y, H.spaced(word), 7, color, "e", font=h.font)
 
 
@@ -1665,7 +1666,7 @@ def _brain(h, box) -> None:
     if models is None:
         y = lines(h, left, y, "They need Ollama, a free program, and I don't see it running. Is it on this PC already? "
                   "Then start it from the Start menu.", size, H.DIM, right - left) + rem * 1.6
-        button(h, left + rem * 9, y, "GET OLLAMA", lambda: webbrowser.open(second.DOWNLOAD), width=rem * 9, height=rem * 1.9,
+        button(h, left + rem * 9, y, "GET OLLAMA", lambda: h.open_link(second.DOWNLOAD), width=rem * 9, height=rem * 1.9,
                tag="brain_ollama")
     elif not models:
         h._text(left, y, "Looking for Ollama…", size, H.DIM)

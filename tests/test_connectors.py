@@ -11,7 +11,7 @@ from urllib.parse import parse_qs, urlsplit
 
 import pytest
 
-from toby import cli, config, connectors, tools
+from toby import cli, config, connectors, private, tools
 from toby.connectors import gmail, google, oauth
 from toby.connectors import vault as vault_mod
 
@@ -74,7 +74,7 @@ def browser(monkeypatch, fake_google):
             self.thread.start()
 
     b = Browser()
-    monkeypatch.setattr(oauth.webbrowser, "open", b.open)
+    monkeypatch.setattr(private.webbrowser, "open", b.open)
     return b
 
 
@@ -120,7 +120,7 @@ def test_bad_answers_connect_nothing(browser, fake_google, vault, answer, proble
 
 def test_nobody_answers(monkeypatch, fake_google):
     monkeypatch.setattr(oauth, "WAIT", -1)
-    monkeypatch.setattr(oauth.webbrowser, "open", lambda url: True)
+    monkeypatch.setattr(private.webbrowser, "open", lambda url: True)
     with pytest.raises(tools.ToolError, match="nobody answered"):
         connectors.connect("gmail")
 

@@ -18,7 +18,7 @@ import logging
 import re
 import textwrap
 
-from . import buddy, chat, tasks, tools
+from . import buddy, chat, private, tasks, tools
 
 log = logging.getLogger("toby.wrap")
 DEFAULT = "18:00"
@@ -72,7 +72,7 @@ def still_open(runner) -> list[str]:
 
 def tomorrow(cfg: dict) -> str:
     """The first thing in your calendar. "" if it isn't connected, or you set it to Ask or Off."""
-    agenda = tools.TOOLS.get("calendar_agenda")
+    agenda = None if private.on() else tools.TOOLS.get("calendar_agenda")
     if not agenda or tools.permission("calendar_agenda", cfg) != "auto":
         return ""
     day = dt.date.today() + dt.timedelta(days=1)
