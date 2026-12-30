@@ -39,6 +39,7 @@ from . import (
     memory,
     plans,
     polite,
+    private,
     recipes,
     rewind,
     setups,
@@ -154,6 +155,8 @@ class Assistant:
 
     def _handle(self, text: str) -> tuple[str, bool]:
         mine = tasks.current()
+        if private.quiet():
+            return self._in_private(text)
         if chat.off_record() or mine and mine.secret:  # no jobs, no commands, nothing kept
             try:
                 return chat.why(normalize(text)) or chat.reply(text, self.brain) or "", True
@@ -229,6 +232,14 @@ class Assistant:
             memory.learn(text)
         self._note_question(reply)
         return reply, True
+
+    def _in_private(self, text: str) -> tuple[str, bool]:
+        """What this PC can do by itself, and the AI only if it's on this PC. Nothing is learned, remembered or repeated."""
+        self._did.done = []
+        try:
+            return self.quick_intent(text) or self._ask_ai(text, said=text), True
+        except (BrainError, limits.GaveUp) as exc:
+            return str(exc), False
 
     def _prompt_for_claude(self, text: str, t: str, chatted: float) -> str:
         """Making a prompt together: your idea, your answer, "send it" or a change. "" if this is about something else."""
@@ -664,8 +675,8 @@ class Assistant:
         foreign: it may come from text the AI read (trust.py), so no setting makes it run by itself.
         what: the question's words for it, if not the step's own.
         unproven: the brain on this PC wants to send or delete something."""
-        if self._off(name):
-            return self._off(name)
+        if self._off(name) or private.refuses(name, args):
+            return self._off(name) or f"error: {private.refuses(name, args)}"
         task, same = tasks.current(), None if what else details.repeat(name, args)
         for_good = "" if what or foreign else details.for_good(name, args)
         approved = approved or bool(task and same and same in task.allowed) or bool(for_good) and for_good in self.cfg.get("allowed", [])
@@ -705,7 +716,7 @@ class Assistant:
 
     def _said(self, result: str, reply: str = "") -> str | None:
         """The answer to a command handled without the AI. None (let the AI try) if it failed."""
-        if result.startswith("error: You turned off"):
+        if result.startswith(("error: You turned off", f"error: {private.SORRY}")):
             return result.removeprefix("error: ")
         if result.startswith("error: the user declined"):
             return "Okay, I won't."
@@ -742,6 +753,8 @@ class Assistant:
         if problems:
             log.info("tool %s: invalid arguments %s", name, problems)
             return f"error: invalid arguments: {'; '.join(problems)}. Fix them and call {name} again."
+        if private.refuses(name, args):  # before prepare: that may already look something up
+            return f"error: {private.refuses(name, args)}"
         if name == "plan":
             return self._plan(args["steps"], task)
         step, approved = task.plan.find(name, args) if task and task.plan else (None, approved)

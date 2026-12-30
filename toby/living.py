@@ -23,7 +23,7 @@ import time
 import uuid
 from pathlib import Path
 
-from . import buddy, config, filework, knowledge, tidy, tools, verify, watching
+from . import buddy, config, filework, knowledge, private, tidy, tools, verify, watching
 from .tools import ToolError
 
 log = logging.getLogger("toby.living")
@@ -292,6 +292,8 @@ _working = threading.Lock()
 
 def tick(cfg: dict) -> None:
     """Every second, from the bar: start one update if one is due. Returns at once."""
+    if private.on():
+        return
     now = time.time()
     due = next((i for i in items() if not i["paused"] and i["next"] <= now), None)
     if not due or _working.locked():

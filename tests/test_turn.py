@@ -162,7 +162,7 @@ def asks(ov, talk, ending, monkeypatch):  # noqa: F811
     voice.say = lambda text, **k: setattr(voice, "on", True)
     voice.stop = lambda: setattr(voice, "on", False)
     voice.talking = lambda: voice.on
-    ov.voice, ov.muted = voice, False
+    ov.voice, ov.muted, ov.cfg["listen_after"] = voice, False, True  # you switched that on
     monkeypatch.setattr(overlay, "ECHO", 1)
     monkeypatch.setattr(ov.recorder, "so_far", lambda: b"")
 
@@ -202,7 +202,7 @@ def test_no_answer_closes_the_mic_and_that_is_fine(ov, talk, ending, asks, monke
 @pytest.mark.parametrize("why", ["no question", "off", "typing", "in a call", "sharing", "allow?", "hushed", "muted"])
 def test_the_mic_stays_closed(ov, talk, asks, monkeypatch, why):  # noqa: F811
     if why == "off":
-        ov._toggle_answer_aloud()
+        ov._toggle_listen_after()
     if why == "typing":
         ov.entry.insert(0, "remind me")
     if why == "in a call":

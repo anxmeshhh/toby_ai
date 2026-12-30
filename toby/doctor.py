@@ -17,7 +17,7 @@ from dataclasses import dataclass
 from importlib import metadata
 from pathlib import Path
 
-from . import config, kokoro, orpheus, phonon
+from . import config, kokoro, orpheus, phonon, private
 
 PACKAGES = ("rich", "groq", "psutil", "comtypes", "sounddevice", "keyring")
 
@@ -80,7 +80,10 @@ def check_ai(cfg) -> Result:
         return Result("warn", "no Groq API key (only simple commands work)",
                       "Run  toby setup  and paste a free key from console.groq.com/keys")
     try:
-        ids = {m.id for m in groq.Groq(api_key=key, timeout=8, max_retries=0).models.list().data}
+        with private.out("a look at Groq's models"):
+            ids = {m.id for m in groq.Groq(api_key=key, timeout=8, max_retries=0).models.list().data}
+    except private.Private:
+        return Result("ok", "private mode: not asked")
     except groq.AuthenticationError:
         return Result("fail", "Groq rejected the API key", "Run  toby setup  to paste a new key.")
     except groq.APIConnectionError:

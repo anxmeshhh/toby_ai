@@ -17,7 +17,7 @@ from typing import NamedTuple
 
 import psutil
 
-from . import polite, recipes, uia, winapi
+from . import polite, private, recipes, uia, winapi
 
 log = logging.getLogger("toby.showme")
 
@@ -50,6 +50,8 @@ def recording() -> Recording | None:
 
 def start(cfg: dict) -> Recording:
     global _now
+    if private.on():
+        raise PermissionError(private.NO)
     if not cfg.get("show_me"):
         raise PermissionError("Show me is off; you can turn it on in Settings")
     if not recording():
@@ -63,6 +65,13 @@ def stop() -> Recording | None:
     if _now:
         _now.over.set()
     return _now
+
+
+def drop() -> None:
+    """End it, and forget what was noted."""
+    global _now
+    stop()
+    _now = None
 
 
 def progress(rec: Recording) -> str:

@@ -10,7 +10,7 @@ import logging
 import threading
 import time
 
-from . import handoff, meetings, promises, reminders
+from . import buddy, handoff, meetings, private, promises, reminders
 
 log = logging.getLogger("toby.ahead")
 
@@ -22,6 +22,12 @@ HELPERS = {"meeting_prep": (meetings.look, 60, "Meeting prep", "a silent card be
 
 def tick(cfg: dict, due: dict[str, float]) -> None:
     """Say reminders that are due, then run every helper that is on and due. due: when each may look next."""
+    if private.on():  # they stay on the disk, and are said when it ends
+        for item in reminders._load():
+            if item["at"] <= time.time() and due.setdefault(f"told {item['at']}", 0) == 0:
+                due[f"told {item['at']}"] = 1
+                buddy.notify("You have a reminder. I'll show it when you end private mode.", "reminder", asked=True, urgent=True)
+        return
     reminders.tick()
     for key, (look, every, _, _) in HELPERS.items():
         if not cfg.get(key) or time.time() < due.get(key, 0):

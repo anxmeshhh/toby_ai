@@ -26,14 +26,13 @@ import subprocess
 import threading
 import time
 import urllib.parse
-import webbrowser
 import winreg
 from pathlib import Path
 from types import SimpleNamespace
 
 import psutil
 
-from . import buddy, config, driving, office, reminders, tasks, timing, uia, verify, winapi
+from . import buddy, config, driving, office, private, reminders, tasks, timing, uia, verify, winapi
 
 log = logging.getLogger("toby.tools")
 NO_WINDOW = subprocess.CREATE_NO_WINDOW
@@ -478,7 +477,11 @@ def launch(kind: str, target: str) -> None:
     global _launched
     _launched = time.monotonic()
     if kind == "uri":
-        os.startfile(target)
+        if target.startswith("ms-settings:"):
+            os.startfile(target)
+        else:
+            with private.out("something for another app"):
+                os.startfile(target)
     elif kind == "cmd":
         subprocess.Popen(f'start "" {target}', shell=True, creationflags=NO_WINDOW)
     else:  # Start-menu app: shell:AppsFolder\<AppID> opens desktop and Store apps alike
@@ -1461,9 +1464,11 @@ def _browse(link: str) -> str:
     """Open a page, or go to its tab if that site is open already. Returns what happened."""
     from . import browser
 
-    if browser.go_to_tab(link):  # not its title: the page wrote that
+    with private.out("a page for your browser"):
+        there = browser.go_to_tab(link)
+    if there:  # not its title: the page wrote that
         return "It was open already, so I went to its tab. I can't see the page, and nothing on it was clicked or played"
-    if webbrowser.open(link) is False:
+    if private.browse(link) is False:
         raise ToolError("the browser didn't open the page")
     return OPENED.format(link)
 

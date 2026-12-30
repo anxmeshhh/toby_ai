@@ -13,7 +13,7 @@ import time
 import uuid
 from types import SimpleNamespace
 
-from . import chat, config, limits
+from . import chat, config, limits, private
 
 TASKS_FILE = config.HOME / "tasks.json"
 KEEP = 200
@@ -32,7 +32,7 @@ def _save(found: list[dict]) -> None:
 
 def remember(task) -> None:
     """A task just finished. The same request again takes the place of the old one."""
-    if task.status not in ("done", "failed") or not task.steps or task.secret or task.work or task.text == chat.HIDDEN:
+    if private.on() or task.private or task.status not in ("done", "failed") or not task.steps or task.secret or task.work or task.text == chat.HIDDEN:
         return
     entry = {"id": uuid.uuid4().hex[:8], "text": task.text, "when": task.finished or time.time(), "status": task.status,
              "seconds": round(limits.worked(task)), "tokens": task.tokens}

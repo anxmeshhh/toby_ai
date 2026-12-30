@@ -18,7 +18,7 @@ import time
 import wave
 from concurrent import futures
 
-from . import config, kept, kokoro
+from . import config, kept, kokoro, private
 from .voice import Sapi
 
 log = logging.getLogger("toby.orpheus")
@@ -140,13 +140,16 @@ class Orpheus:
     def make(self, text: str):
         import numpy as np
 
-        sound = self.client.audio.speech.create(model=MODEL, voice=self.voices[0], input=text, response_format="wav")
+        with private.out("a sentence to say, to Groq's voice"):
+            sound = self.client.audio.speech.create(model=MODEL, voice=self.voices[0], input=text, response_format="wav")
         with wave.open(io.BytesIO(sound.read())) as w:
             return np.frombuffer(w.readframes(w.getnframes()), "<i2").astype("f4") / 32768, w.getframerate()
 
     def reply(self, pieces: list[str], volume: int, going) -> bool:
         """A whole reply in this voice. It starts once all of it is there, so the voice never changes halfway.
         False: Groq said no or took too long, and nothing was said."""
+        if private.quiet():
+            return False
         pieces = [re.sub(r"[\[\]]", "", piece) for piece in pieces]  # brackets in the text aren't directions
         moved = felt(pieces) if time.monotonic() >= self.calm_until else pieces
         parts, voice = joined(moved), f"orpheus {self.voices[0]}"
@@ -159,6 +162,8 @@ class Orpheus:
             return False
         try:
             made = self._make_all(missing, going)
+        except private.Private:
+            return False
         except Exception as exc:  # limit reached, terms not accepted, offline: always say it some other way
             self.why, rest = reason(exc)
             log.warning("the expressive voice said no (%s), resting %.0f s: %s", self.why, rest, str(exc)[:200])

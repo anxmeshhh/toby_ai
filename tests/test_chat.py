@@ -1226,7 +1226,7 @@ def test_nothing_said_off_the_record_is_kept(ov, desk, ai, pc):  # noqa: F811
 
 def test_words_still_on_their_way_when_it_ends_stay_private(desk, assistant, monkeypatch):
     chat.record("just between us")
-    task = SimpleNamespace(secret="my secret", text=chat.HIDDEN, slot=True)
+    task = SimpleNamespace(secret="my secret", text=chat.HIDDEN, slot=True, private=False)
     monkeypatch.setattr("toby.tasks.current", lambda: task)
     chat.record("back on the record")
     assert assistant.handle("my secret") == ("", True)  # not a normal request: the AI isn't asked, nothing is saved

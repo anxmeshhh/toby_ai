@@ -4,7 +4,7 @@ from urllib.parse import parse_qs, urlsplit
 
 import pytest
 
-from toby import tools
+from toby import private, tools
 from toby.connectors import links
 
 TRICKY = "Hi & bye?\nनमस्ते 100% #1 + 🙂"
@@ -81,7 +81,7 @@ def test_spotify_app_then_website(pc, monkeypatch):
 
 
 def test_page_that_does_not_open_is_an_error(monkeypatch):
-    monkeypatch.setattr(links.webbrowser, "open", lambda url: False)
+    monkeypatch.setattr(private.webbrowser, "open", lambda url: False)
     with pytest.raises(tools.ToolError, match="didn't open"):
         links.compose("gmail", body="x")
 

@@ -19,15 +19,17 @@ log = logging.getLogger("toby.dictate")
 LABEL = "Ctrl+Alt+D"
 CTRL_ALT_NOREPEAT, D = 0x1 | 0x2 | 0x4000, 0x44
 WM_HOTKEY, WM_QUIT = 0x0312, 0x0012
+_recorder: ears.Recorder | None = None  # while you dictate
 _thread_id = 0  # of the thread that owns the key; 0 = off
 
 
 def once(cfg: dict, tell, is_down, recorder: ears.Recorder | None = None) -> None:
     """One dictation, from key down to typed text. tell(state, text) shows how it's going:
     "pressed", "listening", "writing", "done" or "problem"."""
+    global _recorder
     tell("pressed", "")  # Toby stops talking right away, like with the talk key
     heard = ""
-    recorder = recorder or ears.Recorder()
+    recorder = _recorder = recorder or ears.Recorder()
     try:
         win = winapi.window(winapi.front())
         if not win:
@@ -67,6 +69,8 @@ def start(cfg: dict, tell) -> None:
 
 
 def stop() -> None:
+    if _recorder:
+        _recorder.stop()
     if _thread_id:
         ctypes.windll.user32.PostThreadMessageW(_thread_id, WM_QUIT, 0, 0)
 
