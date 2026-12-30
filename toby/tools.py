@@ -56,7 +56,7 @@ ask_you = None
 
 
 def tool(description: str, params: dict | None = None, required: list[str] | None = None,
-         confirm=False, describe=None, *, risk: str, prepare=None, pro: bool = False):
+         confirm=False, describe=None, *, risk: str, prepare=None, pro: bool = False, state=None):
     """Register a function as a tool.
     risk: "read" (harmless, runs on its own), "write" (follows the write_actions setting: by default it just runs)
       or "sensitive" (always asks). The least this tool can ever be.
@@ -65,7 +65,8 @@ def tool(description: str, params: dict | None = None, required: list[str] | Non
     describe: function(args) -> str, the line shown in the terminal while it runs.
     prepare: function(args) -> args, run before asking: works out exactly what will be
       acted on (which window), so what you approve is what happens.
-    pro: only there in pro mode."""
+    pro: only there in pro mode.
+    state: function(args) -> what it acts on, as it is now. If that changed while Toby asked you, he doesn't go on."""
 
     def register(fn):
         TOOLS[fn.__name__] = {
@@ -74,6 +75,7 @@ def tool(description: str, params: dict | None = None, required: list[str] | Non
             "confirm": confirm,
             "prepare": prepare,
             "pro": pro,
+            "state": state,
             "describe": describe or (lambda a, n=fn.__name__: n.replace("_", " ")),
             "schema": {
                 "type": "function",
@@ -875,10 +877,11 @@ def type_text(win: winapi.Window, text: str, send: tuple[str, ...] = (), message
         return seen
 
 
-def _check_typed(seen: bool | None) -> None:
-    """type_text() looked already. None: the app doesn't share its text, so there was nothing to look at."""
+def _check_typed(seen: bool | None, sent: bool = False) -> None:
+    """type_text() looked already. None: the app doesn't share its text, so there was nothing to look at.
+    False is sure only after sending (the text is still in the box): some editors have a box that always reads as empty."""
     if seen is not None:
-        verify.later(lambda: seen)
+        verify.later(lambda: seen if sent else seen or None)
 
 
 # shortcut: English names only; in another language Enter still asks
@@ -992,7 +995,7 @@ def type_into(window: str, text: str, press_enter: bool = False, win: winapi.Win
             name = boxes[0].name if len(boxes) == 1 else None
             held = _type_and_send(win, text, app, ("enter",), same_box)
         else:
-            _check_typed(type_text(win, text, ("enter",) if press_enter else (), message=bool(app)))
+            _check_typed(type_text(win, text, ("enter",) if press_enter else (), message=bool(app)), press_enter)
     if held is not None:
         _send_anyway(win, text, app, ("enter",), same_box, held)
     driving.go_back(win)
@@ -1572,6 +1575,29 @@ def _undo_file(path: Path, before: bytes | None) -> None:
     buddy.can_undo(back)
 
 
+def _bytes(path: Path) -> bytes | None:
+    return path.read_bytes() if path.exists() else None
+
+
+def _write_over(path: Path, before: bytes | None, new: bytes) -> None:
+    """Write `new` where `before` was read (None: there was no file), with an undo and a check. Not if it changed meanwhile."""
+    if _bytes(path) != before:
+        raise ToolError(f"{path.name} was changed by someone else just now, so I left it alone. Try again")
+    config.write_file(path, new)
+    _undo_file(path, before)
+    verify.later(lambda: verify.file_is(path, new, before))
+
+
+def _joined(path: Path, before: bytes, text: str) -> bytes:
+    """`before` with `text` under it, on its own line and with the file's own line ends."""
+    try:
+        old = before.decode("utf-8")
+    except UnicodeDecodeError:  # adding UTF-8 to another encoding would garble the file
+        raise ToolError(f"{path.name} isn't UTF-8 text, so I can't safely add to it") from None
+    end = "\r\n" if "\r\n" in old else "\n" if "\n" in old else os.linesep
+    return before + ((end if old and not old.endswith("\n") else "") + text.replace("\n", end)).encode()
+
+
 def _doc_path(name: str, real: bool = False) -> Path:
     """Where a Desktop document called `name` lives, always directly on the Desktop: a .md or .txt file.
     real: it can be a Word, PowerPoint or Excel file too, and it's a Word file when the name doesn't say."""
@@ -1607,11 +1633,11 @@ def _write_office(path: Path, action: str, text: str) -> str:
         return f"that is in {path} already, once. It's done: don't add it again"
     try:
         before = path.read_bytes() if path.exists() else None
-        config.write_file(path, office.make(path, text, before if action == "append" else None))
+        new = office.make(path, text, before if action == "append" else None)
+        _write_over(path, before, new)
     except PermissionError:  # Word and PowerPoint lock what they show
         raise ToolError(f"{path.name} is open in {office.KINDS[path.suffix.lower()]}, so I changed nothing. Close it there first") from None
-    _undo_file(path, before)
-    verify.later(lambda: office.holds(path, text))
+    verify.later(lambda: verify.file_is(path, new, before) and office.holds(path, text, before if action == "append" else None))
     if action == "append":
         _added = path, same, path.stat().st_mtime_ns, time.monotonic()
         return f"done, all of it is added to {path}"
@@ -1628,7 +1654,8 @@ def _write_office(path: Path, action: str, text: str) -> str:
       ["action", "name", "text"],
       confirm=lambda a: a.get("action") == "replace",  # overwriting loses the old text
       describe=lambda a: {"append": "adding to", "replace": "replacing everything in"}.get(
-          a.get("action"), "creating") + f" '{a.get('name', '')}' on your Desktop", risk="write")
+          a.get("action"), "creating") + f" '{a.get('name', '')}' on your Desktop", risk="write",
+      state=lambda a: _bytes(_doc_path(a["name"], real=True)) if a.get("action") == "replace" else None)
 def desktop_doc(action: str, name: str, text: str) -> str:
     path = _doc_path(name, real=True)
     if path.suffix.lower() in office.KINDS:
@@ -1638,33 +1665,25 @@ def desktop_doc(action: str, name: str, text: str) -> str:
             same = sorted(p.name for p in path.parent.glob(f"*{path.suffix}") if not p.name.startswith("~$"))[:8]
             raise ToolError(f"there is no {path.name} on the Desktop; " + (f"there is: {', '.join(same)}" if same else "use create"))
         return _write_office(path, action, text)
-    text = text.rstrip("\n") + "\n"
+    text = re.sub(r"\r\n?", "\n", text).rstrip("\n") + "\n"
+    whole = text.replace("\n", os.linesep).encode()
     if action == "create":
         try:
-            with path.open("x", encoding="utf-8") as f:
-                f.write(text)
+            with path.open("xb") as f:
+                f.write(whole)
         except FileExistsError:
             raise ToolError(f"{path.name} already exists; use append, or replace to overwrite it") from None
         _undo_file(path, None)
-        verify.later(lambda: verify.file_has(path, text))
+        verify.later(lambda: verify.file_is(path, whole, None))
         return f"created {path}"
     if not path.exists():
         raise ToolError(f"there is no {path.name} on the Desktop; use create")
     before = path.read_bytes()
-    if action == "replace":
-        config.write_file(path, text.replace("\n", os.linesep))
-        _undo_file(path, before)
-        verify.later(lambda: verify.file_has(path, text))
-        return f"replaced the text in {path}"
     try:
-        old = before.decode("utf-8")
-    except UnicodeDecodeError:  # adding UTF-8 to another encoding would garble the file
-        raise ToolError(f"{path.name} isn't UTF-8 text, so I can't safely add to it") from None
-    with path.open("a", encoding="utf-8") as f:
-        f.write(("\n" if old and not old.endswith("\n") else "") + text)
-    _undo_file(path, before)
-    verify.later(lambda: verify.file_has(path, text))
-    return f"added to {path}"
+        _write_over(path, before, whole if action == "replace" else _joined(path, before, text))
+    except PermissionError:
+        raise ToolError(f"another app is using {path.name}, so I changed nothing. Close it there first") from None
+    return f"replaced the text in {path}" if action == "replace" else f"added to {path}"
 
 
 # ==== clipboard =====================================================================
@@ -2160,14 +2179,9 @@ def search_knowledge(query: str, where: str = "documents") -> str:
 FROM_OTHERS = "(with text from others)"  # on a note or draft made after reading a mail, a page … (trust.py)
 
 
-def _write_note(note: str, text: str) -> None:
-    """Add `note` to the notes file. text: the words in it that must be there afterwards."""
+def _write_note(note: str) -> None:
     before = config.NOTES_FILE.read_bytes() if config.NOTES_FILE.exists() else None
-    with config.NOTES_FILE.open("a", encoding="utf-8") as f:
-        f.write(("\n" if before and not before.endswith(b"\n") else "")  # you may have edited the file yourself
-                + f"- {dt.datetime.now():%Y-%m-%d %H:%M} {note}\n")
-    _undo_file(config.NOTES_FILE, before)
-    verify.later(lambda: verify.file_has(config.NOTES_FILE, text))
+    _write_over(config.NOTES_FILE, before, _joined(config.NOTES_FILE, before or b"", f"- {dt.datetime.now():%Y-%m-%d %H:%M} {note}\n"))
 
 
 def _notes() -> list[str]:
@@ -2232,11 +2246,11 @@ def notes(action: str, text: str = "", to: str = "", others: bool = False) -> st
     if not text.strip():
         raise ToolError(f"{'note' if action == 'add' else 'draft'} is empty")
     if action == "add":
-        _write_note((f"{FROM_OTHERS} " if others else "") + "\n  ".join(text.strip().splitlines()), text)
+        _write_note((f"{FROM_OTHERS} " if others else "") + "\n  ".join(text.strip().splitlines()))
         return "saved"
     who = " ".join(to.split()).strip(" :.")[:60]
     body = "\n".join(f"  {line}".rstrip() for line in text.strip().splitlines())
-    _write_note(f"Draft{' for ' + who if who else ''}{' ' + FROM_OTHERS if others else ''}:\n{body}", text)
+    _write_note(f"Draft{' for ' + who if who else ''}{' ' + FROM_OTHERS if others else ''}:\n{body}")
     return "saved in the notes. The user sees the text on the screen, so don't repeat it. Nothing was sent"
 
 

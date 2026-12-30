@@ -383,20 +383,22 @@ def _save_actions() -> None:
 
 
 def record(action: str, undo=None, *, tool: str = "", changed: bool = True, allowed: str = "",
-           ok: bool = True, himself: bool = False) -> str:
+           ok: bool = True, himself: bool = False, checked: list | None = None) -> str:
     """Log something Toby did, and return its id for undo(). undo: a function that puts it back, or None if nothing can.
     allowed: "you" (you said yes), "auto" (your Auto setting) or "" (harmless, or you asked for it directly).
     changed: False for things that only look something up or open it.
+    checked: what a second look showed, as verify.run() gives it.
     himself: Toby did it without a request, so after OFFER_UNDO "undo that" is about what you asked for again."""
     task = tasks.current()
     entry = {"id": uuid.uuid4().hex, "when": time.time(), "what": action, "tool": tool, "changed": changed,
-             "allowed": allowed, "task": task.text if task else "", "ok": ok, "undone": False}
+             "allowed": allowed, "task": task.text if task else "", "ok": ok, "undone": False,
+             **({"checked": checked[0]} if checked else {})}
     with _lock:
         actions()
         _actions.append(entry)
         del _actions[:-KEEP_ACTIONS]
         _save_actions()
-        if changed and ok:
+        if changed and (ok or undo):  # it may have half happened
             if task:
                 task.did.append(entry["id"])
             _undos[entry["id"]] = (undo, entry["when"], action)
@@ -472,6 +474,11 @@ def done_today() -> list[dict]:
     return [a for a in actions() if _is_today(a["when"]) and a["ok"] and not a["undone"]]
 
 
+def unsure(action: dict) -> bool:
+    """Done, but a second look couldn't tell. Older entries don't say."""
+    return action["ok"] and action.get("checked", "") is None
+
+
 def _times(n: int) -> str:
     return {1: "once", 2: "twice"}.get(n, f"{n} times")
 
@@ -491,6 +498,9 @@ def summary(decisions: list[dict], who: str = "") -> str:
     looked = sum(not a["changed"] for a in done)
     if looked:
         parts.append(f"I opened or looked something up {_times(looked)}.")
+    doubts = sum(map(unsure, done))
+    if doubts:
+        parts.append(f"{doubts} of them I couldn't confirm.")
     undone, failed = sum(a["undone"] for a in done), len(log_today) - len(done)
     if undone:
         parts.append(f"You had me undo something {_times(undone)}.")
@@ -516,7 +526,7 @@ def export(folder: Path) -> Path:
         for a in actions():
             row = [f"{dt.datetime.fromtimestamp(a['when']):%Y-%m-%d %H:%M:%S}", a["what"], a["task"],
                    ALLOWED.get(a["allowed"], a["allowed"]),
-                   "undone" if a["undone"] else "done" if a["ok"] else "didn't work"]
+                   "undone" if a["undone"] else "didn't work" if not a["ok"] else "done, not confirmed" if unsure(a) else "done"]
             # a cell starting with one of these would run as a formula in Excel
             out.writerow(["'" + cell if cell[:1] in ("=", "+", "-", "@") else cell for cell in row])
     return path
@@ -536,7 +546,8 @@ def name() -> str:
 
 def finished(task) -> str:
     """A finished task's answer, with what a second look showed. After a long one, Toby first says that it's done."""
-    answer = f"{task.reply} {verify.words(task)}".rstrip()
-    if not task.ok or time.time() - task.started < LONG_TASK:
+    claims = verify.missed(task) and not verify.OPEN_ABOUT_IT.search(task.reply)  # "I made it", but it isn't there
+    answer = f"{'' if claims else task.reply} {verify.words(task)}".strip()
+    if not task.ok or time.time() - task.started < LONG_TASK or verify.result(task) in (verify.PARTLY, verify.FAILED):
         return answer
     return f"That's done{name()}. {answer}"
