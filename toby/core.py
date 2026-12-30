@@ -148,7 +148,8 @@ class Assistant:
     def handle(self, text: str) -> tuple[str, bool]:
         """Returns (reply, ok). ok is False when something went wrong."""
         try:
-            return self._handle(text)
+            reply, ok = self._handle(text)
+            return reply, ok and not verify.missed(tasks.current())
         finally:
             self._did.said = ""  # your words count for your request only
 
@@ -382,7 +383,9 @@ class Assistant:
         for name, args in recipe["steps"]:
             what = tools.TOOLS[name]["describe"](args)
             result = self._unless_in_use(self.run_tool(name, dict(args)))
-            if result.startswith(("error: You turned off", "error: the user declined")):
+            if result.startswith(("error: You turned off", "error: the user declined", f"error: {verify.MISSED}")):
+                if verify.MISSED in result:
+                    recipes.count(key, False)
                 return self._said(result), ""
             if result.startswith("error: the user cancelled"):
                 return "Cancelled.", ""
@@ -709,6 +712,8 @@ class Assistant:
             return result.removeprefix("error: ")
         if result.startswith("error: the user declined"):
             return "Okay, I won't."
+        if result.startswith(f"error: {verify.MISSED}"):  # the AI would only do it once more
+            return result.removeprefix("error: ").split("\n")[0]
         return None if result.startswith("error") else reply
 
     def _steered(self, name: str, task: tasks.Task | None) -> str | None:
@@ -836,14 +841,22 @@ class Assistant:
         else:
             yours = False
         once = changes or asks
+        try:
+            state = spec["state"](args) if spec.get("state") else None
+        except (OSError, tools.ToolError):
+            state = None  # the step itself says what is wrong
         blocked = self._blocked(name, args, approved, foreign, unproven=unproven)
         if blocked:
             if blocked.startswith("error: the user declined"):
                 steps.never_ran(task, desc, steps.SAID_NO)
             return blocked
+        if state is not None and spec["state"](args) != state:
+            steps.never_ran(task, desc, "it changed while I asked")
+            return "error: it was changed by someone else while the user was asked, so nothing was done. Tell the user, and ask before trying again."
 
         action = self.events.action_start(desc)
-        ok = False
+        ran = ok = False
+        checked: list = []
         buddy.take_undo()  # nothing left over from an earlier step
         verify.forget()
         driving.take_note()
@@ -854,7 +867,7 @@ class Assistant:
             for attempt in range(RETRIES + 1):
                 try:
                     result = str(spec["fn"](**args))
-                    ok = True
+                    ran = True
                     break
                 except (ConnectionError, TimeoutError):  # never repeat a step that asked or changes something
                     if once or attempt == RETRIES:
@@ -874,17 +887,21 @@ class Assistant:
             self.events.action_end(action, False, reason)
             return f"error: {reason}"
         else:
-            getattr(self._did, "done", []).append(desc)
+            with timing.part("checking"):
+                checked = verify.run()
+            ok = checked != [False]
+            if ok:
+                getattr(self._did, "done", []).append(desc)
         finally:
-            undo = buddy.take_undo() if ok else None
-            if ok or changes:  # a change that failed may have half happened, so it's logged too
+            undo = buddy.take_undo() if ran else None
+            if ran or changes:  # a change that failed may have half happened, so it's logged too
                 logged = buddy.record(desc, undo, tool=name, changed=changes or bool(undo),
-                             allowed="you" if asks else "auto" if changes else "", ok=ok)
-        with timing.part("checking"):
-            checked = verify.run()
-        self.events.action_end(action, True, driving.take_note())
+                             allowed="you" if asks else "auto" if changes else "", ok=ok, checked=checked)
+        self.events.action_end(action, ok, driving.take_note() if ok else "I looked again, and it isn't there")
         if task and task.steps:
             task.steps[-1] += checked
+        if not ok:
+            return verify.not_there(desc)
         offer = getattr(self.events, "step_undo", None)
         if offer and driving.used() and changes:
             offer(action, logged if undo else "")

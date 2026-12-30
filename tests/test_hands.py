@@ -566,10 +566,11 @@ def test_new_session_starts_in_the_folder(toby, events, monkeypatch, tmp_path):
     assert len(started) == 1
 
 
-@pytest.mark.parametrize("seen, heard", [(True, verify.SEEN), (False, verify.NOT_THERE), (None, verify.UNSEEN)])
+@pytest.mark.parametrize("seen, heard", [(True, "Typed into Notepad." + verify.SEEN),
+                                         (False, "Typed into Notepad." + verify.NOT_SURE), (None, "Typed into Notepad." + verify.UNSEEN)])
 def test_the_ai_hears_whether_the_typing_arrived(toby, desk, monkeypatch, seen, heard):
     monkeypatch.setattr(tools, "type_text", lambda *a, **k: seen)
-    assert toby._ai_step("type_into", {"window": "notepad", "text": "hi"}) == "Typed into Notepad." + heard
+    assert toby._ai_step("type_into", {"window": "notepad", "text": "hi"}) == heard
 
 
 def test_the_question_names_spotify_and_not_the_song(toby, desk, events):

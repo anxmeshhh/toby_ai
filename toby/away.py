@@ -39,7 +39,7 @@ def happened(since: float, runner) -> list[tuple[str, str]]:
         elif t.finished >= since and t.status == "failed":
             lines.append((1, "Didn't work", _short(t.text)))
         elif t.finished >= since and t.status == "done":
-            lines.append((3, "Done, but not confirmed" if verify.unsure(t) else "Done", _short(t.text)))
+            lines.append((3, {verify.PARTLY: "Partly done", verify.UNVERIFIED: "Done, but not confirmed"}.get(verify.result(t), "Done"), _short(t.text)))
     lines += [(2, "You wanted to know", _short(w.said)) for w in list(tasks.watches.all) if w.said and w.finished >= since]
     updated = [a["what"].removeprefix("updating ") for a in buddy.actions() if a["tool"] == "living_doc" and not a["changed"]
                and a["ok"] and a["when"] >= since]

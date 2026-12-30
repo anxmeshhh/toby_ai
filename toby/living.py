@@ -80,6 +80,12 @@ def add_part(path: Path, id: str, new: str) -> str:
     return _hash(new)
 
 
+def _is_written(path: Path, item: dict) -> bool:
+    """Toby's part in the document is the one he just wrote, not an older one."""
+    part = _part(_read(path), item["id"])
+    return bool(part) and _hash(part[2]) == item["made"]
+
+
 def write_part(path: Path, id: str, new: str, was: str) -> str:
     """Replace Toby's part, only if it's still what Toby wrote (`was`: its hash). Returns the new hash."""
     if not path.exists():
@@ -268,12 +274,12 @@ def living_doc(action: str, source: str = "", what: str = "", name: str = "", wi
         tools._undo_file(path, before)
         back = buddy.take_undo()
         buddy.can_undo(lambda: (remove(item["id"]), back()))
-        verify.later(lambda: bool(_part(_read(path), item["id"])))
+        verify.later(lambda: _is_written(path, item))
         return f"{path} is ready, and I'll keep it up to date while Toby is running. The user can write above or below my part"
     if action == "update":
         update(item, path, force=True)
         _store({**item, "last": time.time(), "next": time.time() + item["hours"] * 3600})
-        verify.later(lambda: bool(_part(_read(path), item["id"])))
+        verify.later(lambda: _is_written(path, item))
         return f"updated {path.name}"
     was = dict(item)
     if action == "stop":
