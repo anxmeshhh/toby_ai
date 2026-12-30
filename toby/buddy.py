@@ -303,6 +303,13 @@ def send(message: Message, urgent: bool = False) -> bool:
         return False
 
 
+def hold(message: Message) -> None:
+    """Not now after all: it waits like any other."""
+    message.shown = 0.0
+    with _lock:
+        _held.append(message)
+
+
 def pump(natural_break: bool = False) -> None:
     """Deliver held messages if this is a good moment: everything you asked for, and one suggestion.
     natural_break: something just finished, so even mid-typing is fine."""

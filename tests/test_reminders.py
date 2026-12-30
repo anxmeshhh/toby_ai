@@ -5,8 +5,9 @@ import time
 from types import SimpleNamespace
 
 import pytest
+from test_overlay import ov, stub_window_manager, texts  # noqa: F401  (ov: a fixture)
 
-from toby import buddy, config, reminders, tools, winapi
+from toby import buddy, config, reminders, shield, tools, winapi
 
 
 def twins(*items):
@@ -99,6 +100,7 @@ def bar(monkeypatch):
     clock.time, clock.monotonic = lambda: b.clock, lambda: b.now
     monkeypatch.setattr(reminders, "time", clock)
     monkeypatch.setattr(buddy, "time", clock)
+    monkeypatch.setattr(tools, "time", clock)
     monkeypatch.setattr(reminders.threading, "Timer", FakeTimer)
     monkeypatch.setattr(winapi, "idle_seconds", lambda: b.idle)
     monkeypatch.setattr(winapi, "front_window", lambda: winapi.Front(1, "game.exe", True) if b.full else None)
@@ -232,3 +234,127 @@ def test_going_to_sleep_says_the_waiting_ones_and_keeps_them_while_others_look(b
     bar.now += 6
     reminders.settle()
     assert reminders._load() == []
+
+
+# ---- timers: a restart, sleep and a changed clock ----------------------------------------
+
+def test_a_timer_goes_on_after_a_restart(bar):
+    tools.set_timer(10, "tea")
+    bar.later(240)
+    bar.restart()
+    bar.later(0)
+    [tea] = tools.active_timers()
+    assert (tea.label, tea.total) == ("tea", 600) and tea.ends - bar.clock == pytest.approx(360)
+    bar.later(355)
+    assert bar.said == [] and tools.active_timers()
+    bar.later(5)
+    bar.later(5)
+    assert bar.said == ["Time's up: tea"] and not tools.active_timers()
+    bar.restart()
+    bar.later(100)
+    assert bar.said == ["Time's up: tea"]
+
+
+def test_a_timer_that_ended_while_toby_was_off_is_told_when_he_starts(bar):
+    tools.set_timer(10, "tea")
+    ended = reminders.clock(bar.clock + 600)
+    bar.restart()
+    bar.now, bar.clock = 5.0, bar.clock + 5000  # the PC was off too: the steady clock begins again
+    bar.later(0)
+    bar.later(5)
+    bar.later(100)
+    assert bar.said == [f"Time's up: tea. It ended at {ended}."]
+
+
+def test_a_timer_that_ends_while_the_pc_sleeps_is_told_when_it_wakes(bar):
+    tools.set_timer(10, "tea")
+    ended = reminders.clock(bar.clock + 600)
+    bar.later(4000)
+    assert bar.said == [f"Time's up: tea. It ended at {ended}."]
+
+
+@pytest.mark.parametrize("moved", [3600, -3600])
+def test_a_changed_clock_does_not_change_how_long_a_timer_takes(bar, moved):
+    tools.set_timer(10, "tea")
+    bar.later(60)
+    bar.clock += moved
+    bar.later(5)
+    [tea] = tools.active_timers()
+    assert tea.ends - bar.clock == pytest.approx(535)
+    bar.restart()  # and what is saved is right again too
+    bar.later(530)
+    assert bar.said == []
+    bar.later(5)
+    assert bar.said == ["Time's up: tea"]
+
+
+def test_a_clock_put_back_while_toby_was_off_makes_no_timer_longer_than_it_was(bar):
+    tools.set_timer(10, "tea")
+    bar.restart()
+    bar.clock -= 86400
+    bar.later(0)
+    assert tools.active_timers()[0].ends - bar.clock == pytest.approx(600)
+
+
+def test_a_timer_waits_for_nothing_and_comes_again_if_nobody_was_there(bar):
+    tools.set_timer(1, "tea")
+    bar.full, bar.idle = True, 900
+    bar.later(60)
+    assert bar.said == ["Time's up: tea"]  # over a full screen too
+    bar.later(300)
+    bar.idle = 1
+    bar.later(5)
+    assert bar.said[1:] == [f"Time's up: tea. It ended at {reminders.clock(bar.clock - 305)}. "
+                            "I'm not sure you saw this one, so here it is again."]
+
+
+def test_a_full_disk_does_not_nag_an_empty_room(bar, monkeypatch):
+    tools.set_timer(1, "tea")
+    bar.idle = 900
+    monkeypatch.setattr(config, "write_file", lambda *a: (_ for _ in ()).throw(OSError("disk full")))
+    for _ in range(100):
+        bar.later(5)
+    assert bar.said == ["Time's up: tea"]
+
+
+def test_a_cancelled_timer_stays_away_after_a_restart(bar):
+    tools.set_timer(10, "tea")
+    tools.set_timer(action="cancel", label="tea")
+    bar.restart()
+    bar.later(5000)
+    assert bar.said == [] and not tools.active_timers()
+
+
+def test_the_real_bell_rings_on_time_and_once():
+    said = []
+    buddy.start(lambda m: said.append(m.text))
+    tools.set_timer(0.0005, "tea")  # 30 ms
+    time.sleep(0.4)
+    reminders.tick()
+    assert said == ["Time's up: tea"]
+
+
+def test_two_timers_at_once_are_both_on_the_screen(ov, monkeypatch):  # noqa: F811
+    monkeypatch.setattr(ov, "_come_by", lambda: None)
+    messages = [buddy.Message(f"Time's up: {what}", "timer", True) for what in ("tea", "eggs")]
+    for m in messages:
+        ov._on_buddy(m)
+    assert "Time's up: tea" in texts(ov) and "Time's up: eggs" in texts(ov) and all(m.drawn for m in messages)
+
+
+def test_a_timer_while_you_share_your_screen_keeps_its_name_for_later(ov, monkeypatch):  # noqa: F811
+    sharing = [True]
+    monkeypatch.setattr(buddy, "sharing_screen", lambda: sharing[0])
+    shown = []
+    buddy.start(shown.append)
+    tools.set_timer(0.0005, "the clinic")
+    time.sleep(0.4)
+    [ring] = shown
+    ov._on_buddy(ring)
+    assert "Time's up." in texts(ov) and "clinic" not in texts(ov) and not ring.drawn
+    sharing[0] = False
+    shield.reset()
+    buddy.pump()
+    assert shown == [ring, ring]
+    ov._on_buddy(ring)
+    assert "Time's up: the clinic" in texts(ov) and ring.drawn

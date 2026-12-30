@@ -5,7 +5,7 @@ import json
 import numpy as np
 import pytest
 
-from toby import config, tools
+from toby import buddy, config, tools
 from toby.connectors import links
 
 
@@ -258,9 +258,9 @@ def test_timer_validation():
         tools.set_timer(60 * 24 * 400)
 
 
-def test_timer_fires(monkeypatch):
+def test_timer_fires():
     got = []
-    monkeypatch.setattr(tools, "notify", got.append)
+    buddy.start(lambda message: got.append(message.text))  # a timer comes to the bar like any other message now
     assert "ends at" in tools.set_timer(0.0005, "tea")  # 30 ms
     import time
 

@@ -1,5 +1,9 @@
-"""Reminders for a later day. They are saved, so they survive a restart; one that came due while Toby was
-off is said when it's back. A reminder is only gone once you have seen it."""
+"""Reminders for a later day, and timers. They are saved, so they survive a restart; one that came due while
+Toby was off is said when it's back. Each is only gone once you have seen it.
+
+A timer is an item with a "total", its whole length in seconds. While Toby runs it goes by the steady clock,
+which counts sleep too and which nobody can change; the saved end follows it. Only after a restart the saved
+end decides."""
 
 from __future__ import annotations
 
@@ -18,16 +22,58 @@ OLD_COPY = config.HOME / "reminders.before-ids.json"  # as it was before each on
 ON_SCREEN = 40  # seconds a message stays on the bar (overlay.COLLAPSE_AFTER)
 GLANCE = 3  # seconds it must have been there before it counts as seen
 HERE = 60  # no key or mouse for this long: nobody may be there
+LATE = 60  # seconds after its end: then a timer says when that was
 _lock = threading.RLock()  # never call buddy while holding it: buddy calls _showing with its own lock
 _out: dict[str, buddy.Message] = {}  # given to the bar: waiting for a good moment, or on the screen
+_shown: set[str] = set()  # also those the file couldn't be told about
 _seen: set[str] = set()  # by you, but not yet taken out of the file
 
 
 def reset() -> None:
     """As if Toby just started."""
     with _lock:
-        _out.clear()
-        _seen.clear()
+        for item_id in list(_running):
+            _stop(item_id)
+        for known in (_out, _shown, _seen):
+            known.clear()
+
+
+class Timer(threading.Timer):
+    """A timer that is running. The bell only wakes tick(), which decides."""
+
+    def __init__(self, item: dict):
+        left = min(item["at"] - time.time(), item["total"])  # never longer than it was, whatever the clock says now
+        super().__init__(max(0.0, left), tick)
+        self.daemon = True
+        self.item, self.id, self.label, self.total = item, item["id"], item["text"], item["total"]
+        self.ends, self.until = time.time() + left, time.monotonic() + left
+
+    def cancel(self) -> None:
+        drop(self.id)
+
+
+_running: dict[str, Timer] = {}
+
+
+def timers() -> list[Timer]:
+    """Those still counting down. Reads no file: the screen asks every second."""
+    return [t for t in list(_running.values()) if t.until > time.monotonic()]
+
+
+def _start(item: dict) -> None:
+    _stop(item["id"])
+    _running[item["id"]] = t = Timer(item)
+    t.start()
+
+
+def _stop(item_id: str) -> None:
+    t = _running.pop(item_id, None)
+    if t:
+        super(Timer, t).cancel()
+
+
+def clock(at: float) -> str:
+    return f"{dt.datetime.fromtimestamp(at):%I:%M %p}".lstrip("0")
 
 
 def _load() -> list[dict]:
@@ -55,13 +101,15 @@ def _save(items: list[dict]) -> None:
 
 
 def saved() -> list[dict]:
-    """{"id", "at", "text"} of each one still to come."""
-    return [i for i in _load() if "shown" not in i]
+    """{"id", "at", "text"} of each reminder still to come, without the timers."""
+    return [i for i in _load() if "shown" not in i and "total" not in i]
 
 
 def _changed(item_id: str) -> None:
     """What was on its way to the screen isn't wanted any more."""
+    _stop(item_id)
     _out.pop(item_id, None)
+    _shown.discard(item_id)
     _seen.discard(item_id)
 
 
@@ -71,6 +119,8 @@ def put(item: dict):
     with _lock:
         _save([*(i for i in _load() if i["id"] != item["id"]), item])
         _changed(item["id"])
+        if "total" in item:
+            _start(item)
     return lambda: drop(item["id"])
 
 
@@ -78,6 +128,11 @@ def drop(item_id: str) -> None:
     with _lock:
         _save([i for i in _load() if i["id"] != item_id])
         _changed(item_id)
+
+
+def timer(label: str, seconds: float):
+    """A new one. Returns the function that takes it back."""
+    return put({"at": time.time() + seconds, "text": label, "total": seconds})
 
 
 def add(at: dt.datetime, text: str) -> None:
@@ -108,7 +163,8 @@ def settle() -> list[dict]:
             if item_id in _seen or age > ON_SCREEN:
                 del _out[item_id]
         items = _load()
-        left = [i for i in items if i["id"] not in _seen]
+        left = [{**i, "shown": time.time()} if i["id"] in _shown and "shown" not in i else i
+                for i in items if i["id"] not in _seen]
         if len(left) < len(items):
             try:
                 _save(left)
@@ -124,6 +180,7 @@ def _showing(item: dict, message: buddy.Message) -> bool:
     with _lock:
         if _out.get(item["id"]) is not message:
             return False
+        _shown.add(item["id"])
         try:
             _save([{**i, "shown": time.time()} if i["id"] == item["id"] else i for i in _load()])
         except OSError:  # rather said twice than not at all
@@ -135,19 +192,61 @@ def _showing(item: dict, message: buddy.Message) -> bool:
 
 
 def _message(item: dict) -> buddy.Message:
-    text = f"Reminder: {item['text']}"
+    timer = "total" in item
+    text = ("Time's up: " if timer else "Reminder: ") + item["text"]
+    more = []
+    if timer and time.time() - item["at"] > LATE:
+        ended = dt.datetime.fromtimestamp(item["at"])
+        day = "" if ended.date() == dt.datetime.fromtimestamp(time.time()).date() else f"on {ended:%A} "
+        more.append(f"It ended {day}at {clock(item['at'])}.")
     if "shown" in item:
-        text = f"{text.rstrip('.')}. I'm not sure you saw this one, so here it is again."
-    message = buddy.Message(text, "reminder", asked=True)
+        more.append("I'm not sure you saw this one, so here it is again.")
+    if more:
+        text = " ".join([f"{text.rstrip('.')}.", *more])
+    message = buddy.Message(text, "timer" if timer else "reminder", asked=True)
     message.ready = lambda: _showing(item, message)
     return message
 
 
+def _keep_time(items: list[dict]) -> None:
+    """Every timer runs, and its saved end is right again after somebody changed the clock."""
+    moved = False
+    for i in items:
+        if "total" not in i or "shown" in i or i["id"] in _out:
+            continue
+        if i["id"] not in _running:
+            _start(i)
+        t = _running[i["id"]]
+        ends = time.time() + t.until - time.monotonic()
+        if abs(ends - i["at"]) > 2:
+            i["at"] = t.ends = ends
+            t.item, moved = i, True
+    if moved:
+        try:
+            _save(items)
+        except OSError:
+            log.warning("couldn't save when the timers end", exc_info=True)
+
+
+def _due(item: dict) -> bool:
+    """One that may have been seen waits until somebody is there."""
+    if item["id"] in _out:
+        return False
+    if "shown" in item:
+        return _here()
+    t = _running.get(item["id"])
+    return t.until <= time.monotonic() + 0.05 if t else item["at"] <= time.time()  # a bell can be a moment early
+
+
 def tick() -> None:
-    """Say the ones that are due. One that may have been seen waits until somebody is there."""
+    """Say the ones that are due."""
     with _lock:
-        due = [i for i in settle() if i["at"] <= time.time() and i["id"] not in _out and ("shown" not in i or _here())]
+        items = settle()
+        _keep_time(items)
+        due = [i for i in items if _due(i)]
         messages = [_message(i) for i in due]
         _out.update((i["id"], m) for i, m in zip(due, messages))
+        for i in due:
+            _stop(i["id"])
     for message in messages:
-        buddy.send(message)
+        buddy.send(message, urgent=message.kind == "timer")

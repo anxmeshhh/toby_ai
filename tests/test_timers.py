@@ -8,9 +8,8 @@ from toby import buddy, core, orchestrator, reminders, tasks, timers, tools
 
 
 @pytest.fixture
-def say(cfg, events, monkeypatch):
+def say(cfg, events):
     """say(text) -> Toby's answer. Timers never go off by themselves here."""
-    monkeypatch.setattr(tools, "_timers", [])
     a = core.Assistant(cfg, events)
     a.brain.ask = lambda text: "(the AI)"
     yield lambda text: a.handle(text)[0]
