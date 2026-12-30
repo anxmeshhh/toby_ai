@@ -1908,6 +1908,7 @@ class Overlay:
         self._set_bug("working")
         self._status(desc[:1].upper() + desc[1:] + "…")
         self._resize()
+        self.door.look()
 
     def _on_action_end(self, aid: int, ok: bool, note: str) -> None:
         a = self.actions.get(aid)
@@ -2021,6 +2022,7 @@ class Overlay:
         self.related.append(found)
 
     def _on_task_done(self, task: tasks.Task) -> None:
+        self.door.look()
         try:
             history.remember(task)
         except OSError:  # a full disk mustn't cost you the answer

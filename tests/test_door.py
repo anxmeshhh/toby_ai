@@ -11,7 +11,7 @@ from test_overlay import ov, stub_window_manager, texts  # noqa: F401  (ov: a fi
 from websockets.exceptions import ConnectionClosed
 from websockets.sync.client import connect
 
-from toby import chat, config, door, lock, overlay, phones, shield, tools, winapi
+from toby import chat, config, door, lock, overlay, phones, shield, tasks, tools, winapi
 from toby.connectors import vault as safe
 
 
@@ -194,6 +194,52 @@ def test_what_changes_is_told(gate, let_in, monkeypatch):
     monkeypatch.setattr(winapi, "locked", lambda: True)
     gate.look()
     assert phone.until("state")["locked"] is True
+
+
+def job(n, text="open notes", status="running", steps=(), **more):
+    return tasks.Task(n, text, status=status, steps=[list(s) for s in steps], **more)
+
+
+def test_the_jobs_are_live_and_their_end_is_told(gate, let_in):
+    phone, blind = let_in("jobs"), let_in("ask", name="iPad")
+    phone.until("pong"), blind.until("pong")
+    gate.jobs.append(job(3))
+    gate.look()
+    told = phone.until("job")
+    assert told == {"t": "job", "id": f"{gate.run}-3", "title": "open notes", "step": "", "status": "running"}
+    gate.jobs[0].steps.append(["opening notes", None])
+    gate.look(), gate.look()
+    assert phone.until("job")["step"] == "opening notes"
+    gate.jobs[0].status = "done"
+    gate.look()
+    assert phone.until("state", busy=False) and phone.until("job")["status"] == "done"
+    blind.send(t="ping")
+    seen = [blind.read()["t"] for _ in range(3)]
+    assert "job" not in seen
+
+
+def test_who_connects_gets_what_is_going_on_and_what_ended_last(gate, let_in):
+    gate.jobs += [job(n, f"job {n}", "done") for n in range(1, 15)] + [job(15, "now")]
+    phone = let_in("jobs")
+    assert [phone.until("job")["title"] for _ in range(11)] == [f"job {n}" for n in range(5, 15)] + ["now"]
+
+
+def test_nothing_from_off_the_record_is_a_job(gate, let_in):
+    gate.jobs += [job(1, chat.HIDDEN, secret="my secret"), job(2, chat.HIDDEN, "done"), job(3, "open notes")]
+    phone = let_in("jobs")
+    assert phone.until("job")["title"] == "open notes"
+
+
+def test_ngrok_ends_off_the_record_and_comes_back(gate, monkeypatch):
+    calls = []
+    monkeypatch.setattr(gate.road, "start", lambda port: calls.append("start"))
+    monkeypatch.setattr(gate.road, "close", lambda: calls.append("close"))
+    monkeypatch.setattr(chat, "off_record", lambda: True)
+    gate.look()
+    assert wait(lambda: calls == ["close"])
+    monkeypatch.setattr(chat, "off_record", lambda: False)
+    gate.look()
+    assert wait(lambda: calls == ["close", "close", "start"])
 
 
 def test_what_it_may_not_do_and_what_nobody_knows_is_refused(gate, let_in):

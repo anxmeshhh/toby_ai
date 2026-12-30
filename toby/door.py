@@ -25,6 +25,11 @@ from websockets.sync.server import serve
 from . import chat, lock, ngrok, phones, winapi
 from .tools import ToolError
 
+try:
+    from . import private as private_mode
+except ImportError:  # shortcut: private mode (TR4) isn't merged yet; make it a plain import once it is
+    private_mode = None
+
 log = logging.getLogger("toby.phone")
 logging.getLogger("websockets").setLevel(logging.CRITICAL)  # its log quotes what strangers send
 
@@ -34,6 +39,8 @@ GREET_SECONDS = 10  # to say who you are
 LINE_SECONDS = 1800  # then the phone connects again, with fresh keys
 LINES = 3  # per phone
 STRANGERS = 10  # lines that haven't shown their key yet
+ENDED = 10  # jobs that are over, for a phone that comes back
+LONGEST = 300  # characters of a job's title and step
 A_MINUTE = 60  # messages from one phone
 INVITE_SECONDS = 300  # a QR code works that long, and once
 ASK_SECONDS = 120  # for your yes at the PC
@@ -89,7 +96,8 @@ class Door:
 
     def __init__(self, post, tasks=lambda: []):
         self.post, self.tasks = post, tasks
-        self.lock = threading.RLock()
+        self.lock = threading.RLock()  # the bar's thread takes it too, so never do anything slow while you have it
+        self.turning = threading.Lock()  # opening or closing, one after the other
         self.lines: list[Line] = []
         self.strangers = 0
         self.wrong: list[float] = []  # when
@@ -97,28 +105,42 @@ class Door:
         self.server = None
         self.road = ngrok.Road(lambda: post("phone_road"))
         self.invited: tuple[str, bytes, float] | None = None  # (id, key, until) of the QR code on the screen
+        self.hushed = False  # closed because you're off the record
+        self.run = secrets.token_hex(2)  # job 3 of today isn't job 3 of yesterday
         self.state: dict = {}  # what the phones were told last
+        self.told: dict[str, dict] = {}  # the same, by job
 
     # ---- open and closed -------------------------------------------------------------
 
     def open(self) -> int:
         """Returns the port."""
-        with self.lock:
+        with self.turning:
             if not self.server:
-                self.server = serve(self._come_in, "127.0.0.1", 0, max_size=BIGGEST, compression=None, close_timeout=2,
-                                    open_timeout=GREET_SECONDS, server_header=None)
-                threading.Thread(target=self.server.serve_forever, daemon=True, name="toby-door").start()
+                server = serve(self._come_in, "127.0.0.1", 0, max_size=BIGGEST, compression=None, close_timeout=2,
+                               open_timeout=GREET_SECONDS, server_header=None)
+                threading.Thread(target=server.serve_forever, daemon=True, name="toby-door").start()
+                self.server = server
             port = self.server.socket.getsockname()[1]
-            self.road.start(port)
+            self.hushed = quiet()
+            if not self.hushed:
+                self.road.start(port)
             return port
 
     def close(self) -> None:
-        with self.lock:
-            server, self.server = self.server, None
-            self._hang_up(list(self.lines))
+        with self.turning:
+            with self.lock:
+                server, self.server = self.server, None
+                self._hang_up(list(self.lines))
             self.road.close()
-        if server:
-            server.shutdown()
+            if server:
+                server.shutdown()
+
+    def _hush(self) -> None:
+        """Off the record started or ended: ngrok goes and comes with it."""
+        with self.turning:
+            self.road.close()
+            if self.server and not quiet():
+                self.road.start(self.server.socket.getsockname()[1])
 
     def _hang_up(self, lines: list[Line]) -> None:
         for line in lines:
@@ -127,7 +149,7 @@ class Door:
     def refuses(self) -> bool:
         """Off, off the record, or somebody tried too many keys."""
         with self.lock:
-            return not self.server or private() or time.monotonic() < self.shut
+            return not self.server or quiet() or time.monotonic() < self.shut
 
     def _guessed(self) -> None:
         """Somebody tried a wrong key. Phones that are connected already don't notice when it was one too many."""
@@ -300,7 +322,7 @@ class Door:
                 self.lines = [x for x in self.lines if x is not line]
 
     def refuses_line(self, line: Line) -> bool:
-        return private() or line.phone not in phones.known()
+        return quiet() or line.phone not in phones.known()
 
     @staticmethod
     def _was_here(phone: str) -> None:
@@ -313,10 +335,21 @@ class Door:
 
     def _welcome(self, line: Line) -> None:
         """Everything as it is now, after each connect."""
-        line.send("state", **self._now(), now=time.time(), can=phones.known().get(line.phone, {}).get("may", []))
+        with self.lock:  # so nothing newer can get in between
+            line.send("state", **self._now(), now=time.time(), can=phones.known().get(line.phone, {}).get("may", []))
+            if phones.may(line.phone, "jobs"):
+                for job, what in self._jobs().items():
+                    line.send("job", id=job, **what)
 
     def _now(self) -> dict:
         return {"busy": any(t.active for t in self.tasks()), "locked": _locked()}
+
+    def _jobs(self) -> dict[str, dict]:
+        """What is going on, and what ended last. Nothing of what you said off the record."""
+        shown = [t for t in self.tasks() if not t.secret and t.text != chat.HIDDEN and not getattr(t, "private", False)]
+        ended = [t for t in shown if not t.active][-ENDED:]
+        return {f"{self.run}-{t.id}": {"title": t.text[:LONGEST], "step": t.last_step[:LONGEST], "status": t.status}
+                for t in shown if t.active or t in ended}
 
     def _heard(self, line: Line, message: dict) -> None:
         now = time.monotonic()
@@ -372,23 +405,31 @@ class Door:
 
     def look(self) -> None:
         """Every second, and when something happened: what changed goes to the phones. On the bar's thread, so it only looks."""
-        if not self.lines:
-            return
-        if private():
-            self._hang_up(list(self.lines))
-            return
-        now = self._now()
-        if now != self.state:
-            self.state = now
-            self.tell("", "state", **now, now=time.time())
+        if quiet() != self.hushed:
+            self.hushed = not self.hushed
+            threading.Thread(target=self._hush, daemon=True, name="toby-phone-hush").start()
+        with self.lock:
+            if not self.lines:
+                return
+            if quiet():
+                self._hang_up(list(self.lines))
+                return
+            now, jobs = self._now(), self._jobs()
+            if now != self.state:
+                self.state = now
+                self.tell("", "state", **now, now=time.time())
+            for job, what in jobs.items():
+                if self.told.get(job) != what:
+                    self.tell("jobs", "job", id=job, **what)
+            self.told = jobs
 
 
 HEARS = {"ping": ("", Door._ping)}  # {what the phone says: (what it needs, what does it)}
 
 
-def private() -> bool:
-    """You're off the record: then nothing comes in from a phone and nothing goes out."""
-    return chat.off_record()
+def quiet() -> bool:
+    """You're off the record, or in private mode: then nothing comes in from a phone and nothing goes out."""
+    return chat.off_record() or bool(private_mode and private_mode.on())
 
 
 def _short(value: object) -> str:
