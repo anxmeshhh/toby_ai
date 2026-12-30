@@ -529,3 +529,97 @@ def test_your_words_do_not_count_for_a_later_job(auto, phone, desk, events):  # 
     events.allow = False
     auto.run_tool("message_contact", LATE)  # a rule of yours, for example
     assert len(asked(events)) == 1
+
+
+# ---- files on WhatsApp (PH5.3, PH5.4) -----------------------------------------------------------
+
+@pytest.fixture
+def preview(phone, desk, monkeypatch, tmp_path):  # noqa: F811
+    """WhatsApp shows a pasted file with a Send button of its own, and puts it in the chat when that's pressed."""
+    report = tmp_path / "report.pdf"
+    report.write_bytes(b"%PDF" * 500)
+    monkeypatch.setattr(tools, "known_folder", lambda name: tmp_path if name == "desktop" else None)
+    p = NS(file=report, waits=[], sent=[], button="Send", works=True)
+    monkeypatch.setattr(winapi, "copy_file", lambda path: desk.put_clipboard([(15, path)]))
+    real = desk.press
+    monkeypatch.setattr(winapi, "press", lambda *keys: p.waits.append((phone.open, dict(desk.clip)[15]))
+                        if keys == ("ctrl", "v") and 15 in dict(desk.clip) else real(*keys))
+    monkeypatch.setattr(uia, "controls", lambda hwnds, name="": [uia.Control(p.button, "Button", (0, 0, 0, 0), None)] if p.waits else [])
+
+    def pressed(win, control):
+        if p.works:
+            p.sent.append(p.waits.pop())
+
+    monkeypatch.setattr(tools, "press_button", pressed)
+    monkeypatch.setattr(uia, "read", lambda hwnd: " ".join(tools.Path(f).name for _, f in p.sent))
+    phone.typed = lambda: ""
+    return p
+
+
+def test_a_file_is_sent_after_you_ok_who_and_which(preview, toby, phone, desk, events):  # noqa: F811
+    seen = []
+    events.confirm = lambda question: seen.append((question, list(preview.waits))) or True
+    assert toby.run_tool("send_file", {"to": "mom", "file": "report"}) == "Sent report.pdf to Mom in WhatsApp."
+    assert seen == [("Toby wants to: sending the file report.pdf (2 KB) to “Mom” in WhatsApp. I can't undo this. Allow?", [])]
+    assert preview.sent == [("Mom", str(preview.file))] and "looked again and it worked" in toby._did.note
+    assert desk.clip == [(8, b"a picture")]  # what you had copied is back
+
+
+def test_a_file_needs_your_yes_whatever_is_on_auto(preview, toby, events):  # noqa: F811
+    toby.cfg["write_actions"], events.allow = "auto", False
+    with pytest.raises(ValueError, match="sensitive"):
+        tools.set_permission("send_file", "auto", toby.cfg)
+    assert "declined" in toby.run_tool("send_file", {"to": "mom", "file": "report"}) and not preview.waits
+
+
+@pytest.mark.parametrize("chats, ok", [(["Sam", "Sam (You)", "Young"], True), (["Sam", "Young"], False), (["A (You)", "B (You)"], False)])
+def test_send_it_to_me(preview, toby, phone, events, chats, ok):  # noqa: F811
+    phone.chats = chats
+    result = toby.run_tool("send_file", {"to": "me", "file": "report"})
+    assert result == "Sent report.pdf to Sam (You) in WhatsApp." if ok else "can't find the user's own chat" in result
+    assert preview.sent == ([("Sam (You)", str(preview.file))] if ok else [])
+
+
+@pytest.mark.parametrize("now, name, same", [("Sam (You)", "Sam (You)", True), ("You", "Sam (You)", True), ("Sam", "Sam (You)", False),
+                                             ("You", "Sam", False), ("", "Sam (You)", False)])
+def test_your_own_chat_is_not_someone_with_your_name(now, name, same):
+    assert apps._is_open(now, name) is same
+
+
+@pytest.mark.parametrize("why, says", [("another chat", "another chat is open"), ("a draft", "unsent text"), ("one waits", "something else"),
+                                       ("no button", "didn't send it"), ("stuck", "probably wasn't sent"), ("gone", "isn't there any more")])
+def test_a_file_is_not_sent_when_something_is_off(preview, toby, phone, desk, events, why, says):  # noqa: F811
+    def confirm(question):
+        if why == "another chat":
+            phone.open = "Boss"
+        if why == "a draft":
+            phone.typed = lambda: "half a mess"
+        if why == "one waits":
+            preview.waits.append(("Mom", "old.pdf"))
+        if why == "gone":
+            preview.file.unlink()
+        return True
+
+    events.confirm = confirm
+    preview.button, preview.works = "Senden" if why == "no button" else "Send", why != "stuck"
+    result = toby.run_tool("send_file", {"to": "mom", "file": "report"})
+    assert result.startswith("error") and says in result and not preview.sent and desk.clip == [(8, b"a picture")]
+
+
+def test_a_file_not_seen_in_the_chat_is_not_called_sent(preview, toby, monkeypatch):  # noqa: F811
+    monkeypatch.setattr(uia, "read", lambda hwnd: "")
+    toby.run_tool("send_file", {"to": "mom", "file": "report"})
+    assert "couldn't confirm" in toby._did.note
+
+
+@pytest.mark.parametrize("said", ["send report.pdf to mom", "send report.pdf to mom on whatsapp", "message mom report.pdf"])
+def test_a_file_name_is_not_sent_as_text(auto, preview, desk, monkeypatch, said):  # noqa: F811
+    monkeypatch.setattr(auto.brain, "ask", lambda text: "ok")
+    auto.handle(said)
+    assert "<enter>" not in desk.got[CHAT] and not trust.your_message("mom", "report.pdf", "whatsapp", said)
+
+
+def test_a_locked_pc_says_so(preview, toby, phone, events, monkeypatch):  # noqa: F811
+    monkeypatch.setattr(winapi, "locked", lambda: True)
+    assert "the PC is locked" in toby.run_tool("send_file", {"to": "mom", "file": "report"})
+    assert not asked(events) and phone.pressed == []

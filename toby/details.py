@@ -13,7 +13,7 @@ from . import tools
 LABELS = {"to": "To", "cc": "Cc", "bcc": "Bcc", "chat": "To", "body": "Text", "message": "Text", "draft": "Already in the box"}
 BUTTONS = {"gmail_send": "Send", "tell_claude": "Send", "run_command": "Run, in PowerShell",
            "power": {"shutdown": "Shut down", "restart": "Restart", "sign_out": "Sign out", "sleep": "Sleep"}}
-REPLIES = {"reply_here", "message_contact"}
+REPLIES = {"reply_here", "message_contact", "send_file"}
 SHORT = 70  # letters of a question that every view has room for
 SPOKEN_FOR = {"press_enter", "send", "box"}  # the Button row says it; box is only a number
 NUMBER = r"\d(?:[\d.,]*\d)?"

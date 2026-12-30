@@ -18,6 +18,7 @@ import psutil
 user32 = ctypes.WinDLL("user32", use_last_error=True)
 kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
 gdi32 = ctypes.WinDLL("gdi32", use_last_error=True)
+wtsapi32 = ctypes.WinDLL("wtsapi32", use_last_error=True)
 
 
 class MonitorInfo(ctypes.Structure):
@@ -112,6 +113,9 @@ for _lib, _name, _result, _args in (
     (user32, "SystemParametersInfoW", wintypes.BOOL, [wintypes.UINT, wintypes.UINT, ctypes.c_void_p, wintypes.UINT]),
     (user32, "SendMessageTimeoutW", ctypes.c_ssize_t, [wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPCWSTR,
                                                        wintypes.UINT, wintypes.UINT, ctypes.c_void_p]),
+    (wtsapi32, "WTSQuerySessionInformationW", wintypes.BOOL, [wintypes.HANDLE, wintypes.DWORD, ctypes.c_int, ctypes.c_void_p,
+                                                              ctypes.POINTER(wintypes.DWORD)]),
+    (wtsapi32, "WTSFreeMemory", None, [ctypes.c_void_p]),
     (kernel32, "GetCurrentThreadId", wintypes.DWORD, []),
     (kernel32, "GetTickCount", wintypes.DWORD, []),
     (kernel32, "GlobalAlloc", wintypes.HGLOBAL, [wintypes.UINT, ctypes.c_size_t]),
@@ -529,6 +533,7 @@ def window_names() -> list[tuple[str, str]]:
 # ---- clipboard ----------------------------------------------------------------------
 
 CF_UNICODETEXT = 13
+CF_HDROP = 15
 
 
 def _open_clipboard(owner=None) -> None:
@@ -586,6 +591,12 @@ def copied() -> tuple[str, str, bool]:
 def set_clipboard(text: str) -> None:
     raw = (text.replace("\0", "").replace("\r\n", "\n").replace("\n", "\r\n") + "\0").encode("utf-16-le", "replace")
     put_clipboard([(CF_UNICODETEXT, raw)])
+
+
+def copy_file(path: str) -> None:
+    """Copy a file the way Explorer does, so Ctrl+V hands the file itself to an app."""
+    start = struct.pack("<IiiII", 20, 0, 0, 0, 1)  # DROPFILES: where the names begin, a spot nobody needs, and "UTF-16"
+    put_clipboard([(CF_HDROP, start + f"{path}\0\0".encode("utf-16-le"))])
 
 
 def clipboard_count() -> int:
@@ -659,6 +670,17 @@ class AppWindow(NamedTuple):
 
 
 MENU_CLASSES = ("#32768", "Xaml_WindowedPopupClass", "Microsoft.UI.Content.PopupWindowSiteBridge")  # old and new menus
+
+
+def locked() -> bool:
+    """Whether the PC shows its lock screen. False when Windows doesn't say."""
+    info, size = ctypes.c_void_p(), wintypes.DWORD()
+    if not wtsapi32.WTSQuerySessionInformationW(None, 0xFFFFFFFF, 25, ctypes.byref(info), ctypes.byref(size)):  # 25 = WTSSessionInfoEx
+        return False
+    try:
+        return size.value >= 20 and struct.unpack_from("<i", ctypes.string_at(info, 20), 16)[0] == 0  # SessionFlags: 0 locked, 1 not
+    finally:
+        wtsapi32.WTSFreeMemory(info)
 
 
 def started_by(hwnd: int, other: int) -> bool:

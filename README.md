@@ -65,7 +65,7 @@ toby logs        what Toby has been doing (-f to follow, -n 100 for more)
 | Your PC | `how's my battery?` · `what's using my memory?` · `turn on dark mode` |
 | Web | `what's the latest version of Python?` (answers with links) |
 | Mail and calendar | Gmail and Google Calendar, after you connect them on the Connections page |
-| Other apps | `message Mom on WhatsApp that I'll be late` (3 seconds to press STOP, then it's sent) · `click File > Save as in notepad` |
+| Other apps | `message Mom on WhatsApp that I'll be late` (3 seconds to press STOP, then it's sent) · `send report.pdf to Sam on WhatsApp` · `send it to me on WhatsApp` (he always asks before he sends a file) · `click File > Save as in notepad` |
 | Drafts | `draft me a message to the team that the demo moves to Friday` (saved in your notes, never sent) · `locate it` |
 | Claude Code | `open a terminal and run claude` · `I want Claude to build a login page` (Toby writes the prompt and shows it first; `send it`) · he tells you when Claude is finished or asks something |
 | Work mode | `let's work on my-app` (opens the project, Claude and your music) · `we decided to use SQLite` · `where were we?` · `stop working` |
