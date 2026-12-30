@@ -572,6 +572,20 @@ def test_a_file_needs_your_yes_whatever_is_on_auto(preview, toby, events):  # no
     assert "declined" in toby.run_tool("send_file", {"to": "mom", "file": "report"}) and not preview.waits
 
 
+@pytest.mark.parametrize("chats, ok", [(["Sam", "Sam (You)", "Young"], True), (["Sam", "Young"], False), (["A (You)", "B (You)"], False)])
+def test_send_it_to_me(preview, toby, phone, events, chats, ok):  # noqa: F811
+    phone.chats = chats
+    result = toby.run_tool("send_file", {"to": "me", "file": "report"})
+    assert result == "Sent report.pdf to Sam (You) in WhatsApp." if ok else "can't find the user's own chat" in result
+    assert preview.sent == ([("Sam (You)", str(preview.file))] if ok else [])
+
+
+@pytest.mark.parametrize("now, name, same", [("Sam (You)", "Sam (You)", True), ("You", "Sam (You)", True), ("Sam", "Sam (You)", False),
+                                             ("You", "Sam", False), ("", "Sam (You)", False)])
+def test_your_own_chat_is_not_someone_with_your_name(now, name, same):
+    assert apps._is_open(now, name) is same
+
+
 @pytest.mark.parametrize("why, says", [("another chat", "another chat is open"), ("a draft", "unsent text"), ("one waits", "something else"),
                                        ("no button", "didn't send it"), ("stuck", "probably wasn't sent"), ("gone", "isn't there any more")])
 def test_a_file_is_not_sent_when_something_is_off(preview, toby, phone, desk, events, why, says):  # noqa: F811

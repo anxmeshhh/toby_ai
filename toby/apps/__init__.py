@@ -203,6 +203,24 @@ def _called(person: str, name: str) -> bool:
     return _same(name, person) or bool(re.match(rf"{re.escape(person)}(?![\w'’])", name, re.I))
 
 
+ME = re.compile(r"me|my ?self|you|yourself", re.I)
+_MINE = re.compile(r".*\(you\)", re.I)  # WhatsApp lists your own chat as "Sam (You)". shortcut: English WhatsApp only
+
+
+def _mine(app: Messenger, found: list[Row]) -> Row:
+    """The chat with yourself."""
+    mine = [r for r in found if _MINE.fullmatch(r.name)]
+    if len(mine) != 1:
+        raise ToolError(f"I can't find the user's own chat in {app.name}. Ask what it's called there (often their own name), "
+                        "then call this again with that name")
+    return mine[0]
+
+
+def _is_open(now: str, name: str) -> bool:
+    """now: who the open chat says it's with. Your own chat can also just say "You"."""
+    return _same(now, name) or bool(_MINE.fullmatch(name) and ME.fullmatch(now))
+
+
 def pick(app: Messenger, person: str, found: list[Row]) -> Row:
     """The one chat meant by `person`: exactly that name, else the only one with those words in it."""
     hits = [r for r in found if _same(r.name, person)] or _with_words(person, found)
@@ -249,6 +267,8 @@ def open_chat(app: Messenger, person: str) -> tuple[winapi.Window, str, bool]:
     person = " ".join(tools._typable(person).split())
     if not re.search(r"\w", person):
         raise ToolError("who is it for?")
+    me = bool(ME.fullmatch(person))
+    person = "You" if me else person
     with driving.hands(f"finding {person} in {app.name}"):
         win = _window(app)
         tools.your_window_first(win, "wrote nothing")
@@ -273,16 +293,16 @@ def open_chat(app: Messenger, person: str) -> tuple[winapi.Window, str, bool]:
             return now if last == before else []
 
         found = _until(settled, 5, SETTLE) or []
-        row = pick(app, person, found)
+        row = _mine(app, found) if me else pick(app, person, found)
         driving.point(row.rect, f"opening the chat with “{row.name[:40]}”")
         tools._still_in_front(win, "opened no chat")
 
         def opened() -> bool:
-            return _same(_chat_open(app, win), row.name)
+            return _is_open(_chat_open(app, win), row.name)
 
         # each press is asked for only when the one before opened nothing; the last one gets longer
         if any(_until(opened, 1.5) for _ in presses(row)) or _until(opened, 2.5):
-            alone = len(_with_words(person, found)) == 1 and _called(person, row.name)
+            alone = me or len(_with_words(person, found)) == 1 and _called(person, row.name)
             return win._replace(title=winapi.title(win.hwnd)), row.name, alone  # it can show the chat's name now
         raise ToolError(f"I couldn't make sure that “{row.name}” is the open chat in {app.name}, so I wrote nothing. "
                         "Ask the user to open it and say \"reply …\"")
@@ -304,7 +324,7 @@ def _prepare(a: dict) -> dict:
 
 @tools.tool("Message a person or group by name in a messenger ('open WhatsApp, go to Mom and type I'll be late'). "
             "Opens the app and finds the chat itself; the user can stop it before it's sent.",
-            {"to": {"type": "string", "description": "Name of the person or group"},
+            {"to": {"type": "string", "description": "Name of the person or group; 'me' for the user's own chat"},
              "text": {"type": "string", "description": "Exact message"},
              "app": {"type": "string", "enum": list(APPS)}}, ["to", "text"],
             describe=tools.reply_line, risk="sensitive", prepare=_prepare)
@@ -340,9 +360,9 @@ def _send_buttons(win: winapi.Window) -> list[uia.Control]:
     return [c for c in uia.controls([tools.read_through(win)], "send") if c.kind == "Button" and uia.same_name(c.name) == "send"]
 
 
-@tools.tool("Send a file from this PC to a person or group on WhatsApp ('send report.pdf to Sam'). "
+@tools.tool("Send a file from this PC to a person or group on WhatsApp ('send report.pdf to Sam', 'send it to me'). "
             "Finds the file and the chat itself, and asks the user.",
-            {"to": {"type": "string", "description": "Name of the person or group"},
+            {"to": {"type": "string", "description": "Name of the person or group; 'me' for the user's own chat"},
              "file": {"type": "string", "description": "File name or full path"}}, ["to", "file"],
             describe=lambda a: f"sending the file {Path(a.get('file', '')).name}{' (' + a['size'] + ')' if a.get('size') else ''} "
                                f"to “{a.get('to', '')}” in WhatsApp",
@@ -352,7 +372,7 @@ def send_file(to: str, file: str, size: str = "", win: winapi.Window | None = No
     with driving.hands(f"sending {path.name} in {app.name}"):
         tools.bring_to_front(win, nothing)
         box = tools._message_box(win)
-        if not _same(_chat_open(app, win), to):
+        if not _is_open(_chat_open(app, win), to):
             raise ToolError(f"another chat is open now, so I {nothing}")
         if box.text:
             raise ToolError(f"there is unsent text in that chat's message box, so I {nothing}. Ask the user to send or delete it")
