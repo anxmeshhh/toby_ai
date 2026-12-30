@@ -1228,7 +1228,7 @@ class Overlay:
         for y, line in enumerate(dots):
             for x, dark in enumerate(line):
                 if dark:
-                    picture.create_rectangle(x * dot, y * dot, (x + 1) * dot, (y + 1) * dot, fill="#000000", width=0)
+                    picture.create_rectangle(x * dot, y * dot, (x + 1) * dot, (y + 1) * dot, fill="#060d12", width=0)
         picture.pack(anchor="w", padx=(self._s(22), 0), pady=self._s(6))
         self.phone_code = picture
         self.activity += 1
