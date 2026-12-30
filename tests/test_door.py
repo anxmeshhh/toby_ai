@@ -11,7 +11,7 @@ from test_overlay import ov, stub_window_manager, texts  # noqa: F401  (ov: a fi
 from websockets.exceptions import ConnectionClosed
 from websockets.sync.client import connect
 
-from toby import chat, config, door, lock, overlay, phones, shield, winapi
+from toby import chat, config, door, lock, overlay, phones, shield, tools, winapi
 from toby.connectors import vault as safe
 
 
@@ -325,7 +325,50 @@ def test_only_a_safe_address_for_the_page(ov, typed, kept):  # noqa: F811
     assert ov.cfg["phone_page"] == kept
 
 
+# ---- your say, at the PC -------------------------------------------------------------------
+
+def test_a_removed_phone_is_out_at_once_and_stays_out(gate, let_in):
+    phone, other = let_in(), let_in(name="iPad")
+    phone.until("pong")
+    gate.remove(phone.who)
+    assert phone.closed() and safe.get(f"phone:{phone.who}") == "" and phone.who not in phones.known()
+    assert Phone(gate.port, phone.who, phone.key).closed()
+    other.send(t="ping")
+    assert other.until("pong") and other.until("pong")
+
+
+def test_it_is_out_even_when_the_key_cannot_be_deleted(gate, let_in, monkeypatch):
+    phone = let_in()
+    monkeypatch.setattr(safe, "delete", lambda key: (_ for _ in ()).throw(tools.ToolError("no")))
+    with pytest.raises(tools.ToolError):
+        gate.remove(phone.who)
+    assert phone.closed() and Phone(gate.port, phone.who, phone.key).closed()
+
+
+def test_what_a_phone_may_do_changes_at_once(gate, let_in):
+    phone = let_in("jobs")
+    phone.until("pong")
+    gate.allow(phone.who, "ask", True)
+    assert phone.until("state")["can"] == ["jobs", "ask"]
+    gate.allow(phone.who, "jobs", False)
+    assert phone.until("state")["can"] == ["ask"]
+    assert [d["what"] for d in phones.did()] == ["connected", "may ask for things", "may not see jobs any more"]
+
+
 # ---- in the bar ----------------------------------------------------------------------------
+
+def test_your_phones_in_settings(ov, monkeypatch):  # noqa: F811
+    ov.cfg["phone"] = True
+    who, _ = phones.add("iPhone", ["jobs"])
+    ov._show_settings()
+    assert "iPhone" in texts(ov) and "not here yet" in texts(ov) and "see jobs ✓" in texts(ov) and "ask for things ✓" not in texts(ov)
+    ov._allow_phone(who, "ask", True)
+    assert "ask for things ✓" in texts(ov)
+    ov._remove_phone(who)
+    assert "iPhone" not in texts(ov) and not phones.known()
+    ov._show_phone_log()
+    assert "iPhone was removed" in texts(ov)
+
 
 def test_it_is_off_until_you_switch_it_on(ov):  # noqa: F811
     ov._apply_phone()

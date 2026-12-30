@@ -334,6 +334,31 @@ class Door:
             return
         do(self, line, message)
 
+    # ---- your say, at the PC -----------------------------------------------------------------
+
+    def remove(self, phone: str) -> None:
+        """Its lines close at once, whatever happens to the file and the key after that."""
+        name = phones.known().get(phone, {}).get("name", "")
+        try:
+            phones.remove(phone)
+            phones.note(name, "was removed")
+        finally:
+            with self.lock:
+                self._hang_up([x for x in self.lines if x.phone == phone])
+
+    def allow(self, phone: str, what: str, on: bool) -> None:
+        phones.allow(phone, what, on)
+        phone_now = phones.known().get(phone, {})
+        phones.note(phone_now.get("name", ""), f"may {'' if on else 'not '}{phones.MAY[what]}{'' if on else ' any more'}")
+        with self.lock:
+            mine = [x for x in self.lines if x.phone == phone]
+        for line in mine:
+            self._welcome(line)
+
+    def here(self, phone: str) -> bool:
+        with self.lock:
+            return any(x.phone == phone and not x.gone for x in self.lines)
+
     def _ping(self, line: Line, message: dict) -> None:
         line.send("pong", now=time.time())
 

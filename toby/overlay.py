@@ -66,6 +66,7 @@ from . import (
     ngrok,
     orchestrator,
     orpheus,
+    phones,
     phonon,
     reminders,
     rewind,
@@ -1162,6 +1163,41 @@ class Overlay:
             value(r, "scan it with your phone; then you say yes here", FAINT)
         else:
             value(r, "first the steps above", FAINT)
+
+        for phone, p in phones.known().items():
+            r = row("Phone")
+            here = self.door.here(phone)
+            value(r, p["name"])
+            value(r, "here now" if here else f"last here {time.strftime('%d %b %H:%M', time.localtime(p['last']))}" if p["last"] else "not here yet",
+                  OK if here else FAINT)
+            for what, words in phones.MAY.items():
+                has = what in p["may"]
+                button(r, words + (" ✓" if has else ""), lambda i=phone, w=what, on=not has: self._allow_phone(i, w, on), OK if has else DIM)
+            button(r, "Remove", lambda i=phone: self._remove_phone(i), ERR)
+        if phones.did():
+            button(row("Phone log"), "Show", self._show_phone_log)
+
+    def _allow_phone(self, phone: str, what: str, on: bool) -> None:
+        self.door.allow(phone, what, on)
+        self._on_phone_road()
+
+    def _remove_phone(self, phone: str) -> None:
+        name = phones.known().get(phone, {}).get("name", "")
+        try:
+            self.door.remove(phone)
+        except tools.ToolError as exc:  # it's out all the same
+            log.warning("the key of a removed phone is still there: %s", exc)
+        except OSError as exc:
+            buddy.notify(f"I couldn't remove {name}: {friendly(exc)}. Switch Phone off until it works.", "phone", asked=True)
+        self._on_phone_road()
+
+    def _show_phone_log(self) -> None:
+        """When each phone did something. What was in it isn't kept."""
+        self._feed_clear()
+        self._feed_open()
+        for d in phones.did()[-20:]:
+            self._line(f"{time.strftime('%d %b %H:%M', time.localtime(d['when']))}  {d['phone']} {d['what']}", DIM, size=10)
+        self._schedule_collapse()
 
     def _set_phone_page(self, address: str) -> None:
         address = address.strip().rstrip("/")
