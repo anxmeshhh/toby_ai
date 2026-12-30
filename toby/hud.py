@@ -910,19 +910,20 @@ class Hud:
                 c.gone = now
             if c.gone and now - c.gone > 0.3:
                 del self.cards[key]
+        if self.entry and bool(self.entry.get()) == bool(self.hint.winfo_manager()):
+            self.hint.place_forget() if self.entry.get() else self.hint.place(x=4, rely=0.5, anchor="w")  # 4: the cursor
         lively = self._lively(now)
         if not lively and self._core_only(now, t, dt_s):
             return CALM_MS
-        self.whole = now
+        self.whole = 0.0  # if this one fails halfway, the next one is whole again
         self.c.begin()
-        if self.entry and bool(self.entry.get()) == bool(self.hint.winfo_manager()):
-            self.hint.place_forget() if self.entry.get() else self.hint.place(x=4, rely=0.5, anchor="w")  # 4: the cursor
         self._live_mini(w, h, t, dt_s) if self.mini else self._live(w, h, t, dt_s)
         if self.finder:
             self.finder.draw(w, h)
         if not self.mini and not shield.on(self.cfg):
             self._effects(now)
         self.c.end()
+        self.whole = now
         return FPS_MS if lively else CALM_MS
 
     def _lively(self, now: float) -> bool:

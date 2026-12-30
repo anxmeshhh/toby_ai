@@ -128,6 +128,7 @@ def test_a_quiet_screen_draws_only_the_core_until_something_happens(hud_ov, monk
 def test_after_a_failed_frame_the_next_one_is_drawn_as_a_whole(hud_ov, monkeypatch):
     h = hud_ov.hud
     monkeypatch.setattr(h.win, "after", lambda *a: None)
+    monkeypatch.setattr(h, "_lively", lambda now: False)  # nothing happens: then most frames draw only the core
     h._draw()
     real = h._live
     monkeypatch.setattr(h, "_live", lambda *a: (h.c.create_text(0, 0, text="half", tags="live"), 1 / 0))
