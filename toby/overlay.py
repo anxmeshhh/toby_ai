@@ -50,6 +50,7 @@ from . import (
     cursor,
     details,
     dictate,
+    door,
     driving,
     ears,
     history,
@@ -214,6 +215,8 @@ class Overlay:
         self.related: list[list[tuple[str, str, str]]] = []  # recall results per request, read by the HUD
         self.runner = tasks.Runner(lambda text: self.assistant.handle(text), lambda t: self._post("task_done", t),
                                    again=lambda text: self.assistant.go_on(text), ahead=True)
+        inbox, runner = self.inbox, self.runner
+        self.door = door.Door(lambda *message: inbox.put(message), lambda: list(runner.tasks))  # for your phone; closed until _apply_phone()
         self.confirm_lock = threading.Lock()  # Allow/Deny prompts from different tasks take turns
         self.driving: tuple | None = None  # what the "Toby is driving" row shows: (the job or recording, why it's your turn)
         self.shown_steps: showme.Recording | None = None  # what you're showing Toby, or just showed it
@@ -1070,6 +1073,7 @@ class Overlay:
             r = row(label)
             button(r, "On" if cfg.get(key) else "Off", lambda k=key: self._toggle_helper(k))
             value(r, about, FAINT)
+        self._phone_settings(row, button, value)
         if cfg.get("handoff"):
             r = row("")
             value(r, "with a subject that starts with", FAINT)
@@ -1107,6 +1111,24 @@ class Overlay:
 
         self._line("Changes save right away · esc closes", DIM, size=9)
         self._resize()
+
+    # ---- your phone (door.py) ----
+
+    def _phone_settings(self, row, button, value) -> None:
+        r = row("Phone")
+        on = self.cfg.get("phone")
+        button(r, "On" if on else "Off", self._toggle_phone, OK if on else DIM)
+        value(r, "Toby's web app can reach this PC" if on else "talk to Toby from your phone, with his web app", FAINT)
+
+    def _toggle_phone(self) -> None:
+        self.cfg["phone"] = not self.cfg.get("phone")
+        self._save_settings()
+        self._apply_phone()
+
+    def _apply_phone(self) -> None:
+        cfg, way = self.cfg, self.door
+        # the setting is read when it runs: after On, Off, On the last word counts
+        threading.Thread(target=lambda: way.open() if cfg.get("phone") else way.close(), daemon=True, name="toby-phone").start()
 
     def _save_settings(self, redraw: bool = True) -> None:
         config.save(self.cfg)
@@ -1993,6 +2015,7 @@ class Overlay:
             self._voice_news()
             self._buddy_break(False)
             try:
+                self.door.look()
                 rewind.tick(self.cfg)
                 chat.tick(self.cfg, bool(self.runner.active() or self.recorder.recording or self.dictating
                                          or self.voice and self.voice.talking()))
@@ -2511,6 +2534,7 @@ class Overlay:
             self._answer_confirm(False)
         if self.wake:
             self.wake.close()
+        threading.Thread(target=self.door.close, daemon=True, name="toby-phone-off").start()
         if not self.visible:
             self.show()
         self._feed_clear()
@@ -2551,6 +2575,7 @@ class Overlay:
         threading.Thread(target=lambda: (semantic.warm_up(), knowledge.refresh_in_background()), daemon=True,
                          name="toby-semantic").start()
         self._apply_dictation()
+        self._apply_phone()
         threading.Thread(target=self._hotkey_thread, daemon=True, name="toby-hotkey").start()
         threading.Thread(target=self._check_brain, daemon=True, name="toby-brain-check").start()
         self._update_voice_status()

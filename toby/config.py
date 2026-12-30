@@ -25,6 +25,7 @@ Everything lives in %USERPROFILE%\\.toby (outside the repo, so your API key is n
   setups.json  the window setups you saved ("study mode")
   buddy.json   suggestions made today, and the ones you answered Not now
   handoff.json ids of the notes from your phone that are done
+  phones.json, phone_log.json  the phones you let in, and when they did something (door.py)
   reminders.json, promises.json  reminders you said yes to, and promises Toby may still offer one for
 """
 
@@ -99,6 +100,7 @@ DEFAULTS = {
     "promises": 0,  # offer reminders for promises in mail you send: 0 = off, else when you turned it on
     "handoff": 0,  # do what you mail yourself from your phone: 0 = off, else when you turned it on
     "handoff_tag": "toby:",  # how the subject of such a mail starts
+    "phone": False,  # the door for Toby's web app on your phone (door.py)
     "screen_shield": True,  # cover private things on the HUD, and stay silent, while you share your screen
     "clipboard_history": False,  # remember copied text for a week, encrypted (clips.py)
     "show_first": False,  # Toby's own cursor, and an outline around what it's about to use, with a moment to say stop

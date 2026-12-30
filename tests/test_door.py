@@ -1,0 +1,240 @@
+"""The door for the phone. The phone is a pretend one, over 127.0.0.1; nothing here leaves this PC."""
+
+import json
+import secrets
+import threading
+import time
+
+import pytest
+from test_overlay import ov, stub_window_manager  # noqa: F401  (ov: a fixture)
+from websockets.exceptions import ConnectionClosed
+from websockets.sync.client import connect
+
+from toby import chat, config, door, lock, phones, winapi
+from toby.connectors import vault as safe
+
+
+class Phone:
+    """What the page does."""
+
+    def __init__(self, port, who, key, kind="phone", first=None):
+        self.ws = connect(f"ws://127.0.0.1:{port}", proxy=None, compression=None, max_size=None)
+        n = secrets.token_bytes(32)
+        self.ws.send(json.dumps({"v": 1, "id": who, "kind": kind, "n": lock.to_text(n)}))
+        self.lock = lock.Lock(key, n, lock.from_text(json.loads(self.ws.recv(5))["n"]), at_pc=False)
+        self.send(**(first or {"t": "ping"}))
+
+    def send(self, **message):
+        self.ws.send(self.lock.seal(json.dumps(message).encode()))
+
+    def read(self, seconds=5):
+        return json.loads(self.lock.open(self.ws.recv(seconds)))
+
+    def until(self, t, seconds=5, **like):
+        """The next message of this kind."""
+        end = time.monotonic() + seconds
+        while True:
+            message = self.read(max(0.01, end - time.monotonic()))
+            if message["t"] == t and all(message.get(k) == v for k, v in like.items()):
+                return message
+
+    def closed(self, seconds=5):
+        """Whether the PC closed the line, without a reason."""
+        try:
+            while True:
+                self.ws.recv(seconds)
+        except ConnectionClosed as exc:
+            return not (exc.rcvd and exc.rcvd.reason and exc.rcvd.code != 1009)  # "too big" says so itself
+        except TimeoutError:
+            return False
+
+
+def wait(done, seconds=5):
+    end = time.monotonic() + seconds
+    while not done() and time.monotonic() < end:
+        time.sleep(0.01)
+    return done()
+
+
+@pytest.fixture
+def gate():
+    """The door, open. .port; .posted: what it told the bar; .jobs."""
+    posted, jobs = [], []
+    d = door.Door(lambda *message: posted.append(message), lambda: list(jobs))
+    d.port, d.posted, d.jobs = d.open(), posted, jobs
+    yield d
+    d.close()
+    assert wait(lambda: not d.lines and not d.strangers)
+
+
+@pytest.fixture
+def let_in(gate):
+    """let_in("jobs", "ask") -> a phone that is connected."""
+    def come(*may, name="iPhone", **how):
+        who, key = phones.add(name, list(may or ("jobs",)))
+        phone = Phone(gate.port, who, key, **how)
+        phone.who, phone.key = who, key
+        return phone
+    return come
+
+
+# ---- open, closed, and who gets in ---------------------------------------------------------
+
+def test_it_listens_on_this_pc_only_and_not_when_off(gate):
+    assert gate.server.socket.getsockname()[0] == "127.0.0.1"
+    gate.close()
+    with pytest.raises(OSError):
+        connect(f"ws://127.0.0.1:{gate.port}", proxy=None, open_timeout=1)
+
+
+def test_a_known_phone_gets_in_and_hears_how_it_is(let_in):
+    phone = let_in("jobs")
+    state = phone.read()
+    assert state["t"] == "state" and state["can"] == ["jobs"] and not state["busy"] and not state["locked"]
+    assert abs(state["now"] - time.time()) < 5 and phone.read()["t"] == "pong"
+    assert wait(lambda: phones.known()[phone.who]["last"])
+    assert phones.did()[-1]["what"] == "connected"
+
+
+def test_an_unknown_phone_and_a_wrong_key_get_the_same_answer(gate, let_in):
+    let_in()
+    [known] = phones.known()
+    for who in (known, "somebody", ""):
+        assert Phone(gate.port, who, secrets.token_bytes(32)).closed()
+    assert len(gate.wrong) == 3 and gate.posted == []
+
+
+@pytest.mark.parametrize("hello", ["", "[]", "{", '{"v":1}', '{"v":2,"id":"a","kind":"phone","n":"' + "A" * 43 + '"}',
+                                   '{"v":1,"id":7,"kind":"phone","n":"' + "A" * 43 + '"}', '{"v":1,"id":"a","kind":"phone","n":"AAAA"}',
+                                   '{"v":1,"id":"a","kind":"pc","n":"' + "A" * 43 + '"}', b"\x00" * 60])
+def test_a_wrong_hello_only_closes_the_line(gate, hello):
+    ws = connect(f"ws://127.0.0.1:{gate.port}", proxy=None)
+    ws.send(hello)
+    with pytest.raises(ConnectionClosed) as closed:
+        ws.recv(5)
+    assert not closed.value.rcvd.reason and wait(lambda: len(gate.wrong) == 1)
+
+
+def test_too_many_tries_close_the_door_for_ten_minutes_but_not_for_who_is_in(gate, let_in, monkeypatch):
+    inside = let_in()
+    for _ in range(door.TRIES):
+        assert Phone(gate.port, "somebody", bytes(32)).closed()
+    ws = connect(f"ws://127.0.0.1:{gate.port}", proxy=None)
+    with pytest.raises(ConnectionClosed):
+        ws.recv(5)
+    inside.send(t="ping")
+    assert inside.until("pong") and inside.until("pong")
+    assert "wrong keys" in phones.did()[-1]["what"]
+    gate.shut = time.monotonic()  # ten minutes later
+    again = Phone(gate.port, inside.who, inside.key)
+    assert again.read()["t"] == "state"
+
+
+def test_who_only_connects_and_leaves_was_no_guess(gate):
+    for _ in range(door.TRIES + 1):
+        connect(f"ws://127.0.0.1:{gate.port}", proxy=None).close()
+    assert wait(lambda: not gate.strangers) and not gate.wrong
+
+
+def test_a_frame_that_is_too_big_or_does_not_open_ends_the_line(gate, let_in):
+    phone = let_in()
+    phone.ws.send(b"x" * (door.BIGGEST + 1))
+    assert phone.closed()
+    phone = let_in()
+    phone.ws.send(phone.lock.seal(b'{"t":"ping"}')[:-1])
+    assert phone.closed()
+    stranger = connect(f"ws://127.0.0.1:{gate.port}", proxy=None)
+    stranger.send("x" * (door.BIGGEST + 1))
+    with pytest.raises(ConnectionClosed):
+        stranger.recv(5)
+    assert wait(lambda: len(gate.wrong) == 1) and wait(lambda: not gate.lines)
+
+
+def test_a_recorded_line_opens_nothing_a_second_time(gate, let_in):
+    phone = let_in()
+    n = secrets.token_bytes(32)
+    old = lock.Lock(phone.key, n, bytes(32), at_pc=False).seal(b'{"t":"ping"}')  # for other random bytes of the PC
+    ws = connect(f"ws://127.0.0.1:{gate.port}", proxy=None)
+    ws.send(json.dumps({"v": 1, "id": phone.who, "kind": "phone", "n": lock.to_text(n)}))
+    ws.recv(5)
+    ws.send(old)
+    with pytest.raises(ConnectionClosed):
+        ws.recv(5)
+
+
+def test_a_line_ends_after_its_time_and_the_next_one_has_fresh_keys(let_in, gate, monkeypatch):
+    monkeypatch.setattr(door, "LINE_SECONDS", 0.2)
+    phone = let_in()
+    assert phone.closed(2)
+    assert Phone(gate.port, phone.who, phone.key).read()["t"] == "state"
+
+
+def test_three_lines_per_phone_the_oldest_makes_room(gate, let_in):
+    first = let_in()
+    others = [Phone(gate.port, first.who, first.key) for _ in range(3)]
+    assert first.closed() and all(p.until("state") for p in others) and wait(lambda: len(gate.lines) == 3)
+
+
+def test_off_the_record_closes_the_door(gate, let_in, monkeypatch):
+    phone = let_in()
+    monkeypatch.setattr(chat, "off_record", lambda: True)
+    gate.look()
+    assert phone.closed()
+    ws = connect(f"ws://127.0.0.1:{gate.port}", proxy=None)
+    with pytest.raises(ConnectionClosed):
+        ws.recv(5)
+
+
+def test_what_changes_is_told(gate, let_in, monkeypatch):
+    phone = let_in()
+    phone.until("pong")
+    gate.look()
+    assert phone.until("state")["locked"] is False
+    monkeypatch.setattr(winapi, "locked", lambda: True)
+    gate.look()
+    assert phone.until("state")["locked"] is True
+
+
+def test_what_it_may_not_do_and_what_nobody_knows_is_refused(gate, let_in):
+    phone = let_in("jobs")
+    phone.send(t="fly", id="7")
+    assert phone.until("error")["id"] == "7" and gate.posted == []
+
+
+def test_one_that_sends_too_much_is_slowed_down(let_in):
+    phone = let_in()
+    for _ in range(door.A_MINUTE + 1):
+        phone.send(t="ping")
+    assert "too much" in phone.until("error")["text"]
+
+
+def test_the_key_is_only_in_the_credential_manager(let_in, caplog):
+    phone = let_in()
+    phone.until("pong")
+    key = lock.to_text(phone.key)
+    assert safe.get(f"phone:{phone.who}") == key and key not in caplog.text
+    assert all(key.encode() not in f.read_bytes() for f in phones.FILE.parent.rglob("*") if f.is_file())
+
+
+def test_a_name_is_one_short_plain_line():
+    assert phones.clean("  My\n\x1b[31m\u202e phone " + "x" * 99) == "My [31m phone " + "x" * 26
+    assert phones.clean("") == phones.clean("\n") == "Phone"
+
+
+def test_no_thread_is_left_when_the_door_closes(gate, let_in):
+    phone = let_in()
+    phone.until("pong")
+    gate.close()
+    assert phone.closed() and wait(lambda: not [t for t in threading.enumerate() if t.name in ("toby-door", "toby-phone-write")])
+
+
+# ---- in the bar ----------------------------------------------------------------------------
+
+def test_it_is_off_until_you_switch_it_on(ov):  # noqa: F811
+    ov._apply_phone()
+    time.sleep(0.1)
+    assert not ov.cfg["phone"] and not ov.door.server
+    ov._toggle_phone()
+    assert wait(lambda: ov.door.server) and config.load()["phone"]
+    ov._toggle_phone()
+    assert wait(lambda: not ov.door.server) and not config.load()["phone"]
