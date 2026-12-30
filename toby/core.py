@@ -750,7 +750,7 @@ class Assistant:
         if step:
             step.status = "running"
         with timing.part("working", name):
-            result = self._perform(name, spec, args, task, approved)
+            result = self._perform(name, spec, args, task, approved, filled_in=bool(step) and args != step.args)
         if step:
             step.status = ("next" if result.startswith(tasks.CHANGED) else "failed" if result.startswith("error")
                            else "done")
@@ -781,7 +781,7 @@ class Assistant:
             return True
         task.asking = ("plan", {"steps": [s.what for s in plan.steps], "calls": [{"tool": s.tool, "args": s.args} for s in plan.steps]})
         with limits.your_turn(task):
-            agreed = self.events.confirm(plans.question(plan))
+            agreed = self.events.confirm(plans.question(plan, trust.ASKING if self._not_yours(plan) else ""))
         if agreed:
             return True
         if task.cancelled.is_set() or task.inbox:  # you changed the task instead of answering
@@ -789,6 +789,11 @@ class Assistant:
             return True  # the next step sees the change and stops
         plan.skip_all()
         return False
+
+    def _not_yours(self, plan: plans.Plan) -> bool:
+        """Whether a step of the AI's plan may come from text it read, as _perform() would find when it runs."""
+        said, convo = getattr(self._did, "said", ""), self.brain.reads_from()
+        return any(trust.not_your_idea(s.tool, s.args, said, convo) and not trust.harmless(s.tool, s.args, said) for s in plan.steps)
 
     def preview(self, calls: list[tuple[str, dict | None]]) -> None:
         """The AI sent several steps in one go without a plan: make the list for it."""
@@ -804,7 +809,8 @@ class Assistant:
         except tools.ToolError:
             pass  # something is wrong with a call: each one explains itself when it runs
 
-    def _perform(self, name: str, spec: dict, args: dict, task: tasks.Task | None, approved: bool) -> str:
+    def _perform(self, name: str, spec: dict, args: dict, task: tasks.Task | None, approved: bool, filled_in: bool = False) -> str:
+        """filled_in: the plan you OK'd left some of these details open."""
         foreign = unproven = False
         if getattr(self._did, "by_ai", False):
             unproven = self.brain.planned_here() and (name == "message_contact" or args.get("press_enter") or args.get("action") in DELETES)
@@ -828,6 +834,7 @@ class Assistant:
                 steps.never_ran(task, spec["describe"](args), friendly(exc))
                 return f"error: {friendly(exc)}"
         foreign = foreign and not trust.harmless(name, args, said)
+        approved = approved and not (foreign and filled_in)  # you never saw what someone else's text filled in
         desc = spec["describe"](args)
         changes, asks = tools.risk_of(name, args) != "read", foreign or unproven or tools.needs_ok(name, args, self.cfg)
         if yours and args["alone"] and args["to"] and not args["draft"]:
@@ -841,6 +848,9 @@ class Assistant:
             if blocked.startswith("error: the user declined"):
                 steps.never_ran(task, desc, steps.SAID_NO)
             return blocked
+        late = self._steered(name, task) or self._off(name)  # finding the window or the chat took a while: look once more
+        if late:
+            return late
 
         action = self.events.action_start(desc)
         ok = False

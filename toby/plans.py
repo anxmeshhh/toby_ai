@@ -117,10 +117,10 @@ def final(name: str, args: dict) -> bool:
     return tools.risk_of(name, args) == "sensitive" and name not in buddy.CAN_UNDO
 
 
-def question(plan: Plan) -> str:
+def question(plan: Plan, warning: str = "") -> str:
     listed = "; ".join(f"{n}) {s.what}{FINAL if final(s.tool, s.args) else ''}"
                        for n, s in enumerate(plan.steps, 1))
-    return f"Toby wants to: do these {len(plan.steps)} steps: {listed}. Allow?"
+    return f"Toby wants to: do these {len(plan.steps)} steps: {listed}.{warning} Allow?"
 
 
 @tools.tool("Call this first when a job needs 2 or more steps that change or send something: the user sees all the steps "
