@@ -176,6 +176,7 @@ class Control(NamedTuple):
     rect: tuple[int, int, int, int]  # left, top, right, bottom on the screen
     element: Any  # only usable on the thread that found it
     id: tuple = ()  # to find it again on another thread
+    inner: str = ""  # what the app's maker calls it: the same in every language, but often empty
 
 
 def same_name(name: str) -> str:
@@ -201,7 +202,7 @@ def controls(hwnds: list[int], name: str = "") -> list[Control]:
                 kind, called = kinds.get(element.CurrentControlType), " ".join((element.CurrentName or "").split())
                 if kind and called and element.CurrentIsEnabled:
                     found.append(Control(called, kind, rect_of(element), element,
-                                         tuple(element.GetRuntimeId() or ())))
+                                         tuple(element.GetRuntimeId() or ()), getattr(element, "CurrentAutomationId", "") or ""))
                     if not name and len(found) >= MOST_NAMES:
                         return found
         except Exception:  # that window just closed, or it doesn't answer

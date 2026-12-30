@@ -8,7 +8,7 @@ What Toby saves, what it sends, and what it can't do. The short version is in th
   **Changes** to "Ask" in `/settings` and Toby asks before each of them.
 - **Always asks first** (Enter or Approve = yes, Esc or Deny = no): shutdown, restart, sleep, sign out,
   PowerShell commands that do more than look, opening `.exe`/script files, replacing a whole document, sending
-  mail or a reply, a picture of a window for the AI, and buttons like Send, Post, Delete or Pay. You see exactly
+  mail or a reply, a picture of a window for the AI, and buttons like Send, Post, Delete or Pay, or whose name Toby doesn't understand. You see exactly
   who, what and how much.
 - **A yes counts for exactly what you saw:** this task, this account, these details, for 15 minutes. Change the task, sign in
   as someone else or restart Toby, and it's over. If you answer an old question, Toby asks it once more.
@@ -84,8 +84,9 @@ What Toby saves, what it sends, and what it can't do. The short version is in th
   not the small question bar: what you ask there can still be seen.
 - An app that doesn't share its buttons and boxes with Windows can't be clicked or checked. Typing
   there still works.
-- Toby knows risky buttons (Send, Delete, Pay) and CAPTCHA pages by English words. A risky button in
-  another language could be pressed without asking, unless **Changes** is on "Ask".
+- Toby knows CAPTCHA pages by English words.
+- Toby asks before he presses a button he doesn't understand. So in an app in another language, he also asks about many
+  harmless ones.
 - "Your own words" are English only too: a message you ask for in another language asks first.
 - Playing a song right away needs Spotify's app, in English. Otherwise Toby opens the search and you press
   play. Toby can't see what other music apps play.

@@ -8,7 +8,7 @@ from test_buddy import hud_ov  # noqa: F401
 from test_hands import CHAT, NOTES, desk, toby  # noqa: F401  (the pretend desktop)
 from test_overlay import ov, pump, submit, texts  # noqa: F401
 
-from toby import buddy, driving, overlay, tasks, tools, uia, winapi
+from toby import buddy, buttons, driving, overlay, tasks, tools, uia, winapi
 
 
 @pytest.fixture
@@ -276,11 +276,50 @@ def test_follows_a_menu_that_opens(toby, desk, monkeypatch):  # noqa: F811
 
 @pytest.mark.parametrize("button, risk", [("Export", "write"), ("File > Save as", "write"), ("Delete", "sensitive"),
                                           ("File > Don't Save", "sensitive"), ("Send now", "sensitive"), ("×", "sensitive"),
-                                          ("удалить", "sensitive"), ("Resend later", "write"),
+                                          ("удалить", "sensitive"), ("Resend later", "sensitive"), ("Löschen", "sensitive"),
+                                          ("Enviar", "sensitive"), ("Don’t save", "sensitive"), ("Bold (Ctrl+B)", "write"),
                                           ("Tweet", "sensitive"), ("Move to Trash", "sensitive"), ("Pay ₹500", "sensitive"),
                                           ("Comment", "sensitive"), ("Comments", "write"), ("Bookmarks", "write")])
 def test_some_buttons_always_ask(button, risk):
     assert tools.risk_of("click_button", {"button": button}) == risk
+
+
+@pytest.mark.parametrize("name, inner, kind, risk", [
+    ("Löschen", "DeleteButton", "Button", "sensitive"), ("Weiter", "btnDeleteAll", "Button", "sensitive"),
+    ("Next", "SendButton", "Button", "sensitive"),  # the inner name says more than the shown one
+    ("Speichern", "btnSave", "Button", "write"), ("Exportieren", "ExportToPdf", "MenuItem", "write"),
+    ("Löschen", "LeftButton", "Button", "sensitive"), ("Löschen", "MenuItem12", "MenuItem", "sensitive"),
+    ("Löschen", "1024", "Button", "sensitive"), ("Löschen", "PrimaryButton", "Button", "sensitive"),
+    ("Archiv", "", "TabItem", "write"), ("Delete", "", "TabItem", "sensitive")])
+def test_a_button_in_another_language(name, inner, kind, risk):
+    assert buttons.risk(name, inner, kind) == risk
+    assert tools.risk_of("click_button", {"path": [name], "about": (inner, kind)}) == risk
+
+
+def test_the_ai_can_not_say_that_a_button_is_harmless():
+    for about in (["Save", "TabItem"], ["a", "b", "c"], "Save", 3):
+        assert tools.risk_of("click_button", {"button": "Löschen", "about": about}) == "sensitive"
+
+
+def test_a_button_he_does_not_understand_asks(toby, desk, monkeypatch, events):  # noqa: F811
+    toby.cfg["write_actions"], events.allow = "auto", False
+    b = Buttons(monkeypatch, "Löschen", "Bold")
+    toby.run_tool("click_button", {"button": "Bold"})
+    assert "declined" in toby.run_tool("click_button", {"button": "löschen"}) and b.pressed == ["Bold"]
+    assert [e[1] for e in events.log if e[0] == "confirm"] == [
+        "Toby wants to: clicking “Löschen” in “ideas.txt - Notepad” (I can't tell for sure what that button does). I can't undo this. Allow?"]
+
+
+def test_a_menu_item_that_turns_out_risky_is_not_pressed(toby, desk, monkeypatch, events):  # noqa: F811
+    """Only the names in a menu path are known when he decides whether to ask."""
+    toby.cfg["write_actions"] = "auto"
+    b = Buttons(monkeypatch, "File", File=["Next"])
+    plain = uia.controls
+    monkeypatch.setattr(uia, "controls", lambda hwnds, name="": [
+        c._replace(inner="DeleteAll") if c.name == "Next" else c for c in plain(hwnds, name)])
+    assert "“Next” may do something that can't be taken back, so I pressed only “File”" in \
+        toby.run_tool("click_button", {"button": "File > Next"})
+    assert b.pressed == ["File"] and not [e for e in events.log if e[0] == "confirm"]
 
 
 def test_says_what_is_there_instead(toby, desk, monkeypatch, events):  # noqa: F811

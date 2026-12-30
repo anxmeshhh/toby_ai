@@ -33,7 +33,7 @@ from types import SimpleNamespace
 
 import psutil
 
-from . import buddy, config, driving, office, reminders, tasks, timing, uia, verify, winapi
+from . import buddy, buttons, config, driving, office, reminders, tasks, timing, uia, verify, winapi
 
 log = logging.getLogger("toby.tools")
 NO_WINDOW = subprocess.CREATE_NO_WINDOW
@@ -1012,21 +1012,22 @@ def type_into(window: str, text: str, press_enter: bool = False, win: winapi.Win
 
 # ==== buttons and menus =============================================================
 
-# Pressing one of these can't be taken back, or gives something away: it always asks, also on Auto.
-FINAL_BUTTONS = re.compile(r"\b(delete|remove|erase|clear|empty|discard|don'?t save|reset|format|uninstall|install|send|post|publish|"
-                           r"share|submit|reply|call|tweet|repost|retweet|comment|upload|go live|trash|bin|book|upgrade|buy|pay|order|checkout|purchase|subscribe|transfer|donate|confirm|accept|"
-                           r"agree|allow|approve|yes|ok|overwrite|replace|merge|sign out|log ?out|shut ?down|restart|run)\b", re.I)
-
-
 def _button_path(button: str) -> list[str]:
     return [p for p in (" ".join(part.split()) for part in re.split(r"\s*[>›→]\s*", _typable(button))) if p]
 
 
 def _button_risk(a: dict) -> str:
-    names = a.get("path") or _button_path(a.get("button", ""))
-    # a name I can't read, like an icon or another alphabet, could be anything
-    unknown = not all(re.search(r"[a-z]", n, re.I) for n in names)
-    return "sensitive" if unknown or any(FINAL_BUTTONS.search(n) for n in names) else "write"
+    """about: what _prepare_click() saw of the first one. For what's in a menu, only its name is known yet."""
+    names, about = a.get("path") or _button_path(a.get("button", "")), a.get("about")
+    about = about if isinstance(about, tuple) else ()  # from the AI it would be a list
+    return max((buttons.risk(n, *(about if i == 0 else ())) for i, n in enumerate(names)), key=RISKS.index, default="write")
+
+
+def _click_line(a: dict) -> str:
+    path = a.get("path") or _button_path(a.get("button", ""))
+    unsure = _button_risk(a) == "sensitive" and not any(buttons.FINAL.search(n) for n in path)
+    return (f"clicking “{' › '.join(path)}” in “{shown_as(a['win']) if a.get('win') else a.get('window') or 'this app'}”"
+            + (" (I can't tell for sure what that button does)" if unsure else ""))
 
 
 ON_A_PAGE = "On the web page: "  # opens an error that lists names from a page: others wrote those (trust.py)
@@ -1064,23 +1065,24 @@ def _prepare_click(a: dict) -> dict:
     path = _button_path(a["button"])
     if not path:
         raise ToolError("which button?")
-    first = find_button(win, path[0], 5 if a.get("shown") else 0).name
+    button = find_button(win, path[0], 5 if a.get("shown") else 0)
+    first = button.name
     if a.get("shown") and uia.same_name(first) != uia.same_name(path[0]):
         raise ToolError(f"{_on_a_page(win)}there is “{first}”, not the “{path[0]}” the user showed me, so I pressed nothing")
-    return {**a, "win": win, "path": [first, *path[1:]]}
+    return {**a, "win": win, "path": [first, *path[1:]], "about": (button.inner, button.kind)}
 
 
 @tool("Press a button, menu, tab, link or tick box in an open app, by its name: 'click Export', 'File > Save as'.",
       {"button": _str("Name as shown, or a menu path like 'File > Save as'"),
        "window": _str("App or title; empty: the window they're in")}, ["button"],
       confirm=_button_risk, risk="write", prepare=_prepare_click,
-      describe=lambda a: f"clicking “{' › '.join(a.get('path') or _button_path(a.get('button', '')))}” in "
-      f"“{shown_as(a['win']) if a.get('win') else a.get('window') or 'this app'}”")
+      describe=_click_line)
 def click_button(button: str, window: str = "", win: winapi.Window | None = None, path: list | None = None,
-                 shown: bool = False) -> str:  # shown: a step of showme.py, so exactly that button; it may take a moment
+                 shown: bool = False, about: tuple = ()) -> str:  # shown: a step of showme.py, so exactly that button; it may take a moment
     if not win:
         ready = _prepare_click({"button": button, "window": window})
-        win, path = ready["win"], ready["path"]
+        win, path, about = ready["win"], ready["path"], ready["about"]
+    asked = _button_risk({"path": path, "about": about}) == "sensitive"
     done: list[str] = []
     with driving.hands(f"clicking in {_app_name(win)}"):
         your_window_first(win, "pressed nothing")
@@ -1089,6 +1091,8 @@ def click_button(button: str, window: str = "", win: winapi.Window | None = None
             control = find_button(win, name, wait=2 if done else 0)
             if uia.same_name(control.name) != uia.same_name(name):  # you said yes to that name, not to one like it
                 raise ToolError(f"{_on_a_page(win)}there is “{control.name}”, not “{name}”, so I {so_far}")
+            if not asked and buttons.risk(control.name, control.inner, control.kind) == "sensitive":  # the question never came
+                raise ToolError(f"“{control.name}” may do something that can't be taken back, so I {so_far}. Ask the user to press it")
             driving.check(so_far)
             if winapi.front() not in winapi.family(win.hwnd):
                 raise ToolError(f"'{shown_as(win)}' isn't the window in front, so I {so_far}")
@@ -1122,7 +1126,7 @@ def press_button(win: winapi.Window, control: uia.Control, undo: bool = False) -
     """Press what find_button() found. Only inside driving.hands(), right after driving.check().
     undo: offer to undo it, if it's a tick box, a tab or a menu."""
     waited = driving.point(control.rect, f"pressing “{control.name[:40]}”")
-    if not waited and _button_risk({"path": [control.name]}) == "sensitive":  # "Send", "Delete"
+    if not waited and buttons.risk(control.name, control.inner, control.kind) == "sensitive":  # "Send", "Delete"
         driving.last_moment()
         waited = True
     if waited:

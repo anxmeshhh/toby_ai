@@ -74,9 +74,15 @@ the app's own button" or "with the keyboard".
 If the app doesn't answer after a press, Toby doesn't try the second way. The first press may have
 worked, and pressing "Order" twice is worse than asking you to look.
 
-**Names decide the risk.** Normal buttons just get pressed. Send, Delete, Pay, OK and the like always ask. So
-does a name without Latin letters, because Toby can't judge it. This is a list of English words, so a risky
-button in, say, German could be pressed without a question, unless **Changes** is on "Ask" in `/settings`.
+**Names decide the risk** (`buttons.py`). Send, Delete, Pay, OK and the like always ask. Other buttons just get
+pressed, but only if Toby understands them:
+- he knows all the words, like "Export" or "Save as". That's a list of English words
+- or the app's maker gave the button a harmless inner name, like "SaveButton". You never see that one, and it's the
+  same in every language. If it says "DeleteButton", Toby asks, whatever the button shows
+- or it's a tab, a folder in a list or a drop-down, because those only show you something
+
+Anything else asks, and the question says that Toby can't tell what it does. So "Löschen" asks, but a harmless
+German button often does too.
 
 ## Check before, check after
 Before typing: is it the right window, and is the cursor in a box? After typing: are the words
