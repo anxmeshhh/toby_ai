@@ -162,6 +162,8 @@ class Assistant:
             except BrainError as exc:
                 return str(exc), False
         self._did.done = []
+        if mine and mine.back:  # from before a restart: not words you just said
+            return survive.go_on(self, mine)
         t = normalize(text).replace("’", "'")
         try:
             talk = chat.talking()

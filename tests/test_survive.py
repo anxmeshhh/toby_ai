@@ -1,0 +1,227 @@
+"""After a crash: look what is really done, go on with safe steps, ask about the rest (survive.py)."""
+
+import time
+
+import pytest
+from test_journal import desktop, killed_at, rows  # noqa: F401  (desktop: a fixture)
+from test_overlay import hud_ov, ov  # noqa: F401  (fixtures)
+
+from toby import buddy, chat, journal, survive, tasks, tools
+from toby.connectors import calendar, gmail
+
+SENDING = "send an email to sam@example.com"
+
+
+def restarted(monkeypatch, status="running", steps=(), **task):
+    """A task from an earlier start, with steps (tool, args, what, state)."""
+    t = tasks.Task(1, "write a report", **task)
+    journal.begin(t)
+    for tool, args, what, state in steps:
+        n = journal.wants(t, tool, args, what, survive.limits.reaches_out(tool, args))
+        if state != "asked":
+            journal.doing(n, survive.before(tool, args), False)
+        if state not in ("asked", "doing"):
+            journal.over(n, state)
+    if status != "running":
+        journal.status(t, status)
+    monkeypatch.setattr(journal, "RUN", "the next start")
+    return t
+
+
+@pytest.fixture(autouse=True)
+def pc_was_on(monkeypatch):
+    monkeypatch.setattr(survive.psutil, "boot_time", lambda: 0.0)
+
+
+# ---- a real kill, then a new start ---------------------------------------------------------------
+
+def outbox(folder):
+    box = folder / "outbox.txt"
+    return box.read_text().splitlines() if box.exists() else []
+
+
+@pytest.mark.parametrize("spot, asks_first, sent", [
+    ("thinking", False, 1), ("saved 1", False, 1), ("writing", False, 1), ("written", False, 1), ("noted 1", False, 1), ("asking", False, 1),
+    ("saved 2", True, 0), ("sent", True, 1), ("over 2", True, 1), ("noted 2", False, 1)])
+def test_killed_and_started_again(tmp_path, spot, asks_first, sent):
+    killed_at(tmp_path, spot)
+    killed_at(tmp_path, "back", "DONE")
+    assert (tmp_path / "desktop" / "report.txt").read_text().strip() == "the new report"
+    assert len(outbox(tmp_path)) == sent  # "saved 2": he can't know that it never went out, so he doesn't send it
+    asked = (tmp_path / "questions.txt").read_text("utf-8") if (tmp_path / "questions.txt").exists() else ""
+    assert ("Toby wants to: go on with" in asked) == asks_first == ("without doing this again: " + SENDING in asked)
+
+
+# ---- looking ---------------------------------------------------------------------------------------
+
+def test_he_looks_at_the_file(desktop, monkeypatch):  # noqa: F811
+    file = desktop / "a.txt"
+    file.write_text("old")
+    step = ("desktop_doc", {"action": "append", "name": "a.txt", "text": "x"}, "adding to 'a.txt'", "doing")
+    restarted(monkeypatch, steps=[step])
+    (row,) = journal.left()
+    assert survive.look(row["steps"][0]) == "not"
+    file.write_text("old\nx")
+    (back,) = survive.come_back()
+    assert back.changed == ["adding to 'a.txt'"] and not back.ask
+
+
+def test_he_looks_at_moved_files(desktop, monkeypatch):  # noqa: F811
+    pairs = [(desktop / n, desktop / "Documents" / n) for n in ("a.txt", "b.txt")]
+    for old, _ in pairs:
+        old.write_text(old.name)
+    step = {"state": "doing", "at": 0, "seen": survive.before("tidy_folder", {"moves": pairs})}
+    assert survive.look(step) == "not"
+    (desktop / "Documents").mkdir()
+    pairs[0][0].rename(pairs[0][1])
+    assert survive.look(step) == "changed"
+    pairs[1][0].rename(pairs[1][1])
+    assert survive.look(step) == "done"
+
+
+@pytest.mark.parametrize("found, says", [([{"id": "1"}], "done"), ([], "unsure"), (ConnectionError("offline"), "unsure"),
+                                         (tools.ToolError("not on Auto"), "unsure")])
+def test_he_looks_in_the_sent_mail(monkeypatch, found, says):
+    asked = []
+
+    def look(query):
+        asked.append(query)
+        if isinstance(found, Exception):
+            raise found
+        return found
+
+    monkeypatch.setattr(gmail, "look", look)
+    seen = survive.before("gmail_send", {"to": "Sam <sam@example.com>", "subject": 'The "big" report', "body": "secret"})
+    assert "secret" not in str(seen)
+    assert survive.look({"state": "doing", "at": 1000.0, "seen": seen}) == says
+    assert asked == ['in:sent to:sam@example.com subject:"The big report" after:940']
+
+
+def test_he_looks_in_the_calendar_only_if_he_may(monkeypatch):
+    seen = survive.before("calendar_add", {"title": "Dentist", "start": "2026-12-31T10:00"})
+    step = {"state": "doing", "at": 0, "seen": seen}
+    event = {"summary": "Dentist", "start": {"dateTime": "2026-12-31T10:00:00"}, "end": {"dateTime": "2026-12-31T11:00:00"}}
+    monkeypatch.setattr(calendar, "_events", lambda start, end: [event])
+    assert survive.look(step) == "unsure"  # not connected
+    monkeypatch.setitem(tools.TOOLS, "calendar_agenda", calendar.CONNECTOR.tools["calendar_agenda"])
+    assert survive.look(step) == "done"
+    event["summary"] = "Something else"
+    assert survive.look(step) == "unsure"
+
+
+# ---- going on by himself, or asking ----------------------------------------------------------------
+
+DONE = ("desktop_doc", {"name": "a.txt"}, "creating 'a.txt'", "done")
+WHO_KNOWS = ("message_contact", {"to": "Sam", "text": "hi"}, "sending “hi” to Sam", "doing")
+
+
+@pytest.mark.parametrize("how, ask", [
+    ({"steps": [DONE]}, False), ({"steps": [WHO_KNOWS]}, True), ({"steps": [("set_timer", {"minutes": 5}, "setting a timer", "doing")]}, True),
+    ({"status": "paused"}, True), ({"status": "closed"}, True)])
+def test_when_he_asks_first(desktop, monkeypatch, how, ask):  # noqa: F811
+    restarted(monkeypatch, **how)
+    (back,) = survive.come_back()
+    assert back.ask == ask
+
+
+def test_he_asks_when_it_is_long_ago_or_the_pc_was_restarted_or_it_failed_before(monkeypatch):
+    t = restarted(monkeypatch)
+    now = time.time()
+    monkeypatch.setattr(survive.time, "time", lambda: now + 3600)
+    assert survive.come_back()[0].ask
+    monkeypatch.setattr(survive.time, "time", lambda: now)
+    monkeypatch.setattr(survive.psutil, "boot_time", lambda: now + 5)
+    assert survive.come_back()[0].ask
+    monkeypatch.setattr(survive.psutil, "boot_time", lambda: 0.0)
+    assert not survive.come_back()[0].ask
+    journal.begin(t)  # he goes on, and stops halfway again
+    monkeypatch.setattr(journal, "RUN", "the third start")
+    assert survive.come_back()[0].ask
+
+
+def test_what_you_stopped_and_a_restart_of_the_pc_stay_ended(monkeypatch):
+    restarted(monkeypatch, status="cancelled")
+    monkeypatch.setattr(journal, "RUN", "x")
+    restarted(monkeypatch, steps=[("power", {"action": "restart"}, "restart", "doing")])
+    assert survive.come_back() == [] and rows("task") == []
+
+
+def test_a_rule_and_a_request_with_a_secret_are_only_told(monkeypatch):
+    restarted(monkeypatch, work=lambda _: None)
+    (back,) = survive.come_back()
+    assert back.ends and "Ask me again" in survive.words([back]) and rows("task") == []
+    t = tasks.Task(2, "log in with password hunter2")
+    journal.begin(t)
+    monkeypatch.setattr(journal, "RUN", "x")
+    (back,) = survive.come_back()
+    assert back.ends and "hunter2" not in survive.words([back])
+
+
+def test_nothing_is_said_off_the_record(monkeypatch):
+    restarted(monkeypatch)
+    chat.record("just between us")
+    assert survive.come_back() == [] and len(rows("task")) == 1  # it waits
+
+
+def run(assistant, back, answer=True):
+    done, told = [], []
+    assistant.brain.ask = lambda text: told.append(text) or "All done."
+    assistant.events.allow = answer
+    runner = tasks.Runner(assistant.handle, done.append)
+    runner.submit(back.text, back=back)
+    end = time.time() + 5
+    while not done and time.time() < end:
+        time.sleep(0.01)
+    return done[0], told
+
+
+def test_going_on_tells_the_ai_what_is_done(assistant, monkeypatch):
+    t = restarted(monkeypatch, steps=[DONE])
+    t.changes = [{"kind": "change", "note": "make it short", "seen": True}]
+    journal.changed(t)
+    (back,) = survive.come_back()
+    task, (told,) = run(assistant, back)
+    assert told.startswith("write a report\n") and "don't repeat: creating 'a.txt'" in told and "make it short" in told
+    assert task.reply == "All done." and "confirm" not in assistant.events.kinds() and rows("task") == []
+
+
+@pytest.mark.parametrize("yes", [True, False])
+def test_your_answer_counts(assistant, monkeypatch, yes):
+    restarted(monkeypatch, steps=[DONE, WHO_KNOWS])
+    (back,) = survive.come_back()
+    task, told = run(assistant, back, yes)
+    assert bool(told) == yes and (yes or task.reply == "Okay, I left it there.")
+    assert "without doing this again: sending “hi” to Sam" in assistant.events.log[0][1]
+    assert [r[4] for r in rows()] == ["sending “hi” to Sam"]  # he still knows that this one may have gone out
+
+
+def test_closing_toby_is_no_crash(monkeypatch):
+    t = tasks.Task(1, "write a report")
+    journal.begin(t)
+    journal.closing()
+    monkeypatch.setattr(journal, "RUN", "x")
+    (back,) = survive.come_back()
+    assert back.closed and survive.words([back]).startswith("You closed me while I was busy.")
+
+
+# ---- "this is where we were" -------------------------------------------------------------------------
+
+def test_the_words_are_short_and_say_it_all(monkeypatch):
+    restarted(monkeypatch, steps=[DONE, WHO_KNOWS])
+    said = survive.words(survive.come_back())
+    assert said == ("I stopped halfway and started again. This is where we were:\n“write a report”. Done: creating 'a.txt'. I can't tell whether "
+                    "this happened: sending “hi” to Sam. I won't do that again by myself. I'll ask you before I go on.")
+    many = survive.Back("k", "long " * 50, time.time(), [], done=[f"step {n} " + "x" * 200 for n in range(9)], ask=False)
+    assert len(survive.words([many])) < 450 and survive.words([]) == ""
+
+
+def test_the_bar_says_it_and_goes_on(hud_ov, monkeypatch):  # noqa: F811
+    said, went = [], []
+    monkeypatch.setattr(buddy, "notify", lambda text, *a, **k: said.append(text))
+    monkeypatch.setattr(hud_ov.runner, "submit", lambda text, back=None, **k: went.append(back))
+    restarted(monkeypatch, steps=[DONE])
+    backs = survive.come_back()
+    hud_ov._on_back(backs)
+    assert "This is where we were" in said[0] and went == backs
+    hud_ov._on_back([])
+    assert len(said) == 1

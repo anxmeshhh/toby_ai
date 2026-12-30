@@ -105,6 +105,7 @@ class Task:
     work: Callable | None = None  # does this instead of the runner's own work: a rule's steps (automations.py)
     key: str = field(default_factory=lambda: uuid.uuid4().hex)  # its name in the journal, the same after a restart
     saved: bool = False  # the journal has it (journal.py)
+    back: object = None  # survive.Back: it's a task from before a restart, and goes on where it was
     # what beta's 6d features keep on a task
     allowed: set = field(default_factory=set)  # skills, or exact steps, you OK'd for the rest of this task (details.py)
     tokens: int = 0  # AI usage so far
@@ -192,9 +193,11 @@ class Runner:
         self.ids = itertools.count(1)
 
     def submit(self, text: str, spoken: bool = False, priority: int = 0, parent: int | None = None,
-               work: Callable | None = None, secret: str = "") -> Task:
+               work: Callable | None = None, secret: str = "", back=None) -> Task:
         task = Task(next(self.ids), text, spoken, priority=priority, parent=parent, work=work, secret=secret,
-                    on_pause=self._pump, on_ai=self._line_up)
+                    on_pause=self._pump, on_ai=self._line_up, back=back)
+        if back:
+            task.key, task.changes = back.key, [{**c, "seen": True} for c in back.changes]
         with self.lock:
             self.tasks.append(task)
             done = [t for t in self.tasks if not t.active]

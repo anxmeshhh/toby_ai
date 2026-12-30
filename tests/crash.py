@@ -1,7 +1,8 @@
 """A small Toby in a process of its own, for the tests that stop him halfway: python crash.py <folder> <where to stop>
 
 He writes report.txt on a made-up Desktop, then "sends" a mail (a line in outbox.txt). At the spot named he prints HERE and
-waits to be killed. Nothing real is touched: a made-up home, no sign-ins, no AI, no network."""
+waits to be killed. "back": he starts again after that, goes on, and says yes to every question. "back, stubborn": then the
+AI does all the steps again, whatever it was told. Nothing real is touched: a made-up home, no sign-ins, no AI, no network."""
 
 import os
 import sys
@@ -17,7 +18,7 @@ from keyring.backends import null  # noqa: E402
 keyring.set_keyring(null.Keyring())
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
-from toby import buddy, config, core, journal, tasks, tools  # noqa: E402
+from toby import buddy, config, core, journal, survive, tasks, tools  # noqa: E402
 from toby.connectors import gmail  # noqa: E402
 
 REQUEST = "write a report and mail it to Sam"
@@ -38,6 +39,8 @@ class Events:
     runner = in_full = result = step_undo = None
 
     def confirm(self, question):
+        with (folder / "questions.txt").open("a", encoding="utf-8") as f:
+            f.write(question + "\n")
         here("asking" if "email" in question else "")
         return True
 
@@ -55,8 +58,34 @@ def fakes() -> None:
     tools.TOOLS["gmail_send"] = {**gmail.CONNECTOR.tools["gmail_send"], "fn": send}
 
 
+def again(stubborn: bool) -> None:
+    """The next start of Toby."""
+    (folder / "questions.txt").unlink(missing_ok=True)
+    buddy.start(None, {})
+    assistant = core.Assistant(config.load(), Events())
+
+    def ask(text):
+        told = text.partition("(That is my request from before")[2]
+        for name, args in STEPS:
+            if stubborn or tools.TOOLS[name]["describe"](args) not in told:
+                assistant._ai_step(name, args)
+        return "All done."
+
+    assistant.brain.ask = ask
+    done, backs = [], survive.come_back()
+    (folder / "words.txt").write_text(survive.words(backs), "utf-8")
+    runner = tasks.Runner(assistant.handle, done.append)
+    for back in backs:
+        runner.submit(back.text, back=back)
+    while len(done) < len(backs):
+        time.sleep(0.01)
+    print("DONE", flush=True)
+
+
 def main() -> None:
     fakes()
+    if spot.startswith("back"):
+        return again("stubborn" in spot)
     (folder / "desktop" / "report.txt").write_text("the old report")
     write, doing, over = config.write_file, journal.doing, journal.over
     at = {"n": 0}

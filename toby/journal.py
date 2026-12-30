@@ -151,6 +151,11 @@ def changed(task) -> None:
         _try(lambda db: db.execute("UPDATE task SET changes = ? WHERE key = ?", (notes, task.key)))
 
 
+def closing() -> None:
+    """You close Toby: what is going then isn't a crash, so he won't go on with it by himself."""
+    _try(lambda db: db.execute("UPDATE task SET status = 'closed' WHERE run = ? AND status != 'cancelled'", (RUN,)))
+
+
 def finish(task) -> None:
     if task.saved:
         task.saved = False

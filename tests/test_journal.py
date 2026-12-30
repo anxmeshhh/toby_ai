@@ -40,11 +40,11 @@ def everything() -> bytes:
     return b"".join(f.read_bytes() for f in config.HOME.glob("journal*"))
 
 
-def killed_at(folder: Path, spot: str) -> None:
+def killed_at(folder: Path, spot: str, says: str = "HERE") -> None:
     """A small Toby of its own, stopped at that spot."""
     toby = Popen([sys.executable, str(Path(__file__).with_name("crash.py")), str(folder), spot], stdout=PIPE, text=True)
     try:
-        assert toby.stdout.readline().strip() == "HERE", f"it never came to {spot}"
+        assert toby.stdout.readline().strip() == says, f"it never came to {spot}"
     finally:
         toby.kill()
         toby.wait()

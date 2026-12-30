@@ -53,6 +53,7 @@ from . import (
     driving,
     ears,
     history,
+    journal,
     knowledge,
     kokoro,
     learn,
@@ -67,6 +68,7 @@ from . import (
     semantic,
     shield,
     showme,
+    survive,
     tasks,
     theme,
     tools,
@@ -1937,6 +1939,16 @@ class Overlay:
             self.show(focus=False)
         self._submit(text)
 
+    def _on_back(self, backs: list[survive.Back]) -> None:
+        """Tasks from before a crash or a restart: say where you two were, and go on."""
+        if self.quitting or not backs:
+            return
+        buddy.notify(survive.words(backs), "where we were", asked=True, quiet=True)
+        for back in backs:
+            if not back.ends:
+                self.busy = True
+                self.runner.submit(back.text, back=back)
+
     def _undo(self, action_id: str = "") -> None:
         """Undo that change, or the last one, on a worker thread: it may need the network."""
         inbox, action_id = self.inbox, action_id or buddy.last_change()
@@ -2510,6 +2522,7 @@ class Overlay:
             rewind.flush()
         except OSError:
             log.exception("couldn't save rewind")
+        journal.closing()
         waiting = buddy.goodbye()
         for text in waiting:
             self._line(text, FG, icon="◆", icon_color=theme.ACCENT)
@@ -2534,6 +2547,7 @@ class Overlay:
         threading.Thread(target=tools.app_index, daemon=True, name="toby-apps").start()
         threading.Thread(target=lambda: (semantic.warm_up(), knowledge.refresh_in_background()), daemon=True,
                          name="toby-semantic").start()
+        threading.Thread(target=lambda: inbox.put(("back", survive.come_back())), daemon=True, name="toby-back").start()
         self._apply_dictation()
         threading.Thread(target=self._hotkey_thread, daemon=True, name="toby-hotkey").start()
         threading.Thread(target=self._check_brain, daemon=True, name="toby-brain-check").start()
