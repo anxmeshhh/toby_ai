@@ -16,7 +16,7 @@ import logging
 from functools import partial
 from pathlib import Path
 
-from . import config, journal
+from . import config, journal, private
 
 log = logging.getLogger("toby.ways")
 
@@ -31,7 +31,7 @@ def _name(fn) -> str:
 
 def save(id: str, back) -> None:
     """Keep this way back, if it's one that lasts."""
-    if not isinstance(back, partial) or _name(back.func) not in WAYS:
+    if private.quiet() or not isinstance(back, partial) or _name(back.func) not in WAYS:
         return
     try:
         how = json.dumps([_name(back.func), back.args, back.keywords], default=_plain)

@@ -8,7 +8,7 @@ from test_journal import desktop, killed_at, rows  # noqa: F401  (desktop: a fix
 from test_pc_settings import win  # noqa: F401  (a fixture)
 from test_survive import pc_was_on, restarted  # noqa: F401  (fixtures)
 
-from toby import automations, buddy, config, journal, memory, setups, survive, ways
+from toby import automations, buddy, config, journal, memory, reminders, setups, survive, tools, ways
 
 
 def restart():
@@ -211,3 +211,35 @@ def test_the_list_of_changes_and_the_kept_ones_go_together(desktop, monkeypatch)
     for n in range(5):
         buddy.record(f"change {n}", ways.partial(memory.forget, f"fact {n}", exact=True))
     assert len(rows("undo")) == 3
+
+
+# ---- a change whose check failed, and timers ----------------------------------------------------------------
+
+def test_a_change_that_half_happened_can_be_undone_after_a_restart(assistant, desktop):  # noqa: F811
+    (desktop / "a.txt").write_text("half")
+    buddy.record("adding to 'a.txt'", ways.partial(ways.file_back, str(desktop / "a.txt"), None, ways.fingerprint(desktop / "a.txt")),
+                 ok=False, checked=[False])
+    buddy.record("typing into Notepad", None, ok=False, checked=[False])  # no way back, and it didn't happen
+    restart()
+    assert buddy.undo()[1] and not (desktop / "a.txt").exists()
+
+
+def test_a_timer_is_undone_now_and_after_a_restart_he_says_he_cannot(assistant):
+    assistant.run_tool("set_timer", {"minutes": 5, "label": "tea"})
+    assert tools.active_timers() and buddy.undo()[1] and not tools.active_timers()
+    assistant.run_tool("set_timer", {"minutes": 5, "label": "tea"})
+    reminders.reset()
+    restart()
+    reminders.tick()
+    said, ok = buddy.undo()
+    assert not ok and "I can't undo the last change" in said and "timer" in said
+    assert [i["text"] for i in reminders._load()] == ["tea"]  # and it still goes off
+
+
+def test_a_copy_that_a_stopped_task_needs_is_not_cleaned_up(desktop, monkeypatch):  # noqa: F811
+    (desktop / "a.txt").write_text("old")
+    restarted(monkeypatch, steps=[("desktop_doc", {"action": "replace", "name": "a.txt", "text": "new"}, "changing 'a.txt'", "doing")])
+    now = time.time()
+    monkeypatch.setattr(journal.time, "time", lambda: now + 3 * 86400)
+    journal.tidy()
+    assert len(rows("copy")) == 1

@@ -21,7 +21,7 @@ from functools import partial
 
 import psutil
 
-from . import buddy, config, plans, tasks, tools, winapi
+from . import buddy, config, plans, private, tasks, tools, winapi
 from .tools import ToolError
 
 log = logging.getLogger("toby.automations")
@@ -145,6 +145,9 @@ tasks.watches.fired = _watch_fired
 def tick(now: float) -> None:
     """One look: start every rule whose trigger just happened."""
     global _open, _last
+    if private.on():  # rules wait, and what was due meanwhile is skipped
+        _last = now
+        return
     with _lock:
         live = {r["id"]: r for r in rules() if not r["paused"]}
         looking = any(r["trigger"].startswith("app_") for r in live.values())

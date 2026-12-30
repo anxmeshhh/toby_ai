@@ -18,7 +18,9 @@ Which file does what, and where your data is.
 | `toby/buddy.py` | when Toby may speak up, suggestions, undo and the action log |
 | `toby/setups.py`, `toby/recipes.py`, `toby/wrap.py`, `toby/rewind.py` | saved window setups, learned jobs, end-of-day wrap, Rewind |
 | `toby/automations.py`, `toby/focus.py`, `toby/coding.py` | "whenever X, do Y", focus sessions, Claude Code |
-| `toby/meetings.py`, `toby/promises.py`, `toby/handoff.py`, `toby/reminders.py`, `toby/timers.py` | meeting prep, promise catcher, phone handoff, saved reminders, timers by words |
+| `toby/meetings.py`, `toby/promises.py`, `toby/handoff.py`, `toby/reminders.py`, `toby/timers.py` | meeting prep, promise catcher, phone handoff, saved reminders and timers, timers by words |
+| `toby/manner.py` | how he talks: short or long, relaxed or formal, jokes |
+| `toby/hinglish.py` | everyday commands in Hindi and Hinglish, without the AI |
 | `toby/steps.py`, `toby/verify.py`, `toby/details.py`, `toby/limits.py` | how each step ended, the second look, the exact details in a question, limits per task |
 | `toby/journal.py`, `toby/survive.py`, `toby/ways.py` | what a task is doing, saved before it does it; "this is where we were" after a crash; undo that lasts |
 | `toby/claims.py` | two tasks never use the same window, file or account at once |
@@ -32,6 +34,7 @@ Which file does what, and where your data is.
 | `toby/browser.py` | goes to a site's tab if it's open already |
 | `toby/chat.py` | casual chat: when Toby starts one and what he says, remarks, easy outs, off the record, "why did you say that?" |
 | `toby/web.py`, `toby/tidy.py`, `toby/pc_settings.py`, `toby/filework.py`, `toby/looking.py` | web answers, tidy a folder, PC settings, jobs on whole files, one window's picture |
+| `toby/private.py`, `toby/shield.py` | private mode and the one gate for everything that leaves the PC; covering private things on the screen |
 | `toby/dictate.py`, `toby/clips.py` | dictate anywhere, clipboard history and snippets |
 | `toby/core.py` | the assistant: local commands, tools, asking before risky ones |
 | `toby/brain.py` | Groq AI, the tool-calling loop, backup models |

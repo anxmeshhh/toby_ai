@@ -25,7 +25,7 @@ import threading
 import time
 import uuid
 
-from . import config
+from . import config, private
 
 log = logging.getLogger("toby.journal")
 FILE = config.HOME / "journal.db"
@@ -132,7 +132,7 @@ def begin(task) -> None:
     """The task starts, or goes on after a crash (it then has the key it had)."""
     from . import chat
 
-    if task.secret or task.text == chat.HIDDEN or chat.off_record():
+    if task.secret or task.text == chat.HIDDEN or chat.off_record() or private.quiet():
         return
     text = clean(task.text)
     task.saved = _try(lambda db: db.execute(
@@ -151,7 +151,7 @@ def status(task, now: str) -> None:
 
 def changed(task) -> None:
     """You changed what it should do."""
-    if task.saved:
+    if task.saved and not private.quiet():
         notes = json.dumps([{"kind": c["kind"], "note": clean(c["note"])} for c in task.changes], ensure_ascii=False)
         _try(lambda db: db.execute("UPDATE task SET changes = ? WHERE key = ?", (notes, task.key)))
 
@@ -170,7 +170,7 @@ def finish(task) -> None:
 def forget(key: str) -> None:
     """The task is over: its lines go, except a step that may have reached the outside."""
     def drop(db):
-        db.execute("DELETE FROM step WHERE task = ? AND NOT (out AND state = 'unsure')", (key,))
+        db.execute("DELETE FROM step WHERE task = ? AND NOT (out AND state IN ('unsure', 'missed'))", (key,))
         db.execute("DELETE FROM task WHERE key = ?", (key,))
 
     _try(drop)
@@ -193,7 +193,7 @@ def _about(args: dict) -> tuple[str, str]:
 def wants(task, tool: str, args: dict, what: str, out: bool) -> int:
     """This step is about to be asked about, or to run. Returns its number: 0 when nothing is kept, -1 when it couldn't be.
     out: it may reach something outside this PC, or can't be taken back (limits.reaches_out)."""
-    if not task or not task.saved:
+    if not task or not task.saved or private.quiet():
         return 0
     who, content = _about(args)
     text = clean(task.text)  # it can be clearer by now: "do that again" became the job itself
@@ -213,7 +213,7 @@ def doing(step: int, seen: dict, out: bool) -> None:
         return
     try:
         if step > 0:
-            return _do(lambda db: db.execute("UPDATE step SET state = 'doing', seen = ? WHERE id = ?", (json.dumps(seen), step)) and None, surely=out)
+            return _do(lambda db: db.execute("UPDATE step SET state = 'doing', seen = ? WHERE id = ?", (json.dumps({} if private.quiet() else seen), step)) and None, surely=out)
     except (OSError, sqlite3.Error):
         log.warning("couldn't save a step", exc_info=True)
     if out:
@@ -221,11 +221,12 @@ def doing(step: int, seen: dict, out: bool) -> None:
 
 
 def over(step: int, state: str) -> None:
-    """state: done, failed, or unsure (only for a step that reaches the outside)."""
+    """state: done, failed, refused (you said no, or he is private), missed (it ran, but a second look didn't find it), or
+    unsure (only for a step that reaches the outside)."""
     def note(db):
         db.execute("UPDATE step SET state = CASE WHEN ? = 'unsure' AND NOT out THEN 'failed' ELSE ? END WHERE id = ?", (state, state, step))
         if state == "done":  # you said yes to doing it anyway, so the doubt about the one before is over
-            db.execute("DELETE FROM step WHERE state = 'unsure' AND out AND id < ? AND (content, target) IN "
+            db.execute("DELETE FROM step WHERE state IN ('unsure', 'missed') AND out AND id < ? AND (content, target) IN "
                        "(SELECT content, target FROM step WHERE id = ? AND out)", (step, step))
 
     if step > 0:
@@ -240,20 +241,23 @@ def _same(a: str, b: str) -> bool:
 
 def twin(task, tool: str, args: dict) -> tuple[str, bool] | None:
     """A step like this one that was done, or may have been. (what it was, True): this very task did exactly this before the
-    restart. (a sentence for the question, False): you decide. Only for a step that reaches the outside."""
+    restart. (a sentence for the question, False): you decide. For a step that reaches the outside, and any that ran before
+    the restart and then wasn't there: that one isn't repeated by itself either."""
     who, content = _about(args)
     key = task.key if task else ""
 
     def find(db):
         # "doing" from an earlier start: nobody has looked yet
-        same = db.execute("SELECT what, target, task = ? AND run != ? FROM step WHERE out AND content = ? AND at > ? AND "
-                          "(state = 'unsure' OR run != ? AND (state = 'doing' OR state = 'done' AND task = ?)) ORDER BY id DESC",
+        same = db.execute("SELECT what, target, task = ? AND run != ? FROM step WHERE content = ? AND at > ? AND "
+                          "(out AND state IN ('unsure', 'missed') OR run != ? AND (out AND state = 'doing' "
+                          "OR task = ? AND (state = 'missed' OR out AND state = 'done'))) ORDER BY id DESC",
                           (key, RUN, content, time.time() - UNSURE_DAYS * 86400, RUN, key)).fetchall()
         for what, target, mine in same:
             if _same(clean(who), target):
                 return (what, True) if mine else (f"I may have done this already: {what}.", False)
         # the AI may say it in other words this time: then you decide
-        like = db.execute("SELECT what FROM step WHERE out AND tool = ? AND task = ? AND run != ? AND state IN ('done', 'unsure', 'doing') "
+        like = db.execute("SELECT what FROM step WHERE tool = ? AND task = ? AND run != ? AND "
+                          "(state = 'missed' OR out AND state IN ('done', 'unsure', 'doing')) "
                           "ORDER BY id DESC", (tool, key, RUN)).fetchone()
         return (f"Before the restart I did this: {like[0]}.", False) if like else None
 
@@ -298,8 +302,9 @@ def _days() -> float:
 
 
 def keep_copy(data: bytes) -> str | None:
-    """Keep this version of a file. Returns its name, or None if it isn't kept: too big, no room, or you don't want that."""
-    if len(data) > BIGGEST_COPY or _days() <= 0:
+    """Keep this version of a file. Returns its name, or None if it isn't kept: he is private, it's too big, there's no room, or you
+    don't want that."""
+    if private.quiet() or len(data) > BIGGEST_COPY or _days() <= 0:
         return None
     id = hashlib.sha256(data).hexdigest()
 
@@ -350,7 +355,8 @@ def _clean(db, days: float) -> None:
     now = time.time()
     db.execute("DELETE FROM undo WHERE at < ?", (now - days * 86400,))
     db.execute("DELETE FROM step WHERE at < ? AND task NOT IN (SELECT key FROM task)", (now - UNSURE_DAYS * 86400,))
-    unused = "DELETE FROM copy WHERE at < ? AND id NOT IN (SELECT copy FROM undo WHERE copy IS NOT NULL)"
+    unused = ("DELETE FROM copy WHERE at < ? AND id NOT IN (SELECT copy FROM undo WHERE copy IS NOT NULL) "
+              "AND id NOT IN (SELECT json_extract(seen, '$.copy') FROM step WHERE json_extract(seen, '$.copy') IS NOT NULL)")
     db.execute(unused, (now - 86400,))  # a step that runs now may be about to use a new one
     while (db.execute("SELECT SUM(size) FROM copy").fetchone()[0] or 0) > ALL_COPIES and db.execute(
             "DELETE FROM undo WHERE copy = (SELECT copy FROM undo WHERE copy IS NOT NULL ORDER BY at LIMIT 1)").rowcount:

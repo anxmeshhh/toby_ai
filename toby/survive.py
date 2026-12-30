@@ -21,7 +21,7 @@ from pathlib import Path
 
 import psutil
 
-from . import buddy, chat, config, journal, limits, tidy, tools, ways
+from . import buddy, chat, config, journal, limits, private, tidy, tools, ways
 
 log = logging.getLogger("toby.survive")
 JUST_NOW = 15 * 60  # seconds; older than this, you're probably doing something else by now
@@ -78,7 +78,7 @@ def _in_calendar(seen: dict) -> bool:
 
 
 def look(step: dict) -> str:
-    """"done", "changed" (it did something, maybe not all of it), "not" or "unsure". It only looks."""
+    """"done", "changed" (it did something, maybe not all of it), "not", "unsure", or how it ended then: "refused", "missed". It only looks."""
     if step["state"] != "doing":
         return {"asked": "not", "failed": "not"}.get(step["state"], step["state"])
     seen = step["seen"]
@@ -109,6 +109,8 @@ class Back:
     done: list[str] = field(default_factory=list)
     changed: list[str] = field(default_factory=list)
     unsure: list[str] = field(default_factory=list)
+    refused: list[str] = field(default_factory=list)  # you said no, or he was private
+    missed: list[str] = field(default_factory=list)  # it ran, but a second look didn't find it
     ends: bool = False  # he only tells you: a rule, or a request with a secret in it that wasn't kept
     ask: bool = True  # before he goes on
     closed: bool = False  # you closed Toby yourself
@@ -129,7 +131,7 @@ def _one(row: dict) -> Back:
             _undoable(step)
         if found != "not" and not (found == "done" and step["seen"].get("again")):
             getattr(back, found).append(what)
-    back.ask = bool(back.unsure or row["status"] != "running" or row["tries"] or time.time() - last > JUST_NOW or psutil.boot_time() > last)
+    back.ask = bool(back.unsure or back.missed or row["status"] != "running" or row["tries"] or time.time() - last > JUST_NOW or psutil.boot_time() > last)
     return back
 
 
@@ -147,7 +149,7 @@ def _undoable(step: dict) -> None:
 
 def come_back() -> list[Back]:
     """Once, when Toby has started. Not on the screen's thread: it may look in your mail."""
-    if chat.off_record():
+    if chat.off_record() or private.quiet():  # what was going before that waits for the next start
         return []
     found = []
     for row in journal.left():
@@ -183,15 +185,17 @@ def words(backs: list[Back]) -> str:
              "I stopped halfway and started again. This is where we were:"]
     for b in backs:
         when = "" if time.time() - b.at < JUST_NOW else f" ({dt.datetime.fromtimestamp(b.at):%a %H:%M})"
-        parts = [f"Done: {_some(b.done + b.changed)}." if b.done or b.changed else "" if b.unsure else "Nothing was changed yet.",
+        parts = [f"Done: {_some(b.done + b.changed)}." if b.done or b.changed else "" if b.unsure or b.missed else "Nothing was changed yet.",
                  f"I can't tell whether this happened: {_some(b.unsure)}. I won't do that again by myself." if b.unsure else "",
+                 f"This didn't work: {_some(b.missed)}. I won't try it again by myself." if b.missed else "",
                  "Ask me again if you still want it." if b.ends else "I'll ask you before I go on." if b.ask else "I'm going on with the rest."]
         lines.append(f"“{_short(b.text)}”{when}. {' '.join(p for p in parts if p)}")
     return "\n".join(lines)
 
 
 def _question(back: Back) -> str:
-    without = f", without doing this again: {_some(back.unsure)}" if back.unsure else ""
+    not_again = back.unsure + back.missed
+    without = f", without doing this again: {_some(not_again)}" if not_again else ""
     return f"Toby wants to: go on with “{_short(back.text, 200)}”{without}. Allow?"
 
 
@@ -204,6 +208,8 @@ def go_on(assistant, task) -> tuple[str, bool]:
     known = [f"{label}: {'; '.join(whats)}." for label, whats in (
         ("Already done, don't repeat", back.done),
         ("Already begun, maybe not finished, so look at it before you go on", back.changed),
-        ("Nobody can tell whether this happened, so don't do it, and say so", back.unsure)) if whats]
+        ("Nobody can tell whether this happened, so don't do it, and say so", back.unsure),
+        ("Tried, but a second look showed that it didn't work, so don't try it again, and say so", back.missed),
+        ("Not allowed, so don't do it", back.refused)) if whats]
     return assistant.go_on(f"{back.text}\n(That is my request from before you stopped halfway and were started again. {task.brief()} "
                            f"{' '.join(known)} Do only what is still left, then answer for the whole request.)")

@@ -36,7 +36,7 @@ import uuid
 from collections.abc import Callable
 from dataclasses import dataclass, field
 
-from . import journal, limits, timing, winapi
+from . import journal, limits, private, timing, winapi
 
 log = logging.getLogger("toby.tasks")
 
@@ -102,6 +102,7 @@ class Task:
     turn: threading.Event = field(default_factory=threading.Event)  # its wait in line is over
     plan: object = None  # plans.Plan, once you were shown its steps
     secret: str = ""  # off the record: your real words, then the answer until it's shown; text and reply don't say
+    private: bool = field(default_factory=lambda: private.on())  # you asked for it in private mode: it stays that way to its end
     work: Callable | None = None  # does this instead of the runner's own work: a rule's steps (automations.py)
     key: str = field(default_factory=lambda: uuid.uuid4().hex)  # its name in the journal, the same after a restart
     saved: bool = False  # the journal has it (journal.py)
@@ -427,6 +428,8 @@ class Watches:
                 said, status = w.check(), "done"
                 w.failures = 0
             except Exception as exc:  # one bad moment (offline, a busy site) is normal; many in a row isn't
+                if private.on():  # it couldn't look; it goes on when you end that
+                    continue
                 w.failures += 1
                 log.info("watch %s: check failed (%s)", w.id, type(exc).__name__)
                 said, status = None, "failed"

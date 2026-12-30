@@ -37,12 +37,12 @@ from types import SimpleNamespace
 
 import groq
 
-from . import config, limits, second, tasks, timing, tools, trust
+from . import config, limits, manner, private, second, tasks, timing, tools, trust
 
 log = logging.getLogger("toby.brain")
 
-SYSTEM = """You are Toby, a personal assistant on the user's Windows laptop, in the spirit of JARVIS: calm, capable, lightly witty, never wordy.
-- What you SAY is shown on screen AND read aloud: 1-3 short sentences, plain text, no markdown, no lists, no emoji.
+SYSTEM = """You are Toby, a personal assistant on the user's Windows laptop, in the spirit of JARVIS: {tone}, {humor}, never wordy.
+- What you SAY is shown on screen AND read aloud: {answers}, plain text, no markdown, no lists, no emoji.
 - A question ("what is X?", "explain X") is answered by saying it, never with a document.
 - Only when they tell you to write, draft or make a text: what you WRITE into an app or a file is complete and long. "Write about X" means a finished article, at least 250 words unless they give a length: a title, an introduction, one numbered point or paragraph for each part with an explanation and an example, an ending, with blank lines between them and no markdown signs (only desktop_doc's docx, pdf and pptx want # and -). A message or mail is only as long as it needs. Put all of it into the text of ONE call: type_into for an open app, desktop_doc if they name no place. Never ask what to write, and never repeat the text in what you say: only say where it is.
 - Use tools to act on the computer. Never claim you did something unless a tool result says so.
@@ -134,7 +134,7 @@ class Brain:
         and only a finished exchange is added back to the shared history (so a failed
         or half-done request never leaves a broken tool exchange behind)."""
         with self.lock:
-            convo = self._mine.convo = list(self.history)
+            convo = self._mine.convo = [] if private.quiet() else list(self.history)
         mark = len(convo)
         convo.append({"role": "user", "content": text})
         self._mine.helped = False
@@ -155,7 +155,8 @@ class Brain:
                     convo[mark]["others"] = True  # for trust.py: someone else's words live on in this answer
                 convo.append({"role": "assistant", "content": reply})
                 with self.lock:
-                    self.history.extend(convo[mark:])
+                    if not private.quiet():
+                        self.history.extend(convo[mark:])
                 return reply
             convo.append({
                 "role": "assistant",
@@ -198,6 +199,8 @@ class Brain:
         """What was said and done without this AI, as (role, text): a quick command, a chat. So "it" and "the other one"
         can be about that too. It doesn't count as a turn, or a list you still point at would drop out of sight.
         others: it may repeat text from others (trust.py)."""
+        if private.quiet():
+            return
         with self.lock:
             old = [m for m in self.history if m.get("heard")]
             drop = {id(m) for m in old[:max(0, len(old) + len(lines) - KEEP_HEARD)]}
@@ -287,7 +290,7 @@ class Brain:
     def on_pc(self) -> bool:
         """Whether the next request goes to the brain on this PC. Read every time: the Config tab counts at once."""
         mode = self.cfg["brain"]
-        return mode == "unlimited" or mode == "auto" and self.groq_away() and bool(second.chosen(self.cfg, second.look()))
+        return private.quiet() or mode == "unlimited" or mode == "auto" and self.groq_away() and bool(second.chosen(self.cfg, second.look()))
 
     def check_budget(self) -> None:
         if self._budget_used() and not self.on_pc():
@@ -303,7 +306,7 @@ class Brain:
         if others:
             request["others"] = True  # for trust.py, as long as this exchange is in the conversation
         messages = [{"role": "system", "content": SYSTEM.format(
-            now=now, user=config.user_name(self.cfg) or "unknown", memory=in_front(self.cfg) + remembered + work.for_prompt())},
+            **manner.told(self.cfg), now=now, user=config.user_name(self.cfg) or "unknown", memory=in_front(self.cfg) + remembered + work.for_prompt())},
                     *self._window(convo)]
         choice = self._send(messages, max_tokens=ANSWER_TOKENS, earlier=_answers(convo))
         self._mine.on_pc = getattr(choice, "on_pc", False)
@@ -354,6 +357,8 @@ class Brain:
         tasks.need_ai()
         limits.check(tasks.current())
         needs_groq = "look at a window" if only else "search the web" if options.get("search") else ""
+        if private.quiet() and (needs_groq or not second.chosen(self.cfg, second.look())):
+            raise BrainError(private.NO_AI)
         if needs_groq and self._budget_used():  # the other brain can't take over here
             raise BrainError(f"I need Groq to {needs_groq}, and I've used today's AI token budget. It resets tomorrow.")
         if self.on_pc() and not needs_groq:
@@ -375,7 +380,7 @@ class Brain:
 
     def _think_here(self, messages: list[dict], options: dict):
         """One request to the brain on this PC. It costs nothing, so it isn't counted for today."""
-        model, auto = second.chosen(self.cfg, second.look()), self.cfg["brain"] == "auto"
+        model, auto = second.chosen(self.cfg, second.look()), self.cfg["brain"] == "auto" and not private.quiet()
         try:
             second.make_room(model)
             if auto and options.get("offer_tools", True) and not self.told_away:
@@ -399,8 +404,11 @@ class Brain:
         tried, waits, waited, broken, dropped = {model}, {}, False, 0, False
         while True:
             try:
-                resp = self._call(model, messages, **options)
+                with private.out("a request to Groq's AI"):
+                    resp = self._call(model, messages, **options)
                 break
+            except private.Private:
+                raise BrainError(private.NO_AI) from None
             except (groq.RateLimitError, groq.InternalServerError) as exc:
                 limited = isinstance(exc, groq.RateLimitError)
                 waits[model] = _retry_after(exc) if limited else 3.0, limited
@@ -633,13 +641,18 @@ def _until(wait: float) -> str:
 def check_connection(cfg: dict) -> tuple[str, str]:
     """Boot check: is there a brain on this PC, or a key that Groq accepts? Costs no tokens."""
     key, here = config.api_key(cfg), "" if cfg["brain"] == "smart" else second.chosen(cfg, second.look())
+    if private.on():
+        return ("ok", f"private · this PC · {here}") if here else ("ok", "private · local commands only")
     if here and (cfg["brain"] == "unlimited" or not key):
         return "ok", f"this PC · {here}"
     if not key:
         return "warn", "no API key · run `toby setup`"
     try:
-        groq.Groq(api_key=key, timeout=6, max_retries=0).models.list()
+        with private.out("a look whether Groq takes my key"):
+            groq.Groq(api_key=key, timeout=6, max_retries=0).models.list()
         return "ok", f"groq · {cfg['model']}"
+    except private.Private:
+        return "ok", "private · local commands only"
     except groq.AuthenticationError:
         return "fail", "API key rejected · run `toby setup`"
     except groq.APIConnectionError:

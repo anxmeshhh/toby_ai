@@ -3,10 +3,10 @@
 import time
 
 import pytest
-from test_journal import desktop, killed_at, rows  # noqa: F401  (desktop: a fixture)
+from test_journal import desktop, killed_at, rows, states  # noqa: F401  (desktop: a fixture)
 from test_overlay import hud_ov, ov  # noqa: F401  (fixtures)
 
-from toby import buddy, chat, journal, survive, tasks, tools
+from toby import buddy, chat, journal, private, survive, tasks, tools
 from toby.connectors import calendar, gmail
 
 SENDING = "send an email to sam@example.com"
@@ -318,3 +318,93 @@ def test_your_own_words_do_not_skip_the_question_then(assistant, monkeypatch):
 def test_a_calendar_title_is_saved_without_its_secret():
     seen = survive.before("calendar_add", {"title": "Call the bank, PIN 4821", "start": "2026-12-31"})
     assert "4821" not in str(seen) and "Call the bank" in seen["event"]
+
+
+# ---- a step that didn't work, a refusal, and private mode ----------------------------------------------
+
+FILE_STEP = ("desktop_doc", {"action": "append", "name": "a.txt", "text": "x"}, "adding to 'a.txt'", "missed")
+
+
+@pytest.mark.parametrize("text", ["x", "x, in other words"])
+def test_a_step_that_did_not_work_is_not_repeated_by_itself(assistant, desktop, monkeypatch, text):  # noqa: F811
+    (desktop / "a.txt").write_text("old")
+    assistant.cfg["write_actions"] = "auto"
+    t = restarted(monkeypatch, steps=[FILE_STEP])
+    (back,) = survive.come_back()
+    assert back.ask and back.missed == ["adding to 'a.txt'"] and not back.changed
+    assert "This didn't work: adding to 'a.txt'. I won't try it again by myself." in survive.words([back])
+    assert "without doing this again: adding to 'a.txt'" in survive._question(back)
+    monkeypatch.setattr(tasks._local, "task", t, raising=False)
+    assistant.events.allow = False
+    result = assistant.run_tool("desktop_doc", {**FILE_STEP[1], "text": text})  # the AI insists
+    assert result.startswith("error") and (desktop / "a.txt").read_text() == "old"
+    asked = [e for e in assistant.events.log if e[0] == "confirm"]
+    assert len(asked) == (text != "x")
+
+
+def test_a_failed_check_is_saved_as_that(assistant, desktop, monkeypatch):  # noqa: F811
+    from toby import verify
+
+    t = tasks.Task(1, "write it")
+    monkeypatch.setattr(tasks._local, "task", t, raising=False)
+    journal.begin(t)
+    for tool, args in (("desktop_doc", {"action": "create", "name": "a.txt", "text": "x"}), ("message_contact", {"to": "Sam", "text": "hi"})):
+        monkeypatch.setitem(tools.TOOLS[tool], "prepare", None)
+        monkeypatch.setitem(tools.TOOLS[tool], "fn", lambda action="", name="", text="", to="", app="": verify.later(lambda: False) or "done")
+        assert "didn't work" in assistant.run_tool(tool, args)
+    assert [s for _, s in states()] == ["missed", "missed"]
+    journal.finish(t)
+    assert [t for t, _ in states()] == ["message_contact"]  # it may have reached Sam all the same
+    assert "I may have done this already" in journal.twin(None, "message_contact", {"to": "Sam", "text": "hi"})[0]
+
+
+def test_a_refusal_stays_one(assistant, mail, monkeypatch):
+    t = tasks.Task(1, "mail Sam the report")
+    monkeypatch.setattr(tasks._local, "task", t, raising=False)
+    journal.begin(t)
+    assistant.events.allow = False
+    assistant.run_tool("gmail_send", dict(MAIL))
+    assistant.events.allow = True
+
+    def on_its_way(to, subject, body, cc="", bcc=""):
+        private.go()
+        with private.out("a mail"):
+            raise AssertionError
+
+    for stop in (on_its_way, lambda to, subject, body, cc="", bcc="": (_ for _ in ()).throw(tools.ToolError(private.NO))):
+        private.leave()
+        monkeypatch.setitem(tools.TOOLS["gmail_send"], "fn", stop)
+        assistant.run_tool("gmail_send", dict(MAIL))
+    private.leave()
+    monkeypatch.setattr(assistant.events, "confirm", lambda question: private.go() and True)  # you go private while he asks
+    assistant.run_tool("gmail_send", dict(MAIL))
+    assert [s for _, s in states()] == ["refused"] * 4
+    private.leave()
+    monkeypatch.setattr(journal, "RUN", "the next start")
+    (back,) = survive.come_back()
+    assert len(back.refused) == 4 and not back.unsure and not back.done and not back.missed
+
+
+def test_nothing_of_private_mode_is_kept_or_told(assistant, desktop, monkeypatch):  # noqa: F811
+    (desktop / "a.txt").write_text("SECRET before")
+    private.go()
+    t = tasks.Task(1, "write the SECRET down")
+    monkeypatch.setattr(tasks._local, "task", t, raising=False)
+    journal.begin(t)
+    assistant.cfg["write_actions"] = "auto"
+    assistant.run_tool("desktop_doc", {"action": "append", "name": "a.txt", "text": "SECRET"})
+    private.leave()  # the task was private, so it stays that way to its end
+    assistant.run_tool("desktop_doc", {"action": "append", "name": "a.txt", "text": "SECRET too"})
+    assert "SECRET too" in (desktop / "a.txt").read_text()
+    assert not rows("task") and not rows() and not rows("copy") and not rows("undo")
+    monkeypatch.setattr(tasks._local, "task", None)
+    monkeypatch.setattr(journal, "RUN", "the next start")
+    assert survive.come_back() == [] and buddy.undo()[1] and "SECRET too" not in (desktop / "a.txt").read_text()
+
+
+def test_what_was_going_before_private_mode_waits(monkeypatch):
+    restarted(monkeypatch)
+    private.go()
+    assert survive.come_back() == []
+    private.leave()
+    assert len(survive.come_back()) == 1

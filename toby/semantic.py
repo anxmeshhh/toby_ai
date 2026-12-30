@@ -27,7 +27,7 @@ import zipfile
 
 import numpy as np
 
-from . import config
+from . import config, private
 
 # Toby runs without a window: there, the download's progress bars freeze it for good (tqdm's lock)
 os.environ.setdefault("HF_HUB_DISABLE_PROGRESS_BARS", "1")
@@ -98,11 +98,16 @@ def embed(texts: list[str], background: bool = False) -> np.ndarray:
     try:
         if _model is None:
             try:
+                os.environ.setdefault("HF_HUB_DISABLE_XET", "1")  # its own downloader, which private mode couldn't stop
                 from fastembed import TextEmbedding
 
-                _model = TextEmbedding(MODEL, cache_dir=str(MODELS))
+                if private.on():
+                    _model = TextEmbedding(MODEL, cache_dir=str(MODELS), local_files_only=True)
+                else:
+                    with private.out("a download of the model that finds by meaning"):
+                        _model = TextEmbedding(MODEL, cache_dir=str(MODELS))
             except Exception as exc:
-                _failed = True
+                _failed = not private.on()  # else it may only have to be downloaded, later
                 raise SemanticUnavailable(f"embedding model unavailable: {exc}") from exc
         vecs = np.array(list(_model.embed(list(texts))), dtype=np.float32)
     finally:

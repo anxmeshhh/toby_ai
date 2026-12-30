@@ -16,7 +16,6 @@ import hashlib
 import json
 import secrets
 import time
-import webbrowser
 from http.client import HTTPException
 from http.server import BaseHTTPRequestHandler
 from socketserver import TCPServer
@@ -24,7 +23,7 @@ from urllib.error import HTTPError
 from urllib.parse import parse_qs, quote, urlencode, urlsplit
 from urllib.request import Request, urlopen
 
-from .. import tools
+from .. import private, tools
 
 WAIT = 300  # seconds you have to answer the consent page
 PAGE = ("<!doctype html><meta charset=utf-8><title>Toby</title><body style='font:18px Segoe UI;background:#05080c;"
@@ -43,8 +42,11 @@ def fetch(method: str, url: str, headers: dict | None = None, data: bytes | None
     """The one place connectors use the network. Returns the JSON answer.
     safe: doing it twice is harmless, so a lost connection may be retried."""
     try:
-        with urlopen(Request(url, data, headers or {}, method=method), timeout=30) as answer:
+        with private.out(f"a request to {urlsplit(url).hostname}"), \
+                urlopen(Request(url, data, headers or {}, method=method), timeout=30) as answer:
             raw = answer.read()
+    except private.Private as exc:
+        raise tools.ToolError(str(exc)) from None
     except HTTPError as exc:
         raise _api_error(exc) from None
     except (OSError, HTTPException):
@@ -125,7 +127,7 @@ def sign_in(auth_url: str, token_url: str, client_id: str, client_secret: str, s
         page = auth_url + "?" + urlencode({
             "client_id": client_id, "redirect_uri": redirect, "response_type": "code", "scope": " ".join(scopes),
             "state": state, "code_challenge": challenge, "code_challenge_method": "S256", **extra}, quote_via=quote)
-        if webbrowser.open(page) is False:
+        if private.browse(page) is False:
             raise tools.ToolError("couldn't open the browser")
         deadline = time.monotonic() + WAIT
         while not got:

@@ -6,6 +6,8 @@ The bar adds the steps that run (overlay.action_start and action_end), and core 
 
 from __future__ import annotations
 
+from . import private
+
 SAID_NO = "you said no"
 
 
@@ -19,9 +21,14 @@ def why(step: list) -> str:
     return step[2] if len(step) > 2 else ""
 
 
+def refused(step: list) -> bool:
+    """It wasn't tried, because you didn't want it: you said no, or you're in private mode."""
+    return why(step) == SAID_NO or why(step).startswith(private.SORRY)
+
+
 def problems(task) -> list[list]:
     """Steps that didn't work, unless the same step worked later or you didn't want it."""
-    return [s for i, s in enumerate(task.steps) if s[1] is False and why(s) != SAID_NO
+    return [s for i, s in enumerate(task.steps) if s[1] is False and not refused(s)
             and not any(later[0] == s[0] and later[1] for later in task.steps[i + 1:])]
 
 

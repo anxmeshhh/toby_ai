@@ -24,7 +24,7 @@ import threading
 import time
 from collections import defaultdict
 
-from . import brain, buddy, chat, clips, config, memory, winapi
+from . import brain, buddy, chat, clips, config, memory, private, winapi
 
 log = logging.getLogger("toby.learn")
 ask_ai = None  # set by the Assistant: brain.aside(system, data, max_tokens, small)
@@ -80,7 +80,7 @@ def heard(said: str) -> None:
     """Your own words, from a request or a chat. They wait here for the next quiet moment."""
     global _last
     said = said.strip()
-    if len(said) > LONGEST or never(said):
+    if private.quiet() or len(said) > LONGEST or never(said):
         return
     said = said.split("\n")[0]  # what is under it is mostly pasted
     with _lock:
@@ -100,7 +100,7 @@ def enough_left(cfg: dict) -> bool:
 def tick(cfg: dict, working: bool) -> None:
     """The bar calls this every second. working: Toby is busy with a task."""
     global _busy, _habits
-    if not cfg.get("learn", True):
+    if not cfg.get("learn", True) or private.on():
         _said.clear()
         return
     today = dt.date.today().isoformat()
