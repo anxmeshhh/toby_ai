@@ -5,6 +5,10 @@ Every page, more examples, and how Toby's buddy side behaves. The short version 
 
 ## What's new
 
+- **"Get everything ready for the meeting."** Its files, its page, who's coming, your last mails with them and your note about it,
+  and the music stops. Also "for class" and "for work", by name ("the budget review meeting") and in Hinglish ("meeting ke liye sab
+  ready karo"). Make it yours: "for meetings also open notion", "for meetings leave the music on". "Join the meeting" opens only
+  its page. He opens links of Meet, Zoom, Teams, Webex and Whereby, and tells you when an invitation has another one.
 - **Hindi and Hinglish, in the same second.** "Volume kam kar aur Spotify chala", "kal subah 8 baje meeting ke liye remind kar
   dena", "kal wala project khol de", also in देवनागरी. If a time could mean two things ("kal 8 baje"), he asks and you just say
   "subah". Anything else in Hindi goes to the AI, as before.
