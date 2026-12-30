@@ -32,6 +32,7 @@ from . import (
     details,
     driving,
     history,
+    journal,
     learn,
     leaving,
     limits,
@@ -44,6 +45,7 @@ from . import (
     setups,
     showme,
     steps,
+    survive,
     tasks,
     timers,
     timing,
@@ -836,14 +838,22 @@ class Assistant:
         else:
             yours = False
         once = changes or asks
+        out = limits.reaches_out(name, args)
+        saved = journal.wants(task, name, args, desc, out)  # before he asks, and before it runs (journal.py)
         blocked = self._blocked(name, args, approved, foreign, unproven=unproven)
         if blocked:
+            journal.over(saved, "failed")
             if blocked.startswith("error: the user declined"):
                 steps.never_ran(task, desc, steps.SAID_NO)
             return blocked
 
+        try:
+            journal.doing(saved, survive.before(name, args) if saved else {}, out)
+        except journal.Unsaved as exc:
+            steps.never_ran(task, desc, str(exc))
+            return f"error: {exc}"
         action = self.events.action_start(desc)
-        ok = False
+        ok, how = False, "unsure"  # how it ended, when it broke halfway
         buddy.take_undo()  # nothing left over from an earlier step
         verify.forget()
         driving.take_note()
@@ -863,6 +873,7 @@ class Assistant:
                         task.retries += 1
                     time.sleep(0.5 * 2 ** attempt)
         except tools.ToolError as exc:
+            how = "unsure" if limits.MAYBE.search(str(exc)) else "failed"
             self.events.action_end(action, False, str(exc))
             return f"error: {exc}"
         except (TypeError, ValueError) as exc:
@@ -880,6 +891,7 @@ class Assistant:
             if ok or changes:  # a change that failed may have half happened, so it's logged too
                 logged = buddy.record(desc, undo, tool=name, changed=changes or bool(undo),
                              allowed="you" if asks else "auto" if changes else "", ok=ok)
+            journal.over(saved, "done" if ok else how)
         with timing.part("checking"):
             checked = verify.run()
         self.events.action_end(action, True, driving.take_note())

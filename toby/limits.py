@@ -8,6 +8,8 @@ Only Toby's own time counts. While it waits for your OK, or you paused it, the c
 
 The limit is checked before every AI request and every step, so a step that is already running is
 finished first. Toby stops by itself; the AI isn't asked whether it agrees.
+
+Also here: which steps may be done twice, repeatable(), and which may reach something outside this PC, reaches_out().
 """
 
 from __future__ import annotations
@@ -108,3 +110,42 @@ def check(task) -> None:
 def near(task) -> bool:
     """Most of a limit is used up."""
     return bool(task.max_seconds and worked(task) > 0.8 * task.max_seconds or task.max_tokens and task.tokens > 0.8 * task.max_tokens)
+
+
+# ---- what may be done twice ------------------------------------------------------------------------
+
+# Doing these again ends the same and tells nobody anything. A new skill isn't here, so it's never repeated by itself.
+# None: always. Else only these actions of it.
+REPEATABLE: dict[str, set[str] | None] = {
+    **dict.fromkeys(("open_app", "open_web", "open_path", "vscode_open", "find_files", "search_knowledge", "system_status", "ask_file",
+                     "read_window", "web_answer", "play_song", "plan", "gmail_search", "gmail_read", "calendar_agenda", "calendar_free")),
+    "media_keys": {"set_volume", "whats_playing"}, "clipboard": {"read"}, "memory": {"list"}, "notes": {"read", "find"},
+    "set_timer": {"list"}, "clips": {"find", "list_snippets"}, "window_setup": {"list"}, "automation": {"list"}, "living_doc": {"list"},
+    "window_control": {"focus", "minimize", "maximize", "restore", "snap_left", "snap_right"}, "power": {"lock"}}
+# These change something, but only on this PC. Whatever isn't here or above may reach the outside, or can't be taken back
+ON_THIS_PC = {"desktop_doc", "convert_file", "tidy_folder", "notes", "memory", "set_timer", "clipboard", "clips", "pc_setting", "window_control",
+              "window_setup", "close_app", "rewrite_selection", "media_keys", "focus", "automation", "living_doc", "watch", "compose",
+              "claude_prompt", "open_claude"}
+
+
+def repeatable(name: str, args: dict) -> bool:
+    """Whether this step may be tried again without asking you."""
+    from . import tools
+
+    if name == "run_command":
+        return tools.only_looks(args.get("command", ""))
+    actions = REPEATABLE.get(name, set())
+    return name in tools.TOOLS and tools.risk_of(name, args) == "read" and (actions is None or args.get("action") in actions)
+
+
+def reaches_out(name: str, args: dict) -> bool:
+    """Whether this step may reach someone or something outside this PC, or can't be taken back. When in doubt: yes."""
+    if repeatable(name, args) or name in ON_THIS_PC:
+        return False
+    if name == "type_into":
+        return bool(args.get("press_enter"))
+    return not (name == "reply_here" and args.get("send") is False)
+
+
+# How the skills say that something may have gone out all the same
+MAYBE = re.compile(r"may or may not|don't send it again", re.I)
