@@ -95,10 +95,10 @@ class Line:
 
 
 class Door:
-    """post(*message): puts it in the bar's inbox. tasks(): the jobs, oldest first."""
+    """post(*message): puts it in the bar's inbox. tasks(): the jobs, oldest first. cancel(job's number): False if it's over."""
 
-    def __init__(self, post, tasks=lambda: []):
-        self.post, self.tasks = post, tasks
+    def __init__(self, post, tasks=lambda: [], cancel=lambda number: False):
+        self.post, self.tasks, self.cancel = post, tasks, cancel
         self.lock = threading.RLock()  # the bar's thread takes it too, so never do anything slow while you have it
         self.turning = threading.Lock()  # opening or closing, one after the other
         self.lines: list[Line] = []
@@ -363,7 +363,7 @@ class Door:
 
     def _heard(self, line: Line, message: dict) -> None:
         now = time.monotonic()
-        if len(line.times) == A_MINUTE and now - line.times[0] < 60:
+        if len(line.times) == A_MINUTE and now - line.times[0] < 60 and message.get("t") != "stop":
             line.send("error", id=_short(message.get("id")), text="That's too much at once. Wait a minute.")
             return
         line.times.append(now)
@@ -401,6 +401,14 @@ class Door:
                 self.heard.popitem(last=False)
         self._note(line, "asked for something")
         self.post("phone_ask", line.phone, ask, text.strip(), at)
+
+    def _stop(self, line: Line, message: dict) -> None:
+        """Right here, without waiting for the bar."""
+        run, _, number = str(message.get("job")).partition("-")
+        if run == self.run and number.isdecimal() and len(number) < 10 and self.cancel(int(number)):
+            self._note(line, "pressed STOP")
+        else:
+            line.send("error", id="", text="That job is over already.")
 
     @staticmethod
     def _note(line: Line, what: str) -> None:
@@ -492,7 +500,7 @@ class Door:
             self.told = jobs
 
 
-HEARS = {"ping": ("", Door._ping), "ask": ("ask", Door._ask)}  # {what the phone says: (what it needs, what does it)}
+HEARS = {"ping": ("", Door._ping), "ask": ("ask", Door._ask), "stop": ("ask", Door._stop)}  # {what the phone says: (what it needs, what does it)}
 
 
 def quiet() -> bool:

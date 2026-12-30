@@ -518,6 +518,35 @@ def test_a_job_you_change_from_the_phone_counts_as_one_from_there(bar):
     assert here.changes and here.afar
 
 
+def test_stop_on_the_phone_ends_a_job_at_once(bar):
+    here = bar.runner.submit("wait", work=lambda text: (tasks.current().cancelled.wait(5), ("late", True))[1])
+    job = f"{bar.door.run}-{here.id}"
+    bar.phone.send(t="stop", job=job)
+    assert here.cancelled.wait(5)
+    assert heard(bar, "job", id=job, status="cancelled") and phones.did()[-1]["what"] == "pressed STOP"
+
+
+@pytest.mark.parametrize("job", [None, "", "1", "ffff-1", "{run}-99", "{run}-x", "{run}--1", "{run}-²"])
+def test_stop_for_no_job_of_now_does_nothing(bar, job):
+    bar.phone.send(t="stop", job=job and job.replace("{run}", bar.door.run))
+    assert "over already" in heard(bar, "error")["text"]
+
+
+def test_a_phone_that_only_sees_jobs_stops_nothing(gate, let_in):
+    phone = let_in("jobs")
+    gate.cancel = lambda number: pytest.fail("stopped")
+    phone.send(t="stop", job=f"{gate.run}-1")
+    assert "may not" in phone.until("error")["text"]
+
+
+def test_stop_at_the_pc_ends_what_the_phone_asked(bar, monkeypatch):
+    monkeypatch.setattr(bar.assistant, "_handle", lambda text: (tasks.current().cancelled.wait(5), ("Done.", True))[1])
+    ask(bar.phone, "open notes")
+    assert wait_until(bar, bar.runner.active)
+    bar.runner.cancel(bar.runner.tasks[-1].id)
+    assert heard(bar, "said", id="a1")["job"] and bar.runner.tasks[-1].status == "cancelled"
+
+
 def test_an_answer_for_your_phone_is_not_said_aloud(cfg, monkeypatch):
     said = []
     fake = SimpleNamespace(recorder=SimpleNamespace(recording=False), dictating=False, voice=SimpleNamespace(say=lambda *a, **k: said.append(a)),
