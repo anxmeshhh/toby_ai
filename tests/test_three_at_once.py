@@ -251,5 +251,3 @@ def test_an_open_page_is_not_called_playing():
 
     said = verify.guard("Halo is playing in the web player.", [("play_song", {}, "error: Spotify didn't open"), ("open_web", {}, "opened")], False)
     assert "I can't tell if it's playing" in said
-
-

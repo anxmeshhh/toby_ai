@@ -211,5 +211,3 @@ def test_the_list_of_changes_and_the_kept_ones_go_together(desktop, monkeypatch)
     for n in range(5):
         buddy.record(f"change {n}", ways.partial(memory.forget, f"fact {n}", exact=True))
     assert len(rows("undo")) == 3
-
-
