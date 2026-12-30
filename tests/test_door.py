@@ -436,6 +436,22 @@ def test_only_a_safe_address_for_the_page(ov, typed, kept):  # noqa: F811
     assert ov.cfg["phone_page"] == kept
 
 
+def test_after_a_break_the_phone_has_everything_again_and_nothing_runs_twice(gate, let_in):
+    """The line drops, jobs go on, the phone comes back over a door with another number."""
+    phone = let_in("jobs", "ask")
+    gate.jobs.append(job(1))
+    ask(phone)
+    assert wait(lambda: asks(gate))
+    gate.close()
+    assert phone.closed()
+    gate.jobs[0].status = "done"
+    gate.answer(phone.who, "a1", "Done.")
+    again = Phone(gate.open(), phone.who, phone.key)
+    assert again.until("state")["busy"] is False and again.until("job")["status"] == "done" and again.until("said")["text"] == "Done."
+    ask(again)
+    assert again.until("said") and len(asks(gate)) == 1
+
+
 # ---- your say, at the PC -------------------------------------------------------------------
 
 def test_a_removed_phone_is_out_at_once_and_stays_out(gate, let_in):

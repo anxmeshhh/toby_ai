@@ -1,0 +1,114 @@
+# Toby on your phone
+
+You open Toby's web app on your phone, type, and Toby on your PC does it. This page is about the PC's side: how the
+phone gets in, what it may do, and exactly what both sides send. The page itself is in `phone/`.
+
+```
+phone ── the web app ──► ngrok ──► 127.0.0.1 on your PC ──► the lock ──► the same Toby as at the PC
+        encrypted all the way: ngrok and the page's host only carry it
+```
+
+| File | What it does |
+|---|---|
+| `door.py` | the door: who gets in, what each message does, what the phones are told |
+| `lock.py` | the encryption |
+| `phones.py` | your phones: name, what each may do, when it was here, the log |
+| `ngrok.py` | fetches, starts and stops ngrok |
+
+## Switching it on
+
+Everything is in `/settings`, under **Phone**. It's off until you press it.
+
+1. **ngrok:** press **Get it**. It comes from ngrok's own site, and Toby keeps it only if Windows says that ngrok signed it.
+2. **ngrok key:** make a free account at ngrok, copy the key, paste it there. It goes to Windows Credential Manager.
+3. **Web app:** the address where you published the page.
+4. **New phone:** press **Show the code**, scan it with your phone, and say on the PC what that phone may do.
+
+## What a phone may do
+
+Each phone has its own switches: **see jobs**, **ask for things**, **get files** (files come later). A new phone only
+sees jobs, unless you pick more. **Remove** ends its line at once, and its key opens nothing any more.
+
+- What you ask from the phone always asks before it sends something to somebody. Your answer on the phone counts, once.
+- **Only a yes at the PC** counts for: commands, starting a program or a script, Claude Code, typing into a terminal, and
+  anything that makes Toby ask less. The phone then says "I need your yes at the PC for that."
+- STOP at the PC and a no at the PC win over the phone.
+- Off the record, or in private mode, the door is shut. You can't end that from the phone.
+- **Phone log** keeps when a phone did something, never what was in it.
+
+## The lock
+
+The QR code is a link: `<page>#c=<code>`. What comes after `#` is never sent to a web server. The code is base64url of
+
+```json
+{"v": 1, "door": "wss://…", "id": "…", "key": "…"}
+```
+
+Its key is 32 random bytes. It works once, for 5 minutes, and only to ask you whether this phone may come in. With your yes
+the phone gets a key of its own.
+
+Every connection starts with two open frames of text, and everything after that is encrypted:
+
+| # | Who | What |
+|---|---|---|
+| 1 | phone | `{"v": 1, "id": …, "kind": "pair" or "phone", "n": 32 random bytes}` |
+| 2 | PC | `{"v": 1, "n": 32 random bytes}` |
+| 3 | phone | the first encrypted frame: `ping`, or `hello` with kind `pair`. It shows that the phone has the key |
+| 4 | PC | only now: `state`, the jobs, the last answers and the open questions |
+
+- Two keys, one per direction: HKDF-SHA256 of the shared key, salt = phone's `n` + PC's `n`, info `toby phone to pc` or
+  `toby pc to phone`, 32 bytes each.
+- A frame is AES-256-GCM of JSON in UTF-8. The nonce is the number of the frame in that direction, from 0, as 12 bytes,
+  big-endian. It isn't sent. A frame that was changed, repeated, left out or comes from an older connection doesn't open, and
+  then the line closes.
+- Bytes in JSON are base64url without `=`.
+- `tests/phone_example.json` has one made-up connection with all keys and frames. Both sides are tested with it.
+
+Whoever isn't let in only sees the line close, whatever was wrong. Five wrong tries in 10 minutes: nobody new gets in for
+10 minutes, and phones that are connected don't notice. One frame is at most 1 MB; a phone has at most 3 lines (the oldest
+makes room) and 60 messages a minute (STOP always goes through). After 30 minutes a line closes, and the phone
+connects again with fresh keys.
+
+## What they say
+
+Every message is `{"t": kind, …}`. A kind that isn't here is answered with `error`.
+
+**The phone**
+
+| Kind | With | Needs |
+|---|---|---|
+| `hello` | `name`: only when pairing | |
+| `ping` | | |
+| `ask` | `id`: a new one per request, up to 64 characters; `text`: up to 4,000; `at`: when you pressed Send, in seconds, **in the PC's time** | ask |
+| `stop` | `job` | ask |
+| `answer` | `q`, `yes`: true or false | ask |
+
+**The PC**
+
+| Kind | With |
+|---|---|
+| `state` | `busy`, `locked`, `now`: the PC's time in seconds, `can`: what this phone may do (only after connecting and when you change it) |
+| `job` | `id`, `title`, `step`, `status`: queued, running, waiting, paused, done, failed or cancelled |
+| `said` | `id`: the one of the `ask` it answers, `who`, `text`, `job`: its id, or `""` |
+| `question` | `q`, `title`, `text`: all the details, one per line, `to`: who gets it, or `""` |
+| `question_gone` | `q`: answered, here or there, or not needed any more |
+| `paired` | `id`, `key`: for kind `phone` from now on. Then the line closes |
+| `error` | `id`: of the `ask`, or `""`; `text`: for you to read |
+| `pong` | `now` |
+
+`page`, `do`, `file`, `part`, `voice` and `push` come with later tasks.
+
+What the page has to do:
+
+- Work out the PC's time from `now`, and use that for `at`. The PC does nothing that is older than a minute, or from before
+  Toby started. So a phone without a connection says so, and never sends an old message by itself.
+- Take the newest `said` per `id`: after a reconnect the last 20 come again.
+- A job's id starts with a part that is new each time Toby starts. When that part changes, forget the older jobs.
+- After a reconnect, take away the questions that didn't come again.
+
+## Good to know
+
+- Your PC must be on, awake and online, with Toby running.
+- ngrok sees when your phone connects and how much is sent, not what. Its free plan has a monthly limit.
+- If somebody gets into your Windows account, they have your keys as well, also for older connections they recorded.
+- The page comes from the place where you published it. Whoever can change it there can read what you type in it.

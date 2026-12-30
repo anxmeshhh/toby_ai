@@ -19,6 +19,7 @@ Which file does what, and where your data is.
 | `toby/setups.py`, `toby/recipes.py`, `toby/wrap.py`, `toby/rewind.py` | saved window setups, learned jobs, end-of-day wrap, Rewind |
 | `toby/automations.py`, `toby/focus.py`, `toby/coding.py` | "whenever X, do Y", focus sessions, Claude Code |
 | `toby/meetings.py`, `toby/promises.py`, `toby/handoff.py`, `toby/reminders.py`, `toby/timers.py` | meeting prep, promise catcher, phone handoff, saved reminders and timers, timers by words |
+| `toby/door.py`, `toby/lock.py`, `toby/phones.py`, `toby/ngrok.py` | Toby on your phone: the door, the encryption, which phones may do what, the way there ([how it works](phone.md)) |
 | `toby/steps.py`, `toby/verify.py`, `toby/details.py`, `toby/limits.py` | how each step ended, the second look, the exact details in a question, limits per task |
 | `toby/work.py` | work mode: "let's work on my-app", the goal, what was decided, what is next |
 | `toby/polite.py`, `toby/orchestrator.py` | drops "pls", "can you" and the like; whether your words are a new job or change a running one |
@@ -54,4 +55,5 @@ committed: `config.json` (settings, API key), `about-you.md` (what Toby knows ab
 `vectors/` (search index), `usage.json` and `usage_history.json` (tokens per day and model),
 `decisions.json` (your Allow/Deny answers), `actions.json` (what Toby did), `buddy.json`
 (today's suggestions), `chat.json` (when Toby last started a chat), `voice/` (voice models), `setups.json`, `recipes.json`, `corrections.json` ("no, I meant …"), `automations.json`, `work.json` (work mode), `rewind/` (encrypted), `tasks.json` (past jobs), `living.json` (living summaries),
+`phones.json` and `phone_log.json` (your phones, and when they did something), `ngrok/`,
 `notes.md`, `toby.log`.
