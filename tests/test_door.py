@@ -63,6 +63,7 @@ def gate():
     """The door, open. .port; .posted: what it told the bar; .jobs."""
     posted, jobs = [], []
     d = door.Door(lambda *message: posted.append(message), lambda: list(jobs))
+    d.road.start = lambda port: None
     d.port, d.posted, d.jobs = d.open(), posted, jobs
     yield d
     d.close()
@@ -547,6 +548,118 @@ def test_stop_at_the_pc_ends_what_the_phone_asked(bar, monkeypatch):
     assert heard(bar, "said", id="a1")["job"] and bar.runner.tasks[-1].status == "cancelled"
 
 
+# ---- questions -----------------------------------------------------------------------------
+
+@pytest.fixture
+def asking(bar, monkeypatch):
+    """asking(tool, args) -> the job of the phone asks that, and the bar shows it. .got: the answers."""
+    bar.got = []
+
+    def go(tool="message_contact", args=None, question="Toby wants to: message Sam. Allow?"):
+        args = args if args is not None else {"to": "Sam", "text": "I'm late"}
+
+        def work(text):
+            tasks.current().asking = (tool, args)
+            bar.got.append(bar.confirm(question))
+            return "Done.", True
+        monkeypatch.setattr(bar.assistant, "_handle", work)
+        ask(bar.phone, "message Sam I'm late", "a0")
+        assert wait_until(bar, lambda: bar.confirm_waiting and (bar.pending_confirm or len(bar.confirm_waiting) > 1))
+    return go
+
+
+@pytest.mark.parametrize("yes", [True, False])
+def test_a_question_comes_as_a_card_and_your_answer_counts(bar, asking, yes):
+    asking()
+    card = heard(bar, "question")
+    assert card["title"] == "Toby wants to: message Sam. Allow?" and card["to"] == "Sam" and "I'm late" in card["text"]
+    bar.phone.send(t="answer", q=card["q"], yes=yes)
+    assert heard(bar, "question_gone", q=card["q"]) and wait_until(bar, lambda: bar.got) and bar.got == [yes]
+    assert f"said {'yes' if yes else 'no'} to a question" in [d["what"] for d in phones.did()]
+    bar.phone.send(t="answer", q=card["q"], yes=True)  # once more: nothing
+    assert not wait_until(bar, lambda: len(bar.got) > 1, 0.3)
+
+
+def test_a_no_at_the_pc_stays_a_no(bar, asking):
+    asking()
+    q = heard(bar, "question")["q"]
+    bar._answer_confirm(False)
+    bar._on_phone_answer(bar.phone.who, q, True)
+    assert wait_until(bar, lambda: bar.got) and bar.got == [False]
+
+
+def test_stop_at_the_pc_wins_over_a_yes_from_the_phone(bar, asking):
+    asking()
+    q = heard(bar, "question")["q"]
+    bar.runner.cancel(bar.runner.tasks[-1].id)
+    bar._on_phone_answer(bar.phone.who, q, True)
+    assert wait_until(bar, lambda: bar.got) and bar.got == [False]
+
+
+def test_a_question_that_waits_behind_another_can_be_answered(bar, asking):
+    first = {}
+    bar.runner.submit("close Word", work=lambda text: (first.update(ok=bar.confirm("Toby wants to: close Word. Allow?")), ("", True))[1])
+    assert wait_until(bar, lambda: bar.pending_confirm)
+    asking()
+    bar.door.look()
+    card = heard(bar, "question")
+    bar.phone.send(t="answer", q=card["q"], yes=True)
+    assert heard(bar, "question_gone", q=card["q"]) and bar.pending_confirm and not first
+    bar._answer_confirm(False)
+    assert wait_until(bar, lambda: bar.got) and bar.got == [True] and first == {"ok": False}
+
+
+def test_a_question_of_the_pc_never_goes_to_the_phone(bar):
+    threading.Thread(target=lambda: bar.confirm("Toby wants to: close Word. Allow?"), daemon=True).start()
+    assert wait_until(bar, lambda: bar.pending_confirm)
+    bar.door.look()
+    assert not bar.door.questions
+
+
+TERMINAL = SimpleNamespace(exe="cmd.exe", hwnd=0, title="cmd")
+
+
+@pytest.mark.parametrize("tool, args", [
+    ("run_command", {"command": "dir"}), ("coding_agents", {}), ("tell_claude", {"text": "x"}), ("open_path", {"path": "x.bat"}), ("", {}), ("no_such_skill", {}),
+    ("type_into", {"text": "dir", "win": TERMINAL}), ("plan", {"calls": [{"tool": "open_app", "args": {"name": "x"}}, {"tool": "run_command", "args": {"command": "dir"}}]}),
+    ("plan", {"calls": [{"tool": "type_into", "args": {"window": "x", "text": "dir"}}]}), ("plan", {}), ("automation", {"action": "create"})])
+def test_what_only_a_yes_at_the_pc_allows(bar, asking, tool, args):
+    asking(tool, args)
+    assert heard(bar, "error", id="a0")["text"] == "I need your yes at the PC for that."
+    [q] = bar.door.questions
+    bar._on_phone_answer(bar.phone.who, q, True)
+    assert bar.pending_confirm and not bar.got
+    bar._answer_confirm(True)
+    assert wait_until(bar, lambda: bar.got == [True])
+
+
+def test_no_phone_answers_for_another_or_without_the_right(bar, asking):
+    asking()
+    q = heard(bar, "question")["q"]
+    other, _ = phones.add("iPad", ["jobs", "ask"])
+    bar._on_phone_answer(other, q, True)
+    phones.allow(bar.phone.who, "ask", False)
+    bar._on_phone_answer(bar.phone.who, q, True)
+    bar.door.remove(bar.phone.who)
+    bar._on_phone_answer(bar.phone.who, q, True)
+    assert bar.pending_confirm and not bar.got
+
+
+def test_a_phone_that_comes_back_gets_the_open_question(bar, asking):
+    asking()
+    q = heard(bar, "question")["q"]
+    bar.phone.ws.close()
+    again = Phone(bar.door.open(), bar.phone.who, bar.phone.key)
+    assert again.until("question")["q"] == q
+
+
+@pytest.mark.parametrize("message", [{}, {"q": "x"}, {"q": 1, "yes": True}, {"q": "x", "yes": "true"}, {"q": "x", "yes": 1}])
+def test_a_broken_answer_is_none(gate, let_in, message):
+    phone = let_in("ask")
+    phone.send(t="answer", **message)
+    assert phone.until("error") and not gate.posted
+
+
 def test_an_answer_for_your_phone_is_not_said_aloud(cfg, monkeypatch):
     said = []
     fake = SimpleNamespace(recorder=SimpleNamespace(recording=False), dictating=False, voice=SimpleNamespace(say=lambda *a, **k: said.append(a)),
@@ -571,8 +684,10 @@ def from_phone(monkeypatch):
 
 def test_a_command_you_allowed_for_good_still_asks_from_the_phone(from_phone):
     command = {"command": "git status"}
-    assert details.for_good("run_command", command) == ""
+    looks = {"command": "get-service"}
+    assert details.for_good("run_command", command) == "" and tools.needs_ok("run_command", looks, config.DEFAULTS)
     from_phone.afar = False
+    assert not tools.needs_ok("run_command", looks, config.DEFAULTS)
     assert details.for_good("run_command", command)
 
 

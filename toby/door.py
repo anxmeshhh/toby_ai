@@ -22,8 +22,7 @@ from collections import OrderedDict, deque
 from websockets.exceptions import ConnectionClosed
 from websockets.sync.server import serve
 
-from . import chat, lock, ngrok, phones, winapi
-from .tools import ToolError
+from . import chat, details, lock, ngrok, phones, tools, winapi
 
 try:
     from . import private as private_mode
@@ -95,10 +94,11 @@ class Line:
 
 
 class Door:
-    """post(*message): puts it in the bar's inbox. tasks(): the jobs, oldest first. cancel(job's number): False if it's over."""
+    """post(*message): puts it in the bar's inbox. tasks(): the jobs, oldest first. cancel(job's number): False if it's over.
+    waiting(): the bar's questions that nobody answered yet."""
 
-    def __init__(self, post, tasks=lambda: [], cancel=lambda number: False):
-        self.post, self.tasks, self.cancel = post, tasks, cancel
+    def __init__(self, post, tasks=lambda: [], cancel=lambda number: False, waiting=lambda: []):
+        self.post, self.tasks, self.cancel, self.waiting = post, tasks, cancel, waiting
         self.lock = threading.RLock()  # the bar's thread takes it too, so never do anything slow while you have it
         self.turning = threading.Lock()  # opening or closing, one after the other
         self.lines: list[Line] = []
@@ -115,6 +115,7 @@ class Door:
         self.since = time.time()  # what was sent before Toby started isn't done now
         self.heard: OrderedDict[tuple[str, str], None] = OrderedDict()  # (phone, id) of what they asked: each runs once
         self.theirs: dict[int, tuple[str, str]] = {}  # task: (the phone that asked, the id it gave that)
+        self.questions: dict[str, tuple[dict, str, str, dict]] = {}  # what the phones' own jobs ask now: (the bar's question, _card())
         self.said: dict[str, deque] = {}  # phone: Toby's last answers, for when it comes back
 
     # ---- open and closed -------------------------------------------------------------
@@ -185,7 +186,7 @@ class Door:
             log.info("a line without the right key was refused")
         except (ConnectionClosed, TimeoutError, OSError):
             pass  # it left again, or said nothing: that's no guess
-        except ToolError:
+        except tools.ToolError:
             log.warning("couldn't keep the key of a new phone")
         finally:
             with self.lock:
@@ -351,6 +352,10 @@ class Door:
             for what in self.said.get(line.phone, ()) if phones.may(line.phone, "ask") else ():
                 line.send("said", **what)
 
+            for _, phone, t, what in self.questions.values():
+                if phone == line.phone and phones.may(phone, "ask"):
+                    line.send(t, **what)
+
     def _now(self) -> dict:
         return {"busy": any(t.active for t in self.tasks()), "locked": _locked()}
 
@@ -442,6 +447,51 @@ class Door:
                 if line.phone == phone and phones.may(phone, "ask"):
                     line.send("said", **what)
 
+    # ---- Toby asks you -------------------------------------------------------------------------
+
+    def _look_at_questions(self) -> None:
+        """Only those of what this phone asked itself. The bar shows each of them too, and the first answer counts."""
+        waiting = [e for e in self.waiting() if (task := e.get("of")) and task.id in self.theirs and not task.cancelled.is_set()
+                   and (e.get("shown") or "early" not in e)]
+        now = {q: card for q, card in self.questions.items() if any(card[0] is e for e in waiting)}
+        new = {(q := secrets.token_hex(8)): (e, *self._card(q, e)) for e in waiting if not any(card[0] is e for card in now.values())}
+        gone, self.questions = [q for q in self.questions if q not in now], {**now, **new}
+        for q in gone:
+            self.tell("ask", "question_gone", q=q)
+        for _, phone, t, what in new.values():
+            self._to(phone, t, **what)
+
+    def _to(self, phone: str, t: str, **what) -> None:
+        with self.lock:
+            for line in self.lines:
+                if line.phone == phone and phones.may(phone, "ask"):
+                    line.send(t, **what)
+
+    def _card(self, q: str, entry: dict) -> tuple[str, str, dict]:
+        """(phone, kind, what): all of it, as on the bar, or that only a yes at the PC counts."""
+        phone, ask = self.theirs[entry["of"].id]
+        text = "\n".join(f"{label}: {value}" for label, value in details.of(entry))
+        if at_pc(entry) or len(entry["question"]) + len(text) > LONGEST_ANSWER:
+            return phone, "error", {"id": ask, "text": "I need your yes at the PC for that."}
+        return phone, "question", {"q": q, "title": entry["question"], "text": text, "to": str((entry.get("args") or {}).get("to") or "")}
+
+    def _decide(self, line: Line, message: dict) -> None:
+        q, yes = message.get("q"), message.get("yes")
+        if isinstance(q, str) and type(yes) is bool:
+            self.post("phone_answer", line.phone, q, yes)
+        else:
+            line.send("error", id="", text="I couldn't read that.")
+
+    def question(self, phone: str, q: str) -> dict | None:
+        """The bar's question, if this phone may answer it now. On the bar's thread."""
+        entry, to, kind, _ = self.questions.get(q, ({}, "", "", {}))
+        task = entry.get("of")
+        fine = kind == "question" and to == phone and not self.refuses_line(phone) and phones.may(phone, "ask")
+        return entry if fine and task and not task.cancelled.is_set() and any(entry is e for e in self.waiting()) else None
+
+    def decided(self, phone: str, yes: bool) -> None:
+        phones.note(phones.known().get(phone, {}).get("name", ""), f"said {'yes' if yes else 'no'} to a question")
+
     # ---- your say, at the PC -----------------------------------------------------------------
 
     def remove(self, phone: str) -> None:
@@ -486,6 +536,7 @@ class Door:
             threading.Thread(target=self._hush, daemon=True, name="toby-phone-hush").start()
         with self.lock:
             if not self.lines:
+                self._look_at_questions()
                 return
             if quiet():
                 self._hang_up(list(self.lines))
@@ -498,9 +549,26 @@ class Door:
                 if self.told.get(job) != what:
                     self.tell("jobs", "job", id=job, **what)
             self.told = jobs
+            self._look_at_questions()
 
 
-HEARS = {"ping": ("", Door._ping), "ask": ("ask", Door._ask), "stop": ("ask", Door._stop)}  # {what the phone says: (what it needs, what does it)}
+HEARS = {"ping": ("", Door._ping), "ask": ("ask", Door._ask), "stop": ("ask", Door._stop),
+         "answer": ("ask", Door._decide)}  # {what the phone says: (what it needs, what does it)}
+
+
+AT_PC = {"run_command", "coding_agents", "tell_claude", "open_path"}  # these need your yes at the PC, whoever asked
+
+
+def at_pc(entry: dict) -> bool:
+    """Whether a phone may not answer this one: it runs commands, code or a program (opening a file only asks then), or loosens what Toby asks for (those name no skill)."""
+    name, args = entry.get("tool", ""), entry.get("args") or {}
+    if name not in tools.TOOLS or args.get("win") and tools.is_terminal(args["win"]):
+        return True
+    if name not in ("plan", "automation"):
+        return name in AT_PC
+    steps = args.get("calls") if name == "plan" else (args.get("rule") or {}).get("steps")
+    # typing: where to isn't known yet, and it may be a terminal
+    return not steps or any(s.get("tool") in AT_PC | {"type_into"} for s in steps)
 
 
 def quiet() -> bool:

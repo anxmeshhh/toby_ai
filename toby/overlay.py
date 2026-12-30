@@ -202,6 +202,7 @@ class Overlay:
         self.visible = True
         self.quitting = False
         self.pending_confirm = None  # (event, box, row) while asking allow/deny
+        self.confirm_entry: dict | None = None  # the question that was put on the screen last
         self.confirm_since = 0.0  # when that question came up
         self.enter_down, self.enter_at = False, 0.0  # Enter is held; when it was last pressed
         self.actions: dict[int, dict] = {}
@@ -221,9 +222,9 @@ class Overlay:
         self.related: list[list[tuple[str, str, str]]] = []  # recall results per request, read by the HUD
         self.runner = tasks.Runner(lambda text: self.assistant.handle(text), lambda t: self._post("task_done", t),
                                    again=lambda text: self.assistant.go_on(text), ahead=True)
-        inbox, runner = self.inbox, self.runner
+        inbox, runner, waiting = self.inbox, self.runner, self.confirm_waiting
         # for your phone; closed until _apply_phone()
-        self.door = door.Door(lambda *message: inbox.put(message), lambda: list(runner.tasks), runner.cancel)
+        self.door = door.Door(lambda *message: inbox.put(message), lambda: list(runner.tasks), runner.cancel, lambda: list(waiting))
         self.phone_ask: tuple[str, str] | None = None  # (phone, its id for that) while the bar does or answers what a phone asked
         self.quiet_reply = False  # this answer is for your phone, so he doesn't say it aloud
         self.phone_getting = False  # ngrok is on its way
@@ -1818,8 +1819,7 @@ class Overlay:
 
     def in_full(self) -> bool:
         """Whether you see whole texts now. The HUD's cards cut them, so there a question shows it all."""
-        task = tasks.current()
-        return not self.hud_open() and not (task and task.afar)
+        return not self.hud_open() and not tasks.from_afar()
 
     def notice(self, text: str) -> None:
         self._post("line", text, DIM, "↻")
@@ -1960,10 +1960,12 @@ class Overlay:
             Chip(buttons, label, answer, bg=BG, fill=fill, hover=hover, fg=fg,
                  font=(self.font, 10), height=self._s(28), padx=self._s(14)).pack(side="left", padx=(0, self._s(8)))
         self.pending_confirm = (done, box, buttons)
+        self.confirm_entry = entry
         self.confirm_question = question  # shown by the HUD's Approve/Deny
         self._set_bug("idle")
         self._status("Waiting for your OK", WARN)
         self.speak("I need your go-ahead for that.")
+        self.door.look()
         self._resize()
         if keys:
             self._focus()
@@ -2184,6 +2186,21 @@ class Overlay:
             if len(t.changes) > before.get(t.id, 0):
                 t.afar = True  # changed from the phone, so from here on it's like one from there
         self.door.began(phone, ask, [t for t in now if t.id not in before and t.afar])
+        self.door.look()
+
+    def _on_phone_answer(self, phone: str, q: str, yes: bool) -> None:
+        """Yes or No on your phone. It counts for that very question, once; what you said here first stays."""
+        entry = self.door.question(phone, q)
+        if entry and not entry.get("shown"):  # another one is on the screen now
+            entry.setdefault("early", yes)
+        elif entry and self.confirm_entry is not entry:  # it's just coming on the screen: right after that
+            self._post("phone_answer", phone, q, yes)
+            return
+        elif entry and self.pending_confirm:
+            self._answer_confirm(yes)
+        else:
+            return
+        self.door.decided(phone, yes)
         self.door.look()
 
     def _undo(self, action_id: str = "") -> None:

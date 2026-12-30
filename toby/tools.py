@@ -1977,7 +1977,7 @@ def only_looks(command: str) -> bool:
 
 
 @tool("Run a PowerShell command and return its output. Only when nothing else fits; the user must approve.",
-      {"command": _str("PowerShell command")}, ["command"], confirm=lambda a: not only_looks(a.get("command", "")),
+      {"command": _str("PowerShell command")}, ["command"], confirm=lambda a: tasks.from_afar() or not only_looks(a.get("command", "")),
       describe=lambda a: f"running: {a.get('command', '')}", risk="read")
 def run_command(command: str) -> str:
     shell = subprocess.Popen(

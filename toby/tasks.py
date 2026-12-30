@@ -57,6 +57,12 @@ def current() -> Task | None:
     return getattr(_local, "task", None)
 
 
+def from_afar() -> bool:
+    """Whether the calling thread does something you asked for on your phone."""
+    task = current()
+    return bool(task and task.afar)
+
+
 class Gone(Exception):
     """You cancelled the task while it waited in line for the AI: there's nothing left to do or say."""
 

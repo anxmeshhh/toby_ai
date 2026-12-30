@@ -102,8 +102,7 @@ def your_message(to: str, text: str, app: str, request: str) -> bool:
     shortcut: English only; in another language Toby asks before sending"""
     from . import tasks
 
-    task = tasks.current()
-    if task and task.afar:  # from your phone: nobody may be at the PC to press STOP
+    if tasks.from_afar():  # from your phone: nobody may be at the PC to press STOP
         return False
     words, name, said, app = (_flat(s).strip() for s in (polite.front(request), to, text, app))
     if re.fullmatch(r"\S.*\.[a-z]\w{1,4}", text.strip(), re.I):  # "send report.pdf to Sam": you mean the file

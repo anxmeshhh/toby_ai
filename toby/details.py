@@ -96,8 +96,7 @@ def for_good(name: str, args: dict) -> str:
     a picture of the same app can show something else next time."""
     from . import tasks
 
-    task = tasks.current()
-    if task and task.afar:  # from your phone, a command always needs a yes at the PC
+    if tasks.from_afar():  # from your phone, a command always needs a yes at the PC
         return ""
     command = args.get("command", "") if name == "run_command" else ""
     return f"{name}: {command}" if JUST_READS.fullmatch(command) else ""
