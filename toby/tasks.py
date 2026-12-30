@@ -106,6 +106,7 @@ class Task:
     key: str = field(default_factory=lambda: uuid.uuid4().hex)  # its name in the journal, the same after a restart
     saved: bool = False  # the journal has it (journal.py)
     back: object = None  # survive.Back: it's a task from before a restart, and goes on where it was
+    behind: int = 0  # it waits for this task, which uses the same window, file or account (claims.py)
     # what beta's 6d features keep on a task
     allowed: set = field(default_factory=set)  # skills, or exact steps, you OK'd for the rest of this task (details.py)
     tokens: int = 0  # AI usage so far

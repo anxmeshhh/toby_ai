@@ -1680,8 +1680,9 @@ def clipboard(action: str, text: str = "") -> str:
     if action == "write":
         if not text:
             raise ToolError("nothing to put on the clipboard")
-        before = winapi.get_clipboard()
-        winapi.set_clipboard(text)
+        with _hands:  # another task may be pasting right now
+            before = winapi.get_clipboard()
+            winapi.set_clipboard(text)
 
         def back():
             if winapi.get_clipboard().replace("\r\n", "\n") != text.replace("\r\n", "\n"):

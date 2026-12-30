@@ -17,6 +17,7 @@ from __future__ import annotations
 import contextlib
 import re
 import time
+import urllib.parse
 
 from . import timing
 
@@ -136,6 +137,33 @@ def repeatable(name: str, args: dict) -> bool:
         return tools.only_looks(args.get("command", ""))
     actions = REPEATABLE.get(name, set())
     return name in tools.TOOLS and tools.risk_of(name, args) == "read" and (actions is None or args.get("action") in actions)
+
+
+RETRIES = 2  # extra tries when the network failed
+
+
+def try_again(task, name: str, args: dict, tried: int) -> bool:
+    """After a lost connection: whether to try this step again. Waits a moment first, or until you stop the task."""
+    wait = 0.5 * 2 ** tried
+    if tried >= RETRIES or not repeatable(name, args) or task and task.max_seconds and worked(task) + wait >= task.max_seconds:
+        return False
+    if not task:
+        time.sleep(wait)
+        return True
+    task.retries += 1
+    return not task.cancelled.wait(wait)
+
+
+def other_way(name: str, args: dict, cfg: dict) -> str:
+    """For the AI, after a step failed: another way to what you asked for. Never one you turned off; each step still asks by
+    its own rules. "" when there is none."""
+    from . import tools
+
+    if name != "play_song" or tools.permission("open_web", cfg) == "off":
+        return ""
+    link = "https://open.spotify.com/search/" + urllib.parse.quote(str(args.get("song", "")), safe="")
+    return (f". Another way: offer to open the song's page in Spotify's web player with open_web, url {link}. The user presses play there: "
+            "a page that is open isn't playing, so never say it plays")
 
 
 def reaches_out(name: str, args: dict) -> bool:

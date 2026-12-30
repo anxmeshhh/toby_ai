@@ -2,7 +2,7 @@
 
 He writes report.txt on a made-up Desktop, then "sends" a mail (a line in outbox.txt). At the spot named he prints HERE and
 waits to be killed. "back": he starts again after that, goes on, and says yes to every question. "back, stubborn": then the
-AI does all the steps again, whatever it was told. Nothing real is touched: a made-up home, no sign-ins, no AI, no network."""
+AI does all the steps again, whatever it was told. "three" anywhere: three of these at once, for Sam, Kim and Alex. Nothing real is touched: a made-up home, no sign-ins, no AI, no network."""
 
 import os
 import sys
@@ -21,13 +21,18 @@ sys.path.insert(0, str(Path(__file__).parent.parent))
 from toby import buddy, config, core, journal, survive, tasks, tools  # noqa: E402
 from toby.connectors import gmail  # noqa: E402
 
-REQUEST = "write a report and mail it to Sam"
-STEPS = [("desktop_doc", {"action": "replace", "name": "report.txt", "text": "the new report"}),
-         ("gmail_send", {"to": "sam@example.com", "subject": "Report", "body": "Here it is"})]
+REQUEST = "write a report and mail it to"
+WHO = ["Sam", "Kim", "Alex"] if "three" in spot else ["Sam"]
+
+
+def steps(text: str) -> list:
+    who = next(w for w in WHO if w in text)
+    return [("desktop_doc", {"action": "replace", "name": "report.txt", "text": "the new report"}),
+            ("gmail_send", {"to": f"{who.lower()}@example.com", "subject": "Report", "body": "Here it is"})]
 
 
 def here(name: str) -> None:
-    if name == spot:
+    if name and name == spot.removeprefix("three, "):
         print("HERE", flush=True)
         time.sleep(60)
 
@@ -66,7 +71,7 @@ def again(stubborn: bool) -> None:
 
     def ask(text):
         told = text.partition("(That is my request from before")[2]
-        for name, args in STEPS:
+        for name, args in steps(text):
             if stubborn or tools.TOOLS[name]["describe"](args) not in told:
                 assistant._ai_step(name, args)
         return "All done."
@@ -111,14 +116,16 @@ def main() -> None:
 
     def ask(text):
         here("thinking")
-        for name, args in STEPS:
+        for name, args in steps(text):
             assistant._ai_step(name, args)
         return "All done."
 
     assistant.brain.ask = ask
     done = []
-    tasks.Runner(assistant.go_on, done.append).submit(REQUEST)
-    while not done:
+    runner = tasks.Runner(assistant.go_on, done.append)
+    for who in WHO:
+        runner.submit(f"{REQUEST} {who}")
+    while len(done) < len(WHO):
         time.sleep(0.01)
     print("DONE", flush=True)
 

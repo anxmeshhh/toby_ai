@@ -18,6 +18,7 @@ to the floating bar without rewriting how it thinks.
 from __future__ import annotations
 
 import datetime as dt
+import itertools
 import logging
 import re
 import subprocess
@@ -28,6 +29,7 @@ from functools import partial
 from . import (
     buddy,
     chat,
+    claims,
     coding,
     config,
     details,
@@ -60,7 +62,6 @@ from .apps import ready, spotify
 from .brain import Brain, BrainError
 
 log = logging.getLogger("toby")
-RETRIES = 2  # extra tries for a tool that hit a network error
 
 
 def friendly(exc: BaseException) -> str:
@@ -753,10 +754,13 @@ class Assistant:
         step, approved = task.plan.find(name, args) if task and task.plan else (None, approved)
         if step and step.status == "skipped":
             return "error: the user skipped this step. Don't do it another way; go on with the rest."
-        if step:
-            step.status = "running"
-        with timing.part("working", name):
-            result = self._perform(name, spec, args, task, approved)
+        with claims.hold(name, args, task, lambda: self._steered(name, task)) as stop:  # one task at a time per window, file, account
+            if stop:
+                return stop
+            if step:
+                step.status = "running"
+            with timing.part("working", name):
+                result = self._perform(name, spec, args, task, approved)
         if step:
             step.status = ("next" if result.startswith(tasks.CHANGED) else "failed" if result.startswith("error")
                            else "done")
@@ -873,21 +877,22 @@ class Assistant:
         try:
             if yours:
                 driving.last_chance(f"sending to {args['to']}", args["text"])
-            for attempt in range(RETRIES + 1):
+            for tried in itertools.count():
                 try:
                     result = str(spec["fn"](**args))
                     ok = True
                     break
                 except (ConnectionError, TimeoutError):  # never repeat a step that asked or changes something
-                    if once or attempt == RETRIES:
+                    if once or not limits.try_again(task, name, args, tried):
                         raise
-                    if task:
-                        task.retries += 1
-                    time.sleep(0.5 * 2 ** attempt)
+                    stop = self._steered(name, task)
+                    if stop:
+                        self.events.action_end(action, False, "stopped")
+                        return stop
         except tools.ToolError as exc:
             how = "unsure" if limits.MAYBE.search(str(exc)) else "failed"
             self.events.action_end(action, False, str(exc))
-            return f"error: {exc}"
+            return f"error: {exc}{limits.other_way(name, args, self.cfg)}"
         except (TypeError, ValueError) as exc:
             self.events.action_end(action, False, "bad arguments")
             return f"error: bad arguments ({exc})"
