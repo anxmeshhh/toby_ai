@@ -343,7 +343,7 @@ def test_undo_walks_back_through_a_document(desktop):
     assert desktop.file.read_bytes() == first
     buddy.undo()
     assert not desktop.file.exists()
-    assert buddy.undo() == ("There's nothing to undo since I woke up.", True)
+    assert buddy.undo() == ("There's nothing to undo.", True)
     assert [a["undone"] for a in buddy.actions()] == [True] * 3
 
 

@@ -8,7 +8,8 @@
 What is left after a crash says where he was; survive.py looks what is really done and goes on.
 
 One small SQLite file, journal.db. Never in it: anything off the record, what was found or answered, and words that
-look like a password, a key or a card number.
+look like a password, a key or a card number. It also has the ways back for "undo that" (ways.py), with copies of files
+from before a change, encrypted by Windows for your account and cleaned up after a while.
 """
 
 from __future__ import annotations
@@ -31,6 +32,7 @@ FILE = config.HOME / "journal.db"
 RUN = uuid.uuid4().hex  # this start of Toby: lines with another one are from before
 UNSURE_DAYS = 7
 HIDE = "•••"
+BIGGEST_COPY, ALL_COPIES = 25_000_000, 200_000_000  # bytes. A bigger file can only be undone until Toby stops
 CANT_SAVE = "I couldn't save what I was about to do (is the disk full?), so I did nothing"
 
 TABLES = """
@@ -38,6 +40,8 @@ CREATE TABLE IF NOT EXISTS task (key TEXT PRIMARY KEY, run TEXT, text TEXT, whol
     changes TEXT DEFAULT '[]', at REAL, tries INTEGER DEFAULT 0);
 CREATE TABLE IF NOT EXISTS step (id INTEGER PRIMARY KEY, task TEXT, run TEXT, tool TEXT, what TEXT, state TEXT,
     out INTEGER, target TEXT, content TEXT, seen TEXT DEFAULT '{}', at REAL);
+CREATE TABLE IF NOT EXISTS undo (id TEXT PRIMARY KEY, how BLOB, copy TEXT, at REAL);
+CREATE TABLE IF NOT EXISTS copy (id TEXT PRIMARY KEY, data BLOB, size INTEGER, at REAL);
 """
 
 _lock = threading.RLock()
@@ -53,6 +57,7 @@ def _connect() -> sqlite3.Connection:
     db = sqlite3.connect(FILE, timeout=2, check_same_thread=False)
     try:
         db.execute("PRAGMA journal_mode=WAL")
+        db.execute("PRAGMA secure_delete=ON")  # what is cleaned up is really gone
         db.executescript(TABLES)
     except BaseException:
         db.close()
@@ -272,3 +277,94 @@ def left() -> list[dict]:
             db.row_factory = None
 
     return _try(find, [])
+
+
+# ---- undo that lasts (ways.py) ---------------------------------------------------------------------
+
+def _locked(data: bytes) -> bytes:
+    from . import rewind
+
+    return rewind._dpapi(rewind._crypt32.CryptProtectData, data)
+
+
+def _unlocked(data: bytes) -> bytes:
+    from . import rewind
+
+    return rewind._dpapi(rewind._crypt32.CryptUnprotectData, data)
+
+
+def _days() -> float:
+    return config.load().get("undo_days", 30)
+
+
+def keep_copy(data: bytes) -> str | None:
+    """Keep this version of a file. Returns its name, or None if it isn't kept: too big, no room, or you don't want that."""
+    if len(data) > BIGGEST_COPY or _days() <= 0:
+        return None
+    id = hashlib.sha256(data).hexdigest()
+
+    def add(db):
+        if not db.execute("UPDATE copy SET at = ? WHERE id = ?", (time.time(), id)).rowcount:
+            db.execute("INSERT INTO copy VALUES (?, ?, ?, ?)", (id, _locked(data), len(data), time.time()))
+        return id
+
+    return _try(add)
+
+
+def copy(id: str) -> bytes | None:
+    found = _try(lambda db: db.execute("SELECT data FROM copy WHERE id = ?", (id,)).fetchone())
+    try:
+        return _unlocked(found[0]) if found else None
+    except OSError:  # another Windows account, or a damaged one
+        return None
+
+
+def keep_undo(id: str, how: str, copies: list[str]) -> None:
+    """copies: words of which one can be the name of a kept copy."""
+    days = _days()
+
+    def add(db):
+        used = next((c for c in copies if db.execute("SELECT 1 FROM copy WHERE id = ?", (c,)).fetchone()), None)
+        db.execute("INSERT OR REPLACE INTO undo VALUES (?, ?, ?, ?)", (id, _locked(how.encode()), used, time.time()))
+        _clean(db, days)
+
+    if days > 0:
+        _try(add)
+
+
+def drop_undo(id: str) -> None:
+    _try(lambda db: db.execute("DELETE FROM undo WHERE id = ?", (id,)))
+
+
+def undos() -> dict[str, str]:
+    found = {}
+    for id, how in _try(lambda db: db.execute("SELECT id, how FROM undo ORDER BY at").fetchall(), []):
+        try:
+            found[id] = _unlocked(how).decode()
+        except OSError:
+            log.warning("couldn't read a way back", exc_info=True)
+    return found
+
+
+def _clean(db, days: float) -> None:
+    now = time.time()
+    db.execute("DELETE FROM undo WHERE at < ?", (now - days * 86400,))
+    db.execute("DELETE FROM step WHERE at < ? AND task NOT IN (SELECT key FROM task)", (now - UNSURE_DAYS * 86400,))
+    unused = "DELETE FROM copy WHERE at < ? AND id NOT IN (SELECT copy FROM undo WHERE copy IS NOT NULL)"
+    db.execute(unused, (now - 86400,))  # a step that runs now may be about to use a new one
+    while (db.execute("SELECT SUM(size) FROM copy").fetchone()[0] or 0) > ALL_COPIES and db.execute(
+            "DELETE FROM undo WHERE copy = (SELECT copy FROM undo WHERE copy IS NOT NULL ORDER BY at LIMIT 1)").rowcount:
+        db.execute(unused, (now + 1,))
+
+
+def tidy() -> None:
+    """Old copies go, and the file gets smaller. Not on the screen's thread."""
+    days = _days()
+    _try(lambda db: _clean(db, days))
+
+    def shrink(db):
+        free = db.execute("PRAGMA freelist_count").fetchone()[0] * db.execute("PRAGMA page_size").fetchone()[0]
+        if free > BIGGEST_COPY:
+            db.execute("VACUUM")
+
+    _try(shrink)

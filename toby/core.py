@@ -23,6 +23,7 @@ import re
 import subprocess
 import threading
 import time
+from functools import partial
 
 from . import (
     buddy,
@@ -584,7 +585,7 @@ class Assistant:
                 return f"Got it. I had this, and changed it: {old}."
             if not memory.remember(told, said=text):
                 return f"I already know {fact}."
-            buddy.record(f"remembering {fact}", lambda: memory.forget(told, exact=True), tool="memory")
+            buddy.record(f"remembering {fact}", partial(memory.forget, told, exact=True), tool="memory")
             return "Got it, I'll remember that."
         m = re.fullmatch(r"fix memory (\d+): (.+)", t, re.I)  # what FIX on the MEMORY page fills in
         if m:
@@ -609,7 +610,7 @@ class Assistant:
             have = memory.facts()
             gone, topics = memory.forget(about), chat.forget(about)
             if gone:
-                buddy.record(f"forgetting {'; '.join(gone)}", lambda: memory.put_back([f for f in have if f["fact"] in gone]),
+                buddy.record(f"forgetting {'; '.join(gone)}", partial(memory.put_back, [f for f in have if f["fact"] in gone]),
                              tool="memory")
             return f"Forgotten: {'; '.join(gone + topics)}." if gone or topics else f"I don't have anything about {about}."
         if re.fullmatch(r"what do you (know|remember) about me|what do you remember|show (your |my )?memory", t.lower()):

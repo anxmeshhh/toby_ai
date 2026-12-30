@@ -34,7 +34,7 @@ from collections import Counter
 from dataclasses import dataclass
 from pathlib import Path
 
-from . import config, tasks, verify, winapi
+from . import config, journal, tasks, verify, ways, winapi
 
 log = logging.getLogger("toby.buddy")
 ACTIONS_FILE = config.HOME / "actions.json"  # everything Toby did, newest last
@@ -104,6 +104,12 @@ def start(show, cfg: dict | None = None) -> None:
         _show, _cfg, _nudge, _named, _actions = show, cfg, None, float("-inf"), None
         _held.clear()
         _undos.clear()
+        _by_himself.clear()
+        back = ways.saved()
+        for a in [a for a in actions() if a["changed"] and a["ok"] and not a["undone"]][-KEEP_UNDOS:]:
+            _undos[a["id"]] = back.get(a["id"]), a["when"], a["what"]  # also what can't be undone: undo never skips one quietly
+            if a.get("himself"):
+                _by_himself.add(a["id"])
 
 
 def _settings() -> dict:
@@ -335,8 +341,8 @@ CAN_UNDO = {"desktop_doc", "window_control", "clipboard", "calendar_add", "set_t
             "window_setup", "rewrite_selection", "automation", "focus", "tidy_folder", "pc_setting",
             "clips", "convert_file", "living_doc"}
 _actions: list[dict] | None = None  # the log, read from disk once
-# shortcut: the ways back live in memory (they can hold a document's old text), so they are gone when Toby stops
-_undos: dict[str, tuple] = {}  # this session's changes, oldest first: id → (how to undo it or None, when, what)
+_undos: dict[str, tuple] = {}  # the latest changes, oldest first: id → (how to undo it or None, when, what). ways.py keeps
+# those that can last
 _by_himself: set[str] = set()  # of those, what you didn't ask for
 _step = threading.local()
 
@@ -377,6 +383,8 @@ def record(action: str, undo=None, *, tool: str = "", changed: bool = True, allo
     task = tasks.current()
     entry = {"id": uuid.uuid4().hex, "when": time.time(), "what": action, "tool": tool, "changed": changed,
              "allowed": allowed, "task": task.text if task else "", "ok": ok, "undone": False}
+    if himself:
+        entry["himself"] = True
     with _lock:
         actions()
         _actions.append(entry)
@@ -386,10 +394,13 @@ def record(action: str, undo=None, *, tool: str = "", changed: bool = True, allo
             if task:
                 task.did.append(entry["id"])
             _undos[entry["id"]] = (undo, entry["when"], action)
+            ways.save(entry["id"], undo)
             if himself:
                 _by_himself.add(entry["id"])
             while len(_undos) > KEEP_UNDOS:
-                del _undos[next(iter(_undos))]
+                oldest = next(iter(_undos))
+                del _undos[oldest]
+                journal.drop_undo(oldest)
     return entry["id"]
 
 
@@ -422,10 +433,11 @@ def undo(action_id: str = "") -> tuple[str, bool]:
     """Undo that change, or the latest one. Returns (what to say, whether it worked).
     May use the network, so never call it on the UI thread."""
     from .core import friendly
+    from .tools import ToolError
 
     with _lock:
         if not _undos:
-            return "There's nothing to undo since I woke up.", True
+            return "There's nothing to undo.", True
         action_id = action_id or _latest()
         if action_id not in _undos:
             return "That's already undone.", True
@@ -437,7 +449,13 @@ def undo(action_id: str = "") -> tuple[str, bool]:
         back()
     except Exception as exc:
         log.info("couldn't undo %s", what, exc_info=True)
+        if isinstance(exc, ToolError):  # it changed since: that stays so
+            journal.drop_undo(action_id)
+        else:  # the file is open, or you're offline: you can try again
+            with _lock:
+                _undos[action_id] = back, when, what
         return f"I couldn't undo that ({what}): {friendly(exc)}.", False
+    journal.drop_undo(action_id)
     with _lock:
         for entry in actions():
             if entry["id"] == action_id:

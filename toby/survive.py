@@ -12,27 +12,22 @@ have been sent is never done again by itself: core refuses it, whatever the AI s
 from __future__ import annotations
 
 import datetime as dt
-import hashlib
 import logging
 import re
 import time
 from dataclasses import dataclass, field
+from functools import partial
 from pathlib import Path
 
 import psutil
 
-from . import chat, config, journal, limits, tools
+from . import buddy, chat, config, journal, limits, tidy, tools, ways
 
 log = logging.getLogger("toby.survive")
 JUST_NOW = 15 * 60  # seconds; older than this, you're probably doing something else by now
 
 
 # ---- before a step: how things are ---------------------------------------------------------------
-
-def fingerprint(path: Path) -> str:
-    """What's in this file now; "" when there is none."""
-    return hashlib.sha256(path.read_bytes()).hexdigest() if path.is_file() else ""
-
 
 def _file(name: str, args: dict) -> Path | None:
     """The one file this step writes."""
@@ -55,7 +50,10 @@ def before(name: str, args: dict) -> dict:
         return {"event": args.get("title", ""), "start": args.get("start", ""), "end": args.get("end") or ""}
     try:
         path = _file(name, args)
-        return {"file": str(path), "was": fingerprint(path)} if path else {}
+        if not path:
+            return {}
+        # the copy: after a crash halfway you can still have the old version
+        return {"file": str(path), "was": ways.fingerprint(path), "copy": journal.keep_copy(path.read_bytes()) if path.is_file() else None}
     except (OSError, KeyError, tools.ToolError):  # the step itself will say what's wrong
         return {}
 
@@ -88,7 +86,7 @@ def look(step: dict) -> str:
         if seen.get("again"):
             return "not"  # and doing it once more is fine
         if "file" in seen:
-            return "not" if fingerprint(Path(seen["file"])) == seen["was"] else "changed"
+            return "not" if ways.fingerprint(Path(seen["file"])) == seen["was"] else "changed"
         if "moves" in seen:
             moved = sum(Path(new).exists() and not Path(old).exists() for old, new in seen["moves"])
             return "not" if not moved else "done" if moved == len(seen["moves"]) else "changed"
@@ -127,10 +125,24 @@ def _one(row: dict) -> Back:
             journal.over(step["id"], {"not": "failed"}.get(found, found))
         elif found == "changed":
             journal.over(step["id"], "done")
+        if step["state"] == "doing" and found in ("done", "changed"):
+            _undoable(step)
         if found != "not" and not (found == "done" and step["seen"].get("again")):
             getattr(back, found).append(what)
     back.ask = bool(back.unsure or row["status"] != "running" or row["tries"] or time.time() - last > JUST_NOW or psutil.boot_time() > last)
     return back
+
+
+def _undoable(step: dict) -> None:
+    """He stopped before the change was in the log, so "undo that" didn't know it."""
+    seen, back = step["seen"], None
+    if any(a["what"] == step["what"] and a["when"] >= step["at"] for a in buddy.actions()):
+        return
+    if "file" in seen and (not seen["was"] or seen["copy"]):  # there was none, or its copy is kept
+        back = partial(ways.file_back, seen["file"], seen["copy"], ways.fingerprint(Path(seen["file"])))
+    if "moves" in seen:
+        back = partial(tidy._undo, [m for m in seen["moves"] if Path(m[1]).exists() and not Path(m[0]).exists()], [])
+    buddy.record(step["what"], back, tool=step["tool"])
 
 
 def come_back() -> list[Back]:
@@ -147,6 +159,7 @@ def come_back() -> list[Back]:
         found.append(back)
         if back.ends:
             journal.forget(back.key)
+    journal.tidy()
     return found
 
 

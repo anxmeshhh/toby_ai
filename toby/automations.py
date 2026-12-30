@@ -17,6 +17,7 @@ import re
 import threading
 import time
 import uuid
+from functools import partial
 
 import psutil
 
@@ -271,7 +272,7 @@ def automation(action: str, trigger: str = "", value: str = "", steps: list | No
         return "\n".join(words(r) + (" [paused]" if r["paused"] else "") for r in rules()) or "no rules yet"
     if action == "add":
         _add(rule)
-        buddy.can_undo(lambda: delete(rule))
+        buddy.can_undo(partial(delete, rule))
         return "saved. It works while Toby is running" + (
             "; it needs a watch to go off, so start one with `watch` if there is none" if trigger == "watch" else
             f"; I'll know the app by its program name, {_exe(rule['value'])}.exe" if trigger.startswith("app_")
@@ -286,6 +287,9 @@ def change(action: str, found: list[dict]):
     found = [r for r in rules() if r["id"] in ids]  # as they are now, not as they were when drawn or asked about
     for r in found:
         delete(r) if action == "delete" else pause(r, action == "pause")
-    if action == "delete":
-        return lambda: [_add(r) for r in found]
-    return lambda: [pause(r, r["paused"]) for r in found]
+    return partial(put_back, action, found)
+
+
+def put_back(action: str, found: list[dict]) -> None:
+    for r in found:
+        _add(r) if action == "delete" else pause(r, r["paused"])

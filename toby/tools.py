@@ -28,12 +28,13 @@ import time
 import urllib.parse
 import webbrowser
 import winreg
+from functools import partial
 from pathlib import Path
 from types import SimpleNamespace
 
 import psutil
 
-from . import buddy, config, driving, office, reminders, tasks, timing, uia, verify, winapi
+from . import buddy, config, driving, office, reminders, tasks, timing, uia, verify, ways, winapi
 
 log = logging.getLogger("toby.tools")
 NO_WINDOW = subprocess.CREATE_NO_WINDOW
@@ -1565,14 +1566,7 @@ def find_files(name: str, folder: str = "") -> str:
 
 def _undo_file(path: Path, before: bytes | None) -> None:
     """Undo puts the file back to `before` (None: it didn't exist), unless it changed again since."""
-    after = path.read_bytes()
-
-    def back():
-        if not path.exists() or path.read_bytes() != after:
-            raise ToolError(f"{path.name} has changed since, so I left it alone")
-        path.unlink() if before is None else config.write_file(path, before)
-
-    buddy.can_undo(back)
+    buddy.can_undo(ways.file(path, before))
 
 
 def _doc_path(name: str, real: bool = False) -> Path:
@@ -2113,13 +2107,13 @@ def memory(action: str, fact: str = "") -> str:
             raise ToolError("nothing to remember")
         if not mem.remember(fact):
             return "already known"
-        buddy.can_undo(lambda: mem.forget(fact, exact=True))
+        buddy.can_undo(partial(mem.forget, fact, exact=True))
         return "saved"
     if action == "forget":
         have = mem.facts()
         gone = mem.forget(fact)
         if gone:
-            buddy.can_undo(lambda: mem.put_back([f for f in have if f["fact"] in gone]))
+            buddy.can_undo(partial(mem.put_back, [f for f in have if f["fact"] in gone]))
         all_gone = gone + chat.forget(fact)
         return f"forgot: {'; '.join(all_gone)}" if all_gone else "nothing matched"
     return mem.for_prompt() or "nothing remembered yet"
