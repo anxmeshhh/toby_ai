@@ -61,6 +61,7 @@ Every connection starts with two open frames of text, and everything after that 
 - A frame is AES-256-GCM of JSON in UTF-8. The nonce is the number of the frame in that direction, from 0, as 12 bytes,
   big-endian. It isn't sent. A frame that was changed, repeated, left out or comes from an older connection doesn't open, and
   then the line closes.
+- While the PC asks you about a new phone (at most 2 minutes), that phone sends nothing: a second frame ends it.
 - Bytes in JSON are base64url without `=`.
 - `tests/phone_example.json` has one made-up connection with all keys and frames. Both sides are tested with it.
 

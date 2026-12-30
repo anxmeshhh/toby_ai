@@ -65,7 +65,7 @@ class Line:
         raw = self.key.open(self.ws.recv(timeout=max(0.0, seconds)))
         try:
             message = json.loads(raw)
-        except ValueError:
+        except (ValueError, RecursionError):
             message = None
         if not isinstance(message, dict):
             raise lock.Broken
@@ -83,7 +83,7 @@ class Line:
         """Its writing thread: frames must be sealed in the order they leave."""
         try:
             while (message := self.out.get()) is not None:
-                self.ws.send(self.key.seal(json.dumps(message, ensure_ascii=False).encode()))
+                self.ws.send(self.key.seal(json.dumps(message).encode()))  # plain ASCII: half a smiley in a window's title can't break it
         except (ConnectionClosed, OSError):
             pass
 
@@ -187,7 +187,7 @@ class Door:
         except (ConnectionClosed, TimeoutError, OSError):
             pass  # it left again, or said nothing: that's no guess
         except tools.ToolError:
-            log.warning("couldn't keep the key of a new phone")
+            log.warning("couldn't get to a phone's key in Windows Credential Manager")
         finally:
             with self.lock:
                 self.strangers -= 1
@@ -198,11 +198,14 @@ class Door:
         if self.refuses():
             return None
         try:
-            hello = json.loads(self._first(ws, str))
+            hello = self._first(ws, str)
+            if len(hello) > 1000:
+                raise Wrong
+            hello = json.loads(hello)
             kind, who, phone_n = hello["kind"], hello["id"], lock.from_text(hello["n"])
             if hello["v"] != 1 or kind not in ("pair", "phone") or not isinstance(who, str):
                 raise Wrong
-        except (ValueError, KeyError, TypeError, lock.Broken):
+        except (ValueError, KeyError, TypeError, RecursionError, lock.Broken):
             raise Wrong from None
         pc_n = secrets.token_bytes(lock.SIZE)
         ws.send(json.dumps({"v": 1, "n": lock.to_text(pc_n)}))
@@ -213,7 +216,7 @@ class Door:
             line.first = json.loads(first)
             if not isinstance(line.first, dict):
                 raise Wrong
-        except (lock.Broken, ValueError):
+        except (lock.Broken, ValueError, RecursionError):
             raise Wrong from None
         return self._let_in(line, kind)
 
@@ -405,7 +408,7 @@ class Door:
             if len(self.heard) > 5000:
                 self.heard.popitem(last=False)
         self._note(line, "asked for something")
-        self.post("phone_ask", line.phone, ask, text.strip(), at)
+        self.post("phone_ask", line.phone, ask, text.encode("utf-8", "replace").decode().strip(), at)
 
     def _stop(self, line: Line, message: dict) -> None:
         """Right here, without waiting for the bar."""

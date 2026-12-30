@@ -109,7 +109,7 @@ def test_an_unknown_phone_and_a_wrong_key_get_the_same_answer(gate, let_in):
 
 @pytest.mark.parametrize("hello", ["", "[]", "{", '{"v":1}', '{"v":2,"id":"a","kind":"phone","n":"' + "A" * 43 + '"}',
                                    '{"v":1,"id":7,"kind":"phone","n":"' + "A" * 43 + '"}', '{"v":1,"id":"a","kind":"phone","n":"AAAA"}',
-                                   '{"v":1,"id":"a","kind":"pc","n":"' + "A" * 43 + '"}', b"\x00" * 60])
+                                   '{"v":1,"id":"a","kind":"pc","n":"' + "A" * 43 + '"}', b"\x00" * 60, "[" * 900, '{"v":1}' + " " * 1000])
 def test_a_wrong_hello_only_closes_the_line(gate, hello):
     ws = connect(f"ws://127.0.0.1:{gate.port}", proxy=None)
     ws.send(hello)
@@ -265,6 +265,15 @@ def test_a_request_goes_to_the_bar_once(gate, let_in):
     ask(again)
     assert again.until("said")["id"] == "a1" and len(asks(gate)) == 2
     assert [d["what"] for d in phones.did()].count("asked for something") == 2 and "notes" not in phones.LOG_FILE.read_text("utf-8")
+
+
+def test_half_a_smiley_breaks_nothing(gate, let_in):
+    phone = let_in("jobs", "ask")
+    ask(phone, "say \ud83d")
+    assert wait(lambda: asks(gate) == [("a1", "say ?")])
+    gate.jobs.append(job(1, "a window \ud83d"))
+    gate.look()
+    assert phone.until("job")["title"] == "a window \ud83d"
 
 
 @pytest.mark.parametrize("late", [door.OLDEST + 5, -door.OLDEST - 5])
