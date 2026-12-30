@@ -1,6 +1,9 @@
 """Saved reminders and timers: none is lost, none is said twice. The clock, the bar and the person are fakes."""
 
 import json
+import os
+import subprocess
+import sys
 import time
 from types import SimpleNamespace
 
@@ -8,6 +11,8 @@ import pytest
 from test_overlay import ov, stub_window_manager, texts  # noqa: F401  (ov: a fixture)
 
 from toby import buddy, config, reminders, shield, tools, winapi
+
+REAL = subprocess.run, subprocess.Popen  # the other tests start no programs (conftest)
 
 
 def twins(*items):
@@ -372,3 +377,80 @@ def test_snoozing_one_that_was_said_again_makes_it_new(bar):
     bar.idle = 900
     bar.later(601)
     assert bar.said[2:] == ["Reminder: call Sam"]
+
+
+# ---- a crash at the worst moment ---------------------------------------------------------
+# A real process with a pretend bar, stopped at exactly that point; then a new one on the same files.
+
+TOBY = """
+import os, sys, time
+from toby import buddy, reminders, winapi
+
+stop, kind = sys.argv[1:]
+winapi.locked, winapi.idle_seconds, winapi.window_names = lambda: False, lambda: 0.0, lambda: []
+winapi.front_window = lambda: winapi.Front(1, "game.exe", True) if stop == "while it waits" else None
+crash = lambda *a: os._exit(9)
+
+def show(message):
+    if stop == "right before":
+        crash()
+    print(message.text, flush=True)
+    message.drawn = time.monotonic()
+    if stop == "right after":
+        crash()
+
+buddy.start(show)
+reminders.GLANCE = 0.05
+if stop == "before it is noted":
+    reminders._showing = crash
+if kind == "reminder":
+    reminders.put({"at": time.time() - 1, "text": "call Sam"})
+elif kind == "timer":
+    reminders.timer("call Sam", 0.01)
+    time.sleep(0.02)
+reminders.tick()
+time.sleep(0.1)
+reminders.settle()
+crash()
+"""
+
+
+@pytest.fixture
+def one_run(tmp_path, monkeypatch):
+    monkeypatch.setattr(subprocess, "Popen", REAL[1])
+    return lambda stop, kind="": _run(tmp_path, stop, kind)
+
+
+def _run(home, stop, kind):
+    env = {**os.environ, "TOBY_HOME": str(home), "PYTHONPATH": os.getcwd()}
+    done = REAL[0]([sys.executable, "-c", TOBY, stop, kind], env=env, capture_output=True, text=True, timeout=60)
+    assert done.returncode == 9, done.stderr
+    return done.stdout.splitlines()
+
+
+@pytest.mark.parametrize("kind, words", [("reminder", "Reminder: call Sam"), ("timer", "Time's up: call Sam")])
+@pytest.mark.parametrize("stop, first, then", [
+    ("before it is noted", 0, "plain"), ("right before", 0, "again"), ("right after", 1, "again"), ("later", 1, "")])
+def test_a_crash_loses_nothing(one_run, kind, words, stop, first, then):
+    assert one_run(stop, kind) == [words] * first
+    again = f"{words}. I'm not sure you saw this one, so here it is again."
+    assert one_run("later") == {"plain": [words], "again": [again], "": []}[then]
+    assert one_run("later") == []
+
+
+def test_a_crash_while_it_waits_for_a_good_moment(one_run):
+    assert one_run("while it waits", "reminder") == []
+    assert one_run("later") == ["Reminder: call Sam"]
+    assert one_run("later") == []
+
+
+def test_the_real_bar_says_when_it_was_on_the_screen(ov, monkeypatch):  # noqa: F811
+    monkeypatch.setattr(winapi, "idle_seconds", lambda: 0.0)
+    buddy.start(ov._on_buddy)
+    reminders.put({"at": time.time() - 1, "text": "call Sam"})
+    reminders.tick()
+    assert "Reminder: call Sam" in texts(ov) and "shown" in reminders._load()[0]
+    monkeypatch.setattr(reminders, "GLANCE", 0)
+    monkeypatch.setattr(ov, "_fade", lambda *a: None)
+    ov._asleep()
+    assert reminders._load() == []
