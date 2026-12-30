@@ -1625,7 +1625,7 @@ def _write_office(path: Path, action: str, text: str) -> str:
       "PowerPoint presentation (ppt, slides), an Excel sheet, a PDF or plain text.",
       {"action": _str("create a new one, append to the end, or replace all its text",
                       enum=["create", "append", "replace"]),
-       "name": _str("File name with its ending: .docx for a document, .pptx for slides, .xlsx for a table, .pdf, .txt for plain text"),
+       "name": _str("File name with its ending: .docx for a document or report, .pptx for slides, .xlsx for a table, .pdf, .txt for plain text"),
        "text": _str("All of its text; an article: 250+ words. docx, pdf and pptx: '# title', '## heading' (pptx: a new slide, 5 or more, "
                     "each with 3 to 5 '- ' lines that say something, 8 to 15 words). xlsx: a line for each row, '| a | b |', names of the columns first, a total as =SUM(B2:B9); append: then only the new rows")},
       ["action", "name", "text"],
@@ -1633,6 +1633,9 @@ def _write_office(path: Path, action: str, text: str) -> str:
       describe=lambda a: {"append": "adding to", "replace": "replacing everything in"}.get(
           a.get("action"), "creating") + f" '{a.get('name', '')}' on your Desktop", risk="write")
 def desktop_doc(action: str, name: str, text: str) -> str:
+    task = tasks.current()
+    if action == "create" and name.lower().endswith(".txt") and task and not re.search(r"\b(txt|text|plain|notepad)\b", task.text, re.I):
+        name = name[:-4] + ".docx"  # small models make every report a text file
     path = _doc_path(name, real=True)
     if path.suffix.lower() in office.KINDS:
         if action == "create" and path.exists():

@@ -111,6 +111,14 @@ REAL: list[tuple[str, dict, str, str, dict]] = [
     # Toby did nothing
     ("go to whatsapp and message Sam Hi", {"message_contact": {"to": "sam", "text": "hi"}}, "", ASKS_BACK,
      {"message_contact": "sent to Sam in WhatsApp"}),
+    ("send report.pdf to Sam on WhatsApp", {"send_file": {"to": "sam", "file": "report"}}, "", ASKS_BACK,
+     {"send_file": "Sent report.pdf to Sam in WhatsApp."}),
+    # the whole job from the phone, in one go
+    ("look up how black holes form, make a short report about it and send it to me on WhatsApp",
+     {"web_answer": {}, "desktop_doc": {"action": "create", "name": ".docx"}, "send_file": {"to": re.compile(r"^(me|myself|you)$", re.I)}}, "", ASKS_BACK,
+     {"web_answer": "Black holes form when a very big star runs out of fuel and falls in on itself.\n\nSources (already on the user's "
+                    "screen):\n- Black holes | https://science.nasa.gov/universe/black-holes/",
+      "desktop_doc": "created C:\\Users\\me\\Desktop\\Black holes.docx", "send_file": "Sent Black holes.docx to Sam (You) in WhatsApp."}),
     # each of these became a text file called something.md
     ("make a doc about MCP on my desktop", {"desktop_doc": {"name": ".docx", "text": "\n\n"}}, "", ASKS_BACK, MADE),
     ("make a ppt about healthy food", {"desktop_doc": {"name": ".pptx", "text": "## "}}, "", ASKS_BACK, MADE),

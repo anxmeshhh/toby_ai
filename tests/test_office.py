@@ -8,7 +8,7 @@ import pytest
 from docx import Document
 from pptx import Presentation
 
-from toby import buddy, office, tools
+from toby import buddy, office, tasks, tools
 
 REAL = subprocess.run, subprocess.Popen  # the other tests start no programs (conftest)
 TEXT = """# What is MCP?
@@ -349,3 +349,10 @@ def test_a_browser_that_hangs_or_is_missing_leaves_no_file(desktop, monkeypatch)
     with pytest.raises(tools.ToolError, match="need Microsoft Edge"):
         tools.desktop_doc("create", "a.pdf", "x")
     assert not list(desktop.iterdir())
+
+
+@pytest.mark.parametrize("said, ending", [("make a short report about space", ".docx"), ("make a text file about space", ".txt")])
+def test_a_report_is_a_word_file_whatever_the_ai_calls_it(desktop, monkeypatch, said, ending):
+    monkeypatch.setattr(tasks._local, "task", tasks.Task(1, said), raising=False)
+    tools.desktop_doc("create", "Space.txt", "# Space\n\nIt is big.")
+    assert [p.name for p in desktop.iterdir()] == [f"Space{ending}"]
