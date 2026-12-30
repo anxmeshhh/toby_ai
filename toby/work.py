@@ -106,6 +106,26 @@ def _repos() -> list[Path]:
     return list(dict.fromkeys(found))
 
 
+def on_day(day: dt.date) -> list[Path]:
+    """The projects you worked on that day, the one with the most work first: by your work sessions, and by what git noted there."""
+    def that_day(at: float) -> bool:
+        return dt.date.fromtimestamp(at) == day
+
+    seen: dict[Path, int] = {}
+    for folder, sessions in _all().items():
+        if n := sum(that_day(s.get("started") or 0) for s in sessions):
+            seen[Path(folder)] = n
+    for folder in _repos():
+        for notes in (folder / ".git/logs/HEAD", *folder.glob(".git/worktrees/*/logs/HEAD")):
+            try:
+                times = re.findall(r"> (\d+) [+-]\d{4}\t", notes.read_text("utf-8", "ignore"))
+            except OSError:
+                continue
+            if n := sum(that_day(int(at)) for at in times):
+                seen[folder] = seen.get(folder, 0) + n
+    return sorted((f for f in seen if f.is_dir()), key=lambda f: -seen[f])
+
+
 def find(name: str) -> Path | None:
     """The project you mean: its folder's whole name, or how it starts ("app" for "app_web"), those you worked on first."""
     if not name:

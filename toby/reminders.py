@@ -126,7 +126,7 @@ def put(item: dict):
             if "total" not in item:
                 from .tools import ToolError
 
-                raise ToolError("a reminder for another day has to be saved, and in private mode I keep nothing")
+                raise ToolError(f"{private.SORRY}: a reminder has to be saved, and I keep nothing now. A timer works.")
             _names[item["id"]] = item["text"]
         _save([*(i for i in _load() if i["id"] != item["id"]), item])
         _changed(item["id"])

@@ -56,6 +56,7 @@ from . import (
     kokoro,
     learn,
     living,
+    manner,
     memory,
     moonshine,
     orchestrator,
@@ -1019,6 +1020,11 @@ class Overlay:
         value(r, "Toby notes what is worth knowing about you, and asks first about private things" if on else
               "Toby only remembers what you tell him to", FAINT)
 
+        r = row("How he talks")
+        for key, before in (("answers", "answers"), ("tone", "tone"), ("humor", "jokes")):
+            value(r, before, FAINT)
+            button(r, manner.chosen(cfg, key), lambda k=key: self._change_manner(k))
+
         r = row("Starts talking")
         level = cfg["starts_talking"]
         button(r, level.title(), self._cycle_chat, DIM if level == "off" else OK)
@@ -1335,6 +1341,10 @@ class Overlay:
 
     def _toggle_learn(self) -> None:
         self.cfg["learn"] = not self.cfg.get("learn", True)
+        self._save_settings()
+
+    def _change_manner(self, key: str) -> None:
+        self.cfg[key] = manner.following(self.cfg, key)
         self._save_settings()
 
     def _cycle_chat(self) -> None:

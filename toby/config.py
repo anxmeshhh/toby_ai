@@ -74,6 +74,9 @@ DEFAULTS = {
     "voice_rate": 1,  # -10 (slow) .. 10 (fast)
     "quiet_hours": "22:00",  # from then until 7:00 Toby speaks quieter and slower; "" = off
     "user_name": "",
+    "answers": "short",  # how he talks (manner.py): "short" or "long"; never what he may do
+    "tone": "relaxed",  # "relaxed" or "formal"
+    "humor": "on",  # "on" or "off"
     # Groq's free tier allows ~200K tokens/day on gpt-oss-120b; stay safely under it.
     "daily_token_budget": 150_000,
     "hotkey": "ctrl+space",  # shows/hides the bar; see overlay.HOTKEYS for the choices

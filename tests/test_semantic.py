@@ -92,6 +92,9 @@ def test_a_task_does_not_wait_while_the_model_loads(monkeypatch):
 
 # ---- a request never waits for Toby's own reading (MN2.9) ------------------------------------------
 
+REAL_QUIET = semantic.QUIET
+
+
 class SlowModel:
     """Takes `each` seconds per text. .order: the first word of every portion it got."""
 
@@ -131,7 +134,8 @@ def index_in_background(parts):
     return ix, work
 
 
-def test_a_request_goes_before_the_indexing_which_still_gets_done(slow):
+def test_a_request_goes_before_the_indexing_which_still_gets_done(slow, monkeypatch):
+    monkeypatch.setattr(semantic, "QUIET", REAL_QUIET)  # on a busy PC, more than 0.1 s can pass between two of these requests
     ix, work = index_in_background(60)  # 1.2 seconds in one go
     assert slow.started.wait(5)
     began = time.monotonic()
