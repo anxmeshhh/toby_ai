@@ -44,9 +44,11 @@ def forget() -> None:
     _step.check = None
 
 
-def file_has(path: Path, text: str) -> bool:
-    """The file is there with these words in it. Line ends and spacing don't count."""
-    return path.is_file() and " ".join(text.split()) in " ".join(path.read_text("utf-8").split())
+def file_is(path: Path, new: bytes, before: bytes | None) -> bool | None:
+    """The file holds exactly `new`. False: it's gone, or still what it was `before`. None: someone else wrote in it since.
+    Words that are somewhere in it would prove nothing: they may have been there already."""
+    now = path.read_bytes() if path.is_file() else None
+    return True if now == new else False if now is None or now == before else None
 
 
 # What the AI reads after a step's result.
