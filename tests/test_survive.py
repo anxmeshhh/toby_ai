@@ -313,3 +313,8 @@ def test_your_own_words_do_not_skip_the_question_then(assistant, monkeypatch):
     assistant._did.by_ai = True
     assistant._did.said = "message Sam hi"
     assert "declined" in assistant.run_tool("message_contact", {"to": "sam", "text": "hi"})
+
+
+def test_a_calendar_title_is_saved_without_its_secret():
+    seen = survive.before("calendar_add", {"title": "Call the bank, PIN 4821", "start": "2026-12-31"})
+    assert "4821" not in str(seen) and "Call the bank" in seen["event"]

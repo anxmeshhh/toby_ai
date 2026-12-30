@@ -47,7 +47,7 @@ def before(name: str, args: dict) -> dict:
     if name in ("gmail_send", "gmail_draft"):
         return {"mail": "sent" if name == "gmail_send" else "drafts", "to": args.get("to", ""), "subject": journal.clean(args.get("subject", ""))}
     if name == "calendar_add":
-        return {"event": args.get("title", ""), "start": args.get("start", ""), "end": args.get("end") or ""}
+        return {"event": journal.clean(args.get("title", "")), "start": args.get("start", ""), "end": args.get("end") or ""}
     try:
         path = _file(name, args)
         if not path:
@@ -74,7 +74,7 @@ def _in_calendar(seen: dict) -> bool:
     if "calendar_agenda" not in tools.TOOLS or tools.permission("calendar_agenda", config.load()) != "auto":
         raise tools.ToolError("I may not look in the calendar by myself")
     start, end, _ = links.span(seen["start"], seen["end"])
-    return any(e.get("summary") == seen["event"] and calendar._times(e)[0] == start for e in calendar._events(start, end))
+    return any(journal.clean(e.get("summary") or "") == seen["event"] and calendar._times(e)[0] == start for e in calendar._events(start, end))
 
 
 def look(step: dict) -> str:
