@@ -216,14 +216,14 @@ def _here(address) -> bool:
 
 def _watch(event: str, args: tuple) -> None:
     """Python calls this before it does any of these. An error here stops it."""
-    if event in ("socket.connect", "socket.sendto"):
+    if event in ("socket.connect", "socket.sendto", "socket.sendmsg"):
         line, address = args
         if not _here(address):
             with _lock:
                 if on():
                     raise Private
                 _lines.add(line.fileno())
-    elif event == "socket.getaddrinfo":  # looking up a name also tells somebody
+    elif event in ("socket.getaddrinfo", "socket.gethostbyname"):  # looking up a name also tells somebody
         if not _here(args[0]) and on():
             raise Private
     elif event in ("webbrowser.open", "os.startfile"):

@@ -1613,6 +1613,7 @@ class Overlay:
         chat.close()
         buddy.replied()
         showme.drop()
+        threading.Thread(target=self._check_ai, daemon=True, name="toby-brain-check").start()
         self._forget_talk()
         self._tell("You're private. The microphone is off, nothing leaves this PC and I keep nothing. "
                    "It stays like this until you end it here.", *(
@@ -1635,10 +1636,11 @@ class Overlay:
         self._forget_talk()
         self._apply_wake()
         self._apply_dictation()
-        threading.Thread(target=self._check_brain, daemon=True, name="toby-brain-check").start()
+        threading.Thread(target=self._check_ai, daemon=True, name="toby-brain-check").start()
         self._tell("Private mode is over. I kept nothing of it.")
 
     def _forget_talk(self) -> None:
+        self._answer_confirm(False)  # what it was about is cancelled
         self.assistant.brain.reset()
         self.assistant.last_request = ""
         self._feed_clear()
@@ -1650,6 +1652,10 @@ class Overlay:
         self._show_signs()
         if on and self.voice:
             self.voice.stop()
+        if on and self.pending_confirm:  # ask again, without what it's about
+            done, box, _ = self.pending_confirm
+            self._feed_clear()
+            self._on_confirm(self.confirm_question, done, box, next((e for e in self.confirm_waiting if e.get("shown")), None))
         if redraw:
             self._show_settings("Presenting")
             return
@@ -1658,7 +1664,8 @@ class Overlay:
                    if on else "Okay, everything is back.")
 
     def _tell(self, text: str, *more: str) -> None:
-        self._feed_clear()
+        if not self.pending_confirm:
+            self._feed_clear()
         self._feed_open()
         self._line(text, FG, size=12)
         for line in more:
@@ -2259,14 +2266,19 @@ class Overlay:
         else:
             self._set_status(self.voice_status, FAINT, "Voice starting…")
 
+    def _check_ai(self) -> str:
+        from .brain import check_connection
+
+        status, detail = check_connection(self.cfg)
+        self._post("brain_status", status, detail)
+        return detail
+
     def _check_brain(self) -> None:
         """Background: can the AI be reached with this key, and is there a microphone? Costs no tokens, opens no mic."""
         from . import doctor
-        from .brain import check_connection
 
         try:
-            status, detail = check_connection(self.cfg)
-            self._post("brain_status", status, detail)
+            detail = self._check_ai()
             for name in config.damaged:
                 buddy.notify(f"One of my files was damaged, so I began a new one. The old one is still in my folder, as {name}.",
                              "problem", asked=True, quiet=True)

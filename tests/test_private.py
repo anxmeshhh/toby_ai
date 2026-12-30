@@ -5,6 +5,7 @@ import ast
 import json
 import logging
 import socket
+import sys
 import threading
 import time
 from pathlib import Path
@@ -207,11 +208,19 @@ def test_nothing_leaves(way, cfg, events, monkeypatch, pc):
 
 
 def test_python_itself_refuses_what_was_forgotten():
-    private.go()
-    for connect in (lambda: socket.create_connection(("192.0.2.1", 9), timeout=0.1), lambda: socket.getaddrinfo("example.invalid", 80),
-                    lambda: socket.socket(socket.AF_INET, socket.SOCK_DGRAM).sendto(b"x", ("192.0.2.1", 9))):
-        with pytest.raises(private.Private):
-            connect()
+    """sys.audit() is what Python calls first, so nothing goes out here, not even when this fails."""
+    line, away = socket.socket(), ("192.0.2.1", 9)
+    asks = [("socket.connect", line, away), ("socket.sendto", line, away), ("socket.sendmsg", line, away),
+            ("socket.getaddrinfo", "example.invalid", 80, 0, 0, 0), ("socket.gethostbyname", "example.invalid"),
+            ("webbrowser.open", "https://example.invalid"), ("os.startfile", "mailto:sam@example.invalid", "open")]
+    with line:
+        for ask in asks:
+            sys.audit(*ask)  # normally fine
+        private.go()
+        for ask in asks:
+            with pytest.raises(private.Private):
+                sys.audit(*ask)
+        sys.audit("os.startfile", "C:/notes.txt", "open")
     with socket.create_server(("127.0.0.1", 0)) as server:  # Ollama is on this PC
         socket.create_connection(server.getsockname(), timeout=2).close()
 
@@ -569,6 +578,27 @@ def test_a_question_is_not_shown_to_others(ov):  # noqa: F811
     assert "SECRET" in texts(ov) and "Allow" in texts(ov)
     ov._answer_confirm(True)
     assert done.is_set() and box["ok"]
+
+
+@pytest.mark.parametrize("switch", ["private", "presenting"])
+def test_switching_while_a_question_is_open(ov, switch):  # noqa: F811
+    done, box = threading.Event(), {}
+    entry = {"question": "Toby wants to: mail SECRET. Allow?", "shown": True, "asked": time.time(), "tool": "", "args": {}}
+    ov.confirm_waiting.append(entry)
+    ov._on_confirm(entry["question"], done, box, entry)
+    submit(ov, "go private" if switch == "private" else "i'm presenting")
+    assert "SECRET" not in texts(ov) and not box.get("ok")
+    if switch == "private":  # it's over: a yes ends with private mode
+        assert done.is_set() and not ov.pending_confirm
+    else:  # still open, but it doesn't say what for
+        assert not done.is_set() and ov.pending_confirm and "isn't shown" in texts(ov)
+    ov.confirm_waiting.clear()
+
+
+def test_the_bar_says_which_ai_is_left(ov, monkeypatch):  # noqa: F811
+    monkeypatch.setattr(second, "look", lambda fresh=None: [])
+    ov.set_private(True)
+    assert wait_until(ov, lambda: ov.brain_status["text"].cget("text") == "Private · simple commands only")
 
 
 def test_a_timer_does_not_say_what_for(ov):  # noqa: F811
