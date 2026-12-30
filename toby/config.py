@@ -101,6 +101,7 @@ DEFAULTS = {
     "handoff": 0,  # do what you mail yourself from your phone: 0 = off, else when you turned it on
     "handoff_tag": "toby:",  # how the subject of such a mail starts
     "phone": False,  # the door for Toby's web app on your phone (door.py)
+    "phone_page": "",  # where that web app is: the address you published it at
     "screen_shield": True,  # cover private things on the HUD, and stay silent, while you share your screen
     "clipboard_history": False,  # remember copied text for a week, encrypted (clips.py)
     "show_first": False,  # Toby's own cursor, and an outline around what it's about to use, with a moment to say stop

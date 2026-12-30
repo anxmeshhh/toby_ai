@@ -28,6 +28,7 @@ import itertools
 import json
 import logging
 import queue
+import re
 import subprocess
 import sys
 import threading
@@ -37,6 +38,8 @@ import tkinter.font as tkfont
 import webbrowser
 from ctypes import wintypes
 from pathlib import Path
+
+import qrcode
 
 from . import (
     ahead,
@@ -220,6 +223,8 @@ class Overlay:
         inbox, runner = self.inbox, self.runner
         self.door = door.Door(lambda *message: inbox.put(message), lambda: list(runner.tasks))  # for your phone; closed until _apply_phone()
         self.phone_getting = False  # ngrok is on its way
+        self.phone_code: tk.Canvas | None = None  # the QR code on the screen
+        self.phone_question: tuple | None = None  # (answer, its buttons) while a new phone waits for your yes
         self.confirm_lock = threading.Lock()  # Allow/Deny prompts from different tasks take turns
         self.driving: tuple | None = None  # what the "Toby is driving" row shows: (the job or recording, why it's your turn)
         self.shown_steps: showme.Recording | None = None  # what you're showing Toby, or just showed it
@@ -1142,6 +1147,95 @@ class Overlay:
         button(r, "Save", lambda: self._save_ngrok_key(entry.get()))
         button(r, "Where is it?", lambda: webbrowser.open("https://dashboard.ngrok.com/get-started/your-authtoken"))
         value(r, "set ✓" if has_key else "free, with an account at ngrok", OK if has_key else FAINT)
+
+        r = row("Web app")
+        page = tk.Entry(r, bg=SURFACE, fg=FG, insertbackground=theme.ACCENT, relief="flat", bd=0, font=(self.font, 11), width=28,
+                        highlightthickness=0)
+        page.insert(0, self.cfg.get("phone_page", ""))
+        page.pack(side="left", padx=(0, self._s(6)), ipady=self._s(2), ipadx=self._s(4))
+        page.bind("<Return>", lambda e: (self._set_phone_page(page.get()), "break")[1])
+        button(r, "Save", lambda: self._set_phone_page(page.get()))
+        value(r, "" if self.cfg.get("phone_page") else "the address you published it at", FAINT)
+        r = row("New phone")
+        if road.address and self.cfg.get("phone_page"):
+            button(r, "Show the code", self._invite_phone)
+            value(r, "scan it with your phone; then you say yes here", FAINT)
+        else:
+            value(r, "first the steps above", FAINT)
+
+    def _set_phone_page(self, address: str) -> None:
+        address = address.strip().rstrip("/")
+        address = address if "://" in address or not address else f"https://{address}"
+        if address and not re.fullmatch(r"https://[\w.-]+\.[a-z]{2,}(?:/[\w./-]*)?", address, re.A | re.I):
+            buddy.notify("That's no web address I can use. It must start with https://.", "phone", asked=True)
+            return
+        self.cfg["phone_page"] = address
+        self._save_settings()
+
+    def _invite_phone(self) -> None:
+        """The QR code. Whoever scans it can ask to come in, so it's not for a shared screen."""
+        if shield.on(self.cfg):
+            buddy.notify("I don't show the code while you share your screen.", "phone", asked=True)
+            return
+        self._feed_clear()
+        self._feed_open()
+        self._line("Scan this with your phone's camera. It works once, for 5 minutes.", FG, icon="◆", icon_color=theme.ACCENT)
+        code = qrcode.QRCode(border=4, error_correction=qrcode.constants.ERROR_CORRECT_L)
+        code.add_data(self.door.invite(self.cfg["phone_page"] + "/"))
+        dots = code.get_matrix()
+        dot = max(3, self._s(4))
+        picture = tk.Canvas(self.feed, width=dot * len(dots), height=dot * len(dots), bg="#ffffff", highlightthickness=0)
+        for y, line in enumerate(dots):
+            for x, dark in enumerate(line):
+                if dark:
+                    picture.create_rectangle(x * dot, y * dot, (x + 1) * dot, (y + 1) * dot, fill="#000000", width=0)
+        picture.pack(anchor="w", padx=(self._s(22), 0), pady=self._s(6))
+        self.phone_code = picture
+        self.activity += 1
+        self.root.after(door.INVITE_SECONDS * 1000, lambda: self._drop_code(picture))
+        self._resize()
+
+    def _drop_code(self, picture: tk.Canvas | None = None) -> None:
+        """It's used or too old."""
+        if self.phone_code and picture in (None, self.phone_code):
+            if self.phone_code.winfo_exists():
+                self.phone_code.destroy()
+                self._resize()
+            self.phone_code = None
+            if picture:
+                self.door.uninvite()
+
+    def _on_phone_new(self, name: str, answer) -> None:
+        """A phone scanned the code. Only a button here lets it in."""
+        self._drop_code()
+        if self.quitting:
+            answer(None)
+            return
+        self._come_by()
+        self._feed_open()
+        self._line(f"“{name}” wants to connect to Toby. Is that your phone? What may it do?", FG, icon="?", icon_color=WARN)
+        self._line("You can change this later in /settings, under Phone. Files come with a later update.", DIM, size=9)
+        row = tk.Frame(self.feed, bg=BG)
+        row.pack(fill="x", anchor="w", padx=(self._s(22), 0), pady=(self._s(2), self._s(4)))
+        for label, allowed in (("No", None), ("Only see jobs", ["jobs"]), ("Also ask for things", ["jobs", "ask"]),
+                               ("Also get files", ["jobs", "ask", "files"])):
+            Chip(row, label, lambda a=allowed: (answer(a), self._close_phone_question(answer)), bg=BG, fill=SURFACE, hover=HOVER, fg=FG,
+                 font=(self.font, 10), height=self._s(28), padx=self._s(12)).pack(side="left", padx=(0, self._s(8)))
+        self.phone_question = (answer, row)
+        self.speak("A phone wants to connect.")
+        self.activity += 1
+        self._resize()
+
+    def _close_phone_question(self, answer) -> None:
+        if self.phone_question and self.phone_question[0] is answer:
+            if self.phone_question[1].winfo_exists():
+                self.phone_question[1].destroy()
+                self._resize()
+            self.phone_question = None
+
+    def _on_phone_gone(self, answer) -> None:
+        """Answered, or it left, or it took too long."""
+        self._close_phone_question(answer)
 
     def _get_ngrok(self) -> None:
         """You pressed Get it: that's your yes to the download."""

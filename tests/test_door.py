@@ -1,5 +1,6 @@
 """The door for the phone. The phone is a pretend one, over 127.0.0.1; nothing here leaves this PC."""
 
+import base64
 import json
 import secrets
 import threading
@@ -10,7 +11,7 @@ from test_overlay import ov, stub_window_manager, texts  # noqa: F401  (ov: a fi
 from websockets.exceptions import ConnectionClosed
 from websockets.sync.client import connect
 
-from toby import chat, config, door, lock, phones, winapi
+from toby import chat, config, door, lock, overlay, phones, shield, winapi
 from toby.connectors import vault as safe
 
 
@@ -226,6 +227,102 @@ def test_no_thread_is_left_when_the_door_closes(gate, let_in):
     phone.until("pong")
     gate.close()
     assert phone.closed() and wait(lambda: not [t for t in threading.enumerate() if t.name in ("toby-door", "toby-phone-write")])
+
+
+# ---- a new phone ---------------------------------------------------------------------------
+
+@pytest.fixture
+def scan(gate):
+    """scan() -> a phone that has the key from a new QR code and said its name."""
+    def go(name="iPhone", link="", first=None):
+        gate.road.address = "wss://made-up.ngrok-free.app"
+        link = link or gate.invite("https://toby.example/")
+        code = link.partition("#c=")[2]
+        code = json.loads(base64.urlsafe_b64decode(code + "=" * (-len(code) % 4)))
+        assert code["v"] == 1 and code["door"] == gate.road.address
+        return Phone(gate.port, code["id"], lock.from_text(code["key"]), "pair", first or {"t": "hello", "name": name})
+    return go
+
+
+def asked(gate):
+    assert wait(lambda: [p for p in gate.posted if p[0] == "phone_new"])
+    return [p for p in gate.posted if p[0] == "phone_new"][-1]
+
+
+def test_a_new_phone_comes_in_with_your_yes_and_gets_a_key_of_its_own(gate, scan):
+    phone = scan()
+    _, name, answer = asked(gate)
+    assert name == "iPhone" and not phones.known()
+    answer(["jobs"])
+    paired = phone.read()
+    assert paired["t"] == "paired" and phone.closed()
+    [(who, saved)] = phones.known().items()
+    assert who == paired["id"] and saved["may"] == ["jobs"]
+    assert Phone(gate.port, who, lock.from_text(paired["key"])).read()["can"] == ["jobs"]
+
+
+def test_your_no_stays_a_no(gate, scan):
+    phone = scan()
+    answer = asked(gate)[2]
+    answer(None)
+    answer(["jobs", "ask"])
+    assert phone.read()["t"] == "error" and phone.closed() and not phones.known()
+
+
+def test_a_code_works_once_and_for_five_minutes(gate, scan):
+    gate.road.address = "wss://made-up.ngrok-free.app"
+    link = gate.invite("https://toby.example/")
+    gate.invited = (*gate.invited[:2], time.monotonic())
+    assert scan(link=link).closed()
+    link = gate.invite("https://toby.example/")
+    first = scan(link=link)
+    assert scan(link=link).closed()
+    asked(gate)[2](None)
+    assert first.closed()
+
+
+def test_no_answer_is_a_no_and_a_late_yes_does_nothing(gate, scan, monkeypatch):
+    monkeypatch.setattr(door, "ASK_SECONDS", 0.2)
+    phone = scan()
+    answer = asked(gate)[2]
+    assert phone.read()["t"] == "error"
+    answer(["jobs"])
+    assert phone.closed() and not phones.known() and gate.posted[-1] == ("phone_gone", answer)
+
+
+def test_a_phone_that_leaves_takes_its_question_along(gate, scan):
+    phone = scan()
+    answer = asked(gate)[2]
+    phone.ws.close()
+    assert wait(lambda: ("phone_gone", answer) in gate.posted) and not phones.known()
+
+
+def test_the_code_and_the_question_on_the_bar(ov, monkeypatch):  # noqa: F811
+    monkeypatch.setattr(ov, "_come_by", lambda: None)
+    ov.cfg["phone_page"] = "https://toby.example"
+    ov.door.road.address = "wss://made-up.ngrok-free.app"
+    ov._invite_phone()
+    picture = ov.phone_code
+    assert picture.winfo_exists() and len(picture.find_all()) > 500 and ov.door.invited
+    said, press = [], {}
+    chip = overlay.Chip
+    monkeypatch.setattr(overlay, "Chip", lambda parent, label, command, **how: press.update({label: command}) or chip(parent, label, command, **how))
+    ov._on_phone_new("iPhone", said.append)
+    assert not picture.winfo_exists() and "“iPhone” wants to connect" in texts(ov)
+    assert list(press) == ["No", "Only see jobs", "Also ask for things", "Also get files"]
+    press["Only see jobs"]()
+    assert said == [["jobs"]] and not ov.phone_question
+    monkeypatch.setattr(shield, "on", lambda cfg: True)
+    ov.door.uninvite()
+    ov._invite_phone()
+    assert not ov.door.invited
+
+
+@pytest.mark.parametrize("typed, kept", [("toby.example", "https://toby.example"), ("https://toby.example/app/", "https://toby.example/app"),
+                                         ("http://toby.example", ""), ("https://toby.example#c=x", ""), ("javascript:alert(1)", "")])
+def test_only_a_safe_address_for_the_page(ov, typed, kept):  # noqa: F811
+    ov._set_phone_page(typed)
+    assert ov.cfg["phone_page"] == kept
 
 
 # ---- in the bar ----------------------------------------------------------------------------

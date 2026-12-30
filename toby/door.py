@@ -10,6 +10,7 @@ touches a window: it posts to the bar's inbox, like every other thread.
 
 from __future__ import annotations
 
+import base64
 import json
 import logging
 import queue
@@ -22,6 +23,7 @@ from websockets.exceptions import ConnectionClosed
 from websockets.sync.server import serve
 
 from . import chat, lock, ngrok, phones, winapi
+from .tools import ToolError
 
 log = logging.getLogger("toby.phone")
 logging.getLogger("websockets").setLevel(logging.CRITICAL)  # its log quotes what strangers send
@@ -33,6 +35,8 @@ LINE_SECONDS = 1800  # then the phone connects again, with fresh keys
 LINES = 3  # per phone
 STRANGERS = 10  # lines that haven't shown their key yet
 A_MINUTE = 60  # messages from one phone
+INVITE_SECONDS = 300  # a QR code works that long, and once
+ASK_SECONDS = 120  # for your yes at the PC
 
 
 class Wrong(Exception):
@@ -92,6 +96,7 @@ class Door:
         self.shut = 0.0  # until then no new lines
         self.server = None
         self.road = ngrok.Road(lambda: post("phone_road"))
+        self.invited: tuple[str, bytes, float] | None = None  # (id, key, until) of the QR code on the screen
         self.state: dict = {}  # what the phones were told last
 
     # ---- open and closed -------------------------------------------------------------
@@ -151,6 +156,8 @@ class Door:
             log.info("a line without the right key was refused")
         except (ConnectionClosed, TimeoutError, OSError):
             pass  # it left again, or said nothing: that's no guess
+        except ToolError:
+            log.warning("couldn't keep the key of a new phone")
         finally:
             with self.lock:
                 self.strangers -= 1
@@ -193,9 +200,71 @@ class Door:
         return got
 
     def _key(self, kind: str, who: str) -> bytes | None:
-        return phones.key(who) if kind == "phone" else None
+        if kind == "phone":
+            return phones.key(who)
+        with self.lock:
+            invited = self.invited
+        return invited[1] if invited and invited[0] == who and time.monotonic() < invited[2] else None
+
+    # ---- a new phone ---------------------------------------------------------------------
+
+    def invite(self, page: str) -> str:
+        """The link for the QR code. What comes after # is never sent to the page's server."""
+        who, key = secrets.token_urlsafe(12), secrets.token_bytes(lock.SIZE)
+        with self.lock:
+            self.invited = who, key, time.monotonic() + INVITE_SECONDS
+        code = json.dumps({"v": 1, "door": self.road.address, "id": who, "key": lock.to_text(key)}, separators=(",", ":"))
+        return f"{page}#c={base64.urlsafe_b64encode(code.encode()).rstrip(b'=').decode()}"
+
+    def uninvite(self) -> None:
+        with self.lock:
+            self.invited = None
+
+    def _pair(self, line: Line) -> None:
+        """It had the key from the QR code. Now you say at the PC whether it comes in, and what it may do."""
+        with self.lock:
+            if self.refuses() or not self.invited or self.invited[0] != line.phone:
+                return
+            self.invited = None  # it works once
+        if line.first.get("t") != "hello":
+            return
+        name, said, done = phones.clean(line.first.get("name")), [], threading.Event()
+
+        def answer(allowed: list[str] | None) -> None:  # None: no
+            if not done.is_set():
+                said.append(allowed)
+                done.set()
+
+        self.post("phone_new", name, answer)
+        end = time.monotonic() + ASK_SECONDS
+        try:
+            while not done.is_set() and time.monotonic() < end and not self.refuses():
+                try:
+                    line.ws.recv(timeout=0.3)  # it has nothing to say now; this notices when it leaves
+                    return
+                except TimeoutError:
+                    pass
+            with self.lock:  # a yes that comes now is too late
+                yes = said[0] if said else None
+                done.set()
+            if yes is None or self.refuses():
+                line.ws.send(line.key.seal(json.dumps({"t": "error", "id": "", "text": "Your PC said no."}).encode()))
+                return
+            phone, key = phones.add(name, yes)
+            try:
+                line.ws.send(line.key.seal(json.dumps({"t": "paired", "id": phone, "key": lock.to_text(key)}).encode()))
+            except ConnectionClosed:
+                phones.remove(phone)
+                return
+            phones.note(name, "was let in")
+            self.post("phone_road")
+        finally:
+            done.set()
+            self.post("phone_gone", answer)
 
     def _let_in(self, line: Line, kind: str) -> Line | None:
+        if kind == "pair":
+            return self._pair(line)
         with self.lock:
             mine = [x for x in self.lines if x.phone == line.phone]
             if self.refuses() or line.phone not in phones.known():
