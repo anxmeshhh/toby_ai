@@ -2076,11 +2076,13 @@ def _change_timers(action: str, minutes: float, which: str) -> str:
         raise ToolError(f"there is no such timer, only {have}" if have else "no timer is running")
     if action == "list":
         return " ".join(f"{_timer_name(t).capitalize()}: {_left(t)}{'' if hasattr(t, 'item') else ' left'}." for t in found)
+    if len({(_timer_name(t), _left(t)) for t in found}) == 1 and not every:
+        found = found[:1]  # twins: nobody can tell them apart, so either one is right
     if len(found) > 1 and not every:
         raise ToolError(f"which one: {', or '.join(f'{_timer_name(t)} ({_left(t)})' for t in found)}")
     if action == "cancel":
         for t in found:
-            t.cancel() if not hasattr(t, "item") else reminders.drop(t.item)
+            t.cancel() if not hasattr(t, "item") else reminders.drop(t.item["id"])
         buddy.can_undo(lambda: [_back_again(t) for t in found])
         return f"Cancelled {', '.join(map(_timer_name, found))}."
     ends = {}

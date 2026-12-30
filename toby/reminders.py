@@ -5,17 +5,37 @@ from __future__ import annotations
 
 import datetime as dt
 import json
+import logging
 import threading
 import time
+import uuid
 
 from . import buddy, config
 
+log = logging.getLogger("toby.reminders")
 FILE = config.HOME / "reminders.json"
-_lock = threading.Lock()
+OLD_COPY = config.HOME / "reminders.before-ids.json"  # as it was before each one had its own number
+_lock = threading.RLock()
 
 
 def _load() -> list[dict]:
-    return config._read_json(FILE, [])
+    """All of them. OSError when the file can't be read now: then nothing may be saved over it."""
+    with _lock:
+        try:
+            items = config._saved(FILE, list)
+        except FileNotFoundError:
+            return []
+        if any("id" not in i for i in items):
+            # worked out, not random: the same numbers next time if this can't be saved now
+            fresh = [{"id": uuid.uuid5(uuid.NAMESPACE_OID, f"{n} {i}").hex, **i} for n, i in enumerate(items)]
+            try:
+                if not OLD_COPY.exists():
+                    config.write_file(OLD_COPY, FILE.read_bytes())
+                _save(fresh)
+            except OSError:
+                log.warning("couldn't save the reminders with their numbers", exc_info=True)
+            return fresh
+        return items
 
 
 def _save(items: list[dict]) -> None:
@@ -23,20 +43,21 @@ def _save(items: list[dict]) -> None:
 
 
 def saved() -> list[dict]:
-    """{"at", "text"} of each one still to come."""
+    """{"id", "at", "text"} of each one still to come."""
     return _load()
 
 
 def put(item: dict):
-    """Keep it. Returns the function that takes it back."""
+    """Keep it, in place of the one with its id if there is one. Returns the function that takes it back."""
+    item = {"id": uuid.uuid4().hex, **item}
     with _lock:
-        _save([*_load(), item])
-    return lambda: drop(item)
+        _save([*(i for i in _load() if i["id"] != item["id"]), item])
+    return lambda: drop(item["id"])
 
 
-def drop(item: dict) -> None:
+def drop(item_id: str) -> None:
     with _lock:
-        _save([i for i in _load() if i != item])
+        _save([i for i in _load() if i["id"] != item_id])
 
 
 def add(at: dt.datetime, text: str) -> None:
