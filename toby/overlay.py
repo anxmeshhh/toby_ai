@@ -958,10 +958,11 @@ class Overlay:
 
         r = row("Messages")
         at_once = tools.may_send_yours(cfg)
-        for p in tools.at_once(cfg) if at_once else ():
-            button(r, f"{p['to']}, {p['app']}  ✕", lambda p=p: self._ask_before_messages(p))
-        value(r, "at once, after 3 seconds to press STOP; ✕ asks again" if at_once else
-              "Toby asks before each one. For one person: \"send my messages to Mom on WhatsApp at once\"", FAINT)
+        value(r, "Toby asks before each one" + (", except to:" if at_once else ""), FAINT)
+        for p in tools.at_once(cfg) if at_once else ():  # a row each: names can be long
+            button(row(""), f"{p['to'][:30]}, {p['app']}  ✕", lambda p=p: self._ask_before_messages(p))
+        note("Those go out after 3 seconds to press STOP. ✕ asks again." if at_once else
+             "To skip that for one person, say \"send my messages to Mom on WhatsApp at once\".")
 
         r = row("Allowed")
         many = len(cfg.get("allowed", []))

@@ -511,7 +511,7 @@ def test_anything_unsure_still_asks(auto, phone, desk, events, monkeypatch, why)
 
 
 def test_ask_switched_on_during_the_countdown_counts(auto, phone, desk, events, monkeypatch):  # noqa: F811
-    monkeypatch.setattr(driving, "last_chance", lambda *a: auto.cfg.update(send_at_once=[]))
+    monkeypatch.setattr(driving, "last_chance", lambda *a: auto.cfg.update(send_at_once=[{"app": "Signal", "to": "Boss"}]))
     auto.brain.ask = lambda text: "I sent nothing."
     auto.handle("message mom on whatsapp that I'll be late")
     assert asked(events) == [] and "<enter>" not in desk.got[CHAT]

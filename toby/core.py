@@ -53,7 +53,7 @@ from . import (
     work,
     wrap,
 )
-from .apps import asks_at_once, goes_at_once, ready, spotify, without
+from .apps import asks_at_once, goes_at_once, on_the_list, ready, spotify, without
 from .brain import Brain, BrainError
 
 log = logging.getLogger("toby")
@@ -916,8 +916,8 @@ class Assistant:
         try:
             if yours:
                 driving.last_chance(f"sending to {args['to']}", args["text"])
-                if not tools.may_send_yours(self.cfg):  # you put it on Ask during the countdown
-                    raise tools.ToolError("the user wants to be asked before each message now, so I sent nothing")
+                if not on_the_list(self.cfg, args):  # you took them off during the countdown
+                    raise tools.ToolError("the user wants to be asked before messages to them now, so I sent nothing")
             for attempt in range(RETRIES + 1):
                 try:
                     result = str(spec["fn"](**args))

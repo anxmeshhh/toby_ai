@@ -1114,10 +1114,12 @@ def test_write_actions_setting(hud_ov):
 def test_settings_shows_who_gets_messages_at_once_and_ends_it(hud_ov):
     from toby import config, tools
 
-    mom, boss = {"app": "WhatsApp", "to": "Mom"}, {"app": "Signal", "to": "Boss"}
+    mom, boss = {"app": "WhatsApp", "to": "Mom"}, {"app": "Signal", "to": "Boss " + "x" * 60}
     hud_ov.cfg.update(write_actions="auto", send_at_once=[mom, boss])
     hud_ov._show_settings()
-    assert "Mom, WhatsApp  ✕" in texts(hud_ov) and "at once, after 3 seconds" in texts(hud_ov)
+    assert "Mom, WhatsApp  ✕" in texts(hud_ov) and "after 3 seconds" in texts(hud_ov)
+    hud_ov.root.update_idletasks()
+    assert not [r for r in hud_ov.feed.winfo_children() if r.winfo_reqwidth() > hud_ov.width]  # nothing is cut off
     hud_ov.cfg["allowed"] = ["run_command: ipconfig"]
     hud_ov._forget_allowed()
     assert config.load()["allowed"] == []

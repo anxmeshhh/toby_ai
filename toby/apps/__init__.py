@@ -341,11 +341,14 @@ def _is_group(win: winapi.Window) -> bool:
     return len(boxes) != 1 or any(_GROUP.search(said) for said in (boxes[0].name, *uia.above(tools.read_through(win), boxes[0])))
 
 
+def on_the_list(cfg: dict, a: dict) -> bool:
+    return tools.may_send_yours(cfg) and any(p["app"] == a["app"] and _same(p["to"], a["to"]) for p in tools.at_once(cfg))
+
+
 def goes_at_once(cfg: dict, a: dict) -> bool:
     """Whether you switched "send at once" on for exactly this chat. a: prepared, so "to" is the name the app shows.
     Not when it looks like a group, or something is in its box already."""
-    return bool(a["alone"] and a["to"] and not a["draft"] and tools.may_send_yours(cfg)
-                and any(p["app"] == a["app"] and _same(p["to"], a["to"]) for p in tools.at_once(cfg)) and not _is_group(a["win"]))
+    return bool(a["alone"] and a["to"] and not a["draft"] and on_the_list(cfg, a) and not _is_group(a["win"]))
 
 
 # ---- the skill -----------------------------------------------------------------------
