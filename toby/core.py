@@ -37,6 +37,7 @@ from . import (
     leaving,
     limits,
     living,
+    manner,
     memory,
     plans,
     polite,
@@ -424,6 +425,11 @@ class Assistant:
         if steps:
             return steps
         chat.said_something_else()
+        how = manner.understand(t)
+        if how:
+            self.cfg[how[0]] = how[1]
+            config.save(self.cfg)
+            return manner.CHOICES[how[0]][how[1]][1]
         hindi = self._hindi(text)
         if hindi:
             return hindi
