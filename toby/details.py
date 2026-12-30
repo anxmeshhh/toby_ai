@@ -94,6 +94,11 @@ JUST_READS = re.compile(r"ipconfig(?: /all)?|systeminfo|whoami|hostname|getmac|d
 def for_good(name: str, args: dict) -> str:
     """What one yes covers from then on, until you forget it in /settings: this very command. "" for all the others:
     a picture of the same app can show something else next time."""
+    from . import tasks
+
+    task = tasks.current()
+    if task and task.afar:  # from your phone, a command always needs a yes at the PC
+        return ""
     command = args.get("command", "") if name == "run_command" else ""
     return f"{name}: {command}" if JUST_READS.fullmatch(command) else ""
 

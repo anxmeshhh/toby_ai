@@ -111,6 +111,7 @@ class Task:
     max_seconds: float = 0.0  # "give up after 10 minutes"; 0 = no limit
     max_tokens: int = 0
     times: dict[str, float] = field(default_factory=dict)  # seconds by what they went to (timing.py)
+    afar: bool = False  # it came from your phone, so maybe nobody is here to press STOP
 
     def __post_init__(self):
         self.resume.set()
@@ -186,8 +187,8 @@ class Runner:
         self.ids = itertools.count(1)
 
     def submit(self, text: str, spoken: bool = False, priority: int = 0, parent: int | None = None,
-               work: Callable | None = None, secret: str = "") -> Task:
-        task = Task(next(self.ids), text, spoken, priority=priority, parent=parent, work=work, secret=secret,
+               work: Callable | None = None, secret: str = "", afar: bool = False) -> Task:
+        task = Task(next(self.ids), text, spoken, afar=afar, priority=priority, parent=parent, work=work, secret=secret,
                     on_pause=self._pump, on_ai=self._line_up)
         with self.lock:
             self.tasks.append(task)

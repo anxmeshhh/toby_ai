@@ -5,13 +5,14 @@ import json
 import secrets
 import threading
 import time
+from types import SimpleNamespace
 
 import pytest
-from test_overlay import ov, stub_window_manager, texts  # noqa: F401  (ov: a fixture)
+from test_overlay import ov, stub_window_manager, texts, wait_until  # noqa: F401  (ov: a fixture)
 from websockets.exceptions import ConnectionClosed
 from websockets.sync.client import connect
 
-from toby import chat, config, door, lock, overlay, phones, shield, tasks, tools, winapi
+from toby import buddy, chat, config, core, details, door, lock, overlay, phones, shield, tasks, tools, trust, winapi
 from toby.connectors import vault as safe
 
 
@@ -242,6 +243,69 @@ def test_ngrok_ends_off_the_record_and_comes_back(gate, monkeypatch):
     assert wait(lambda: calls == ["close", "close", "start"])
 
 
+# ---- asking --------------------------------------------------------------------------------
+
+def ask(phone, text="open notes", id="a1", at=None):
+    phone.send(t="ask", id=id, text=text, at=time.time() if at is None else at)
+
+
+def asks(gate):
+    return [p[2:4] for p in gate.posted if p[0] == "phone_ask"]
+
+
+def test_a_request_goes_to_the_bar_once(gate, let_in):
+    phone = let_in("jobs", "ask")
+    ask(phone), ask(phone), ask(phone, "open mail", "a2")
+    assert wait(lambda: asks(gate) == [("a1", "open notes"), ("a2", "open mail")])
+    gate.answer(phone.who, "a1", "Done.")
+    phone.until("said")
+    again = Phone(gate.port, phone.who, phone.key)
+    assert again.until("said") == {"t": "said", "id": "a1", "who": "toby", "text": "Done.", "job": ""}
+    ask(again)
+    assert again.until("said")["id"] == "a1" and len(asks(gate)) == 2
+    assert [d["what"] for d in phones.did()].count("asked for something") == 2 and "notes" not in phones.LOG_FILE.read_text("utf-8")
+
+
+@pytest.mark.parametrize("late", [door.OLDEST + 5, -door.OLDEST - 5])
+def test_an_old_request_never_runs(gate, let_in, late):
+    phone = let_in("ask")
+    gate.since = 0
+    ask(phone, at=time.time() - late)
+    assert "too late" in phone.until("error", id="a1")["text"] and not asks(gate)
+
+
+def test_a_request_from_before_toby_started_never_runs(gate, let_in):
+    phone = let_in("ask")
+    ask(phone, at=gate.since - 1)
+    assert phone.until("error", id="a1") and not asks(gate)
+
+
+@pytest.mark.parametrize("bad", [{}, {"id": 7}, {"id": "x" * 65}, {"text": " "}, {"text": "x" * 4001}, {"text": None}, {"at": "now"}, {"at": True}])
+def test_a_broken_request_is_refused(gate, let_in, bad):
+    phone = let_in("ask")
+    phone.send(t="ask", **({"id": "a1", "text": "open notes", "at": time.time(), **bad} if bad else {}))
+    assert phone.until("error") and not asks(gate)
+
+
+def test_without_the_right_nothing_is_asked_and_no_answers_come(gate, let_in):
+    phone = let_in("jobs")
+    ask(phone)
+    assert "may not" in phone.until("error", id="a1")["text"] and not asks(gate)
+    gate.answer(phone.who, "a1", "secret")
+    phone.send(t="ping")
+    assert phone.read()["t"] == "pong"
+
+
+def test_an_answer_waits_for_a_phone_that_is_offline_and_goes_to_no_other(gate, let_in):
+    phone, other = let_in("ask"), let_in("ask", name="iPad")
+    phone.ws.close()
+    assert wait(lambda: not gate.here(phone.who))
+    gate.answer(phone.who, "a1", "It's 5 o'clock.")
+    other.send(t="ping")
+    assert [other.read()["t"] for _ in range(3)] == ["state", "pong", "pong"]
+    assert Phone(gate.port, phone.who, phone.key).until("said")["text"] == "It's 5 o'clock."
+
+
 def test_what_it_may_not_do_and_what_nobody_knows_is_refused(gate, let_in):
     phone = let_in("jobs")
     phone.send(t="fly", id="7")
@@ -399,6 +463,103 @@ def test_what_a_phone_may_do_changes_at_once(gate, let_in):
     gate.allow(phone.who, "jobs", False)
     assert phone.until("state")["can"] == ["ask"]
     assert [d["what"] for d in phones.did()] == ["connected", "may ask for things", "may not see jobs any more"]
+
+
+@pytest.fixture
+def bar(ov, monkeypatch):  # noqa: F811
+    """The bar with its door open and a phone. .phone; .ask(text) -> the answer; .handled: what the assistant got."""
+    ov.handled = []
+    monkeypatch.setattr(ov.assistant, "_handle", lambda text: (ov.handled.append((text, tasks.current().afar)), (f"Did {text}.", True))[1])
+    port = ov.door.open()
+    who, key = phones.add("iPhone", ["jobs", "ask"])
+    ov.phone = Phone(port, who, key)
+    ov.phone.who, ov.phone.key = who, key
+
+    def go(text, id="a1"):
+        ask(ov.phone, text, id)
+        return heard(ov, "said", id=id)
+    ov.ask = go
+    yield ov
+    ov.door.close()
+
+
+def heard(ov, t, seconds=5, **like):  # noqa: F811
+    """What the phone gets, while the bar goes on."""
+    got = []
+    threading.Thread(target=lambda: got.append(ov.phone.until(t, seconds, **like)), daemon=True).start()
+    assert wait_until(ov, lambda: got, seconds)
+    return got[0]
+
+
+def test_you_ask_on_the_phone_and_the_answer_comes_back(bar):
+    said = bar.ask("open notes")
+    assert said["text"] == "Did open notes." and said["job"] == f"{bar.door.run}-1" and bar.handled == [("open notes", True)]
+    assert "Did open notes." in texts(bar) or bar.typing and bar.typing["text"] == "Did open notes."
+
+
+def test_what_the_bar_answers_by_itself_comes_back_too(bar, monkeypatch):
+    assert "Nothing" in bar.ask("what are you working on?")["text"] and not bar.handled
+    monkeypatch.setattr(buddy, "undo", lambda action_id: ("Undone: opening notes.", True))
+    assert bar.ask("undo that", "a2")["text"].startswith("Undone")
+    assert not bar.phone_ask
+
+
+def test_a_request_that_waited_too_long_or_whose_phone_is_gone_does_nothing(bar):
+    bar._on_phone_ask(bar.phone.who, "a1", "open notes", time.time() - 61)
+    bar.door.remove(bar.phone.who)
+    bar._on_phone_ask(bar.phone.who, "a2", "open notes", time.time())
+    assert not bar.runner.tasks and not bar.handled
+
+
+def test_a_job_you_change_from_the_phone_counts_as_one_from_there(bar):
+    here = bar.runner.submit("write a letter", work=lambda text: (time.sleep(0.5), ("ok", True))[1])
+    here.work = None  # so it can be changed
+    bar._on_phone_ask(bar.phone.who, "a1", "task 1: make it short", time.time())
+    assert here.changes and here.afar
+
+
+def test_an_answer_for_your_phone_is_not_said_aloud(cfg, monkeypatch):
+    said = []
+    fake = SimpleNamespace(recorder=SimpleNamespace(recording=False), dictating=False, voice=SimpleNamespace(say=lambda *a, **k: said.append(a)),
+                           muted=False, cfg={**cfg, "answer_aloud": True}, answer_due=False, quiet_reply=True, phone_ask=None,
+                           _question_asked=lambda: said.append("the microphone"))
+    monkeypatch.setattr(shield, "silent", lambda cfg: False)
+    overlay.Overlay.speak(fake, "Which one?")
+    assert not said
+    fake.quiet_reply = False
+    overlay.Overlay.speak(fake, "Which one?")
+    assert len(said) == 2
+
+
+# ---- what never goes from the phone --------------------------------------------------------
+
+@pytest.fixture
+def from_phone(monkeypatch):
+    task = tasks.Task(1, "x", afar=True)
+    monkeypatch.setattr(tasks._local, "task", task, raising=False)
+    return task
+
+
+def test_a_command_you_allowed_for_good_still_asks_from_the_phone(from_phone):
+    command = {"command": "git status"}
+    assert details.for_good("run_command", command) == ""
+    from_phone.afar = False
+    assert details.for_good("run_command", command)
+
+
+def test_a_message_from_the_phone_never_goes_out_unasked(from_phone):
+    whole = ("Sam", "I'm late", "WhatsApp", "message Sam I'm late")
+    assert not trust.your_message(*whole)
+    from_phone.afar = False
+    assert trust.your_message(*whole)
+
+
+def test_a_yes_from_the_phone_is_no_answer_to_a_question_at_the_pc(from_phone, cfg):
+    toby = core.Assistant(cfg, None)
+    toby._asked = ("Shall I send it?", time.time() - 1, None)
+    assert toby._open_question() == ""
+    toby._asked = ("Shall I send it?", from_phone.created - 1, tasks.Task(2, "y", afar=True))
+    assert toby._open_question()
 
 
 # ---- in the bar ----------------------------------------------------------------------------

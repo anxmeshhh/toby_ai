@@ -223,6 +223,8 @@ class Overlay:
                                    again=lambda text: self.assistant.go_on(text), ahead=True)
         inbox, runner = self.inbox, self.runner
         self.door = door.Door(lambda *message: inbox.put(message), lambda: list(runner.tasks))  # for your phone; closed until _apply_phone()
+        self.phone_ask: tuple[str, str] | None = None  # (phone, its id for that) while the bar does or answers what a phone asked
+        self.quiet_reply = False  # this answer is for your phone, so he doesn't say it aloud
         self.phone_getting = False  # ngrok is on its way
         self.phone_code: tk.Canvas | None = None  # the QR code on the screen
         self.phone_question: tuple | None = None  # (answer, its buttons) while a new phone waits for your yes
@@ -1738,7 +1740,7 @@ class Overlay:
         self._line("Conversation cleared.", DIM, icon="◆", icon_color=theme.ACCENT)
         self._schedule_collapse()
 
-    def _submit(self, text: str, spoken: bool = False) -> None:
+    def _submit(self, text: str, spoken: bool = False, afar: bool = False) -> None:
         if not self.runner.active():  # a fresh start; with tasks running, keep their lines
             self.turn_ok = True
             self._feed_clear()
@@ -1751,7 +1753,7 @@ class Overlay:
         self.answer_due = False
         if self.voice:
             self.voice.stop()
-        if driving.go_on(text):
+        if not afar and driving.go_on(text):
             self._on_reply("Okay. I'll look at the screen again and go on.", True)
             return
         private = chat.off_record()
@@ -1772,7 +1774,7 @@ class Overlay:
             self.runner.submit(chat.HIDDEN, spoken, secret=text)
             self._status("Thinking…")
             return
-        self.runner.submit(text, spoken)
+        self.runner.submit(text, spoken, afar=afar)
         # the thread gets only the inbox, never self: Tk dies if a background thread drops the last reference to a window
         threading.Thread(target=find_related, args=(text, self.inbox), daemon=True, name="toby-recall").start()
         n = len(self.runner.active())
@@ -1815,7 +1817,8 @@ class Overlay:
 
     def in_full(self) -> bool:
         """Whether you see whole texts now. The HUD's cards cut them, so there a question shows it all."""
-        return not self.hud_open()
+        task = tasks.current()
+        return not self.hud_open() and not (task and task.afar)
 
     def notice(self, text: str) -> None:
         self._post("line", text, DIM, "↻")
@@ -2023,6 +2026,7 @@ class Overlay:
 
     def _on_task_done(self, task: tasks.Task) -> None:
         self.door.look()
+        asker = self.door.finished(task)
         try:
             history.remember(task)
         except OSError:  # a full disk mustn't cost you the answer
@@ -2038,7 +2042,9 @@ class Overlay:
                 self._status(READY_SUBTITLE)
                 self._set_bug("idle")
             return
+        self.quiet_reply = bool(asker)
         self._on_reply(task.secret or buddy.finished(task), task.ok, self._is_moment(task))
+        self.quiet_reply = False
         task.secret = ""
         self._offer_tip(task)
         self._buddy_break()
@@ -2084,6 +2090,8 @@ class Overlay:
             buddy.tip("voice", f"By the way, you can hold {self.hotkey_label} and just talk to me.")
 
     def _on_reply(self, reply: str, ok: bool, moment: bool = False) -> None:
+        if self.phone_ask:
+            self.door.answer(*self.phone_ask, reply)
         still = len(self.runner.active())
         self.busy = bool(still)
         self.thinking_since = None
@@ -2158,16 +2166,39 @@ class Overlay:
             self.show(focus=False)
         self._submit(text)
 
+    def _on_phone_ask(self, phone: str, ask: str, text: str, at: float) -> None:
+        """You typed it on your phone: the same as typing it here, but what it needs a yes for always asks."""
+        if self.quitting or not self.door.still(phone, at):
+            return
+        if not self.visible and not self.hud_open():
+            self.show(focus=False)
+        before = {t.id: len(t.changes) for t in list(self.runner.tasks)}
+        self.phone_ask = phone, ask
+        try:
+            self._submit(text, afar=True)
+        finally:
+            self.phone_ask = None
+        now = list(self.runner.tasks)
+        for t in now:
+            if len(t.changes) > before.get(t.id, 0):
+                t.afar = True  # changed from the phone, so from here on it's like one from there
+        self.door.began(phone, ask, [t for t in now if t.id not in before and t.afar])
+        self.door.look()
+
     def _undo(self, action_id: str = "") -> None:
         """Undo that change, or the last one, on a worker thread: it may need the network."""
-        inbox, action_id = self.inbox, action_id or buddy.last_change()
-        threading.Thread(target=lambda: inbox.put(("undone", action_id, *buddy.undo(action_id))), daemon=True,
+        inbox, action_id, asker = self.inbox, action_id or buddy.last_change(), self.phone_ask
+        threading.Thread(target=lambda: inbox.put(("undone", action_id, *buddy.undo(action_id), asker)), daemon=True,
                          name="toby-undo").start()
 
-    def _on_undone(self, action_id: str, said: str, ok: bool) -> None:
+    def _on_undone(self, action_id: str, said: str, ok: bool, asker: tuple[str, str] | None = None) -> None:
         if said.startswith("Undone: "):
             orchestrator.undone(action_id, said.removeprefix("Undone: ").rstrip("."), self.runner)
-        self._on_reply(said, ok)
+        self.phone_ask = asker
+        try:
+            self._on_reply(said, ok)
+        finally:
+            self.phone_ask = None
 
     def _answer_nudge(self, message: buddy.Message, never: bool) -> None:
         buddy.answer(message, never)
@@ -2549,6 +2580,8 @@ class Overlay:
     def speak(self, text: str, sorry: bool = False, moment: bool = False) -> None:
         """`sorry`: something went wrong, so say it gently. `moment`: worth the online voice, and nothing private in it."""
         if self.recorder.recording or self.dictating:  # never talk over you; the text is on screen
+            return
+        if self.quiet_reply or self.phone_ask:  # you're at your phone: read it there, not aloud in your room
             return
         if self.voice and not self.muted and not shield.silent(self.cfg):
             quiet = late(self.cfg)

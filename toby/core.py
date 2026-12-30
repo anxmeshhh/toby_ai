@@ -300,8 +300,10 @@ class Assistant:
 
     def _open_question(self) -> str:
         """The question your words can be about: not one that came after you said them."""
-        question, when, _ = self._asked
+        question, when, asker = self._asked
         mine = tasks.current()
+        if mine and mine.afar and not (asker and asker.afar):  # your phone never saw that one
+            return ""
         return question if when <= (mine.created if mine else time.time()) else ""
 
     def _answer(self, text: str) -> tuple[str, bool]:

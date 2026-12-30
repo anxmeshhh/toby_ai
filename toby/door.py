@@ -17,7 +17,7 @@ import queue
 import secrets
 import threading
 import time
-from collections import deque
+from collections import OrderedDict, deque
 
 from websockets.exceptions import ConnectionClosed
 from websockets.sync.server import serve
@@ -41,6 +41,9 @@ LINES = 3  # per phone
 STRANGERS = 10  # lines that haven't shown their key yet
 ENDED = 10  # jobs that are over, for a phone that comes back
 LONGEST = 300  # characters of a job's title and step
+LONGEST_ASK, LONGEST_ANSWER = 4000, 20_000
+OLDEST = 60  # seconds between Send on the phone and the start here
+KEPT = 20  # answers for a phone that is away
 A_MINUTE = 60  # messages from one phone
 INVITE_SECONDS = 300  # a QR code works that long, and once
 ASK_SECONDS = 120  # for your yes at the PC
@@ -109,6 +112,10 @@ class Door:
         self.run = secrets.token_hex(2)  # job 3 of today isn't job 3 of yesterday
         self.state: dict = {}  # what the phones were told last
         self.told: dict[str, dict] = {}  # the same, by job
+        self.since = time.time()  # what was sent before Toby started isn't done now
+        self.heard: OrderedDict[tuple[str, str], None] = OrderedDict()  # (phone, id) of what they asked: each runs once
+        self.theirs: dict[int, tuple[str, str]] = {}  # task: (the phone that asked, the id it gave that)
+        self.said: dict[str, deque] = {}  # phone: Toby's last answers, for when it comes back
 
     # ---- open and closed -------------------------------------------------------------
 
@@ -306,7 +313,7 @@ class Door:
             self._heard(line, line.first)
             while not line.gone:
                 message = line.read(end - time.monotonic())
-                if line.gone or self.refuses_line(line):
+                if line.gone or self.refuses_line(line.phone):
                     break
                 self._heard(line, message)
         except (ConnectionClosed, TimeoutError, OSError):
@@ -321,8 +328,9 @@ class Door:
             with self.lock:
                 self.lines = [x for x in self.lines if x is not line]
 
-    def refuses_line(self, line: Line) -> bool:
-        return quiet() or line.phone not in phones.known()
+    @staticmethod
+    def refuses_line(phone: str) -> bool:
+        return quiet() or phone not in phones.known()
 
     @staticmethod
     def _was_here(phone: str) -> None:
@@ -340,6 +348,8 @@ class Door:
             if phones.may(line.phone, "jobs"):
                 for job, what in self._jobs().items():
                     line.send("job", id=job, **what)
+            for what in self.said.get(line.phone, ()) if phones.may(line.phone, "ask") else ():
+                line.send("said", **what)
 
     def _now(self) -> dict:
         return {"busy": any(t.active for t in self.tasks()), "locked": _locked()}
@@ -367,6 +377,63 @@ class Door:
             return
         do(self, line, message)
 
+    # ---- you ask something ----------------------------------------------------------------------
+
+    def _ask(self, line: Line, message: dict) -> None:
+        """The bar does it like what you type there. at: when you pressed Send, in the PC's time."""
+        ask, text, at = message.get("id"), message.get("text"), message.get("at")
+        if not (isinstance(ask, str) and 0 < len(ask) <= 64 and isinstance(text, str) and 0 < len(text.strip()) <= LONGEST_ASK
+                and type(at) in (int, float)):
+            line.send("error", id=_short(ask), text="I couldn't read that.")
+            return
+        now = time.time()
+        with self.lock:
+            if (line.phone, ask) in self.heard:  # sent twice: it runs once, and the answer comes again if there is one
+                for what in self.said.get(line.phone, ()):
+                    if what["id"] == ask:
+                        line.send("said", **what)
+                return
+            if not (now - OLDEST <= at <= now + OLDEST) or at < self.since:
+                line.send("error", id=ask, text="That came too late, so I did nothing. Send it again if you still want it.")
+                return
+            self.heard[line.phone, ask] = None
+            if len(self.heard) > 5000:
+                self.heard.popitem(last=False)
+        self._note(line, "asked for something")
+        self.post("phone_ask", line.phone, ask, text.strip(), at)
+
+    @staticmethod
+    def _note(line: Line, what: str) -> None:
+        phones.note(phones.known().get(line.phone, {}).get("name", ""), what)
+
+    def still(self, phone: str, at: float) -> bool:
+        """Whether that may still start, now that it's its turn: the PC may have been asleep."""
+        return not self.refuses_line(phone) and phones.may(phone, "ask") and time.time() - at <= OLDEST
+
+    def began(self, phone: str, ask: str, tasks: list) -> None:
+        """These came from that. On the bar's thread, like finished() and look(), so nothing is ever too early."""
+        self.theirs = {t.id: self.theirs[t.id] for t in self.tasks() if t.id in self.theirs}  # the runner forgets old ones too
+        self.theirs.update({t.id: (phone, ask) for t in tasks})
+
+    def finished(self, task) -> tuple[str, str] | None:
+        """Tells the phone that asked, and returns (phone, ask) if one did."""
+        asker = self.theirs.get(task.id)
+        if asker:
+            self.answer(*asker, task.reply or ("Cancelled." if task.status == "cancelled" else ""), f"{self.run}-{task.id}")
+        return asker
+
+    def answer(self, phone: str, ask: str, text: str, job: str = "") -> None:
+        """Only to the phone that asked. It's kept for when that one is away, until Toby ends."""
+        if not text or self.refuses_line(phone):
+            return
+        what = {"id": ask, "who": "toby", "text": text if len(text) <= LONGEST_ANSWER else text[:LONGEST_ANSWER] + " … The rest is on the PC.",
+                "job": job}
+        with self.lock:
+            self.said.setdefault(phone, deque(maxlen=KEPT)).append(what)
+            for line in self.lines:
+                if line.phone == phone and phones.may(phone, "ask"):
+                    line.send("said", **what)
+
     # ---- your say, at the PC -----------------------------------------------------------------
 
     def remove(self, phone: str) -> None:
@@ -378,6 +445,7 @@ class Door:
         finally:
             with self.lock:
                 self._hang_up([x for x in self.lines if x.phone == phone])
+                self.said.pop(phone, None)
 
     def allow(self, phone: str, what: str, on: bool) -> None:
         phones.allow(phone, what, on)
@@ -424,7 +492,7 @@ class Door:
             self.told = jobs
 
 
-HEARS = {"ping": ("", Door._ping)}  # {what the phone says: (what it needs, what does it)}
+HEARS = {"ping": ("", Door._ping), "ask": ("ask", Door._ask)}  # {what the phone says: (what it needs, what does it)}
 
 
 def quiet() -> bool:
