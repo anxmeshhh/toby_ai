@@ -225,3 +225,91 @@ def test_the_bar_says_it_and_goes_on(hud_ov, monkeypatch):  # noqa: F811
     assert "This is where we were" in said[0] and went == backs
     hud_ov._on_back([])
     assert len(said) == 1
+
+
+# ---- never twice -----------------------------------------------------------------------------------------
+
+@pytest.mark.parametrize("spot, sent", [("noted 1", 1), ("asking", 1), ("saved 2", 0), ("sent", 1), ("over 2", 1), ("noted 2", 1)])
+def test_a_mail_never_goes_twice_even_when_the_ai_insists(tmp_path, spot, sent):
+    killed_at(tmp_path, spot)
+    killed_at(tmp_path, "back, stubborn", "DONE")
+    assert len(outbox(tmp_path)) == sent
+
+
+@pytest.fixture
+def mail(monkeypatch):
+    sent = []
+
+    def send(to, subject, body, cc="", bcc=""):
+        sent.append(to)
+        return f"sent to {to}"
+
+    monkeypatch.setitem(tools.TOOLS, "gmail_send", {**gmail.CONNECTOR.tools["gmail_send"], "fn": send})
+    return sent
+
+
+MAIL = {"to": "sam@example.com", "subject": "Report", "body": "Here it is"}
+
+
+def test_asked_for_again_he_says_that_it_may_have_gone_out(assistant, mail, monkeypatch):
+    restarted(monkeypatch, steps=[("gmail_send", MAIL, "send an email to sam@example.com", "doing")])
+    assert assistant.run_tool("gmail_send", dict(MAIL)).startswith("sent")  # your own new request
+    assert "I may have done this already: send an email to sam@example.com." in assistant.events.log[0][1]
+    assistant.run_tool("gmail_send", {**MAIL, "to": "kim@example.com"})  # someone else
+    assert "already" not in [e[1] for e in assistant.events.log if e[0] == "confirm"][1]
+
+
+def test_the_doubt_ends_when_it_is_sent_again(assistant, mail, monkeypatch):
+    restarted(monkeypatch, steps=[("gmail_send", MAIL, "send an email", "unsure")])
+    journal.finish(tasks.Task(9, "x", key=rows("task")[0][0], saved=True))
+    t = tasks.Task(2, "send it again")
+    monkeypatch.setattr(tasks._local, "task", t, raising=False)
+    journal.begin(t)
+    assistant.run_tool("gmail_send", dict(MAIL))
+    journal.finish(t)
+    assert rows() == []
+
+
+def test_a_lost_connection_counts_as_maybe_sent(assistant, mail, monkeypatch):
+    t = tasks.Task(1, "mail Sam the report")
+    monkeypatch.setattr(tasks._local, "task", t, raising=False)
+    journal.begin(t)
+
+    def lost(to, subject, body, cc="", bcc=""):
+        raise tools.ToolError("lost the connection to Google, so it may or may not have gone through. Check before trying again")
+
+    monkeypatch.setitem(tools.TOOLS["gmail_send"], "fn", lost)
+    assistant.run_tool("gmail_send", dict(MAIL))
+    assistant.run_tool("gmail_send", dict(MAIL))
+    first, second = [e[1] for e in assistant.events.log if e[0] == "confirm"]
+    assert "already" not in first and "I may have done this already" in second
+
+
+def test_after_a_restart_other_words_for_the_same_step_ask(assistant, monkeypatch):
+    """On Auto a calendar event doesn't ask. After a restart one that looks new may be the old one."""
+    assistant.cfg["write_actions"] = "auto"
+    made = []
+    monkeypatch.setitem(tools.TOOLS, "calendar_add", {**calendar.CONNECTOR.tools["calendar_add"],
+                                                      "fn": lambda title, start, end="", location="", details="": made.append(title) or "added"})
+    t = restarted(monkeypatch, steps=[("calendar_add", {"title": "Dentist", "start": "2026-12-31"}, "add Dentist", "done")])
+    monkeypatch.setattr(tasks._local, "task", t, raising=False)
+    assistant.events.allow = False
+    assert "declined" in assistant.run_tool("calendar_add", {"title": "Visit the dentist", "start": "2026-12-31"})
+    assert "Before the restart I did this: add Dentist." in assistant.events.log[0][1] and not made
+    assert "It is not done again" in assistant.run_tool("calendar_add", {"title": "Dentist", "start": "2026-12-31"})
+
+
+def test_your_own_words_do_not_skip_the_question_then(assistant, monkeypatch):
+    """A message in your own words goes out after a countdown. Not when it may have gone out already."""
+    from toby import trust
+
+    assistant.cfg["write_actions"] = "auto"
+    ready = {"to": "Sam", "text": "hi", "app": "WhatsApp", "alone": True, "draft": ""}
+    monkeypatch.setitem(tools.TOOLS["message_contact"], "prepare", lambda a: dict(ready))
+    monkeypatch.setitem(tools.TOOLS["message_contact"], "fn", lambda to, text, app="", alone=False, draft="": "sent")
+    monkeypatch.setattr(trust, "your_message", lambda *a: True)
+    restarted(monkeypatch, steps=[WHO_KNOWS])
+    assistant.events.allow = False
+    assistant._did.by_ai = True
+    assistant._did.said = "message Sam hi"
+    assert "declined" in assistant.run_tool("message_contact", {"to": "sam", "text": "hi"})

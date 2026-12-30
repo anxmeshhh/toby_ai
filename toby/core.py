@@ -661,22 +661,23 @@ class Assistant:
         return None
 
     def _blocked(self, name: str, args: dict, approved: bool = False, foreign: bool = False, what: str = "",
-                 unproven: bool = False) -> str | None:
+                 unproven: bool = False, warn: str = "") -> str | None:
         """Why this step may not run (turned off, steered away, or you said no), or None. Asks if it has to.
         approved: you already said yes to exactly this, in a plan. (Or earlier in this task: details.repeat(), or once and
         for good: details.for_good().)
         foreign: it may come from text the AI read (trust.py), so no setting makes it run by itself.
         what: the question's words for it, if not the step's own.
-        unproven: the brain on this PC wants to send or delete something."""
+        unproven: the brain on this PC wants to send or delete something.
+        warn: something you must know first, so it always asks."""
         if self._off(name):
             return self._off(name)
         task, same = tasks.current(), None if what else details.repeat(name, args)
         for_good = "" if what or foreign else details.for_good(name, args)
         approved = approved or bool(task and same and same in task.allowed) or bool(for_good) and for_good in self.cfg.get("allowed", [])
-        if not approved and (foreign or unproven or tools.needs_ok(name, args, self.cfg) and not details.covered(task, name, args)):
+        if warn or not approved and (foreign or unproven or tools.needs_ok(name, args, self.cfg) and not details.covered(task, name, args)):
             if task:
                 task.asking = (name, args)
-            warning = ((trust.ASKING if foreign else "") + (UNPROVEN if unproven else "") + (" I can't undo this." if plans.final(name, args) else "")
+            warning = ((trust.ASKING if foreign else "") + (UNPROVEN if unproven else "") + warn + (" I can't undo this." if plans.final(name, args) else "")
                        + (" I'll ask only this once." if for_good else ""))
             with limits.your_turn(task):
                 allowed = self.events.confirm(f"Toby wants to: {what or tools.TOOLS[name]['describe'](args)}.{warning} "
@@ -841,8 +842,16 @@ class Assistant:
             yours = False
         once = changes or asks
         out = limits.reaches_out(name, args)
+        before = journal.twin(task, name, args) if out else None
+        if before and before[1]:  # whatever the AI was told: a message or a mail is never sent twice
+            steps.never_ran(task, desc, "I did this before the restart, or may have")
+            return (f"error: before the restart this was done, or may have been: {before[0]}. It is not done again. Say so; the user can ask "
+                    "for it once more")
+        if before:
+            approved, yours, asks = False, False, True
         saved = journal.wants(task, name, args, desc, out)  # before he asks, and before it runs (journal.py)
-        blocked = self._blocked(name, args, approved, foreign, unproven=unproven)
+        blocked = self._blocked(name, args, approved, foreign, unproven=unproven,
+                                warn=f" {before[0]}" if before else "")
         if blocked:
             journal.over(saved, "failed")
             if blocked.startswith("error: the user declined"):

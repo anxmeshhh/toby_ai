@@ -217,9 +217,42 @@ def doing(step: int, seen: dict, out: bool) -> None:
 
 def over(step: int, state: str) -> None:
     """state: done, failed, or unsure (only for a step that reaches the outside)."""
+    def note(db):
+        db.execute("UPDATE step SET state = CASE WHEN ? = 'unsure' AND NOT out THEN 'failed' ELSE ? END WHERE id = ?", (state, state, step))
+        if state == "done":  # you said yes to doing it anyway, so the doubt about the one before is over
+            db.execute("DELETE FROM step WHERE state = 'unsure' AND out AND id < ? AND (content, target) IN "
+                       "(SELECT content, target FROM step WHERE id = ? AND out)", (step, step))
+
     if step > 0:
-        _try(lambda db: db.execute("UPDATE step SET state = CASE WHEN ? = 'unsure' AND NOT out THEN 'failed' ELSE ? END WHERE id = ?",
-                                   (state, state, step)))
+        _try(note)
+
+
+def _same(a: str, b: str) -> bool:
+    """"Sam" and "Sam Smith" can be the same one. So can one he couldn't name."""
+    a, b = set(re.findall(r"\w+", a)), set(re.findall(r"\w+", b))
+    return a <= b or b <= a
+
+
+def twin(task, tool: str, args: dict) -> tuple[str, bool] | None:
+    """A step like this one that was done, or may have been. (what it was, True): this very task did exactly this before the
+    restart. (a sentence for the question, False): you decide. Only for a step that reaches the outside."""
+    who, content = _about(args)
+    key = task.key if task else ""
+
+    def find(db):
+        # "doing" from an earlier start: nobody has looked yet
+        same = db.execute("SELECT what, target, task = ? AND run != ? FROM step WHERE out AND content = ? AND at > ? AND "
+                          "(state = 'unsure' OR run != ? AND (state = 'doing' OR state = 'done' AND task = ?)) ORDER BY id DESC",
+                          (key, RUN, content, time.time() - UNSURE_DAYS * 86400, RUN, key)).fetchall()
+        for what, target, mine in same:
+            if _same(clean(who), target):
+                return (what, True) if mine else (f"I may have done this already: {what}.", False)
+        # the AI may say it in other words this time: then you decide
+        like = db.execute("SELECT what FROM step WHERE out AND tool = ? AND task = ? AND run != ? AND state IN ('done', 'unsure', 'doing') "
+                          "ORDER BY id DESC", (tool, key, RUN)).fetchone()
+        return (f"Before the restart I did this: {like[0]}.", False) if like else None
+
+    return _try(find)
 
 
 # ---- after a restart -----------------------------------------------------------------------------
