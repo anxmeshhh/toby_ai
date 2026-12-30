@@ -421,6 +421,7 @@ class Hud:
         self.card_y: dict[int, float] = {}
         self.core_now = ()  # what the core was last drawn with
         self.whole = 0.0  # when the whole screen was last drawn
+        self.covered = (False, "")  # whether private things were hidden then, and why
         self.card_time = 0.0  # when they last moved
         self.card_new = 0.0  # when one last came or went
         self.card_screen = (0, 0)  # the core's middle when they got their place
@@ -924,7 +925,7 @@ class Hud:
         lively = self._lively(now)
         if not lively and self._core_only(now, t, dt_s):
             return CALM_MS
-        self.whole = now
+        self.whole, self.covered = now, (shield.on(self.cfg), shield.why(self.cfg))
         self.c.begin()
         if self.entry and bool(self.entry.get()) == bool(self.hint.winfo_manager()):
             self.hint.place_forget() if self.entry.get() else self.hint.place(x=4, rely=0.5, anchor="w")  # 4: the cursor
@@ -947,7 +948,7 @@ class Hud:
 
     def _core_only(self, now: float, t: float, dt_s: float) -> bool:
         """Nothing happens: four whole frames a second are enough, and between them only the core moves."""
-        if (now - self.whole > 0.25 or self.page != "overview" or self.mini or self.card_slots or not self.core_now
+        if (now - self.whole > 0.25 or self.covered != (shield.on(self.cfg), shield.why(self.cfg)) or self.page != "overview" or self.mini or self.card_slots or not self.core_now
                 or self.mood not in ("idle", "sleeping")
                 or self.ov and (self.ov.pending_confirm or any(t.active for t in self.ov.runner.tasks))):
             return False

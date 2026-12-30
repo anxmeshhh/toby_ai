@@ -622,6 +622,18 @@ def test_the_hud_shows_nothing_private(hud_ov, mini, why):  # noqa: F811
     assert not shield.silent(o.cfg)
 
 
+def test_the_next_frame_is_covered_already(hud_ov, monkeypatch):  # noqa: F811
+    """On a calm screen most frames move only the core; the one after the switch may not be such a frame."""
+    h = hud_ov.hud
+    monkeypatch.setattr(hud.Hud, "mood", "idle")
+    monkeypatch.setattr(h.c, "again", lambda draw: True)
+    h._frame()
+    h.core_now, h.whole = ({}, 0), time.time() + 60
+    assert h._core_only(time.time(), 1.0, 0.05)
+    private.go()
+    assert not h._core_only(time.time(), 1.0, 0.05)
+
+
 def test_a_new_reason_covers_again(cfg, monkeypatch):
     monkeypatch.setattr(shield, "LOOK_EVERY", 0)
     private.go()
