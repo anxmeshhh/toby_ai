@@ -745,7 +745,7 @@ def _type_and_send(win: winapi.Window, text: str, where: str, keys: tuple[str, .
                 raise ToolError(NOT_SEEN)
         except LooksDifferent:
             pass  # you decide
-        time.sleep(0.15)  # let the app take in the text first
+        driving.pause(0.15)  # let the app take in the text first
         held = _reads(same_box(NOT_SENT))
         approved = {_plain(draft + text), _plain(text + draft)}
         if not held or any(_plain(h) not in approved for h in held):
@@ -870,7 +870,7 @@ def type_text(win: winapi.Window, text: str, send: tuple[str, ...] = (), message
                 winapi.type_chars(part)
                 typed += part
                 drive.step = _typing_now(where, typed)
-                time.sleep(0.01 if not slowly else WORD if part == " " else random.uniform(*LETTER))
+                driving.pause(0.01 if not slowly else WORD if part == " " else random.uniform(*LETTER))
         if not at_once:
             seen = _arrived(before, text)
         if send:
@@ -1135,7 +1135,10 @@ def press_button(win: winapi.Window, control: uia.Control, undo: bool = False) -
             raise ToolError(f"'{shown_as(win)}' isn't the window in front any more, so I didn't press “{control.name}”")
     try:
         before = uia.state(control, uia.kind_of_press(control), winapi.family(win.hwnd)) if undo else None
+        driving.check(f"didn't press “{control.name}”", hold=False)
         did = uia.press(control)
+    except ToolError:
+        raise
     except Exception as exc:  # the app was asked already, so trying again could press it twice
         raise ToolError(f"{_app_name(win)} didn't answer when I pressed “{control.name}”, so it may or may not have "
                         "worked. Ask the user to look; don't press it again") from exc

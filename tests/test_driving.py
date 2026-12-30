@@ -2,6 +2,7 @@
 
 import threading
 import time
+from types import SimpleNamespace
 
 import pytest
 from test_buddy import hud_ov  # noqa: F401
@@ -67,6 +68,90 @@ def test_esc_in_any_app_stops_it_but_not_one_from_before(monkeypatch):
         assert drive.stopped.wait(5) and not taps
         with pytest.raises(tools.ToolError, match="you stopped me; I typed nothing"):
             driving.check("typed nothing")
+
+
+@pytest.mark.parametrize("when, stops", [("between two parts", True), ("long before", False), ("in a question", False), ("another step", False)])
+def test_an_esc_between_two_parts_of_a_step(monkeypatch, task, when, stops):
+    """Finding a chat, counting down and typing each take the keyboard for themselves."""
+    esc = [False]
+    monkeypatch.setattr(winapi, "escape_pressed", lambda: (esc[0], esc.__setitem__(0, False))[0])
+    driving.new_step()
+    with driving.hands("finding Mom"):
+        pass
+    if when == "long before":
+        driving._mine.drove -= 3
+    if when == "in a question":
+        with driving.stoppable():
+            pass
+    if when == "another step":
+        driving.new_step()
+    esc[0] = True
+    if stops:
+        with pytest.raises(tools.ToolError, match="did nothing more"), driving.hands("sending to Mom"):
+            pass
+    else:
+        with driving.hands("sending to Mom"):
+            driving.check("typed nothing")
+    assert task.cancelled.is_set() == stops and driving.now() is None
+
+
+def test_no_key_leaves_after_stop(monkeypatch, task):
+    sent = []
+    monkeypatch.setattr(winapi, "user32", SimpleNamespace(SendInput=lambda n, events, size: sent.append(n) or n,
+                                                          GetAsyncKeyState=lambda key: 0))
+    with driving.hands("typing"):
+        winapi.type_chars("a")
+        driving.stop()
+        for key in (lambda: winapi.type_chars("b"), lambda: winapi.press("enter"), lambda: winapi.press("ctrl", "v")):
+            with pytest.raises(tools.ToolError, match="you stopped me"):
+                key()
+    assert len(sent) == 1
+
+
+def test_nothing_goes_to_google_after_stop(monkeypatch, task):
+    from toby.connectors import google, oauth
+
+    asked = []
+    monkeypatch.setattr(google, "access_token", lambda name: "x")
+    monkeypatch.setattr(oauth, "fetch", lambda method, *a, **k: asked.append(method) or {})
+    task.cancelled.set()
+    with pytest.raises(tools.ToolError, match="sent nothing to Google"):
+        google.api("gmail", "POST", "https://x/send", body={})
+    google.api("gmail", "GET", "https://x")
+    assert asked == ["GET"]
+
+
+@pytest.mark.parametrize("by_ai", [True, False])
+def test_stop_does_not_wait_for_the_ai(toby, desk, task, by_ai):  # noqa: F811
+    desk.on_type = driving.stop
+    if by_ai:
+        toby.brain.ask = lambda text: toby._ai_step("type_into", {"window": "notepad", "text": "a" * 20}) + " and the AI went on"
+        assert toby.handle("write something in notepad for me") == ("Cancelled.", False)
+    else:  # a shortcut that you stopped must not end up at the AI
+        toby.brain.ask = lambda text: pytest.fail("asked the AI")
+        toby._from_recipe = lambda *a, **k: ("", toby.run_tool("type_into", {"window": "notepad", "text": "a" * 20}))
+        assert toby.handle("write something in notepad for me") == ("Cancelled.", False)
+    assert desk.got[NOTES] == "a"
+
+
+def test_stop_ends_the_wait_for_another_try(toby, monkeypatch, task):  # noqa: F811
+    tries = []
+
+    def broken(**args):
+        tries.append(1)
+        threading.Timer(0.05, driving.stop).start()
+        raise ConnectionError("no internet")
+
+    monkeypatch.setitem(tools.TOOLS["system_status"], "fn", broken)
+    began = time.monotonic()
+    assert "stopped trying" in toby.run_tool("system_status", {})
+    assert len(tries) == 1 and time.monotonic() - began < 0.4 and not driving._held
+
+
+def test_esc_is_yours_when_only_a_question_is_open(task):
+    with driving.stoppable():
+        assert not driving.stop(by_key=True) and not task.cancelled.is_set()
+        assert driving.stop() and task.cancelled.is_set()
 
 
 def test_the_esc_watcher_ends_with_the_job():

@@ -50,6 +50,9 @@ over in a blink doesn't show it.) `check()` is the important part:
 - **Anywhere else** a text of more than 20 letters is pasted in one go. Sending letters in fast bursts looked
   fine in the tests, but the new Notepad read them too late and repeated the last one of each burst.
 
+Stopping doesn't wait for the AI. It also ends open questions, waiting for another try and jobs that wait for the
+keyboard. `tests/test_stop_speed.py` measures how long that takes with pretend keys: 95 of 100 times under 0.15 seconds.
+
 Esc works in any app, but that app gets the key too, so it may also close a menu there.
 
 ## "Your turn"

@@ -128,6 +128,13 @@ def normalize(text: str) -> str:
     return polite.bare(text).lower()
 
 
+def _not_cancelled() -> None:
+    """Right before the AI's next turn: it has nothing to say about a task you stopped."""
+    task = tasks.current()
+    if task and task.cancelled.is_set():
+        raise BrainError("Cancelled.")
+
+
 class Assistant:
     def __init__(self, cfg: dict, events):
         self.cfg = cfg
@@ -346,6 +353,7 @@ class Assistant:
 
     def _ask_ai(self, text: str, said: str = "") -> str:
         """said: the part of it that is your own words."""
+        _not_cancelled()  # a shortcut or a routine that you stopped is no reason to ask the AI
         tasks.need_ai()
         self._did.steps, self._did.unseen, self._did.said = [], False, said
         reply = self._did.answer = self.brain.ask(text)
@@ -358,6 +366,7 @@ class Assistant:
         finally:
             self._did.by_ai = False
         getattr(self._did, "steps", []).append((name, args, result))
+        _not_cancelled()
         if self._did.note == verify.UNSEEN:
             self._did.unseen = True
         return result + self._did.note
@@ -706,7 +715,7 @@ class Assistant:
                        + (" I'll ask only this once." if for_good else ""))
             while True:
                 seen = details.ok_for(task, name, args)
-                with limits.your_turn(task):
+                with limits.your_turn(task), driving.stoppable():
                     allowed = self.events.confirm(f"Toby wants to: {what or tools.TOOLS[name]['describe'](args)}.{warning} "
                                                   f"{self._before_you_go(name, args) or 'Allow?'}")
                 steered = self._steered(name, task)  # you may have cancelled or changed it while it asked
@@ -731,7 +740,7 @@ class Assistant:
         task = tasks.current()
         if task:
             task.asking = (name, args)
-        with limits.your_turn(task):
+        with limits.your_turn(task), driving.stoppable():
             return self.events.confirm(question)
 
     def _before_you_go(self, name: str, args: dict) -> str:
@@ -821,7 +830,7 @@ class Assistant:
         while True:
             for s in plan.steps:
                 s.ok = details.ok_for(task, s.tool, s.args)
-            with limits.your_turn(task):
+            with limits.your_turn(task), driving.stoppable():
                 agreed = self.events.confirm(plans.question(plan, warning))
             if not agreed or task.inbox or all(s.ok.holds(task, s.tool, s.args) for s in plan.steps):
                 break
@@ -919,7 +928,9 @@ class Assistant:
                         raise
                     if task:
                         task.retries += 1
-                    time.sleep(0.5 * 2 ** attempt)
+                    with driving.stoppable():
+                        driving.pause(0.5 * 2 ** attempt)
+                    driving.check("stopped trying", hold=False)
         except tools.ToolError as exc:
             self.events.action_end(action, False, str(exc))
             return f"error: {exc}"

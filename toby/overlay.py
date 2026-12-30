@@ -1656,7 +1656,7 @@ class Overlay:
                 done, box = threading.Event(), {"ok": entry.get("early", False)}
                 if "early" not in entry and not steered():  # answered from the queue before its turn: no need to ask
                     self._post("confirm", question, done, box, entry)
-                    while not done.wait(0.1):
+                    while not done.wait(0.05):
                         if steered():
                             self._post("withdraw", done)
                             done.wait()

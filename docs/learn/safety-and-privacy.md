@@ -85,6 +85,8 @@ What Toby saves, what it sends, and what it can't do. The short version is in th
 - An app that doesn't share its buttons and boxes with Windows can't be clicked or checked. Typing
   there still works.
 - Toby knows CAPTCHA pages by English words.
+- STOP ends typing, clicking, open questions and new tries at once. A PowerShell command, mail or file that is already on its way
+  can't be called back.
 - Toby asks before he presses a button he doesn't understand. So in an app in another language, he also asks about many
   harmless ones.
 - "Your own words" are English only too: a message you ask for in another language asks first.
