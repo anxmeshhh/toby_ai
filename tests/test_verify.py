@@ -95,14 +95,17 @@ def test_toby_says_it_with_the_answer(did, desktop, monkeypatch):
     assert buddy.finished(t) == "I made it. Checked: all 2 worked."
     monkeypatch.setattr(verify, "file_is", lambda path, new, before: False)
     did("desktop_doc", action="append", name="ideas.txt", text="more")
+    assert buddy.finished(t) == "I looked again, and it didn't work: adding to 'ideas.txt' on your Desktop."
+    t.steps[-1][3] = None  # someone else wrote in it since, so he can't tell
     assert buddy.finished(t) == "I made it. I couldn't confirm this: adding to 'ideas.txt' on your Desktop."
 
 
 def test_the_ai_hears_when_it_is_not_sure(did, ov, desktop, monkeypatch):
     note = {"action": "add", "text": "milk"}
-    for found, heard in ((True, verify.SEEN), (False, verify.NOT_THERE), (None, verify.NOT_SURE)):
+    for found, heard in ((True, "saved" + verify.SEEN), (False, verify.not_there("saving a note")), (None, "saved" + verify.NOT_SURE)):
         monkeypatch.setattr(verify, "file_is", lambda path, new, before, found=found: found)
-        assert ov.assistant._ai_step("notes", note) == "saved" + heard
+        assert ov.assistant._ai_step("notes", note) == heard
+    monkeypatch.setattr(verify, "file_is", lambda path, new, before: True)
     assert ov.assistant.run_tool("notes", note) == "saved"  # these words are only for the AI
 
 
@@ -123,10 +126,11 @@ def test_the_badge_on_finished_tasks(hud_ov):
         hud_ov.hud._frame()
         c = hud_ov.hud.c
         words = [c.itemcget(i, "text") for i in c.find_all() if c.type(i) == "text"]
-        return [w for w in ("CHECKED", "NOT CONFIRMED") if hud.spaced(w) in words]
+        return [w for w in ("CHECKED", "NOT CONFIRMED", "PARTLY DONE", "DIDN'T WORK") if hud.spaced(w) in words]
 
     assert seen(True, True) == ["CHECKED"]
-    assert seen(True, False) == seen(None) == ["NOT CONFIRMED"]
+    assert seen(None) == seen(True, None) == ["NOT CONFIRMED"]
+    assert seen(True, False) == ["PARTLY DONE"] and seen(False) == ["DIDN'T WORK"]
     assert seen() == seen(True, status="running") == []
 
 

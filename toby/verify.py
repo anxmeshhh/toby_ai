@@ -17,6 +17,8 @@ import re
 import threading
 from pathlib import Path
 
+from . import steps
+
 log = logging.getLogger("toby.verify")
 _step = threading.local()
 
@@ -51,9 +53,56 @@ def file_is(path: Path, new: bytes, before: bytes | None) -> bool | None:
     return True if now == new else False if now is None or now == before else None
 
 
+# How a step or a task ended. Worked out from what is saved on the step, so older ones have it too.
+VERIFIED = "verified"  # done, and seen
+UNVERIFIED = "unverified"  # done, but nobody could see it
+CHECK_FAILED = "check failed"  # it ran without an error, but what it should have done isn't there
+FAILED = "failed"  # it couldn't do it
+PARTLY = "partly"  # some of a task's steps worked
+CANCELLED = "cancelled"  # you said no, or stopped it
+_YOU_DID = ("you stopped me", "cancelled")  # how driving.py begins when you ended a step
+
+
+def outcome(step: list) -> str:
+    """How one step ended; "" while it runs."""
+    checked = step[3] if len(step) > 3 else None
+    if step[1] is None:
+        return ""
+    if step[1] is False and checked is not False:
+        return CANCELLED if steps.why(step) == steps.SAID_NO or steps.why(step).startswith(_YOU_DID) else FAILED
+    return {True: VERIFIED, False: CHECK_FAILED}.get(checked, UNVERIFIED)
+
+
+def missed(task) -> list[str]:
+    """The task's changes that weren't there on a second look, and weren't seen later either."""
+    if not task:
+        return []
+    return [s[0] for i, s in enumerate(task.steps) if outcome(s) == CHECK_FAILED
+            and not any(later[0] == s[0] and outcome(later) == VERIFIED for later in task.steps[i + 1:])]
+
+
+def result(task) -> str:
+    """How a finished task ended; "" when it only talked or looked something up."""
+    if task.status == "cancelled":
+        return CANCELLED
+    bad = missed(task) or steps.problems(task)
+    if bad:
+        return PARTLY if any(s[1] and outcome(s) != CHECK_FAILED for s in task.steps) else CHECK_FAILED if missed(task) else FAILED
+    if not task.ok:
+        return FAILED
+    return UNVERIFIED if unsure(task) else VERIFIED if confirmed(task) else ""
+
+
 # What the AI reads after a step's result.
 SEEN = "\nnote: I looked again and it worked."
-NOT_THERE = "\nnote: I looked again and it isn't there, so it didn't work. Say that."
+MISSED = "I looked again, and it didn't work"  # how such a step's error begins
+
+
+def not_there(what: str) -> str:
+    """The result of a step that ran, but did nothing. Never tried again by itself: a message could go out twice."""
+    return f"error: {MISSED}: {what}.\nnote: tell the user, and do it again only if they ask."
+
+
 NOT_SURE = "\nnote: I looked again and couldn't confirm that this really happened, so don't say it did."
 UNSEEN = "\nnote: nobody checked whether this worked. Say what you did, not that it worked."
 # These ask another program to do something, and often leave no check: only the user sees what came of it.
@@ -64,7 +113,7 @@ ASKS_AN_APP = {"close_app", "window_control", "type_into", "click_button", "rewr
 def note(name: str, changes: bool, checked: list) -> str:
     """For the AI: what the look after this step showed. "" when there was nothing to check."""
     if checked:
-        return {True: SEEN, False: NOT_THERE, None: NOT_SURE}[checked[0]]
+        return SEEN if checked[0] else NOT_SURE
     return UNSEEN if changes and name in ASKS_AN_APP else ""
 
 
@@ -78,7 +127,14 @@ PLAYERS = {"media_keys", "open_web", "open_app", "compose"}  # what gets used fo
 def guard(reply: str, steps: list[tuple[str, dict, str]], unseen: bool) -> str:
     """The AI's answer, with a word from Toby itself if it claims more than its steps showed.
     unseen: a step changed something and nobody looked whether it worked."""
-    if not steps or OPEN_ABOUT_IT.search(reply):
+    if not steps:
+        return reply
+    tried = {(name, str(args)): result for name, args, result in steps}  # the last time counts
+    gone = [r.split("\n")[0].removeprefix(f"error: {MISSED}: ").rstrip(".") for r in tried.values() if r.startswith(f"error: {MISSED}")]
+    if gone:
+        words = f"{MISSED}: {'; '.join(gone)}."
+        return f"{reply} {words}" if OPEN_ABOUT_IT.search(reply) else words  # without a doubt in it, the answer claims that it worked
+    if OPEN_ABOUT_IT.search(reply):
         return reply
     if steps[-1][2].startswith("error"):
         return f"{reply} But the last step didn't work."
@@ -92,15 +148,17 @@ def guard(reply: str, steps: list[tuple[str, dict, str]], unseen: bool) -> str:
 
 def unsure(task) -> list[str]:
     """The task's changes that a second look couldn't confirm."""
-    return [s[0] for s in task.steps if len(s) > 3 and s[3] is not True]
+    return [s[0] for s in task.steps if len(s) > 3 and s[3] is None]
 
 
 def confirmed(task) -> int:
-    return sum(len(s) > 3 and s[3] is True for s in task.steps)
+    return sum(outcome(s) == VERIFIED for s in task.steps)
 
 
 def words(task) -> str:
     """What Toby adds to the answer about its second look. Never the AI's words."""
+    if missed(task):
+        return "" if MISSED in task.reply else f"{MISSED}: {'; '.join(missed(task))}."
     if unsure(task):
         return f"I couldn't confirm this: {'; '.join(unsure(task))}."
     n = confirmed(task)
