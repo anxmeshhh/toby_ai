@@ -40,8 +40,10 @@ from toby import (
     second,
     shield,
     showme,
+    steps,
     tasks,
     tools,
+    verify,
     watching,
     winapi,
 )
@@ -507,6 +509,80 @@ def test_rules_watches_and_reminders_wait(monkeypatch):
     private.leave()
     ahead.tick({}, due)
     assert told[-1] == "Reminder: SECRET"
+
+
+def test_a_reminder_that_is_due_meanwhile_comes_exactly_once(monkeypatch):
+    came = []
+    buddy.start(came.append)
+    monkeypatch.setattr(reminders, "_here", lambda: True)
+    reminders.put({"at": time.time() + 60, "text": "SECRET"})
+    private.go()
+    later = time.time() + 61
+    monkeypatch.setattr(reminders.time, "time", lambda: later)
+    due: dict = {}
+    for _ in range(3):
+        ahead.tick({}, due)
+        buddy.pump(natural_break=True)
+    assert [m.text for m in came] == ["You have a reminder. I'll show it when you end private mode."]
+    assert "shown" not in reminders._load()[0] and not reminders._shown and not reminders._seen and not reminders.rang()
+    assert not buddy.goodbye()  # Toby sleeps and wakes up, still private
+    reminders.reset()
+    ahead.tick({}, due)
+    private.leave()
+    for _ in range(3):
+        ahead.tick({}, due)
+        buddy.pump(natural_break=True)
+        came[-1].drawn = time.monotonic() - 5  # the bar showed it, and you were there
+    assert [m.text for m in came[1:]] == ["Reminder: SECRET"]
+    assert not reminders._load()  # and never again
+
+
+def test_a_reminder_on_its_way_as_you_go_private_waits(ov):  # noqa: F811
+    reminders.put({"at": time.time() - 1, "text": "SECRET"})
+    came = []
+    buddy.start(came.append)
+    reminders.tick()
+    ov.set_private(True)
+    ov._on_buddy(came[0])
+    assert "SECRET" not in texts(ov) and not came[0].drawn
+    buddy.pump(natural_break=True)
+    reminders.tick()
+    assert len(came) == 1 and reminders._load()
+    ov.set_private(False)
+    buddy.pump(natural_break=True)
+    ov._on_buddy(came[1])
+    assert len(came) == 2 and "Reminder: SECRET" in texts(ov) and came[1].drawn
+
+
+def test_what_he_refuses_is_not_a_failure(ov, monkeypatch):  # noqa: F811
+    ov.set_private(True)
+    monkeypatch.setitem(tools.TOOLS["system_status"], "fn", lambda **k: private.browse("https://example.com"))
+    task = tasks.Task(1, "x", private=True)
+    monkeypatch.setattr(tasks, "current", lambda: task)
+    for result in (ov.assistant.run_tool("open_web", {"url": "https://example.com"}), ov.assistant.run_tool("system_status", {})):
+        assert result.startswith(f"error: {private.SORRY}")
+        for reply in ("Done.", "I couldn't."):
+            answer = verify.guard(reply, [("x", {}, result)], unseen=False)
+            assert "didn't work" not in answer
+        assert private.SORRY in verify.guard("Done.", [("x", {}, result)], unseen=False)
+    task.status = "done"
+    assert len(task.steps) == 1 and verify.outcome(task.steps[0]) == verify.CANCELLED
+    assert not steps.problems(task) and verify.result(task) not in (verify.FAILED, verify.PARTLY, verify.CHECK_FAILED)
+
+
+def test_a_timer_works_but_its_name_is_not_saved():
+    rang = []
+    buddy.start(rang.append)
+    private.go()
+    tools.set_timer(5, "SECRET")
+    assert [t.label for t in tools.active_timers()] == ["SECRET"] and "SECRET" not in _everything_kept()
+    with pytest.raises(tools.ToolError, match="keep nothing"):
+        tools.set_timer(3 * 24 * 60, "SECRET")
+    reminders._running[tools.active_timers()[0].id].until = time.monotonic()
+    reminders.tick()
+    assert [m.text for m in rang] == ["Time's up: SECRET"] and "SECRET" not in _everything_kept()  # the bar covers it
+    reminders.reset()  # a restart
+    assert [i["text"] for i in reminders._load()] == ["a timer from private mode"]
 
 
 def test_no_small_talk_and_no_tips():

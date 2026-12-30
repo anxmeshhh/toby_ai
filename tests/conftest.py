@@ -59,6 +59,7 @@ from toby import (  # noqa: E402  (must come after TOBY_HOME and the keyring are
     learn,
     leaving,
     private,
+    reminders,
     rewind,
     second,
     setups,
@@ -160,6 +161,7 @@ def pc(monkeypatch):
     driving.new_step()  # forget which window an earlier test came from
     private.reset()
     buddy.start(None)
+    reminders.reset()
     chat.reset()
     monkeypatch.setattr(chat, "_wants_lines", lambda cfg: False)  # no test asks the real AI for something to say
     learn.reset()

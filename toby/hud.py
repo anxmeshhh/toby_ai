@@ -1736,7 +1736,7 @@ class Hud:
                    self.px(0.76), theme.ACCENT, "w", font=self.font)
         self._bind_once("away_x", lambda: setattr(away, "report", None))
         for n, (kind, what) in enumerate(rows):
-            color = {"Needs your OK": AMBER, "Didn't work": RED, "Done, but not confirmed": AMBER}.get(kind, MINT)
+            color = {"Needs your OK": AMBER, "Didn't work": RED, "Done, but not confirmed": AMBER, "Partly done": AMBER}.get(kind, MINT)
             end = self.c.bbox(self._text(x1 + side, first + row * n, kind, size, color, "w"))[2] + rem * 0.6
             self._text(end, first + row * n, self.fit(what, size, x2 - side - end), size, TEXT, "w")
         if len(r.lines) > 6:

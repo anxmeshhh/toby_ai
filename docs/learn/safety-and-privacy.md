@@ -22,6 +22,9 @@ What Toby saves, what it sends, and what it can't do. The short version is in th
   didn't ask for yourself, and before it opens an address the AI made up. No setting turns this off.
   A harmless step on this PC, like typing into Notepad or closing an app, only needs a request of that kind
   ("close everything"). In a browser every detail must be yours.
+- **Toby looks again after a change.** A file counts as done only when it holds exactly what it should. If a step isn't there on the second look,
+  he says that it didn't work, and he doesn't do it again by himself. If he can't tell, he says that too.
+- **A file you change while he asks** is left alone, also after your yes.
 - Toby never types into a password box. At a login, a CAPTCHA or a code, it's your turn.
 - Closing an app is graceful: it gets the chance to ask you to save.
 - System processes (explorer, csrss, ...) are never closed.

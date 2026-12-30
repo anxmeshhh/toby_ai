@@ -74,6 +74,8 @@ class Message:
     until: float = 0.0
     button: tuple | None = None  # (label, function() -> what to say): your yes to a suggestion
     talk: bool = False  # a question inside a chat you're having: it's free, No means only this one, and it isn't saved
+    ready: object = None  # called right before it's shown; False: it isn't wanted any more
+    drawn: float = 0.0  # time.monotonic() when it was really on the screen; the bar sets it
 
     @property
     def no(self) -> str:
@@ -245,6 +247,8 @@ def accept(message: Message) -> str:
 
 def _deliver(message: Message) -> None:
     global _nudge
+    if message.ready and not message.ready():
+        return
     message.shown = time.time()
     if not message.asked and not message.talk:
         state = _state()
@@ -271,7 +275,7 @@ def notify(text: str, kind: str, *, asked: bool = False, urgent: bool = False, q
     until: a time after which it's no use any more, so a held one is dropped.
     button: (label, function() -> what to say) to say yes to a suggestion. It runs on the UI thread, so keep it quick.
     talk: a question inside a chat you're having (see Message)."""
-    return _speak(Message(text, kind, asked, quiet=quiet, until=until, button=button, talk=talk), urgent)
+    return send(Message(text, kind, asked, quiet=quiet, until=until, button=button, talk=talk), urgent)
 
 
 def tip(key: str, text: str) -> bool:
@@ -280,10 +284,11 @@ def tip(key: str, text: str) -> bool:
         given = _state().get("tips", {})
         if key in given or dt.date.today().isoformat() in given.values() or any(m.tip for m in _held):
             return False
-        return _speak(Message(text, "tips", False, tip=key))
+        return send(Message(text, "tips", False, tip=key))
 
 
-def _speak(message: Message, urgent: bool = False) -> bool:
+def send(message: Message, urgent: bool = False) -> bool:
+    """notify() for a message you made yourself."""
     asked, kind = message.asked, message.kind
     with _lock:
         if not asked and (private.on() or not _welcome(message)):
@@ -296,6 +301,13 @@ def _speak(message: Message, urgent: bool = False) -> bool:
             _held[:] = [m for m in _held if m.asked or m.kind != kind]
         _held.append(message)
         return False
+
+
+def hold(message: Message) -> None:
+    """Not now after all: it waits like any other."""
+    message.shown = 0.0
+    with _lock:
+        _held.append(message)
 
 
 def pump(natural_break: bool = False) -> None:
@@ -323,9 +335,12 @@ def goodbye() -> list[str]:
     """Toby is going to sleep: the held messages you asked for, so they aren't lost.
     Kept back while someone else can see your screen."""
     with _lock:
-        texts = [] if sharing_screen() or private.on() or _settings().get("presenting") else [m.text for m in _held if m.asked and not m.stale()]
+        told = [] if sharing_screen() or private.on() or _settings().get("presenting") else [
+            m for m in _held if m.asked and not m.stale() and (not m.ready or m.ready())]
         _held.clear()
-        return texts
+        for m in told:
+            m.drawn = time.monotonic()
+        return [m.text for m in told]
 
 
 # ---- what Toby did, and undoing it --------------------------------------------------------
@@ -369,24 +384,26 @@ def _save_actions() -> None:
 
 
 def record(action: str, undo=None, *, tool: str = "", changed: bool = True, allowed: str = "",
-           ok: bool = True, himself: bool = False) -> str:
+           ok: bool = True, himself: bool = False, checked: list | None = None) -> str:
     """Log something Toby did, and return its id for undo(). undo: a function that puts it back, or None if nothing can.
     allowed: "you" (you said yes), "auto" (your Auto setting) or "" (harmless, or you asked for it directly).
     changed: False for things that only look something up or open it.
+    checked: what a second look showed, as verify.run() gives it.
     himself: Toby did it without a request, so after OFFER_UNDO "undo that" is about what you asked for again.
     In private mode it isn't logged; "undo that" still works until Toby sleeps."""
     hidden = private.quiet()
     action = "something you asked for in private mode" if hidden else action
     task = tasks.current()
     entry = {"id": uuid.uuid4().hex, "when": time.time(), "what": action, "tool": tool, "changed": changed,
-             "allowed": allowed, "task": task.text if task else "", "ok": ok, "undone": False}
+             "allowed": allowed, "task": task.text if task else "", "ok": ok, "undone": False,
+             **({"checked": checked[0]} if checked else {})}
     with _lock:
         actions()
         if not hidden:
             _actions.append(entry)
             del _actions[:-KEEP_ACTIONS]
             _save_actions()
-        if changed and ok:
+        if changed and (ok or undo):  # it may have half happened
             if task:
                 task.did.append(entry["id"])
             _undos[entry["id"]] = (undo, entry["when"], action)
@@ -464,6 +481,11 @@ def done_today() -> list[dict]:
     return [a for a in actions() if _is_today(a["when"]) and a["ok"] and not a["undone"]]
 
 
+def unsure(action: dict) -> bool:
+    """Done, but a second look couldn't tell. Older entries don't say."""
+    return action["ok"] and action.get("checked", "") is None
+
+
 def _times(n: int) -> str:
     return {1: "once", 2: "twice"}.get(n, f"{n} times")
 
@@ -483,6 +505,9 @@ def summary(decisions: list[dict], who: str = "") -> str:
     looked = sum(not a["changed"] for a in done)
     if looked:
         parts.append(f"I opened or looked something up {_times(looked)}.")
+    doubts = sum(map(unsure, done))
+    if doubts:
+        parts.append(f"{doubts} of them I couldn't confirm.")
     undone, failed = sum(a["undone"] for a in done), len(log_today) - len(done)
     if undone:
         parts.append(f"You had me undo something {_times(undone)}.")
@@ -508,7 +533,7 @@ def export(folder: Path) -> Path:
         for a in actions():
             row = [f"{dt.datetime.fromtimestamp(a['when']):%Y-%m-%d %H:%M:%S}", a["what"], a["task"],
                    ALLOWED.get(a["allowed"], a["allowed"]),
-                   "undone" if a["undone"] else "done" if a["ok"] else "didn't work"]
+                   "undone" if a["undone"] else "didn't work" if not a["ok"] else "done, not confirmed" if unsure(a) else "done"]
             # a cell starting with one of these would run as a formula in Excel
             out.writerow(["'" + cell if cell[:1] in ("=", "+", "-", "@") else cell for cell in row])
     return path
@@ -528,7 +553,8 @@ def name() -> str:
 
 def finished(task) -> str:
     """A finished task's answer, with what a second look showed. After a long one, Toby first says that it's done."""
-    answer = f"{task.reply} {verify.words(task)}".rstrip()
-    if not task.ok or time.time() - task.started < LONG_TASK:
+    claims = verify.missed(task) and not verify.OPEN_ABOUT_IT.search(task.reply)  # "I made it", but it isn't there
+    answer = f"{'' if claims else task.reply} {verify.words(task)}".strip()
+    if not task.ok or time.time() - task.started < LONG_TASK or verify.result(task) in (verify.PARTLY, verify.FAILED):
         return answer
     return f"That's done{name()}. {answer}"
