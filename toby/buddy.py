@@ -74,6 +74,8 @@ class Message:
     until: float = 0.0
     button: tuple | None = None  # (label, function() -> what to say): your yes to a suggestion
     talk: bool = False  # a question inside a chat you're having: it's free, No means only this one, and it isn't saved
+    ready: object = None  # called right before it's shown; False: it isn't wanted any more
+    drawn: float = 0.0  # time.monotonic() when it was really on the screen; the bar sets it
 
     @property
     def no(self) -> str:
@@ -245,6 +247,8 @@ def accept(message: Message) -> str:
 
 def _deliver(message: Message) -> None:
     global _nudge
+    if message.ready and not message.ready():
+        return
     message.shown = time.time()
     if not message.asked and not message.talk:
         state = _state()
@@ -271,7 +275,7 @@ def notify(text: str, kind: str, *, asked: bool = False, urgent: bool = False, q
     until: a time after which it's no use any more, so a held one is dropped.
     button: (label, function() -> what to say) to say yes to a suggestion. It runs on the UI thread, so keep it quick.
     talk: a question inside a chat you're having (see Message)."""
-    return _speak(Message(text, kind, asked, quiet=quiet, until=until, button=button, talk=talk), urgent)
+    return send(Message(text, kind, asked, quiet=quiet, until=until, button=button, talk=talk), urgent)
 
 
 def tip(key: str, text: str) -> bool:
@@ -280,10 +284,11 @@ def tip(key: str, text: str) -> bool:
         given = _state().get("tips", {})
         if key in given or dt.date.today().isoformat() in given.values() or any(m.tip for m in _held):
             return False
-        return _speak(Message(text, "tips", False, tip=key))
+        return send(Message(text, "tips", False, tip=key))
 
 
-def _speak(message: Message, urgent: bool = False) -> bool:
+def send(message: Message, urgent: bool = False) -> bool:
+    """notify() for a message you made yourself."""
     asked, kind = message.asked, message.kind
     with _lock:
         if not asked and not _welcome(message):
@@ -296,6 +301,13 @@ def _speak(message: Message, urgent: bool = False) -> bool:
             _held[:] = [m for m in _held if m.asked or m.kind != kind]
         _held.append(message)
         return False
+
+
+def hold(message: Message) -> None:
+    """Not now after all: it waits like any other."""
+    message.shown = 0.0
+    with _lock:
+        _held.append(message)
 
 
 def pump(natural_break: bool = False) -> None:
@@ -323,9 +335,11 @@ def goodbye() -> list[str]:
     """Toby is going to sleep: the held messages you asked for, so they aren't lost.
     Kept back while someone else can see your screen."""
     with _lock:
-        texts = [] if sharing_screen() else [m.text for m in _held if m.asked and not m.stale()]
+        told = [] if sharing_screen() else [m for m in _held if m.asked and not m.stale() and (not m.ready or m.ready())]
         _held.clear()
-        return texts
+        for m in told:
+            m.drawn = time.monotonic()
+        return [m.text for m in told]
 
 
 # ---- what Toby did, and undoing it --------------------------------------------------------

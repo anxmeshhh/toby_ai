@@ -8,9 +8,8 @@ from toby import buddy, core, orchestrator, reminders, tasks, timers, tools
 
 
 @pytest.fixture
-def say(cfg, events, monkeypatch):
+def say(cfg, events):
     """say(text) -> Toby's answer. Timers never go off by themselves here."""
-    monkeypatch.setattr(tools, "_timers", [])
     a = core.Assistant(cfg, events)
     a.brain.ask = lambda text: "(the AI)"
     yield lambda text: a.handle(text)[0]
@@ -117,3 +116,95 @@ def test_make_it_15_minutes_is_the_timer_if_there_is_one(say):
     assert orchestrator.route("make it shorter", runner)[0] == "redirect"
     say("cancel the timer")
     assert orchestrator.route("make it 15 minutes", runner)[0] == "redirect"  # the talk
+
+
+# ---- snooze, change, cancel and undo: always the right one --------------------------------
+
+@pytest.fixture
+def rang():
+    """rang("tea"): that timer goes off now."""
+    said = []
+    buddy.start(lambda m: said.append(m.text))
+
+    def ring(*labels):
+        for label in labels:
+            tools.set_timer(5, label)
+        for t in tools.active_timers():
+            if t.label in labels:
+                t.until = time.monotonic()
+        reminders.tick()
+        return said
+    return ring
+
+
+@pytest.mark.parametrize("words, minutes", [("snooze", 10), ("Snooze it for 5 minutes", 5), ("snooze the tea timer for 1 hour", 60),
+                                            ("snooze 15 min", 15), ("remind me again in 20 minutes", 20)])
+def test_snooze(say, rang, words, minutes):
+    tools.set_timer(30, "cake")
+    assert rang("tea") == ["Time's up: tea"] and left() == {"cake": 30}
+    assert say(words).startswith("Okay, I'll say it again at ") and left() == {"cake": 30, "tea": minutes}
+    assert buddy.undo()[1] and left() == {"cake": 30}
+
+
+def test_snooze_is_about_the_last_one_and_never_a_guess(say, rang, monkeypatch):
+    rang("eggs")
+    monkeypatch.setattr(reminders, "_rang", [(at - 300, i) for at, i in reminders._rang])
+    rang("tea")
+    assert say("snooze").endswith(": tea.") and left() == {"tea": 10}
+    rang("bread", "soup")
+    assert say("snooze") == "Which one: the bread timer, or the soup timer." and left() == {"tea": 10}
+    assert say("snooze the soup timer").endswith(": soup.") and set(left()) == {"tea", "soup"}
+
+
+def test_snooze_without_anything_is_about_something_else(say):
+    tools.set_timer(10, "tea")
+    assert say("snooze") == "(the AI)" and left() == {"tea": 10}
+
+
+def test_a_snoozed_reminder_stays_a_reminder(say, monkeypatch):
+    said = []
+    buddy.start(lambda m: said.append(m.text))
+    reminders.put({"at": time.time() - 1, "text": "pay the rent"})
+    reminders.tick()
+    assert said == ["Reminder: pay the rent"] and not reminders.saved()
+    assert say("snooze for 2 hours").endswith(": pay the rent.")
+    [again] = reminders.saved()
+    assert again["at"] == pytest.approx(time.time() + 7200, abs=5) and not left()
+
+
+def test_twins_change_one_and_undo_that_one(say):
+    tools.set_timer(10, "tea")
+    tools.set_timer(10, "tea")
+    say("add 5 minutes to the tea timer")
+    ends = {t.id: round(t.total / 60) for t in tools.active_timers()}
+    assert sorted(ends.values()) == [10, 15]
+    assert buddy.undo()[1] and {t.id: round(t.total / 60) for t in tools.active_timers()} == dict.fromkeys(ends, 10)
+
+
+def test_a_reminder_can_be_moved_and_put_back(say):
+    say("remind me in 3 days to pay the rent")
+    [kept] = reminders.saved()
+    assert say("add 2 hours to the rent reminder").startswith("The pay the rent reminder now comes on ")
+    [moved] = reminders.saved()
+    assert moved == {**kept, "at": pytest.approx(kept["at"] + 7200)}
+    assert buddy.undo()[1] and reminders.saved() == [kept]
+    say("change the rent reminder to 5 days")
+    assert reminders.saved()[0]["at"] == pytest.approx(time.time() + 5 * 86400, abs=5)
+    assert "so I can't" in say("take 9 days off the rent reminder")
+
+
+def test_undo_never_brings_back_what_already_went_off(say, rang):
+    tools.set_timer(10, "tea")
+    say("add 5 minutes")
+    rang("tea")
+    assert "already gone off" in buddy.undo()[0] and not left()
+
+
+def test_undo_of_all_puts_back_those_still_running(say, rang):
+    tools.set_timer(10, "tea")
+    tools.set_timer(20, "cake")
+    say("add 5 minutes to all timers")
+    for t in tools.active_timers():
+        t.until = time.monotonic() if t.label == "tea" else t.until
+    reminders.tick()
+    assert buddy.undo()[1] and left() == {"cake": 20}

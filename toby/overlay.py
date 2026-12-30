@@ -62,6 +62,7 @@ from . import (
     orchestrator,
     orpheus,
     phonon,
+    reminders,
     rewind,
     second,
     semantic,
@@ -221,6 +222,7 @@ class Overlay:
         self.dictation_opened = False  # the bar came up only to show that Toby is listening
         self.talk_source = ""  # "hold" (hotkey held), "click" (mic button), "wake" ("Hey Jarvis") or "answer" (Toby asked)
         self.answer_due = False  # Toby is asking something aloud: then the mic opens
+        self.told = float("-inf")  # when a timer, a reminder or something unasked was last put on the bar
         self.wake: wake.Listener | None = None
         self.hotkey_vk = 0x20
         self.hotkey_label = "ctrl+space"
@@ -1889,12 +1891,17 @@ class Overlay:
         self.activity += 1
         self._schedule_collapse()
 
-    def _on_notify(self, msg: str) -> None:
+    def _on_notify(self, msg: str, timer: buddy.Message | None = None) -> None:
+        timer = timer or buddy.Message(msg, "timer", True)
         if shield.on(self.cfg):  # a timer's name can be private: it follows once you stop sharing
-            buddy.notify(msg, "timer", asked=True)
+            buddy.hold(timer)
             msg = "Time's up. I'll say what for when you stop sharing your screen."
+        else:
+            timer.drawn = time.monotonic()
         self._come_by()
-        self._feed_clear()
+        if time.monotonic() - self.told > 10:  # else it would wipe away what you haven't read yet
+            self._feed_clear()
+        self.told = time.monotonic()
         self._feed_open()
         self._line(msg, FG, icon="◆", icon_color=WARN, size=12)
         self.speak(msg)
@@ -1904,10 +1911,13 @@ class Overlay:
 
     def _on_buddy(self, message: buddy.Message) -> None:
         """Something Toby says unasked: added below what's there, never taking the keyboard."""
+        if message.kind == "timer":
+            return self._on_notify(message.text, message)
         if not self.visible and not self.hud_open():
             self.show(focus=False)
         self._feed_open()
         self._line(message.text, FG, icon="◆", icon_color=theme.ACCENT)
+        self.told = message.drawn = time.monotonic()
         if message.asked:
             if not message.quiet:
                 self.speak(message.text, moment=message.kind in ("day chat", "focus"))
@@ -2520,11 +2530,17 @@ class Overlay:
         if self.voice:
             self.voice.stop()
             self.speak("Going to sleep. See you soon.")
-        self.root.after(6000 if waiting else 2200, lambda: self._fade(0.0, self.root.destroy))
+        self.root.after(6000 if waiting else 2200, self._asleep)
+
+    def _asleep(self) -> None:
+        try:
+            reminders.settle()  # those you just saw aren't said again next time
+        except OSError:
+            log.exception("couldn't save the reminders")
+        self._fade(0.0, self.root.destroy)
 
     def run(self) -> None:
         self.assistant = Assistant(self.cfg, self)
-        tools.notify = self.notify
         inbox = self.inbox  # only the inbox: worker threads must never hold a window
         buddy.start(lambda message: inbox.put(("buddy", message)), self.cfg)
         automations.start(lambda rule: inbox.put(("automation", rule)))

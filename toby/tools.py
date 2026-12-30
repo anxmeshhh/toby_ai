@@ -45,9 +45,6 @@ class ToolError(Exception):
 
 TOOLS: dict[str, dict] = {}
 
-# The session swaps this for a function that prints and speaks (used by timers).
-notify = print
-
 # Set by the Assistant: rewrite_text(text, how) asks the AI, without tools.
 rewrite_text = None
 # Also set by the Assistant: look_up(question) has Groq search the web; returns its message.
@@ -1979,19 +1976,17 @@ def run_command(command: str) -> str:
 
 # ==== timers & notes ================================================================
 
-_timers: list[threading.Timer] = []
-
-
-def active_timers() -> list[threading.Timer]:
+def active_timers() -> list[reminders.Timer]:
     """Timers still counting down (each has .label, .ends and .total)."""
-    _timers[:] = [t for t in _timers if t.is_alive() and not t.finished.is_set()]
-    return list(_timers)
+    return reminders.timers()
 
 
-def which_timers(which: str = "", later: bool = False) -> list:
+def which_timers(which: str = "", later: bool = False, rang: bool = False) -> list:
     """Those you mean, next one first: by what they're for ("tea") or how long ("10 minute"); without a word, all.
-    later: also the reminders for another day."""
-    have = active_timers() + ([SimpleNamespace(label=i["text"], ends=i["at"], total=0, item=i) for i in reminders.saved()] if later else [])
+    later: also the reminders for another day. rang: only what just went off."""
+    kept = reminders.rang() if rang else [(0, i) for i in reminders.saved()] if later else []
+    have = [*([] if rang else active_timers()),
+            *(SimpleNamespace(label=i["text"], ends=i["at"], total=i.get("total", 0), item=i, rang=at) for at, i in kept)]
     words = [w.rstrip("s") for w in re.findall(r"\w+", which.lower()) if not re.fullmatch(r"all|the|my|timers?|reminders?|alarms?", w)]
     return sorted((t for t in have if all(re.search(rf"\b{w}", f"{t.label} {_nice_minutes(t.total / 60)}".lower()) for w in words)),
                   key=lambda t: t.ends)
@@ -2009,47 +2004,32 @@ def _nice_minutes(minutes) -> str:
     return f"{m:g}-minute"
 
 
-def _start_timer(label: str, ends: float, total: float) -> threading.Timer:
-    t = threading.Timer(ends - time.time(), lambda: notify(f"Time's up: {label}"))
-    t.daemon = True
-    t.label, t.total, t.ends = label, total, ends  # for the live timer card
-    t.start()
-    _timers.append(t)
-    return t
-
-
 def _timer_name(t) -> str:
-    return f"the {t.label} {'reminder' if hasattr(t, 'item') else 'timer'}" if t.label != "timer" else f"the {_nice_minutes(t.total / 60)} timer"
-
-
-def _clock(at: float) -> str:
-    return f"{dt.datetime.fromtimestamp(at):%I:%M %p}".lstrip("0")
+    return f"the {t.label} {'timer' if t.total else 'reminder'}" if t.label != "timer" else f"the {_nice_minutes(t.total / 60)} timer"
 
 
 def _left(t) -> str:
     """"4 minutes", or the day for a reminder."""
-    if hasattr(t, "item"):
-        return f"{dt.datetime.fromtimestamp(t.ends):%A %d %B}, {_clock(t.ends)}"
+    if not t.total:
+        return f"{dt.datetime.fromtimestamp(t.ends):%A %d %B}, {reminders.clock(t.ends)}"
     seconds = max(0, round(t.ends - time.time()))
     hours, minutes = divmod(round(seconds / 60), 60)
     parts = [(hours, "hour"), (minutes, "minute")] if seconds >= 90 else [(seconds, "second")]
     return " ".join(f"{n} {unit}{'s' * (n != 1)}" for n, unit in parts if n) or "0 seconds"
 
 
-def _back_again(t) -> None:
-    reminders.put(t.item) if hasattr(t, "item") else _start_timer(t.label, t.ends, t.total)
-
-
 def _timer_desc(a: dict) -> str:
     which = f"{a.get('label') or ''} timer".removeprefix("timer ").strip()
     return {"cancel": f"cancelling the {which}", "add": f"changing the {which}", "change": f"changing the {which}",
+            "snooze": f"snoozing the {which}",
             "list": "looking at your timers"}.get(a.get("action"), f"setting a {_nice_minutes(a.get('minutes', 0))} timer")
 
 
-@tool("Set a timer or reminder; Toby announces it when time is up. Or add minutes to one, change its length, cancel or list them.",
+@tool("Set a timer or reminder; Toby announces it when time is up. Or add minutes to one, change its length, cancel, "
+      "snooze or list them.",
       {"minutes": {"type": "number", "description": "Minutes from now; for add: how many more, or fewer (-5)"},
        "label": _str("What it's for; else which one: 'tea', 'rent reminder' or 'all'"),
-       "action": _str("Default: set", enum=["set", "add", "change", "cancel", "list"])},
+       "action": _str("Default: set", enum=["set", "add", "change", "cancel", "list", "snooze"])},
       describe=_timer_desc, risk="read")
 def set_timer(minutes: float = 0, label: str = "", action: str = "set") -> str:
     minutes = float(minutes)
@@ -2058,43 +2038,74 @@ def set_timer(minutes: float = 0, label: str = "", action: str = "set") -> str:
     label = label or "timer"
     if not 0 < minutes <= 366 * 24 * 60:
         raise ToolError("a timer needs minutes: more than 0, and at most a year")
-    if minutes > 24 * 60:  # a timer is gone when Toby restarts
+    if minutes > 24 * 60:  # another day: no countdown on the screen
         at = dt.datetime.now() + dt.timedelta(minutes=minutes)
         buddy.can_undo(reminders.put({"at": at.timestamp(), "text": label}))
-        return f"reminder '{label}' set for {at:%A %d %B}, {_clock(at.timestamp())}; it's saved, so a restart is fine"
-    t = _start_timer(label, time.time() + minutes * 60, minutes * 60)
-    buddy.can_undo(t.cancel)
-    return f"timer '{label}' set, ends at {_clock(t.ends)} (only while Toby is running)"
+        return f"reminder '{label}' set for {at:%A %d %B}, {reminders.clock(at.timestamp())}; it's saved, so a restart is fine"
+    buddy.can_undo(reminders.timer(label, minutes * 60))
+    return f"timer '{label}' set, ends at {reminders.clock(time.time() + minutes * 60)}; it's saved, so a restart is fine"
 
 
 def _change_timers(action: str, minutes: float, which: str) -> str:
     """Cancel, list, or make one longer or shorter. What it says is for you as it is."""
     every = "all" in which.split()
-    found = which_timers(which, later=action == "list" or action == "cancel" and "reminder" in which)  # "all timers" spares the reminders
+    snooze = action == "snooze"
+    found = which_timers(which, later=action == "list" or "reminder" in which, rang=snooze)  # "all timers" spares the reminders
     if not found:
+        if snooze:
+            raise ToolError("nothing like that went off in the last hour")
         have = ", ".join(map(_timer_name, which_timers(later=True)))
         raise ToolError(f"there is no such timer, only {have}" if have else "no timer is running")
     if action == "list":
-        return " ".join(f"{_timer_name(t).capitalize()}: {_left(t)}{'' if hasattr(t, 'item') else ' left'}." for t in found)
+        return " ".join(f"{_timer_name(t).capitalize()}: {_left(t)}{' left' if t.total else ''}." for t in found)
+    if snooze:  # the last one, and any that went off together with it
+        found = [t for t in found if t.rang > max(f.rang for f in found) - 60]
+    if len({(_timer_name(t), _left(t)) for t in found}) == 1 and not every:
+        found = found[:1]  # twins: nobody can tell them apart, so either one is right
     if len(found) > 1 and not every:
-        raise ToolError(f"which one: {', or '.join(f'{_timer_name(t)} ({_left(t)})' for t in found)}")
+        raise ToolError(f"which one: {', or '.join(_timer_name(t) + f' ({_left(t)})' * (not snooze) for t in found)}")
+    if snooze:
+        return _snooze(minutes or 10, found)
     if action == "cancel":
         for t in found:
-            t.cancel() if not hasattr(t, "item") else reminders.drop(t.item)
-        buddy.can_undo(lambda: [_back_again(t) for t in found])
+            reminders.drop(t.item["id"])
+        buddy.can_undo(lambda: [reminders.put(t.item) for t in found])
         return f"Cancelled {', '.join(map(_timer_name, found))}."
-    ends = {}
-    for t in found:
-        more = minutes * 60 - (t.total if action == "change" else 0)
-        if not minutes or not 0 < t.ends + more - time.time() <= 24 * 3600:
-            raise ToolError(f"{_timer_name(t)} has {_left(t)} left, so I can't make it that. A timer can be up to 24 hours")
-        ends[t] = more
     new = []
-    for t, more in ends.items():
-        t.cancel()
-        new.append(_start_timer(t.label, t.ends + more, t.total + more))
-    buddy.can_undo(lambda: ([t.cancel() for t in new], [_back_again(t) for t in found]))
-    return " ".join(f"{_timer_name(t).capitalize()} now ends at {_clock(t.ends)}, in {_left(t)}." for t in new)
+    for t in found:
+        start = t.ends - t.total if t.total else time.time()  # a reminder: "make it 2 days" is from now
+        ends = minutes * 60 + (t.ends if action == "add" else start)
+        if not minutes or not 0 < ends - time.time() <= (24 if t.total else 366 * 24) * 3600:
+            raise ToolError(f"{_timer_name(t)} has {_left(t)} left, so I can't make it that. A timer can be up to 24 hours" if t.total
+                            else f"{_timer_name(t)} is for {_left(t)}, so I can't make it that")
+        new.append({**t.item, "at": ends, **({"total": ends - start} if t.total else {})})
+    _undo_all([reminders.change(i) for i in new])
+    names = [SimpleNamespace(label=i["text"], ends=i["at"], total=i.get("total", 0)) for i in new]
+    return " ".join(f"{_timer_name(t).capitalize()} now " + (f"ends at {reminders.clock(t.ends)}, in {_left(t)}." if t.total
+                                                             else f"comes on {_left(t)}.") for t in names)
+
+
+def _undo_all(backs: list) -> None:
+    """One undo for all of them. One that went off meanwhile doesn't keep the others from going back."""
+    def back() -> None:
+        failed = []
+        for one in backs:
+            try:
+                one()
+            except ToolError as exc:
+                failed.append(exc)
+        if len(failed) == len(backs):
+            raise failed[0]
+    buddy.can_undo(back)
+
+
+def _snooze(minutes: float, found: list) -> str:
+    """Say it once more, in so many minutes."""
+    if not 0 < minutes <= 24 * 60:
+        raise ToolError("I can snooze for up to 24 hours")
+    at = time.time() + minutes * 60
+    _undo_all([reminders.put({**t.item, "at": at, **({"total": minutes * 60} if t.total else {})}) for t in found])
+    return f"Okay, I'll say it again at {reminders.clock(at)}: {', '.join(t.label for t in found)}."
 
 
 @tool("Remember a lasting fact about the user (preferences, paths, names), forget one, or list them. "
