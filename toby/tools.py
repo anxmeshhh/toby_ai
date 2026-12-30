@@ -59,7 +59,7 @@ ask_you = None
 
 
 def tool(description: str, params: dict | None = None, required: list[str] | None = None,
-         confirm=False, describe=None, *, risk: str, prepare=None, pro: bool = False):
+         confirm=False, describe=None, *, risk: str, prepare=None, pro: bool = False, state=None):
     """Register a function as a tool.
     risk: "read" (harmless, runs on its own), "write" (follows the write_actions setting: by default it just runs)
       or "sensitive" (always asks). The least this tool can ever be.
@@ -68,7 +68,8 @@ def tool(description: str, params: dict | None = None, required: list[str] | Non
     describe: function(args) -> str, the line shown in the terminal while it runs.
     prepare: function(args) -> args, run before asking: works out exactly what will be
       acted on (which window), so what you approve is what happens.
-    pro: only there in pro mode."""
+    pro: only there in pro mode.
+    state: function(args) -> what it acts on, as it is now. If that changed while Toby asked you, he doesn't go on."""
 
     def register(fn):
         TOOLS[fn.__name__] = {
@@ -77,6 +78,7 @@ def tool(description: str, params: dict | None = None, required: list[str] | Non
             "confirm": confirm,
             "prepare": prepare,
             "pro": pro,
+            "state": state,
             "describe": describe or (lambda a, n=fn.__name__: n.replace("_", " ")),
             "schema": {
                 "type": "function",
@@ -1575,9 +1577,13 @@ def _undo_file(path: Path, before: bytes | None) -> None:
     buddy.can_undo(back)
 
 
+def _bytes(path: Path) -> bytes | None:
+    return path.read_bytes() if path.exists() else None
+
+
 def _write_over(path: Path, before: bytes | None, new: bytes) -> None:
     """Write `new` where `before` was read (None: there was no file), with an undo and a check. Not if it changed meanwhile."""
-    if (path.read_bytes() if path.exists() else None) != before:
+    if _bytes(path) != before:
         raise ToolError(f"{path.name} was changed by someone else just now, so I left it alone. Try again")
     config.write_file(path, new)
     _undo_file(path, before)
@@ -1650,7 +1656,8 @@ def _write_office(path: Path, action: str, text: str) -> str:
       ["action", "name", "text"],
       confirm=lambda a: a.get("action") == "replace",  # overwriting loses the old text
       describe=lambda a: {"append": "adding to", "replace": "replacing everything in"}.get(
-          a.get("action"), "creating") + f" '{a.get('name', '')}' on your Desktop", risk="write")
+          a.get("action"), "creating") + f" '{a.get('name', '')}' on your Desktop", risk="write",
+      state=lambda a: _bytes(_doc_path(a["name"], real=True)) if a.get("action") == "replace" else None)
 def desktop_doc(action: str, name: str, text: str) -> str:
     path = _doc_path(name, real=True)
     if path.suffix.lower() in office.KINDS:

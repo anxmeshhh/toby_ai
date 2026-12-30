@@ -836,11 +836,18 @@ class Assistant:
         else:
             yours = False
         once = changes or asks
+        try:
+            state = spec["state"](args) if spec.get("state") else None
+        except (OSError, tools.ToolError):
+            state = None  # the step itself says what is wrong
         blocked = self._blocked(name, args, approved, foreign, unproven=unproven)
         if blocked:
             if blocked.startswith("error: the user declined"):
                 steps.never_ran(task, desc, steps.SAID_NO)
             return blocked
+        if state is not None and spec["state"](args) != state:
+            steps.never_ran(task, desc, "it changed while I asked")
+            return "error: it was changed by someone else while the user was asked, so nothing was done. Tell the user, and ask before trying again."
 
         action = self.events.action_start(desc)
         ok = False

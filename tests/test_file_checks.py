@@ -4,7 +4,8 @@ import os
 
 import pytest
 
-from toby import config, office, tools, verify
+from toby import config, living, office, tools, verify
+from toby.core import Assistant
 
 
 @pytest.fixture
@@ -132,3 +133,19 @@ def test_a_note_you_have_already_is_only_confirmed_when_it_is_there_twice(monkey
     monkeypatch.setattr(config, "write_file", lambda path, data, **_: None)
     tools.notes("add", "buy milk")
     assert verify.run() == [False]
+
+
+@pytest.mark.parametrize("name", ["plan.txt", "plan.docx"])
+def test_a_file_you_change_while_he_asks_is_left_alone(desktop, cfg, events, monkeypatch, name):
+    doc("create", name, "mine")
+    monkeypatch.setattr(events, "confirm", lambda question: (desktop / name).write_bytes(b"mine, and newer") > 0)
+    assert "changed" in Assistant(cfg, events).run_tool("desktop_doc", {"action": "replace", "name": name, "text": "yours"})
+    assert (desktop / name).read_bytes() == b"mine, and newer"
+
+
+def test_a_living_summary_that_was_not_written_is_not_confirmed(tmp_path):
+    item, path = {"id": "abcd1234"}, tmp_path / "news.md"
+    item["made"] = living.add_part(path, item["id"], "old news")
+    assert living._is_written(path, item)
+    item["made"] = living._hash("new news")  # what he meant to write, but the file still has the old one
+    assert not living._is_written(path, item)
