@@ -14,10 +14,10 @@ What Toby saves, what it sends, and what it can't do. The short version is in th
 - **One yes is enough for the very same command**, from then on. Not for one that deletes, stops, installs,
   moves or sends something: that asks every time. Take it back with **Forget** in `/settings`.
 - In one task, one yes covers more pictures of the same window. Paying, posting or deleting twice asks twice.
-- **A message in your own words** goes out without a question, after 3 seconds with STOP on screen. Your whole
-  request must be just the name and the text, exactly one chat must fit, and its message box must be empty.
-  Anything else asks. You can go on working meanwhile. Set **Messages** to "Ask" in
-  `/settings` and Toby asks before every message.
+- **A message asks first**, also in your own words. For one person in one app you can switch on "send at once": say "send my
+  messages to Mom on WhatsApp at once". Then it goes out after 3 seconds with STOP on screen, but only if you typed it yourself
+  as just the name and the text, exactly one chat fits, and its message box is empty. Speech, notes from your phone, the AI's
+  words, files and chats that look like a group always ask. `/settings` shows who is on that list, and ends it.
 - **After reading text from others** (a mail, a web page, a window, a file), Toby asks before any change you
   didn't ask for yourself, and before it opens an address the AI made up. No setting turns this off.
   A harmless step on this PC, like typing into Notepad or closing an app, only needs a request of that kind

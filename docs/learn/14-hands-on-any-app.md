@@ -97,14 +97,16 @@ since. Every other step says "can't undo", and so does anything sent.
    both "Mom work" and "Mom home" fit, it asks which one. If two chats have the very same name, it
    can't tell them apart, and asks you to open the right one.
 3. It opens the chat and checks that the open chat really has that name.
-4. **It counts down 3 seconds**, with the real name from the app, the text and a STOP button. Touch the
-   mouse or keyboard and it holds, then counts from the start again.
-5. It looks again: still the same chat? Then it types and sends.
+4. **It asks**, with the real name from the app and the text.
+5. After your yes it looks again: still the same chat? Then it types and sends.
 
-There is no "Allow?" here, because your own words are the OK. That only works if they really are yours, so
-`your_message()` in `trust.py` is strict: your whole request must be just this name and this text. **Toby
-asks instead** when the AI worded the text, when another chat has that name in it too, when there's a
-half-written draft in the box, or when you set **Messages** to "Ask" in `/settings`.
+**Send at once.** For one person in one app you can swap the question for a countdown: say "send my messages to
+Mom on WhatsApp at once" and answer yes. Then step 4 is 3 seconds with a STOP button. Only you can add someone: no
+update and no AI does it, and `/settings` shows who is on the list. **Toby still asks** when:
+- your request isn't just this name and this text (`your_message()` in `trust.py`), or the AI worded the text
+- you said it aloud, sent it from your phone, or said "do that again"
+- another chat has that name in it too, or there's a half-written draft in the box
+- the chat looks like a group. Toby can't always see that, so only add a person
 
 The countdown, or the question, comes late on purpose. It shows the chat Toby *found*, not the name it
 *heard*. So the app opens, and the name is typed in its search box, before that. No Enter is pressed on the
@@ -153,6 +155,6 @@ what a real app calls its buttons. Start with things that can't do any harm.
 4. Turn on Show me first, then "click File > Save as in notepad". Look at the
    outline: is it in the right place, also on a second screen?
 5. Open a login page, ask Toby to type something there, log in yourself, and say "go on".
-6. Message yourself on WhatsApp by name. Press STOP during the 3 seconds: nothing may be sent. Then let it go.
+6. Switch "send at once" on for your own chat on WhatsApp, and message yourself by name. Press STOP during the 3 seconds: nothing may be sent. Then let it go.
 7. Turn on Show me once, record two clicks, save them, and say the name.
 8. Read `toby/apps/signal.py`. How little would you need for another messenger?

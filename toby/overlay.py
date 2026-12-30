@@ -957,11 +957,11 @@ class Overlay:
               "Toby asks before every change, like closing an app", FAINT)
 
         r = row("Messages")
-        ask = self.cfg.get("ask_messages")
-        button(r, "Ask" if ask else "Just send", self._toggle_ask_messages)
-        value(r, "Toby asks before every message" if ask else
-              "in your own words: 3 seconds to stop it, then it's sent" if tools.may_send_yours(self.cfg) else
-              "Toby still asks, because of Changes or Permissions", FAINT)
+        at_once = tools.may_send_yours(cfg)
+        for p in tools.at_once(cfg) if at_once else ():
+            button(r, f"{p['to']}, {p['app']}  ✕", lambda p=p: self._ask_before_messages(p))
+        value(r, "at once, after 3 seconds to press STOP; ✕ asks again" if at_once else
+              "Toby asks before each one. For one person: \"send my messages to Mom on WhatsApp at once\"", FAINT)
 
         r = row("Allowed")
         many = len(cfg.get("allowed", []))
@@ -1353,9 +1353,21 @@ class Overlay:
         self.cfg["write_actions"] = "ask" if self.cfg.get("write_actions") == "auto" else "auto"
         self._save_settings()
 
-    def _toggle_ask_messages(self) -> None:
-        self.cfg["ask_messages"] = not self.cfg.get("ask_messages")
+    def _ask_before_messages(self, person: dict) -> None:
+        self.cfg["send_at_once"] = [p for p in tools.at_once(self.cfg) if p != person]
         self._save_settings()
+
+    def _tell_messages_ask(self) -> None:
+        """Once after the update, if your messages went out by themselves until now."""
+        if self.cfg.get("told_messages_ask"):
+            return
+        before = self.cfg.get("write_actions") == "auto" and not self.cfg.get("ask_messages") and \
+            "message_contact" not in (self.cfg.get("permissions") or {})
+        self.cfg["told_messages_ask"] = True
+        config.save(self.cfg)
+        if before and buddy.actions():  # a new user has nothing to get used to
+            buddy.notify("New: I ask before each message now, also in your own words. To skip that for one person, say "
+                         "\"send my messages to Mom on WhatsApp at once\".", "messages", asked=True, quiet=True)
 
     def _forget_allowed(self) -> None:
         self.cfg["allowed"] = []
@@ -1527,7 +1539,7 @@ class Overlay:
         self._line("Conversation cleared.", DIM, icon="◆", icon_color=theme.ACCENT)
         self._schedule_collapse()
 
-    def _submit(self, text: str, spoken: bool = False) -> None:
+    def _submit(self, text: str, spoken: bool = False, afar: bool = False) -> None:
         if not self.runner.active():  # a fresh start; with tasks running, keep their lines
             self.turn_ok = True
             self._feed_clear()
@@ -1561,7 +1573,7 @@ class Overlay:
             self.runner.submit(chat.HIDDEN, spoken, secret=text)
             self._status("Thinking…")
             return
-        self.runner.submit(text, spoken)
+        self.runner.submit(text, spoken, afar=afar)
         # the thread gets only the inbox, never self: Tk dies if a background thread drops the last reference to a window
         threading.Thread(target=find_related, args=(text, self.inbox), daemon=True, name="toby-recall").start()
         n = len(self.runner.active())
@@ -1935,7 +1947,7 @@ class Overlay:
             return
         if not self.visible and not self.hud_open():
             self.show(focus=False)
-        self._submit(text)
+        self._submit(text, afar=True)
 
     def _undo(self, action_id: str = "") -> None:
         """Undo that change, or the last one, on a worker thread: it may need the network."""
@@ -2551,6 +2563,7 @@ class Overlay:
         self.root.after(1000, self._pump_buddy)
         self.root.after(350, self._watch_files)
         self.root.after(50, self._wake)
+        self.root.after(5000, self._tell_messages_ask)
         self.root.mainloop()
 
 

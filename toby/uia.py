@@ -384,8 +384,12 @@ def put_text(hwnd: int, box_id: tuple, expected: str, text: str) -> str:
 
 
 def heading(hwnd: int, box: Box) -> str:
-    """The name at the top of the chat that `box` belongs to: the first label straight above it, in the
-    top fifth of the window. "" when there is none."""
+    """The name at the top of the chat that `box` belongs to. "" when there is none."""
+    return next(iter(above(hwnd, box)), "")
+
+
+def above(hwnd: int, box: Box) -> list[str]:
+    """The labels at the top of the chat that `box` belongs to: straight above it, in the top fifth of the window."""
     try:
         names, auto = _automation()
         window, below = auto.ElementFromHandle(hwnd).CurrentBoundingRectangle, box.element.CurrentBoundingRectangle
@@ -395,10 +399,10 @@ def heading(hwnd: int, box: Box) -> str:
             at, name = element.CurrentBoundingRectangle, (element.CurrentName or "").strip()
             if name and at.top < limit and at.bottom <= below.top and at.right > below.left and at.left < below.right:
                 labels.append((at.top, at.left, name))
-        return min(labels)[2] if labels else ""
+        return [name for *_, name in sorted(labels)]
     except Exception:
         log.warning("couldn't read whose chat is open in window %s", hwnd, exc_info=True)
-        return ""
+        return []
 
 
 def focus(box: Box | Control) -> bool:

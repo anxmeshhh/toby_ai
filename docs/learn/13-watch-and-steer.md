@@ -50,7 +50,7 @@ events. Other steps show no badge. Typing in other apps has its own checks (less
 
 ## Ask by risk, with the exact details
 Every skill has a level: **read** just runs, **write** follows your setting (at first it just runs
-too), and **sensitive** always asks. One exception: a message in your own words, see [lesson
+too), and **sensitive** always asks. One exception: a message to someone you switched "send at once" on for, see [lesson
 14](14-hands-on-any-app.md). The question is one sentence, but the details below it show everything:
 who it goes to, the whole text, any amounts of money, and which button gets pressed.
 

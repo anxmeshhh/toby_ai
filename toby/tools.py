@@ -150,9 +150,17 @@ def set_permission(name: str, mode: str, cfg: dict) -> None:
     cfg["permissions"] = {**(cfg.get("permissions") or {}), name: mode}
 
 
+def at_once(cfg: dict) -> list[dict]:
+    """Who you switched "send at once" on for: [{"app", "to"}]. Only you add someone (core.py), never an update or the AI."""
+    saved = cfg.get("send_at_once")
+    return [p for p in saved if isinstance(p, dict) and all(isinstance(p.get(k), str) and p[k] for k in ("app", "to"))] \
+        if isinstance(saved, list) else []
+
+
 def may_send_yours(cfg: dict) -> bool:
-    """Whether a message in your own words goes out after a countdown instead of a question."""
-    return cfg.get("write_actions") == "auto" and not cfg.get("ask_messages") and _chosen("message_contact", cfg) is None
+    """Whether a message in your own words can go out after a countdown instead of a question, for the people in at_once()."""
+    return (cfg.get("write_actions") == "auto" and not cfg.get("ask_messages") and _chosen("message_contact", cfg) is None
+            and bool(at_once(cfg)))
 
 
 def needs_ok(name: str, args: dict, cfg: dict) -> bool:

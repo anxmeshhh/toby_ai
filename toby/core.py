@@ -53,7 +53,7 @@ from . import (
     work,
     wrap,
 )
-from .apps import ready, spotify
+from .apps import asks_at_once, goes_at_once, ready, spotify, without
 from .brain import Brain, BrainError
 
 log = logging.getLogger("toby")
@@ -160,7 +160,7 @@ class Assistant:
             except BrainError as exc:
                 return str(exc), False
         self._did.done = []
-        t = normalize(text).replace("’", "'")
+        t, asked = normalize(text).replace("’", "'"), text
         try:
             talk = chat.talking()
             nudge = buddy.current()
@@ -208,7 +208,7 @@ class Assistant:
                 if said is not None:
                     self._fixable = ("", "", 0.0)  # "no, I meant …" is talk then
                     return said, True
-            self._did.said = text
+            self._did.said, self._did.again = text, text != asked  # "do that again" isn't the message itself
             learned, left = self._from_recipe(text, repeat, only_yours=bool(meant))
             if learned:
                 self._tell_the_ai(text, learned)
@@ -412,7 +412,7 @@ class Assistant:
         because = chat.why(t)
         if because:
             return because
-        steps = showme.understand(text)
+        steps = showme.understand(text) or self._at_once(text)
         if steps:
             return steps
         chat.said_something_else()
@@ -524,6 +524,34 @@ class Assistant:
             return None
         step = ("open_web", {"url": name}) if way[1] == "web" else ("open_app", {"name": name})
         return self._said(self.run_tool(*step), tools.opening(way))
+
+    def _at_once(self, text: str) -> str | None:
+        """"send my messages to Mom on WhatsApp at once" and "ask before messages to Mom": only your words and your yes here do
+        that. None if it's about something else."""
+        wanted, task = asks_at_once(polite.bare(text)), tasks.current()
+        if not wanted:
+            return None
+        on, who, app = wanted
+        if not on:
+            left = without(self.cfg, who, app)
+            if left == tools.at_once(self.cfg):
+                return "I ask before those already."
+            self.cfg["send_at_once"] = left
+            config.save(self.cfg)
+            return f"Okay, I'll ask before each message to {who}."
+        if task and task.afar:
+            return "You can only switch that on here at the PC."
+        if not self._ask_you(f"Toby wants to: send your messages to “{who}” on {app} at once from now on, after {driving.LAST_CHANCE:.0f} seconds "
+                             "to press STOP. Only what you type yourself as just the name and the text; the rest still asks. "
+                             f"“{who}” must be one person, not a group. Allow?", "", {}):
+            return "Okay, I won't."
+        if task and (task.cancelled.is_set() or task.inbox):
+            return "Okay, I changed nothing."
+        others = [] if self.cfg.get("ask_messages") else without(self.cfg, who, app)  # Ask for everyone: only this one comes back
+        self.cfg.update(send_at_once=[*others, {"app": app, "to": who}], ask_messages=False)
+        config.save(self.cfg)
+        return f"Okay. Say \"ask before messages to {who}\" to end that." if tools.may_send_yours(self.cfg) else \
+            "Okay, but I still ask, because Changes or Permissions is on Ask."
 
     def _wrap(self, what: str, at: str) -> str:
         if what == "ask":
@@ -825,7 +853,8 @@ class Assistant:
                         steps.never_ran(task, f"contacting {address}", steps.SAID_NO)
                     return blocked
         driving.new_step()
-        yours = (name == "message_contact" and not foreign and not unproven and tools.may_send_yours(self.cfg) and not (task and task.changes)
+        yours = (name == "message_contact" and not foreign and not unproven and tools.may_send_yours(self.cfg)
+                 and not getattr(self._did, "again", False) and not (task and (task.changes or task.spoken or task.afar))  # speech can be heard wrong
                  and trust.your_message(args["to"], args["text"], args.get("app") or "WhatsApp", getattr(self._did, "said", "")))
         if spec.get("prepare"):
             try:
@@ -837,7 +866,7 @@ class Assistant:
         approved = approved and not (foreign and filled_in)  # you never saw what someone else's text filled in
         desc = spec["describe"](args)
         changes, asks = tools.risk_of(name, args) != "read", foreign or unproven or tools.needs_ok(name, args, self.cfg)
-        if yours and args["alone"] and args["to"] and not args["draft"]:
+        if yours and goes_at_once(self.cfg, args):
             approved, asks = True, False  # your words are the OK; last_chance() below gives you time to stop it
             self._did.said = ""  # and they are that only once
         else:
@@ -861,6 +890,8 @@ class Assistant:
         try:
             if yours:
                 driving.last_chance(f"sending to {args['to']}", args["text"])
+                if not tools.may_send_yours(self.cfg):  # you put it on Ask during the countdown
+                    raise tools.ToolError("the user wants to be asked before each message now, so I sent nothing")
             for attempt in range(RETRIES + 1):
                 try:
                     result = str(spec["fn"](**args))

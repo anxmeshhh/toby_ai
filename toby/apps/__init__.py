@@ -313,6 +313,41 @@ from . import discord, signal, spotify, teams, telegram, whatsapp  # noqa: E402,
 APPS = {m.name: m for m in (whatsapp.APP, telegram.APP, teams.APP, discord.APP, signal.APP)}
 
 
+# ---- "send at once" for one person in one app ------------------------------------------
+
+_APP = rf"(?P<app>{'|'.join(APPS)})"
+AT_ONCE = re.compile(rf"(?:always )?send (?:my )?messages to (?P<to>.+?) (?:on|in) {_APP} (?:at once|right away|without asking)(?: from now on)?", re.I)
+ASK_AGAIN = re.compile(rf"(?:always )?ask (?:me )?before (?:you send )?(?:my )?messages to (?P<to>.+?)(?: (?:on|in) {_APP})?(?: again)?", re.I)
+# What a group's name for its box, or the line under its name, says. shortcut: English, or a list of people; so you also say
+# yourself that it's one person when you switch this on
+_GROUP = re.compile(r"\bgroup\b|\b\d+ (?:members|participants|subscribers)\b|\S, .+, \S|\S, you$", re.I)
+
+
+def asks_at_once(text: str) -> tuple[bool, str, str] | None:
+    """(on, who, app) when you switch "send at once" on or off for someone. app "" = in every app."""
+    on, off = AT_ONCE.fullmatch(text), ASK_AGAIN.fullmatch(text)
+    m = on or off
+    app = next((a for a in APPS if a.lower() == (m["app"] or "").lower()), "") if m else ""
+    return (bool(on), m["to"].strip(" \"“”"), app) if m else None
+
+
+def without(cfg: dict, to: str, app: str = "") -> list[dict]:
+    """The people who get your messages at once, but not this one any more."""
+    return [p for p in tools.at_once(cfg) if not (_same(p["to"], to) and app in ("", p["app"]))]
+
+
+def _is_group(win: winapi.Window) -> bool:
+    boxes = uia.message_boxes(tools.read_through(win))
+    return len(boxes) != 1 or any(_GROUP.search(said) for said in (boxes[0].name, *uia.above(tools.read_through(win), boxes[0])))
+
+
+def goes_at_once(cfg: dict, a: dict) -> bool:
+    """Whether you switched "send at once" on for exactly this chat. a: prepared, so "to" is the name the app shows.
+    Not when it looks like a group, or something is in its box already."""
+    return bool(a["alone"] and a["to"] and not a["draft"] and tools.may_send_yours(cfg)
+                and any(p["app"] == a["app"] and _same(p["to"], a["to"]) for p in tools.at_once(cfg)) and not _is_group(a["win"]))
+
+
 # ---- the skill -----------------------------------------------------------------------
 
 def _prepare(a: dict) -> dict:
@@ -323,7 +358,7 @@ def _prepare(a: dict) -> dict:
 
 
 @tools.tool("Message a person or group by name in a messenger ('open WhatsApp, go to Mom and type I'll be late'). "
-            "Opens the app and finds the chat itself; the user can stop it before it's sent.",
+            "Opens the app and finds the chat itself, and asks the user.",
             {"to": {"type": "string", "description": "Name of the person or group; 'me' for the user's own chat"},
              "text": {"type": "string", "description": "Exact message"},
              "app": {"type": "string", "enum": list(APPS)}}, ["to", "text"],
