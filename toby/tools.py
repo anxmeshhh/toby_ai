@@ -880,10 +880,11 @@ def type_text(win: winapi.Window, text: str, send: tuple[str, ...] = (), message
         return seen
 
 
-def _check_typed(seen: bool | None) -> None:
-    """type_text() looked already. None: the app doesn't share its text, so there was nothing to look at."""
+def _check_typed(seen: bool | None, sent: bool = False) -> None:
+    """type_text() looked already. None: the app doesn't share its text, so there was nothing to look at.
+    False is sure only after sending (the text is still in the box): some editors have a box that always reads as empty."""
     if seen is not None:
-        verify.later(lambda: seen)
+        verify.later(lambda: seen if sent else seen or None)
 
 
 # shortcut: English names only; in another language Enter still asks
@@ -997,7 +998,7 @@ def type_into(window: str, text: str, press_enter: bool = False, win: winapi.Win
             name = boxes[0].name if len(boxes) == 1 else None
             held = _type_and_send(win, text, app, ("enter",), same_box)
         else:
-            _check_typed(type_text(win, text, ("enter",) if press_enter else (), message=bool(app)))
+            _check_typed(type_text(win, text, ("enter",) if press_enter else (), message=bool(app)), press_enter)
     if held is not None:
         _send_anyway(win, text, app, ("enter",), same_box, held)
     driving.go_back(win)
