@@ -1633,9 +1633,6 @@ def _write_office(path: Path, action: str, text: str) -> str:
       describe=lambda a: {"append": "adding to", "replace": "replacing everything in"}.get(
           a.get("action"), "creating") + f" '{a.get('name', '')}' on your Desktop", risk="write")
 def desktop_doc(action: str, name: str, text: str) -> str:
-    task = tasks.current()
-    if action == "create" and name.lower().endswith(".txt") and task and not re.search(r"\b(txt|text|plain|notepad)\b", task.text, re.I):
-        name = name[:-4] + ".docx"  # small models make every report a text file
     path = _doc_path(name, real=True)
     if path.suffix.lower() in office.KINDS:
         if action == "create" and path.exists():
