@@ -10,9 +10,10 @@ import logging
 import re
 import time
 import unicodedata
+from pathlib import Path
 from typing import Any, NamedTuple
 
-from .. import driving, setups, timing, tools, uia, winapi
+from .. import driving, filework, setups, timing, tools, uia, verify, winapi
 from ..tools import ToolError
 
 log = logging.getLogger("toby.apps")
@@ -311,3 +312,74 @@ def message_contact(to: str, text: str, app: str = "WhatsApp", chat: str = "", w
                     draft: str = "", alone: bool = False) -> str:
     """alone: this is the name you said, and no other chat matched it (core.py: then your own words are the OK)."""
     return tools.reply_here(text, chat, True, win, app, to, draft)
+
+
+# ---- files -----------------------------------------------------------------------------
+
+BIGGEST = 2_000_000_000  # bytes; WhatsApp takes no bigger document
+# These show in the chat as a picture or a video, without their name
+_NAMELESS = {*filework.PICTURES, ".mp4", ".mov", ".3gp", ".mkv", ".avi", ".webm"}
+
+
+def _size(n: int) -> str:
+    return f"{n / 1e6:.1f} MB" if n >= 1e6 else f"{max(1, round(n / 1e3))} KB"
+
+
+def _prepare_file(a: dict) -> dict:
+    """Finds the file and the chat before asking, so you approve the real ones."""
+    path = filework.find(a["file"])
+    size = path.stat().st_size
+    if not size or size > BIGGEST:
+        raise ToolError(f"{path.name} is {'empty' if not size else 'over 2 GB, too big for WhatsApp'}")
+    win, name, _ = open_chat(APPS["WhatsApp"], a["to"])
+    return {"to": name, "file": str(path), "size": _size(size), "win": win}
+
+
+def _send_buttons(win: winapi.Window) -> list[uia.Control]:
+    # shortcut: English WhatsApp only; elsewhere the file waits in WhatsApp and you press send
+    return [c for c in uia.controls([tools.read_through(win)], "send") if c.kind == "Button" and uia.same_name(c.name) == "send"]
+
+
+@tools.tool("Send a file from this PC to a person or group on WhatsApp ('send report.pdf to Sam'). "
+            "Finds the file and the chat itself, and asks the user.",
+            {"to": {"type": "string", "description": "Name of the person or group"},
+             "file": {"type": "string", "description": "File name or full path"}}, ["to", "file"],
+            describe=lambda a: f"sending the file {Path(a.get('file', '')).name}{' (' + a['size'] + ')' if a.get('size') else ''} "
+                               f"to “{a.get('to', '')}” in WhatsApp",
+            risk="sensitive", prepare=_prepare_file)
+def send_file(to: str, file: str, size: str = "", win: winapi.Window | None = None) -> str:
+    path, app, nothing = Path(file), APPS["WhatsApp"], "sent nothing"
+    with driving.hands(f"sending {path.name} in {app.name}"):
+        tools.bring_to_front(win, nothing)
+        box = tools._message_box(win)
+        if not _same(_chat_open(app, win), to):
+            raise ToolError(f"another chat is open now, so I {nothing}")
+        if box.text:
+            raise ToolError(f"there is unsent text in that chat's message box, so I {nothing}. Ask the user to send or delete it")
+        if _send_buttons(win):  # the one that shows up next must be this file's own
+            raise ToolError(f"{app.name} is already about to send something else, so I {nothing}. Ask the user to look")
+        if not path.is_file():
+            raise ToolError(f"{path.name} isn't there any more, so I {nothing}")
+        if not tools._cursor_in_message_box(win, box):
+            raise ToolError(f"I couldn't put the cursor in the message box, so I {nothing}")
+        with tools._borrowed_clipboard():
+            winapi.copy_file(str(path))
+            tools._still_in_front(win, nothing)
+            if winapi.modifier_held():
+                raise ToolError(f"a Ctrl, Shift, Alt or Windows key is being held down, so I {nothing}")
+            winapi.press("ctrl", "v")
+            send = _until(lambda: _send_buttons(win), 10)
+        if not send or len(send) > 1:
+            raise ToolError(f"I handed {path.name} to {app.name}, but can't find its Send button, so I didn't send it. The user can "
+                            "look there and press Send, or Esc")
+        driving.check("put the file there but didn't send it")
+        tools.press_button(win, send[0])
+        # from here on it may be sent, so no more "I sent nothing"
+        if not any(uia.message_boxes(tools.read_through(win)) and not _send_buttons(win) for _ in timing.looks(10, STEP)):
+            raise ToolError("I pressed Send, but the file is still waiting there, so it probably wasn't sent. "
+                            "Ask the user to look; don't send it again")
+        seen = path.suffix.lower() in _NAMELESS or any(
+            path.name in uia.read(tools.read_through(win)) for _ in timing.looks(5, SETTLE))
+        verify.later(lambda: seen or None)
+        driving.go_back(win)
+    return f"Sent {path.name} to {to} in {app.name}."

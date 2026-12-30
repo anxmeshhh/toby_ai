@@ -43,8 +43,8 @@ def _message(w: dict, cfg: dict) -> list | None:
 _NOT_A_NAME = re.compile(r"^(?:me|myself|us|everyone|everybody|all|from|file|my|the)\b|\b(?:on|in|via|to|and|or|about|with)\b"
                          r"|\b(?:an?|the|my|some|say|saying|wishing|asking|telling)$", re.I)
 _ELSEWHERE = re.compile(r"\b(?:on|in|via|by|over) (?:instagram|insta|messenger|facebook|slack|sms|e-?mail|gmail|outlook|snapchat|x)\W*$", re.I)
-# "hi at 6 pm", "good morning in Hindi": more than the words to send
-_MORE_THAN_TEXT = re.compile(r"\b(?:(?:at|in|after) \d|in \w+\W*$|tomorrow|tonight|every|when|emoji|photo|picture|file|link)", re.I)
+# "hi at 6 pm", "good morning in Hindi", "report.pdf": more than the words to send
+_MORE_THAN_TEXT = re.compile(r"\b(?:(?:at|in|after) \d|in \w+\W*$|tomorrow|tonight|every|when|emoji|photo|picture|file|link)|\.[a-z]\w{1,4}\W*$", re.I)
 
 
 def _message_someone(w: dict, cfg: dict) -> list | None:

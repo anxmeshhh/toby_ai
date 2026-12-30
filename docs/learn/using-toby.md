@@ -75,6 +75,7 @@ Type in the box at the bottom of the screen, or **hold Ctrl+Space and say it**, 
 - `what's the latest version of Python?` · `what's the total in invoice.pdf?`
 - `tidy my downloads` (shows the plan first) · `turn on dark mode` · `convert photo.png to jpg`
 - `let's chat` · `just between us` · `why did you say that?`
+- `send report.pdf to Sam on WhatsApp` · `send it to me on WhatsApp` (he shows the file and who gets it, and waits for your yes)
 - `message Mom on WhatsApp that I'll be late` (3 seconds to press STOP) · `click File > Save as in notepad`
 - `keep a doc updated with my Downloads folder` · `do the report one again`
 - `find me a flight, give up after 10 minutes` · `also CC Sam` · `pause everything`

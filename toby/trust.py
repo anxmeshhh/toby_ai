@@ -101,6 +101,8 @@ def your_message(to: str, text: str, app: str, request: str) -> bool:
     ("don't", "later", "and Sam too"), another app, or a smiley the AI added: no.
     shortcut: English only; in another language Toby asks before sending"""
     words, name, said, app = (_flat(s).strip() for s in (polite.front(request), to, text, app))
+    if re.fullmatch(r"\S.*\.[a-z]\w{1,4}", text.strip(), re.I):  # "send report.pdf to Sam": you mean the file
+        return False
     if not name or not said or any(unicodedata.category(c)[0] == "S" and c not in request for c in text):
         return False
     if app != "whatsapp" and app not in words.replace(said, " ", 1).split():

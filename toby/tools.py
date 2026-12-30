@@ -180,6 +180,7 @@ SAYS = {
     "compose": ("send an email to my teacher", "mail the invoice to sam", "write a mail to my boss that I'm on leave",
                 "add a meeting to my calendar", "schedule a call for monday", "how do I get to the station", "directions to the mall"),
     "message_contact": ("msg alex hello", "tell mom I'm on my way", "let dad know that I reached", "wish my friend good luck"),
+    "send_file": ("send my resume to alex on whatsapp", "send it to me on whatsapp", "share the photo with mom"),
     "desktop_doc": ("write a letter to the principal", "write an application for leave", "write a report about space"),
     "find_files": ("where is my marksheet", "where did I save that file"),
     "open_web": ("open instagram", "open amazon", "open netflix"),
@@ -1156,9 +1157,9 @@ def current_window() -> winapi.Window:
 
 
 @contextlib.contextmanager
-def _borrowed_clipboard():
+def _borrowed_clipboard(why: str = "using the text you selected"):
     """Use the clipboard, then put back what the user had copied."""
-    with driving.hands("using the text you selected"):
+    with driving.hands(why):
         saved = winapi.save_clipboard()
         try:
             yield

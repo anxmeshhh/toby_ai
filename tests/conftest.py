@@ -148,6 +148,7 @@ def pc(monkeypatch):
     monkeypatch.setattr(away, "_since", 0.0)
     monkeypatch.setattr(away, "report", None)
     monkeypatch.setattr(winapi, "escape_pressed", lambda: False)
+    monkeypatch.setattr(winapi, "locked", lambda: False)
     monkeypatch.setattr(winapi, "window_names", lambda: [])
     monkeypatch.setattr(winapi, "place", lambda hwnd: None)
     monkeypatch.setattr(cursor.Cursors, "show", lambda self, private: None)  # the bar's clock never puts one on the screen

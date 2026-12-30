@@ -104,6 +104,10 @@ def hands(what: str):
             lock.acquire()
         try:
             check("did nothing")  # you may have stopped it while it waited
+            if winapi.locked():
+                from .tools import ToolError
+
+                raise ToolError("the PC is locked, and I can't work in apps then, so I did nothing. It has to be unlocked first")
             drive.since = drive.quiet_from = time.time()
             from_here()
             _mine.used = True
