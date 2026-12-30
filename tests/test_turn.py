@@ -194,8 +194,9 @@ def test_no_answer_closes_the_mic_and_that_is_fine(ov, talk, ending, asks, monke
     assert "Listening" not in ov.subtitle.cget("text") and not ov.history
     talk["text"] = ""  # a cough
     monkeypatch.setattr(ov.recorder, "so_far", lambda: b"")
-    ending["done"] = True
-    assert asks() and wait_until(ov, lambda: not ov.recorder.recording and "Transcribing" not in ov.subtitle.cget("text"))
+    assert asks()
+    ending["done"] = True  # only now: else, on a busy PC, the mic can open and close between two looks
+    assert wait_until(ov, lambda: not ov.recorder.recording and "Transcribing" not in ov.subtitle.cget("text"))
     assert "didn't catch" not in texts(ov)
 
 
