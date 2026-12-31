@@ -491,6 +491,7 @@ class Assistant:
         if talk:
             return talk
         if tasks.hides() and (chat.WHY.fullmatch(t) or rewind.ASK.fullmatch(t) or sources.EXPORT.fullmatch(t) or wrap.NOW.fullmatch(t)
+                              or things.ASKS.fullmatch(t)  # the file in front, your project and its goal
                               or (m := sources.WHY.fullmatch(t)) and (m["what"] or "that") in sources._THAT):
             return phones.HIDDEN
         if tasks.from_afar() and (rewind.ON.fullmatch(t) or rewind.INCLUDE.fullmatch(t)):  # the bar refuses this too, but not "again"

@@ -1109,7 +1109,7 @@ def curious(from_phone, assistant, monkeypatch):
 
 
 @pytest.mark.parametrize("words", ["What do you know about me?", "show your memory", "tell me everything about Sam", "how do you know that?",
-                                   "how do you know where I live?", "why did you say that?", "export your memory", "what was I doing yesterday at 4",
+                                   "how do you know where I live?", "why did you say that?", "export your memory", "what was I doing yesterday at 4", "what am I working on?",
                                    "wrap up my day"])
 def test_without_the_right_the_memory_does_not_come_in_words_either(curious, words):
     assert curious[1].quick_intent(words) == phones.HIDDEN
