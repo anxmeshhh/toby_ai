@@ -30,6 +30,8 @@ Every page, more examples, and how Toby's buddy side behaves. The short version 
   waits for the end of your quiet hours.
 - **Messages ask first again,** also in your own words. To skip that for one person in one app, say "send my messages to
   Mom on WhatsApp at once". Then your own typed words go out after 3 seconds, with STOP on screen. "Ask before messages to Mom" ends it.
+- **He notices what you ask for again and again.** The third day you want the same thing at about the same time, he offers to do it by himself
+  every day. He offers it once; say yes and it's a rule on the Automations page, with undo. Off together with Learning in `/settings`.
 - **Fix offers** (off until you switch them on in `/settings`): when memory is almost full, Toby offers to close the app that uses the most;
   when the disk is almost full, to empty the recycle bin; and when the battery is at 20%, to dim the screen. Nothing happens before your yes, and "no" means no for today.
 - **"Good morning" gives you your day:** meetings, reminders and important mail in a few sentences. "Give me the morning briefing

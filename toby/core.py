@@ -37,6 +37,7 @@ from . import (
     driving,
     ears,
     get_ready,
+    habits,
     hinglish,
     history,
     journal,
@@ -181,8 +182,12 @@ class Assistant:
     def handle(self, text: str) -> tuple[str, bool]:
         """Returns (reply, ok). ok is False when something went wrong."""
         try:
+            self._did.acts = []
             reply, ok = self._handle(text)
-            return reply, ok and not verify.missed(tasks.current())
+            ok = ok and not verify.missed(tasks.current())
+            if ok:
+                habits.look(self._did.acts, self.cfg)
+            return reply, ok
         finally:
             self._did.said = ""  # your words count for your request only
 
@@ -1249,6 +1254,7 @@ class Assistant:
             how = "done" if ok else "missed"
             if ok:
                 getattr(self._did, "done", []).append(desc)
+                getattr(self._did, "acts", []).append((name, args, desc))
         finally:
             undo = buddy.take_undo() if ran else None
             if ran or changes:  # a change that failed may have half happened, so it's logged too

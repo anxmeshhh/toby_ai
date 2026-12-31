@@ -150,6 +150,18 @@ def once_today(key: str) -> bool:
         return True
 
 
+def did_ever(key: str) -> bool:
+    """Whether once(key) was asked, on any day."""
+    with _lock:
+        return key in _state().get("once", {})
+
+
+def once(key: str) -> bool:
+    """True the first time ever that this is asked for `key`."""
+    with _lock:
+        return not did_ever(key) and once_today(key)
+
+
 # ---- is this a good moment? -----------------------------------------------------------
 
 def sharing_screen() -> bool:

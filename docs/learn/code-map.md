@@ -25,6 +25,7 @@ Which file does what, and where your data is.
 | `toby/routines.py` | your routines: look, try without effect, change, delete; stops before anything that sends |
 | `toby/leftoff.py` | "continue where I left off": what was open last time |
 | `toby/moments.py` | when he is quiet: a call, a game, or because you said so |
+| `toby/habits.py` | the third time you ask for the same thing at the same time, he offers a rule for it |
 | `toby/fixes.py` | offers to fix the PC: an app that fills the memory, a full disk, a low battery |
 | `toby/morning.py` | the morning briefing: calendar, reminders, important mail, weather |
 | `toby/get_ready.py` | "get everything ready for the meeting", for class and for work |
