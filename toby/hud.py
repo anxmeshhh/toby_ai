@@ -46,6 +46,7 @@ from . import (
     config,
     details,
     driving,
+    fixes,
     focus,
     minutes,
     private,
@@ -166,7 +167,7 @@ def alerts(d: dict, online: bool, hog: tuple[str, float] | None) -> list[tuple[s
     out = []
     if d["bat"] is not None and not d["plugged"] and d["bat"] <= 20:
         out.append(("battery", f"Battery at {d['bat']:.0f}%", "Plug in soon."))
-    if d["mem"] >= 90:
+    if d["mem"] >= fixes.FULL_MEMORY:
         detail = f"{hog[0]} is using {hog[1]:.1f} GB." if hog else "Close something you're not using."
         out.append(("memory", f"Memory is {d['mem']:.0f}% full", detail))
     if d["disk_free"] < 5e9:

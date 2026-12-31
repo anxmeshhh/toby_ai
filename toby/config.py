@@ -111,6 +111,7 @@ DEFAULTS = {
     "nudge_never": [],  # kinds of suggestion you answered Never
     "meeting_prep": 0,  # a card before each meeting: 0 = off, else when you turned it on
     "promises": 0,  # offer reminders for promises in mail you send: 0 = off, else when you turned it on
+    "fixes": 0,  # offer to fix what's wrong with the PC (fixes.py): 0 = off, else when you turned it on
     "handoff": 0,  # do what you mail yourself from your phone: 0 = off, else when you turned it on
     "handoff_tag": "toby:",  # how the subject of such a mail starts
     "screen_shield": True,  # cover private things on the HUD, and stay silent, while you share your screen

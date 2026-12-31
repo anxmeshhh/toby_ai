@@ -131,6 +131,13 @@ def _save(state: dict) -> None:
     config.write_file(STATE_FILE, json.dumps(state))
 
 
+def did_today(key: str) -> bool:
+    """Whether once_today(key) was asked today, without asking it."""
+    with _lock:
+        state = _state()
+        return state.get("once", {}).get(key) == state["date"]
+
+
 def once_today(key: str) -> bool:
     """True the first time today that this is asked for `key`."""
     with _lock:
@@ -185,6 +192,9 @@ def nudges_today() -> int:
     return _state()["nudges"]
 
 
+DAILY = {"fix"}  # trouble that can come back: the same words are fine on another day
+
+
 def own(kind: str) -> bool:
     """Whether Toby starts a conversation with this."""
     return kind in OWN_COUNT or kind.startswith(ASKING)
@@ -197,6 +207,8 @@ def turned_down(kind: str) -> bool:
 
 def _mark(text: str, kind: str) -> str:
     """How the list of things said knows this one. A chat may quote your memories, so its words aren't kept."""
+    if kind in DAILY:
+        return f"{dt.date.today()} {text}"
     return hashlib.sha1(text.encode()).hexdigest() if own(kind) else text
 
 
