@@ -5,6 +5,8 @@ Every page, more examples, and how Toby's buddy side behaves. The short version 
 
 ## What's new
 
+- **"Continue where I left off."** Apps, folders, files, browser tabs and music come back, also after a restart. What is open already
+  isn't opened twice, and no command runs again. The first time you say it, Toby starts to remember; before that he keeps nothing.
 - **Long jobs get finished.** Up to 24 rounds of steps for one job, and he waits up to a minute and a half for Groq instead of leaving it half done.
   If he has to stop, he says what is done and what is left. "Do the rest" goes on from there, also later that day, and never
   sends the same thing twice.

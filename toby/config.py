@@ -97,6 +97,7 @@ DEFAULTS = {
     "day_chat": False,  # after the day wrap, ask how it went and what's first tomorrow (chat.py)
     "quiet_in_calls": True,  # nothing aloud while another app has the microphone, or during a meeting in your calendar (moments.py)
     "quiet_by_hand": [],  # ["quiet" or "talk", until when]: what you said yourself
+    "left_off": False,  # keep which windows are open, for "continue where I left off" (leftoff.py)
     "morning": "",  # when to give the morning briefing by itself, like "08:00"; "" = only when you ask (morning.py)
     "weather_place": [],  # [name, latitude, longitude] for its weather; [] = no weather
     "day_wrap": "",  # when to give the end-of-day wrap, like "18:00"; "" = off

@@ -40,6 +40,7 @@ from . import (
     journal,
     learn,
     leaving,
+    leftoff,
     limits,
     living,
     manner,
@@ -500,6 +501,8 @@ class Assistant:
         ready = get_ready.understand(t)
         if ready:
             return self._get_ready(text, *ready)
+        if leftoff.understand(t):
+            return private.NO if private.quiet() else leftoff.run(self.cfg, self.run_tool)
         setup = setups.understand(t)
         if setup:
             result = self.run_tool("window_setup", setup)

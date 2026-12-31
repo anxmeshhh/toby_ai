@@ -56,6 +56,7 @@ from . import (
     knowledge,
     kokoro,
     learn,
+    leftoff,
     living,
     manner,
     memory,
@@ -1065,6 +1066,11 @@ class Overlay:
         else:
             value(r, "three lines at the end of the day: done, still open, tomorrow", FAINT)
 
+        r = row("Left off")
+        on = cfg.get("left_off", False)
+        button(r, "on" if on else "off", lambda: self._set_left_off(not on), OK if on else DIM)
+        value(r, "keeps what is open, for \"continue where I left off\"" if not on else "off also deletes what was kept", FAINT)
+
         r = row("Rewind")
         on = cfg.get("rewind", False)
         button(r, "on" if on else "off", lambda: self._set_rewind(not on), OK if on else DIM)
@@ -1397,6 +1403,10 @@ class Overlay:
 
     def _toggle_pages(self) -> None:
         self.cfg["rewind_pages"] = not self.cfg.get("rewind_pages", False)
+        self._save_settings()
+
+    def _set_left_off(self, on: bool) -> None:
+        leftoff.switch(self.cfg, on)
         self._save_settings()
 
     def _toggle_calls(self) -> None:

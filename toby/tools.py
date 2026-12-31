@@ -2258,10 +2258,12 @@ def notes(action: str, text: str = "", to: str = "", others: bool = False) -> st
 # ==== setups (setups.py) =============================================================
 
 @tool("Save the open windows as a named setup ('study mode'), or bring it back.",
-      {"action": {"type": "string", "enum": ["save", "restore", "list", "rename", "delete"]},
+      {"action": {"type": "string", "enum": ["save", "restore", "list", "rename", "delete", "continue"],
+                  "description": "continue: what they had open last time"},
        "name": {"type": "string"}, "new_name": {"type": "string"}}, ["action"],
       confirm=lambda a: "write" if a.get("action") == "delete" else "read",
       describe=lambda a: "looking up your setups" if a.get("action") == "list" else
+      "opening what you had open last time" if a.get("action") == "continue" else
       {"save": "saving your windows as", "restore": "bringing back", "rename": "renaming the setup"}.get(
           a.get("action"), "deleting the setup") + f" {a.get('name', '')}", risk="read")
 def window_setup(action: str, name: str = "", new_name: str = "") -> str:
