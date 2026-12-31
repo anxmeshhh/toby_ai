@@ -258,7 +258,7 @@ def status(live: list[Task]) -> str:
     for t in live:
         name = ("Needs your OK" if t.status == "waiting" else "Paused" if _paused(t)
                 else "Queued" if t.status == "queued" else "Working on")
-        groups[name].append(_label(t))
+        groups[name].append(_label(t) + (f" (waiting for task {t.behind})" if t.behind else ""))
     return " ".join(f"{name}{'' if name == 'Working on' else ':'} {'; '.join(items)}."
                     for name, items in groups.items() if items) or "Nothing running right now."
 

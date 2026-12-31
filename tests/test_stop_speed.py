@@ -96,7 +96,7 @@ def test_esc_stops_everything_fast(ov, keys, monkeypatch):  # noqa: F811
         raise ConnectionError("no internet")
 
     monkeypatch.setitem(tools.TOOLS["system_status"], "fn", broken)
-    monkeypatch.setattr("toby.core.RETRIES", 6)
+    monkeypatch.setattr("toby.limits.RETRIES", 6)
     for _ in range(2):  # a busy PC gets a second go
         took = {work.__name__: sorted(measure(ov, keys, work) for _ in range(RUNS))
                 for work in (typing, countdown, last_moment, question, next_try)}

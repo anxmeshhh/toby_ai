@@ -61,14 +61,17 @@ buddy.can_undo(back)      # back() puts `before` on the clipboard again
 Three rules keep it safe:
 
 - **Never undo over your work.** Before restoring a document, Toby checks that it's still
-  exactly what Toby wrote. If you edited it since, Toby leaves it alone and says so.
+  exactly what Toby wrote. If you edited it since, Toby leaves it alone, puts the version from
+  before next to it, and says so.
 - **Never undo a surprise.** If the last change can't be undone, Toby says that. It doesn't
   quietly undo an older one.
 - **Say it up front.** When a sensitive step can't be undone, the question includes
   "I can't undo this."
 
-The ways back can hold a document's old text, so they are kept in memory only and are gone
-when Toby stops.
+A function can't be written to a file. So a way back that should last is a `functools.partial`:
+the name of a function from a fixed list, and plain values (`toby/ways.py`). That, and the
+document from before, goes into `journal.db`, encrypted, and "undo that" still works tomorrow.
+Other ways back are gone when Toby stops.
 
 ## "What did you do today?" without the AI
 Each step is written to `~/.toby/actions.json`: what, when, for which request, who allowed it,

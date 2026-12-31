@@ -343,7 +343,7 @@ def test_undo_walks_back_through_a_document(desktop):
     assert desktop.file.read_bytes() == first
     buddy.undo()
     assert not desktop.file.exists()
-    assert buddy.undo() == ("There's nothing to undo since I woke up.", True)
+    assert buddy.undo() == ("There's nothing to undo.", True)
     assert [a["undone"] for a in buddy.actions()] == [True] * 3
 
 
@@ -451,6 +451,17 @@ def test_toby_says_what_it_cannot_undo_before_doing_it(assistant, events, tmp_pa
     assistant.run_tool("desktop_doc", {"action": "replace", "name": "a", "text": "y"})
     first, second = [e[1] for e in events.log if e[0] == "confirm"]
     assert first.endswith("I can't undo this. Allow?") and "can't undo" not in second
+
+
+@pytest.mark.parametrize("name, args, says", [
+    ("clips", {"action": "clear"}, True), ("clips", {"action": "delete_snippet"}, False), ("window_control", {"action": "close", "name": "x"}, True),
+    ("close_app", {"name": "x"}, True), ("power", {"action": "shutdown"}, True), ("power", {"action": "lock"}, False),
+    ("type_into", {"window": "x", "text": "x", "press_enter": True}, True),
+    ("type_into", {"window": "x", "text": "x", "box": 5}, False), ("desktop_doc", {"action": "replace"}, False), ("tidy_folder", {}, False), ("find_files", {"name": "x"}, False)])
+def test_which_steps_have_no_way_back(name, args, says):
+    from toby import plans
+
+    assert plans.final(name, args) == says
 
 
 @pytest.mark.parametrize("text, kind", [
