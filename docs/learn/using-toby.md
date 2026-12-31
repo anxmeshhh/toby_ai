@@ -5,6 +5,19 @@ Every page, more examples, and how Toby's buddy side behaves. The short version 
 
 ## What's new
 
+- **GitHub.** "What are my open pull requests?", "any GitHub notifications?", "read owner/name#12", "make an issue in owner/name".
+  You connect it once with a key you make there ([how](../connect/github.md)). He asks before he posts anything.
+- **Notion.** "Find my reading list in Notion", "what does it say?", "add Dune to it". You choose which pages he sees
+  ([how](../connect/notion.md)). He only adds, and asks each time.
+- **Slack.** "Did anyone mention me on Slack?", "what's new in #general?", "tell Sam on Slack that I'm late"
+  ([how](../connect/slack.md)). A message goes out as you, and only after your yes.
+- **Google Drive, Docs and Sheets.** "Find the budget sheet in my Drive", "what does it say?", "make a Google Doc with this", "share it
+  with sam@example.com" ([how](../connect/google.md)). He reads all your files, and only changes the ones he made himself.
+- **Outlook, OneDrive and Teams.** "Any new mail in Outlook?", "add lunch on Friday to my Outlook calendar", "find the trip plan in my
+  OneDrive", "tell Sam on Teams that I'm late" ([how](../connect/microsoft.md)). Each one is connected by itself, and he asks before he
+  saves, adds or sends anything. Teams needs a work or school account.
+- **Zoom.** "What's my next Zoom meeting?", "make a Zoom meeting about the trip tomorrow at 3" ([how](../connect/zoom.md)). He gives you the
+  link, asks before he makes one, and invites nobody.
 - **"Take notes in this meeting."** The microphone stays on until "stop the notes", and the bar shows it with a STOP button. Afterwards there is
   a file in Documents with a summary, what was decided, who does what, and all that was said. English only; with headphones he only hears you.
 - **He knows what "it" is.** "Find my latest resume", "make it a PDF", "open it", "write a mail with it to Sam", "no, use the previous version".

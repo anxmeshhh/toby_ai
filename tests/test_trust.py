@@ -191,9 +191,9 @@ def test_a_list_of_programs_is_nobodys_text(command, others):
 
 
 def test_every_skill_named_here_exists():
-    from toby.connectors import calendar, gmail
+    from toby import connectors
 
-    known = {*tools.TOOLS, *gmail.CONNECTOR.tools, *calendar.CONNECTOR.tools}
+    known = {*tools.TOOLS, *(n for c in connectors.every() for n in c.tools)}
     assert trust.READS_OTHERS <= known and set(trust.SAID_AS) <= known
 
 

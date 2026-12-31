@@ -8,7 +8,7 @@ import pytest
 
 from toby import connectors, tools, verify
 from toby.connectors import calendar as cal
-from toby.connectors import google, oauth
+from toby.connectors import company, oauth
 
 DAY = "2030-03-04"  # a Monday, safely in the future
 
@@ -25,7 +25,7 @@ def event(title, start, end, **extra) -> dict:
 def http(monkeypatch, vault):
     vault["toby", "calendar"] = json.dumps({"refresh_token": "r", "scopes": [cal.EVENTS]})
     connectors.refresh()
-    monkeypatch.setattr(google, "access_token", lambda name: "t")
+    monkeypatch.setattr(company.Company, "access_token", lambda self, name: "t")
 
     class Http:
         def __init__(self):

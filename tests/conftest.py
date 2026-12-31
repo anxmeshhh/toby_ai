@@ -79,7 +79,7 @@ from toby import (  # noqa: E402  (must come after TOBY_HOME and the keyring are
     work,
 )
 from toby.apps import spotify  # noqa: E402
-from toby.connectors import google, oauth  # noqa: E402
+from toby.connectors import company, oauth  # noqa: E402
 
 FAKE_APPS = [
     ("Spotify", "SpotifyAB.SpotifyMusic!Spotify"),
@@ -216,7 +216,7 @@ def vault(monkeypatch):
     monkeypatch.setattr(second, "getting", {})
     monkeypatch.setattr(second, "_used", ("", 0.0))
     FakeKeyring.saved.clear()
-    google._access.clear()
+    company._access.clear()
     yield FakeKeyring.saved
     FakeKeyring.saved.clear()
     connectors.refresh()

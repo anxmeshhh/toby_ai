@@ -77,7 +77,8 @@ FULL_TURNS = 2  # of those, the latest ones keep their tool calls and results
 KEEP_HEARD = 8  # messages in history about what went without the AI
 MAX_TOOL_OUTPUT = 1500
 LONG_OUTPUT = {"clipboard": tools.CLIPBOARD_CHARS + 100, "read_window": tools.WINDOW_CHARS + 1500,
-               "web_answer": 3000, "ask_file": 5000, "look_at_window": 3000, "notes": 4000, "web_page": 3500}  # the text itself is what the user asked about
+               "web_answer": 3000, "ask_file": 5000, "look_at_window": 3000, "notes": 4000, "github_read": 4000, "notion_read": 4000, "slack_read": 4000,
+               "drive_read": 5000, "onedrive_read": 5000, "outlook_read": 4000, "teams_read": 4000, "web_page": 3500}  # the text itself is what the user asked about
 
 # When a model is rate-limited or overloaded, use this one for a while instead.
 BACKUP = {

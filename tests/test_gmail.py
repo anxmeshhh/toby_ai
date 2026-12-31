@@ -7,7 +7,7 @@ from email import message_from_bytes, policy
 import pytest
 
 from toby import connectors, core, tools, verify
-from toby.connectors import gmail, google, oauth
+from toby.connectors import company, gmail, oauth
 
 
 def b64(text: str) -> str:
@@ -26,7 +26,7 @@ def http(monkeypatch, vault):
     """Gmail connected, and Google faked: answers.append(...) queues answers, calls records requests."""
     vault["toby", "gmail"] = json.dumps({"refresh_token": "r", "scopes": list(gmail.CONNECTOR.scopes)})
     connectors.refresh()
-    monkeypatch.setattr(google, "access_token", lambda name: "secret-token")
+    monkeypatch.setattr(company.Company, "access_token", lambda self, name: "secret-token")
 
     class Http:
         answers: list = []
