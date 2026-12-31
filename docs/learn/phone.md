@@ -23,8 +23,10 @@ Everything is in `/settings`, under **Phone**. It's off until you press it.
 1. **ngrok:** press **Get it**. It comes from ngrok's own site, and Toby keeps it only if Windows says that ngrok signed it.
 2. **ngrok key:** make a free account at ngrok, copy the key, paste it there. It goes to Windows Credential Manager.
 3. **Web app:** the address where you published the page.
-4. **New phone:** press **Show the code**, scan it with your phone, look whether both show the
+4. **New phone:** press **Show the code**, open its link on your phone, look whether both show the
    same 4 digits, and say on the PC what that phone may do.
+
+Click by click, with Vercel and the iPhone: [the guide](../../README.md#toby-on-your-phone).
 
 ## What a phone may do
 
