@@ -16,7 +16,7 @@ import re
 import threading
 from types import SimpleNamespace
 
-from . import kokoro
+from . import kokoro, private
 from .ears import RATE, EarsError
 
 log = logging.getLogger("toby.wake")
@@ -85,6 +85,8 @@ class Listener:
     def __init__(self, heard, deaf=lambda: False):
         import sounddevice
 
+        if private.on():
+            raise EarsError(private.NO_MIC)
         self.heard, self.deaf, self.phrase = heard, deaf, phrase()
         self.borrower = None  # gets the sound too: the recorder, after the phrase
         self.recent: collections.deque[bytes] = collections.deque(maxlen=KEEP)

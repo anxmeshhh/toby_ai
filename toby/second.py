@@ -23,7 +23,7 @@ from types import SimpleNamespace
 
 import psutil
 
-from . import buddy, tasks, winapi
+from . import buddy, private, tasks, winapi
 
 log = logging.getLogger("toby.second")
 
@@ -173,7 +173,7 @@ def stop() -> None:
 def _get(name: str) -> None:
     files, news = {}, f"I couldn't get {name}. The download stopped halfway, so try again."
     try:
-        with _ollama("POST", "/api/pull", {"model": name}, PATIENCE) as answer:
+        with private.out(f"a download of {name}", stop), _ollama("POST", "/api/pull", {"model": name}, PATIENCE) as answer:
             for part in _parts(answer):
                 if getting.get("stop"):
                     news = ""
@@ -185,7 +185,7 @@ def _get(name: str) -> None:
                     getting["percent"] = min(99, int(sum(d for d, _ in files.values()) * 100 / whole))
                 if part.get("status") == "success":
                     news = f"{name} is here. I can think on this PC now."
-    except Refused as exc:
+    except (Refused, private.Private) as exc:
         news = f"I couldn't get {name}. {exc}"
     look(0)
     with _ending:

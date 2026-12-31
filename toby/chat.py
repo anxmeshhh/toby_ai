@@ -53,7 +53,7 @@ import time
 from dataclasses import dataclass, field
 from types import SimpleNamespace
 
-from . import buddy, config, memory, tasks, tools, winapi
+from . import buddy, config, memory, private, tasks, tools, winapi
 
 log = logging.getLogger("toby.chat")
 CHAT_FILE = config.HOME / "chat.json"  # when Toby last opened a chat, how many today, your plan for tomorrow, earlier topics
@@ -185,6 +185,8 @@ def record(t: str) -> str | None:
     """"Just between us" and "back on the record" (normalized text). None: something else."""
     global _talk
     t = t.replace("’", "'")
+    if private.on():  # that keeps even more to itself, and such a chat goes to Groq
+        return None
     if OFF_RECORD.fullmatch(t):
         _talk = Talk(False, private=True)
         buddy.replied()

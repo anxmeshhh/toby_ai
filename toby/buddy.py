@@ -34,7 +34,7 @@ from collections import Counter
 from dataclasses import dataclass
 from pathlib import Path
 
-from . import config, tasks, verify, winapi
+from . import config, private, tasks, verify, winapi
 
 log = logging.getLogger("toby.buddy")
 ACTIONS_FILE = config.HOME / "actions.json"  # everything Toby did, newest last
@@ -144,8 +144,8 @@ def sharing_screen() -> bool:
 
 
 def _do_not_disturb() -> bool:
-    """Focusing, full screen or sharing: not even a natural break makes this a good moment."""
-    if time.time() < focus_until:
+    """Focusing, full screen, sharing, presenting or private: not even a natural break makes this a good moment."""
+    if time.time() < focus_until or private.on() or _settings().get("presenting"):
         return True
     front = winapi.front_window()
     return bool(front and front.full_screen) or sharing_screen()
@@ -291,7 +291,7 @@ def send(message: Message, urgent: bool = False) -> bool:
     """notify() for a message you made yourself."""
     asked, kind = message.asked, message.kind
     with _lock:
-        if not asked and not _welcome(message):
+        if not asked and (private.on() or not _welcome(message)):
             return False
         if _show and (urgent or not is_busy()) and (  # one suggestion at a time
                 asked or not current() and not question_open() and not _at_work(message)):
@@ -335,7 +335,8 @@ def goodbye() -> list[str]:
     """Toby is going to sleep: the held messages you asked for, so they aren't lost.
     Kept back while someone else can see your screen."""
     with _lock:
-        told = [] if sharing_screen() else [m for m in _held if m.asked and not m.stale() and (not m.ready or m.ready())]
+        told = [] if sharing_screen() or private.on() or _settings().get("presenting") else [
+            m for m in _held if m.asked and not m.stale() and (not m.ready or m.ready())]
         _held.clear()
         for m in told:
             m.drawn = time.monotonic()
@@ -388,16 +389,20 @@ def record(action: str, undo=None, *, tool: str = "", changed: bool = True, allo
     allowed: "you" (you said yes), "auto" (your Auto setting) or "" (harmless, or you asked for it directly).
     changed: False for things that only look something up or open it.
     checked: what a second look showed, as verify.run() gives it.
-    himself: Toby did it without a request, so after OFFER_UNDO "undo that" is about what you asked for again."""
+    himself: Toby did it without a request, so after OFFER_UNDO "undo that" is about what you asked for again.
+    In private mode it isn't logged; "undo that" still works until Toby sleeps."""
+    hidden = private.quiet()
+    action = "something you asked for in private mode" if hidden else action
     task = tasks.current()
     entry = {"id": uuid.uuid4().hex, "when": time.time(), "what": action, "tool": tool, "changed": changed,
              "allowed": allowed, "task": task.text if task else "", "ok": ok, "undone": False,
              **({"checked": checked[0]} if checked else {})}
     with _lock:
         actions()
-        _actions.append(entry)
-        del _actions[:-KEEP_ACTIONS]
-        _save_actions()
+        if not hidden:
+            _actions.append(entry)
+            del _actions[:-KEEP_ACTIONS]
+            _save_actions()
         if changed and (ok or undo):  # it may have half happened
             if task:
                 task.did.append(entry["id"])
@@ -453,6 +458,8 @@ def undo(action_id: str = "") -> tuple[str, bool]:
         back()
     except Exception as exc:
         log.info("couldn't undo %s", what, exc_info=True)
+        if private.on():  # it needs the internet: the way back is still there when you end private mode
+            _undos[action_id] = back, when, what
         return f"I couldn't undo that ({what}): {friendly(exc)}.", False
     with _lock:
         for entry in actions():

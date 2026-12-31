@@ -59,6 +59,7 @@ from toby import (  # noqa: E402  (must come after TOBY_HOME and the keyring are
     learn,
     leaving,
     phones,
+    private,
     reminders,
     rewind,
     second,
@@ -100,7 +101,7 @@ def pc(monkeypatch):
 
     monkeypatch.setattr(tools, "app_index", lambda refresh=False: FAKE_APPS)
     monkeypatch.setattr(tools, "launch", lambda kind, target: log.launched.append((kind, target)))
-    monkeypatch.setattr(tools.webbrowser, "open", lambda url: log.browser.append(url))
+    monkeypatch.setattr(private.webbrowser, "open", lambda url: log.browser.append(url))
     monkeypatch.setattr(tools.os, "startfile", lambda p: log.opened.append(str(p)))
     monkeypatch.setattr(tools, "_press", lambda vk, times=1: log.keys.append((vk, times)))
 
@@ -159,6 +160,7 @@ def pc(monkeypatch):
     monkeypatch.setattr(driving, "watch_typing", False)  # same
     monkeypatch.setattr(tools, "_launched", float("-inf"))  # no app was opened just now
     driving.new_step()  # forget which window an earlier test came from
+    private.reset()
     buddy.start(None)
     reminders.reset()
     phones.reset()

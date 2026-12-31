@@ -347,6 +347,7 @@ def _browser() -> str | None:
 
 def _print(page: str) -> bytes:
     """The page as a PDF, by a browser without a window and without your sign-ins or tabs. It knows every language's letters."""
+    from . import private
     from .tools import NO_WINDOW, ToolError
 
     browser = _browser()
@@ -356,9 +357,10 @@ def _print(page: str) -> bytes:
         here = Path(folder)
         (here / "page.html").write_text(page, "utf-8")
         try:
-            subprocess.run([browser, "--headless=new", "--disable-gpu", "--disable-extensions", "--no-first-run", "--no-pdf-header-footer",
-                            f"--user-data-dir={here / 'profile'}", f"--print-to-pdf={here / 'page.pdf'}", (here / "page.html").as_uri()],
-                           capture_output=True, timeout=40, creationflags=NO_WINDOW)
+            with private.out("Edge making a PDF"):  # the page stays here, but a browser that starts calls home
+                subprocess.run([browser, "--headless=new", "--disable-gpu", "--disable-extensions", "--no-first-run", "--no-pdf-header-footer",
+                                f"--user-data-dir={here / 'profile'}", f"--print-to-pdf={here / 'page.pdf'}", (here / "page.html").as_uri()],
+                               capture_output=True, timeout=40, creationflags=NO_WINDOW)
             return (here / "page.pdf").read_bytes()
         except (subprocess.TimeoutExpired, FileNotFoundError):
             raise ToolError("Edge didn't make the PDF; try again") from None

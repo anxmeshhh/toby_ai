@@ -22,7 +22,7 @@ import threading
 import time
 import wave
 
-from . import config
+from . import config, private
 
 log = logging.getLogger("toby.ears")
 
@@ -62,6 +62,8 @@ class Recorder:
 
     def start(self, lender=None) -> None:
         """`lender`: a wake.Listener whose mic is already open."""
+        if private.on():
+            raise EarsError(private.NO_MIC)
         try:
             import sounddevice as sd
         except ImportError:
@@ -129,6 +131,8 @@ def wav_seconds(wav: bytes) -> float:
 
 def transcribe(cfg: dict, wav: bytes, client=None) -> str:
     """Speech → text with Groq Whisper (counted against the daily limit), or on this PC if you chose that."""
+    if private.quiet():  # you went private while you talked
+        raise EarsError(private.NO_MIC)
     seconds = wav_seconds(wav)
     if seconds < MIN_SECONDS:
         raise EarsError("That was too short. Hold the key while you talk.")
@@ -143,11 +147,14 @@ def transcribe(cfg: dict, wav: bytes, client=None) -> str:
     if config.usage_today().get("audio_seconds", 0) + seconds > limit:
         raise EarsError("I've reached today's voice-input limit. Typing still works; it resets tomorrow.")
 
-    client = client or groq.Groq(api_key=key, timeout=30, max_retries=1)
     try:
-        result = client.audio.transcriptions.create(
-            file=("speech.wav", wav), model=cfg.get("stt_model", STT_MODEL),
-            prompt=PROMPT, response_format="json", temperature=0.0)
+        with private.out("what you said, to Groq"):
+            client = client or groq.Groq(api_key=key, timeout=30, max_retries=1)
+            result = client.audio.transcriptions.create(
+                file=("speech.wav", wav), model=cfg.get("stt_model", STT_MODEL),
+                prompt=PROMPT, response_format="json", temperature=0.0)
+    except private.Private:
+        raise EarsError(private.NO_MIC) from None
     except groq.RateLimitError as exc:
         from . import brain
 

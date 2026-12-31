@@ -31,7 +31,7 @@ import threading
 import time
 from types import SimpleNamespace
 
-from . import config, semantic
+from . import config, private, semantic
 
 MEMORY_FILE = config.HOME / "about-you.md"
 DETAILS_FILE = config.HOME / "about-you.json"
@@ -359,7 +359,7 @@ def remember(fact: str, said: str = "", section: str = "") -> bool:
     """Save a fact, with the words of yours it came from. Returns False if it was already known (or empty).
     section: one of SECTIONS; without it, the one that fits the words best."""
     fact = " ".join(fact.split()).strip(" .")
-    if not fact:
+    if not fact or private.quiet():
         return False
 
     def add(doc):
@@ -385,6 +385,8 @@ def learn(said: str) -> None:
 def observe(kind: str, fact: str, section: str) -> bool:
     """What you often do (learn.habits): one line per kind, that follows what changes. True when the line is new.
     Once you delete or change it yourself, it's yours, and Toby leaves that kind alone."""
+    if private.quiet():
+        return False
     before = []
 
     def put(doc):
@@ -567,6 +569,8 @@ def _index_remove(keep_if) -> int:
 def remember_chat(said: str, reply: str, others: bool = False) -> None:
     """Keep a finished exchange so it can be recalled by meaning later.
     others: the answer may have text from others in it, like a mail (trust.py)."""
+    if private.quiet():
+        return
     _index_add([f"You said: {said}\nToby answered: {reply}"],
                [{"kind": "chat", "added": dt.date.today().isoformat(), **({"others": True} if others else {})}])
 

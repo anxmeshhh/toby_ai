@@ -31,15 +31,19 @@ from . import (
     config,
     details,
     driving,
+    hinglish,
     history,
     learn,
     leaving,
     limits,
     living,
+    manner,
     memory,
     plans,
     polite,
+    private,
     recipes,
+    reminders,
     rewind,
     setups,
     showme,
@@ -53,7 +57,7 @@ from . import (
     work,
     wrap,
 )
-from .apps import ready, spotify
+from .apps import asks_at_once, goes_at_once, on_the_list, ready, spotify, without
 from .brain import Brain, BrainError
 
 log = logging.getLogger("toby")
@@ -88,6 +92,7 @@ def greeting(cfg: dict) -> str:
 # The other skills that send or delete are sensitive, so they always ask.
 DELETES = {"delete", "delete_snippet", "clear", "forget"}
 UNPROVEN = " The brain on this PC thought of this one, so I check with you first."
+AGAIN = " My question was old or something changed since, so I ask once more."  # a yes only counts for what is true now
 ANSWER_WITHIN = 600  # seconds a "yes" can still be about Toby's last question, and a "no, I meant …" about what he did
 NO_QUESTION = ("", 0.0, None)  # what he asked, when, and the task that asked it
 _NO = r"(?:(?:no|nope|nah|wait|sorry|oh|actually),? )"
@@ -127,6 +132,13 @@ def normalize(text: str) -> str:
     return polite.bare(text).lower()
 
 
+def _not_cancelled() -> None:
+    """Right before the AI's next turn: it has nothing to say about a task you stopped."""
+    task = tasks.current()
+    if task and task.cancelled.is_set():
+        raise BrainError("Cancelled.")
+
+
 class Assistant:
     def __init__(self, cfg: dict, events):
         self.cfg = cfg
@@ -135,6 +147,7 @@ class Assistant:
         self.brain.preview = self.preview
         self.last_request = ""
         self._asked = NO_QUESTION  # Toby's last question or offer while it's open, when, and the task that asked it
+        self._when = ("", "", 0.0)  # a reminder in Hindi that still needs its time, what Toby asked about it, and when
         self._fixable = ("", "", 0.0)  # what you can correct: your last request, what you corrected so far, and when
         self._did = threading.local()  # .steps, .answer: what the AI did and said for this thread's request, to learn from; .note: about the last one;
         # .done: what worked, in words
@@ -155,13 +168,15 @@ class Assistant:
 
     def _handle(self, text: str) -> tuple[str, bool]:
         mine = tasks.current()
+        if private.quiet():
+            return self._in_private(text)
         if chat.off_record() or mine and mine.secret:  # no jobs, no commands, nothing kept
             try:
                 return chat.why(normalize(text)) or chat.reply(text, self.brain) or "", True
             except BrainError as exc:
                 return str(exc), False
         self._did.done = []
-        t = normalize(text).replace("’", "'")
+        t, asked = normalize(text).replace("’", "'"), text
         try:
             talk = chat.talking()
             nudge = buddy.current()
@@ -209,7 +224,7 @@ class Assistant:
                 if said is not None:
                     self._fixable = ("", "", 0.0)  # "no, I meant …" is talk then
                     return said, True
-            self._did.said = text
+            self._did.said, self._did.again = text, text != asked  # "do that again" isn't the message itself
             learned, left = self._from_recipe(text, repeat, only_yours=bool(meant))
             if learned:
                 self._tell_the_ai(text, learned)
@@ -230,6 +245,14 @@ class Assistant:
             memory.learn(text)
         self._note_question(reply)
         return reply, True
+
+    def _in_private(self, text: str) -> tuple[str, bool]:
+        """What this PC can do by itself, and the AI only if it's on this PC. Nothing is learned, remembered or repeated."""
+        self._did.done = []
+        try:
+            return self.quick_intent(text) or self._ask_ai(text, said=text), True
+        except (BrainError, limits.GaveUp) as exc:
+            return str(exc), False
 
     def _prompt_for_claude(self, text: str, t: str, chatted: float) -> str:
         """Making a prompt together: your idea, your answer, "send it" or a change. "" if this is about something else."""
@@ -294,6 +317,8 @@ class Assistant:
         task, asks = tasks.current(), bool(memory.ASKS.search(reply.replace("’", "'")))
         if asks:
             self._asked = (reply, time.time(), task)
+            if reply != self._when[1]:  # "8 PM" is about this newer question now
+                self._when = ("", "", 0.0)
         elif self._asked[2] is task:
             self._asked = NO_QUESTION
         return asks
@@ -348,6 +373,7 @@ class Assistant:
 
     def _ask_ai(self, text: str, said: str = "") -> str:
         """said: the part of it that is your own words."""
+        _not_cancelled()  # a shortcut or a routine that you stopped is no reason to ask the AI
         tasks.need_ai()
         self._did.steps, self._did.unseen, self._did.said = [], False, said
         reply = self._did.answer = self.brain.ask(text)
@@ -360,6 +386,7 @@ class Assistant:
         finally:
             self._did.by_ai = False
         getattr(self._did, "steps", []).append((name, args, result))
+        _not_cancelled()
         if self._did.note == verify.UNSEEN:
             self._did.unseen = True
         return result + self._did.note
@@ -417,10 +444,18 @@ class Assistant:
         because = chat.why(t)
         if because:
             return because
-        steps = showme.understand(text)
+        steps = showme.understand(text) or self._at_once(text)
         if steps:
             return steps
         chat.said_something_else()
+        how = manner.understand(t)
+        if how:
+            self.cfg[how[0]] = how[1]
+            config.save(self.cfg)
+            return manner.CHOICES[how[0]][how[1]][1]
+        hindi = self._hindi(text)
+        if hindi:
+            return hindi
         rewound = rewind.handle(t, self.cfg)  # first: "forget rewind" isn't about a remembered fact
         if rewound:
             return rewound
@@ -522,6 +557,66 @@ class Assistant:
             return self._said(self.run_tool("open_path", {"path": target}), f"Opening {target}.")
         return self._open(target) if tools.way_to(target, SURE) else self.meaning_intent(t)
 
+    def _hindi(self, text: str) -> str | None:
+        """Hindi and Hinglish (hinglish.py): the steps one after the other. None if it's something else, or nothing worked: then the AI tries."""
+        before, _, when = self._when
+        steps = hinglish.answered(before, text) if before and time.time() - when < ANSWER_WITHIN else None
+        about = f"{text} {before}" if steps else text  # with your answer in front, a second question knows it too
+        steps = steps or hinglish.understand(text)
+        if not steps or any(kind == "open" and not tools.way_to(what[0], SURE) for kind, *what in steps):
+            return None
+        said = []
+        for step in steps:
+            reply = self._hindi_step(step, about)
+            if not reply:
+                return f"{' '.join(said)} The rest didn't work." if said else None  # not the AI: it would do the first part again
+            said.append(reply)
+        return " ".join(said)
+
+    def _hindi_step(self, step: tuple, text: str) -> str | None:
+        kind, *what = step
+        if kind == "ask":
+            self._when = (text, what[0], time.time())
+            self._note_question(what[0])
+            self.brain.heard(("user", text), ("assistant", what[0]))  # for an answer that only the AI understands
+            return what[0]
+        if kind == "remind":
+            at, label = what
+            self._when = ("", "", 0.0)
+            result = self.run_tool("set_timer", {"minutes": (at - dt.datetime.now()).total_seconds() / 60, "label": label, "at": at.timestamp()})
+            day = {0: "today", 1: "tomorrow"}.get((at.date() - dt.date.today()).days, f"on {at:%A} {at.day} {at:%B}")
+            return self._said(result, f"Okay, I'll remind you {day} at {reminders.clock(at.timestamp())}: {label}.")
+        if kind == "timer":
+            result = self.run_tool("set_timer", {"minutes": what[0], "label": what[1]})
+            return self._said(result, f"Timer set for {what[0]:g} minute{'' if what[0] == 1 else 's'}.")
+        if kind == "project":
+            return self._project_of(dt.date.today() + dt.timedelta(days=what[0]), {0: "today", -1: "yesterday"}.get(what[0], "the day before yesterday"))
+        if kind == "open":
+            return self._open(what[0])
+        if kind == "music":
+            return self._music(*what)
+        if kind == "volume":
+            return self._said(self.run_tool("media_keys", {"action": "set_volume", "level": what[0]}), f"Volume set to about {what[0]}%.")
+        if kind == "lock":
+            return self._said(self.run_tool("power", {"action": "lock"}), "Locked.")
+        return self._said(self.run_tool("media_keys", {"action": what[0]}), what[1])
+
+    def _project_of(self, day: dt.date, called: str) -> str | None:
+        """"The project from yesterday": opened when there was one, a question when there were more."""
+        found = work.on_day(day)
+        if not found:
+            asks = f"I can't see any project you worked on {called}. Which one should I open?"
+            self._note_question(asks)
+            return asks
+        if len(found) > 1:
+            names = [f.name for f in found[:4]]
+            asks = f"You worked on {len(found)} projects {called}. Which one: {', '.join(names[:-1])} or {names[-1]}?"
+            self._note_question(asks)
+            self.brain.heard(("user", f"open the project I worked on {called}"), ("assistant", asks))
+            return asks
+        result = self.run_tool("vscode_open", {"target": str(found[0])})
+        return self._said(result, f"Opening {found[0].name}, your project from {called}.") or f"I couldn't open {found[0].name}: {result.removeprefix('error: ')}."
+
     def _open(self, name: str) -> str | None:
         """The app, or its website if it isn't on this PC (tools.way_to)."""
         way = tools.way_to(name, SURE)
@@ -529,6 +624,34 @@ class Assistant:
             return None
         step = ("open_web", {"url": name}) if way[1] == "web" else ("open_app", {"name": name})
         return self._said(self.run_tool(*step), tools.opening(way))
+
+    def _at_once(self, text: str) -> str | None:
+        """"send my messages to Mom on WhatsApp at once" and "ask before messages to Mom": only your words and your yes here do
+        that. None if it's about something else."""
+        wanted, task = asks_at_once(polite.bare(text)), tasks.current()
+        if not wanted:
+            return None
+        on, who, app = wanted
+        if not on:
+            left = without(self.cfg, who, app)
+            if left == tools.at_once(self.cfg):
+                return "I ask before those already."
+            self.cfg["send_at_once"] = left
+            config.save(self.cfg)
+            return f"Okay, I'll ask before each message to {who}."
+        if task and task.afar:
+            return "You can only switch that on here at the PC."
+        if not self._ask_you(f"Toby wants to: send your messages to “{who}” on {app} at once from now on, after {driving.LAST_CHANCE:.0f} seconds "
+                             "to press STOP. Only what you type yourself as just the name and the text; the rest still asks. "
+                             f"“{who}” must be one person, not a group. Allow?", "", {}):
+            return "Okay, I won't."
+        if task and (task.cancelled.is_set() or task.inbox):
+            return "Okay, I changed nothing."
+        others = [] if self.cfg.get("ask_messages") else without(self.cfg, who, app)  # Ask for everyone: only this one comes back
+        self.cfg.update(send_at_once=[*others, {"app": app, "to": who}], ask_messages=False)
+        config.save(self.cfg)
+        return f"Okay. Say \"ask before messages to {who}\" to end that." if tools.may_send_yours(self.cfg) else \
+            "Okay, but I still ask, because Changes or Permissions is on Ask."
 
     def _wrap(self, what: str, at: str) -> str:
         if what == "ask":
@@ -669,29 +792,37 @@ class Assistant:
         foreign: it may come from text the AI read (trust.py), so no setting makes it run by itself.
         what: the question's words for it, if not the step's own.
         unproven: the brain on this PC wants to send or delete something."""
-        if self._off(name):
-            return self._off(name)
+        if self._off(name) or private.refuses(name, args):
+            return self._off(name) or f"error: {private.refuses(name, args)}"
         task, same = tasks.current(), None if what else details.repeat(name, args)
         for_good = "" if what or foreign else details.for_good(name, args)
-        approved = approved or bool(task and same and same in task.allowed) or bool(for_good) and for_good in self.cfg.get("allowed", [])
+        approved = approved or bool(task and same and any(ok.holds(task, name, same) for ok in list(task.allowed))) \
+            or bool(for_good) and for_good in self.cfg.get("allowed", [])
         if not approved and (foreign or unproven or tools.needs_ok(name, args, self.cfg) and not details.covered(task, name, args)):
             if task:
                 task.asking = (name, args)
             warning = ((trust.ASKING if foreign else "") + (UNPROVEN if unproven else "") + (" I can't undo this." if plans.final(name, args) else "")
                        + (" I'll ask only this once." if for_good else ""))
-            with limits.your_turn(task):
-                allowed = self.events.confirm(f"Toby wants to: {what or tools.TOOLS[name]['describe'](args)}.{warning} "
-                                              f"{self._before_you_go(name, args) or 'Allow?'}")
-            steered = self._steered(name, task)  # you may have cancelled or changed it while it asked
-            if steered:
-                return steered
-            if not allowed:
-                return "error: the user declined. Do not try again unless they ask."
+            while True:
+                seen = details.ok_for(task, name, args)
+                with limits.your_turn(task), driving.stoppable():
+                    allowed = self.events.confirm(f"Toby wants to: {what or tools.TOOLS[name]['describe'](args)}.{warning} "
+                                                  f"{self._before_you_go(name, args) or 'Allow?'}")
+                steered = self._steered(name, task)  # you may have cancelled or changed it while it asked
+                if steered:
+                    return steered
+                if not allowed:
+                    return "error: the user declined. Do not try again unless they ask."
+                if seen.holds(task, name, args):
+                    break
+                warning = warning.removesuffix(AGAIN) + AGAIN
+                if task:
+                    task.asking = (name, args)
             if for_good:
                 self.cfg["allowed"] = [*self.cfg.get("allowed", []), for_good]
                 config.save(self.cfg)
-        if task and same:
-            task.allowed.add(same)
+            if task and same:
+                task.allowed.add(details.ok_for(task, name, same))
         return self._off(name)  # it may have been turned off while the question was open
 
     def _ask_you(self, question: str, name: str, args: dict) -> bool:
@@ -699,7 +830,7 @@ class Assistant:
         task = tasks.current()
         if task:
             task.asking = (name, args)
-        with limits.your_turn(task):
+        with limits.your_turn(task), driving.stoppable():
             return self.events.confirm(question)
 
     def _before_you_go(self, name: str, args: dict) -> str:
@@ -710,7 +841,7 @@ class Assistant:
 
     def _said(self, result: str, reply: str = "") -> str | None:
         """The answer to a command handled without the AI. None (let the AI try) if it failed."""
-        if result.startswith("error: You turned off"):
+        if result.startswith(("error: You turned off", f"error: {private.SORRY}")):
             return result.removeprefix("error: ")
         if result.startswith("error: the user declined"):
             return "Okay, I won't."
@@ -749,15 +880,17 @@ class Assistant:
         if problems:
             log.info("tool %s: invalid arguments %s", name, problems)
             return f"error: invalid arguments: {'; '.join(problems)}. Fix them and call {name} again."
+        if private.refuses(name, args):  # before prepare: that may already look something up
+            return f"error: {private.refuses(name, args)}"
         if name == "plan":
             return self._plan(args["steps"], task)
-        step, approved = task.plan.find(name, args) if task and task.plan else (None, approved)
+        step, approved = task.plan.find(name, args, task) if task and task.plan else (None, approved)
         if step and step.status == "skipped":
             return "error: the user skipped this step. Don't do it another way; go on with the rest."
         if step:
             step.status = "running"
         with timing.part("working", name):
-            result = self._perform(name, spec, args, task, approved)
+            result = self._perform(name, spec, args, task, approved, filled_in=bool(step) and args != step.args)
         if step:
             step.status = ("next" if result.startswith(tasks.CHANGED) else "failed" if result.startswith("error")
                            else "done")
@@ -786,9 +919,17 @@ class Assistant:
         if plans.asking(plan, self.cfg) < 2:
             plan.each = True
             return True
-        task.asking = ("plan", {"steps": [s.what for s in plan.steps], "calls": [{"tool": s.tool, "args": s.args} for s in plan.steps]})
-        with limits.your_turn(task):
-            agreed = self.events.confirm(plans.question(plan))
+        asking = task.asking = ("plan", {"steps": [s.what for s in plan.steps], "calls": [{"tool": s.tool, "args": s.args} for s in plan.steps]})
+        warning = trust.ASKING if self._not_yours(plan) else ""
+        while True:
+            for s in plan.steps:
+                s.ok = details.ok_for(task, s.tool, s.args)
+            with limits.your_turn(task), driving.stoppable():
+                agreed = self.events.confirm(plans.question(plan, warning))
+            if not agreed or task.inbox or all(s.ok.holds(task, s.tool, s.args) for s in plan.steps):
+                break
+            warning = warning.removesuffix(AGAIN) + AGAIN
+            task.asking = asking
         if agreed:
             return True
         if task.cancelled.is_set() or task.inbox:  # you changed the task instead of answering
@@ -796,6 +937,11 @@ class Assistant:
             return True  # the next step sees the change and stops
         plan.skip_all()
         return False
+
+    def _not_yours(self, plan: plans.Plan) -> bool:
+        """Whether a step of the AI's plan may come from text it read, as _perform() would find when it runs."""
+        said, convo = getattr(self._did, "said", ""), self.brain.reads_from()
+        return any(trust.not_your_idea(s.tool, s.args, said, convo) and not trust.harmless(s.tool, s.args, said) for s in plan.steps)
 
     def preview(self, calls: list[tuple[str, dict | None]]) -> None:
         """The AI sent several steps in one go without a plan: make the list for it."""
@@ -811,7 +957,8 @@ class Assistant:
         except tools.ToolError:
             pass  # something is wrong with a call: each one explains itself when it runs
 
-    def _perform(self, name: str, spec: dict, args: dict, task: tasks.Task | None, approved: bool) -> str:
+    def _perform(self, name: str, spec: dict, args: dict, task: tasks.Task | None, approved: bool, filled_in: bool = False) -> str:
+        """filled_in: the plan you OK'd left some of these details open."""
         foreign = unproven = False
         if getattr(self._did, "by_ai", False):
             unproven = self.brain.planned_here() and (name == "message_contact" or args.get("press_enter") or args.get("action") in DELETES)
@@ -826,7 +973,8 @@ class Assistant:
                         steps.never_ran(task, f"contacting {address}", steps.SAID_NO)
                     return blocked
         driving.new_step()
-        yours = (name == "message_contact" and not foreign and not unproven and tools.may_send_yours(self.cfg) and not (task and task.changes)
+        yours = (name == "message_contact" and not foreign and not unproven and tools.may_send_yours(self.cfg)
+                 and not getattr(self._did, "again", False) and not (task and (task.changes or task.spoken or task.afar))  # speech can be heard wrong
                  and trust.your_message(args["to"], args["text"], args.get("app") or "WhatsApp", getattr(self._did, "said", "")))
         if spec.get("prepare"):
             try:
@@ -835,9 +983,10 @@ class Assistant:
                 steps.never_ran(task, spec["describe"](args), friendly(exc))
                 return f"error: {friendly(exc)}"
         foreign = foreign and not trust.harmless(name, args, said)
+        approved = approved and not (foreign and filled_in)  # you never saw what someone else's text filled in
         desc = spec["describe"](args)
         changes, asks = tools.risk_of(name, args) != "read", foreign or unproven or tools.needs_ok(name, args, self.cfg)
-        if yours and args["alone"] and args["to"] and not args["draft"]:
+        if yours and goes_at_once(self.cfg, args):
             approved, asks = True, False  # your words are the OK; last_chance() below gives you time to stop it
             self._did.said = ""  # and they are that only once
         else:
@@ -852,6 +1001,9 @@ class Assistant:
             if blocked.startswith("error: the user declined"):
                 steps.never_ran(task, desc, steps.SAID_NO)
             return blocked
+        late = self._steered(name, task) or self._off(name)  # finding the window or the chat took a while: look once more
+        if late:
+            return late
         if state is not None and spec["state"](args) != state:
             steps.never_ran(task, desc, "it changed while I asked")
             return "error: it was changed by someone else while the user was asked, so nothing was done. Tell the user, and ask before trying again."
@@ -866,6 +1018,8 @@ class Assistant:
         try:
             if yours:
                 driving.last_chance(f"sending to {args['to']}", args["text"])
+                if not on_the_list(self.cfg, args):  # you took them off during the countdown
+                    raise tools.ToolError("the user wants to be asked before messages to them now, so I sent nothing")
             for attempt in range(RETRIES + 1):
                 try:
                     result = str(spec["fn"](**args))
@@ -876,7 +1030,9 @@ class Assistant:
                         raise
                     if task:
                         task.retries += 1
-                    time.sleep(0.5 * 2 ** attempt)
+                    with driving.stoppable():
+                        driving.pause(0.5 * 2 ** attempt)
+                    driving.check("stopped trying", hold=False)
         except tools.ToolError as exc:
             self.events.action_end(action, False, str(exc))
             return f"error: {exc}"

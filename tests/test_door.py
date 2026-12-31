@@ -695,7 +695,7 @@ def test_an_answer_for_your_phone_is_not_said_aloud(cfg, monkeypatch):
     assert not said
     fake.quiet_reply = False
     overlay.Overlay.speak(fake, "Which one?")
-    assert len(said) == 2
+    assert ("Which one?",) in said
 
 
 # ---- what never goes from the phone --------------------------------------------------------

@@ -8,7 +8,7 @@ import pytest
 from test_brain import FakeGroq, answer, tool_call
 from test_overlay import hud_ov, ov, wait_until  # noqa: F401  (fixtures)
 
-from toby import connectors, hud, hud_pages, plans, tasks, tools, winapi
+from toby import connectors, details, hud, hud_pages, plans, tasks, tools, winapi
 from toby.connectors import calendar, gmail, google
 
 MAIL = {"to": "sam@x.com", "subject": "Notes", "body": "Here they are"}
@@ -264,6 +264,8 @@ def test_a_step_cut_short_on_screen_is_not_covered(did, hud_ov):  # noqa: F811
     shown = [hud_ov.hud.c.itemcget(i, "text") for i in hud_ov.hud.c.find_withtag("live")
              if hud_ov.hud.c.type(i) == "text"]
     assert any("(asks again)" in t for t in shown)
+    for s in plan.steps:
+        s.ok = details.ok_for(None, s.tool, s.args)
     assert [plan.find(s.tool, s.args)[1] for s in plan.steps] == [True, True, False]
 
 

@@ -494,7 +494,6 @@ def test_the_ai_hears_every_kind_of_shortcut(assistant, monkeypatch, said, tool,
     did = functools.wraps(tools.TOOLS[tool]["fn"])(lambda **a: "Did it.")  # with its real argument names
     look = (lambda a: {**a, "alone": True, "draft": ""}) if tool == "message_contact" else None
     monkeypatch.setitem(tools.TOOLS, tool, {**tools.TOOLS[tool], "fn": did, "prepare": look})
-    monkeypatch.setattr(core.driving, "last_chance", lambda *a: None)
     monkeypatch.setattr(core.setups, "understand", lambda t: {"action": "restore", "name": "coding"} if t == "coding mode" else None)
     recipes.keep("start my work", [["click_button", {"button": "Export", "window": "word", "shown": True}]])
     assert assistant.handle(said)[1]

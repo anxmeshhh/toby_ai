@@ -8,7 +8,7 @@ from types import SimpleNamespace
 import pytest
 from test_overlay import hud_ov, ov, submit, texts, wait_until  # noqa: F401  (hud_ov and ov are fixtures)
 
-from toby import buddy, hud, hud_pages, orchestrator, tasks, tools
+from toby import buddy, driving, hud, hud_pages, orchestrator, tasks, tools
 from toby.orchestrator import route
 
 
@@ -317,6 +317,18 @@ def busy(ov, monkeypatch):  # noqa: F811
     ov.calls = calls
     yield ov
     gate.set()
+
+
+def test_stop_means_the_typing_you_see(ov, monkeypatch):  # noqa: F811
+    """With two tasks it used to ask which one, while Toby went on typing."""
+    jobs = [tasks.Task(1, "write in notepad", status="running"), tasks.Task(2, "read my mail", status="running")]
+    monkeypatch.setattr(ov.runner, "tasks", jobs)
+    assert route("stop", ov.runner)[0] == "ask"
+    monkeypatch.setattr(tasks._local, "task", jobs[0], raising=False)
+    with driving.hands("typing"):
+        assert route("cancel", ov.runner)[0] == "ask"
+        assert route("stop", ov.runner) == ("cancel", "Stopped.")
+    assert jobs[0].cancelled.is_set() and not jobs[1].cancelled.is_set()
 
 
 def test_undo_tells_the_running_task(busy, changed):

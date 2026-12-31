@@ -23,6 +23,7 @@ Everything lives in %USERPROFILE%\\.toby (outside the repo, so your API key is n
                earlier chats were about
   work.json    work mode: per project the last sessions, with the goal, what was done, decided and next
   setups.json  the window setups you saved ("study mode")
+  private      only there while Toby is private (private.py)
   buddy.json   suggestions made today, and the ones you answered Not now
   handoff.json ids of the notes from your phone that are done
   phones.json, phone_log.json  the phones you let in, and when they did something (door.py)
@@ -74,13 +75,18 @@ DEFAULTS = {
     "voice_rate": 1,  # -10 (slow) .. 10 (fast)
     "quiet_hours": "22:00",  # from then until 7:00 Toby speaks quieter and slower; "" = off
     "user_name": "",
+    "answers": "short",  # how he talks (manner.py): "short" or "long"; never what he may do
+    "tone": "relaxed",  # "relaxed" or "formal"
+    "humor": "on",  # "on" or "off"
     # Groq's free tier allows ~200K tokens/day on gpt-oss-120b; stay safely under it.
     "daily_token_budget": 150_000,
     "hotkey": "ctrl+space",  # shows/hides the bar; see overlay.HOTKEYS for the choices
     "main_screen": "hud",
     "hud_after_open": "corner",  # after Toby opens an app/site/file: "corner" (shrink), "full" (stay), "hide"  # what the hotkey opens: "hud" (full screen) or "bar" (small floating bar)
     "write_actions": "auto",  # steps that change something (close an app, edit a file): "auto", or "ask" first
-    "ask_messages": False,  # True: "Allow?" before every message, also when name and text are your own words
+    "ask_messages": False,  # True: nobody in "send_at_once" counts (from before that list was there)
+    "send_at_once": [],  # who gets a message in your own typed words after a countdown, without "Allow?": [{"app": "WhatsApp", "to": "Mom"}]
+    "told_messages_ask": False,  # you know that messages ask first since TR5
     "permissions": {},  # per skill, over the defaults: {"close_app": "auto"}; "ask", "auto" or "off"
     "allowed": [],  # what you said yes to once and for good (details.for_good)
     "pro_mode": False,  # skills for developers, like starting a team of coding agents
@@ -103,6 +109,7 @@ DEFAULTS = {
     "phone": False,  # the door for Toby's web app on your phone (door.py)
     "phone_page": "",  # where that web app is: the address you published it at
     "screen_shield": True,  # cover private things on the HUD, and stay silent, while you share your screen
+    "presenting": False,  # your own switch: private things are covered and Toby is silent, until you end it (shield.py)
     "clipboard_history": False,  # remember copied text for a week, encrypted (clips.py)
     "show_first": False,  # Toby's own cursor, and an outline around what it's about to use, with a moment to say stop
     "watch_typing": True,  # type messages letter by letter, so you can follow and stop it
@@ -110,7 +117,8 @@ DEFAULTS = {
     "dictation": False,  # hold Ctrl+Alt+D in any app, talk, and the words are typed there
     "voice_input": True,  # hold the hotkey to talk (Groq Whisper)
     "end_of_turn": True,  # after a click on the mic, send by itself when you've finished (turn.py)
-    "answer_aloud": True,  # after Toby asked something aloud, the mic opens for a few seconds, so you can just answer
+    # a new name: "answer_aloud" was on for everyone, and a microphone that opens by itself is something to say yes to
+    "listen_after": False,  # after Toby asked something aloud, the mic opens for a few seconds, so you can just answer
     "wake_word": False,  # keep the mic open and wait for "Hey Jarvis" (wake.py)
     "stt_offline": False,  # understand speech on this PC (moonshine.py) instead of with Groq Whisper
     "stt_model": "whisper-large-v3-turbo",

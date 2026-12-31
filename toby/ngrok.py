@@ -20,7 +20,7 @@ from urllib.request import urlopen
 
 import psutil
 
-from . import config, tools
+from . import config, private, tools
 from .connectors import vault
 
 log = logging.getLogger("toby.phone")
@@ -62,7 +62,7 @@ def signed(program: Path) -> bool:
 def get() -> None:
     """Fetch it. Only after your yes."""
     try:
-        with urlopen(SITE, timeout=60) as r:
+        with private.out("ngrok's download"), urlopen(SITE, timeout=60) as r:
             host = urlsplit(r.url)
             if host.scheme != "https" or not (host.hostname or "").endswith(".ngrok.com"):
                 raise tools.ToolError("the download didn't come from ngrok's own site, so I didn't take it")

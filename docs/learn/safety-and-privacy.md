@@ -8,16 +8,18 @@ What Toby saves, what it sends, and what it can't do. The short version is in th
   **Changes** to "Ask" in `/settings` and Toby asks before each of them.
 - **Always asks first** (Enter or Approve = yes, Esc or Deny = no): shutdown, restart, sleep, sign out,
   PowerShell commands that do more than look, opening `.exe`/script files, replacing a whole document, sending
-  mail or a reply, a picture of a window for the AI, and buttons like Send, Post, Delete or Pay. You see exactly
-  who, what and how much. If you change the task, your earlier yes no longer counts.
+  mail or a reply, a picture of a window for the AI, and buttons like Send, Post, Delete or Pay, or whose name Toby doesn't understand. You see exactly
+  who, what and how much.
+- **A yes counts for exactly what you saw:** this task, this account, these details, for 15 minutes. Change the task, sign in
+  as someone else or restart Toby, and it's over. If you answer an old question, Toby asks it once more.
 - **Commands that only look** run without a question: a list of programs or services, the date, the drives.
-- **One yes is enough for the very same command**, from then on. Not for one that deletes, stops, installs,
+- **One yes is enough for the very same command that only looks**, from then on. Not for one that deletes, stops, installs,
   moves or sends something: that asks every time. Take it back with **Forget** in `/settings`.
 - In one task, one yes covers more pictures of the same window. Paying, posting or deleting twice asks twice.
-- **A message in your own words** goes out without a question, after 3 seconds with STOP on screen. Your whole
-  request must be just the name and the text, exactly one chat must fit, and its message box must be empty.
-  Anything else asks. You can go on working meanwhile. Set **Messages** to "Ask" in
-  `/settings` and Toby asks before every message.
+- **A message asks first**, also in your own words. For one person in one app you can switch on "send at once": say "send my
+  messages to Mom on WhatsApp at once". Then it goes out after 3 seconds with STOP on screen, but only if you typed it yourself
+  as just the name and the text, exactly one chat fits, and its message box is empty. Speech, notes from your phone, the AI's
+  words, files and chats that look like a group always ask. `/settings` shows who is on that list, and ends it.
 - **After reading text from others** (a mail, a web page, a window, a file), Toby asks before any change you
   didn't ask for yourself, and before it opens an address the AI made up. No setting turns this off.
   A harmless step on this PC, like typing into Notepad or closing an app, only needs a request of that kind
@@ -30,8 +32,16 @@ What Toby saves, what it sends, and what it can't do. The short version is in th
 - System processes (explorer, csrss, ...) are never closed.
 - The daily AI token budget (150K, under Groq's free 200K/day) is enforced. Past it,
   local commands still work.
-- The mic is only on while you hold a talk key, after you click the mic until you've finished, or for 6 seconds
-  after Toby asked something aloud (**After a question** in `/settings` turns that off).
+- **Private mode.** Say or type "go private", type `/private`, or click **Go private** in the bar or the control room.
+  The mic is off, nothing leaves this PC, and nothing is learned, logged or remembered. What the PC can do by itself still
+  works (apps, volume, timers), and so does a brain on this PC. What was being sent is cut off, and Toby says so: what was
+  sent already may have arrived. It stays on after a restart, and only you can end it, at the PC. Rules, watched pages
+  and reminders wait until then. Your browser, Claude Code and other programs go on as they were.
+- **Presenting.** "I'm presenting", `/present` or the beetle's right-click menu covers private things and keeps Toby silent
+  until you end it. Use it for what he can't notice: Discord, a projector, a camera. Your other windows aren't covered.
+- The mic is only on while you hold a talk key, or after you click the mic until you've finished. **After a question** in
+  `/settings` also opens it for 6 seconds after Toby asked something aloud; that is off until you turn it on. While it is
+  open, the bar and the control room say "Mic on".
   Only if you turn on **"Hey Jarvis"** does it stay open; that listening happens on your PC. Audio
   is never saved to disk; there is a daily voice limit (30 min).
 - What you say goes to Groq to be turned into text, unless you turn on offline speech-to-text.
@@ -83,12 +93,15 @@ What Toby saves, what it sends, and what it can't do. The short version is in th
 - Rewind keeps only the app for Chrome and Edge, not the page, unless you turn on page names.
 - Screen sharing is noticed for Teams, Zoom (not yet checked live) and Chrome, Edge or Brave,
   with English window names. **Sharing your screen in Discord is not noticed**, so Toby may
-  still show private things there. While you share, the shield covers the control room, but
+  still show private things there, unless you turn on **Presenting**. While you share, the shield covers the control room, but
   not the small question bar: what you ask there can still be seen.
 - An app that doesn't share its buttons and boxes with Windows can't be clicked or checked. Typing
   there still works.
-- Toby knows risky buttons (Send, Delete, Pay) and CAPTCHA pages by English words. A risky button in
-  another language could be pressed without asking, unless **Changes** is on "Ask".
+- Toby knows CAPTCHA pages by English words.
+- STOP ends typing, clicking, open questions and new tries at once. A PowerShell command, mail or file that is already on its way
+  can't be called back.
+- Toby asks before he presses a button he doesn't understand. So in an app in another language, he also asks about many
+  harmless ones.
 - "Your own words" are English only too: a message you ask for in another language asks first.
 - Playing a song right away needs Spotify's app, in English. Otherwise Toby opens the search and you press
   play. Toby can't see what other music apps play.

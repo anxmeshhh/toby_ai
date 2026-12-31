@@ -57,7 +57,7 @@ Read it from the left: the longest part comes first. The words mean:
 | looking | looking for a chat or a box in the app's window | Toby or the app |
 | typing | typing | Toby |
 | checking | taking the second look | Toby |
-| time to say stop | pausing before it sends (3 seconds for a message in your own words), or while it shows you the spot | on purpose, for your safety |
+| time to say stop | pausing before it sends (3 seconds for a message that goes out at once), or while it shows you the spot | on purpose, for your safety |
 | holding still | waiting because you were using the mouse or keyboard | you |
 | waiting for the keyboard | waiting for another task to finish typing | another task |
 | waiting for you | waiting for your yes, or for "your turn" | you |

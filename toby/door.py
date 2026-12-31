@@ -22,12 +22,7 @@ from collections import OrderedDict, deque
 from websockets.exceptions import ConnectionClosed
 from websockets.sync.server import serve
 
-from . import chat, details, lock, ngrok, phones, tools, winapi
-
-try:
-    from . import private as private_mode
-except ImportError:  # shortcut: private mode (TR4) isn't merged yet; make it a plain import once it is
-    private_mode = None
+from . import chat, details, lock, ngrok, phones, private, tools, winapi
 
 log = logging.getLogger("toby.phone")
 logging.getLogger("websockets").setLevel(logging.CRITICAL)  # its log quotes what strangers send
@@ -576,7 +571,7 @@ def at_pc(entry: dict) -> bool:
 
 def quiet() -> bool:
     """You're off the record, or in private mode: then nothing comes in from a phone and nothing goes out."""
-    return chat.off_record() or bool(private_mode and private_mode.on())
+    return chat.off_record() or private.on()
 
 
 def _short(value: object) -> str:
