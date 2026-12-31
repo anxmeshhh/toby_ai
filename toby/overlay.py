@@ -237,6 +237,7 @@ class Overlay:
         self.hotkey_vk = 0x20
         self.hotkey_label = "ctrl+space"
         self.bug_state, self.bug_since, self.bug_token = "sleeping", time.time(), 0
+        self.still = False  # Windows' animation effects are off
         self.typing: dict | None = None
         self.thinking_since: float | None = None
 
@@ -430,7 +431,7 @@ class Overlay:
             pass
 
     def _fade(self, target: float, then=None) -> None:
-        cur = float(self.root.attributes("-alpha"))
+        cur = target if winapi.less_motion() else float(self.root.attributes("-alpha"))
         step = 0.16 if target > cur else -0.2
         nxt = min(target, cur + step) if step > 0 else max(target, cur + step)
         self.root.attributes("-alpha", nxt)
@@ -538,7 +539,7 @@ class Overlay:
 
     def _draw_bug(self) -> None:
         level = self.recorder.level if self.recorder.recording else 0.0
-        rows = bug.frame(self.bug_state, time.time() - self.bug_since, level)
+        rows = bug.still(self.bug_state, level) if self.still else bug.frame(self.bug_state, time.time() - self.bug_since, level)
         for y, row in enumerate(rows):
             colors = self.cell_colors[y]
             for x, ch in enumerate(row):
@@ -558,6 +559,9 @@ class Overlay:
             return
         w = self.scan.winfo_width()
         h = int(self.scan["height"])
+        if self.still:
+            self.scan.create_rectangle(0, 0, w, h, fill=blend(BG, theme.ACCENT, 0.7), width=0)
+            return
         t = time.time() - self.thinking_since
         seg = w // 5
         span = w + seg
@@ -571,9 +575,10 @@ class Overlay:
     def _tick(self) -> None:
         """~25 fps (60 while Toby's cursor glides): beetle, scanner, spinners."""
         if self.visible:
+            self.still = winapi.less_motion()
             self._draw_bug()
             self._draw_scanner()
-            frame = SPIN[int(time.time() * 12) % len(SPIN)]
+            frame = "…" if self.still else SPIN[int(time.time() * 12) % len(SPIN)]
             for a in self.actions.values():
                 if a["running"]:
                     a["icon"].configure(text=frame)
@@ -706,7 +711,7 @@ class Overlay:
         """Type a reply out letter by letter and speak it. Returns whether he says it aloud."""
         self._feed_open()
         lbl = self._line("", color=color, size=12)
-        self.typing = {"label": lbl, "text": text, "i": 0, "step": max(1, len(text) // 70)}
+        self.typing = {"label": lbl, "text": text, "i": 0, "step": len(text) if winapi.less_motion() else max(1, len(text) // 70)}
         aloud = speak and self.speak(text, sorry=sorry, moment=moment, called=called)
         self._type_step()
         return aloud

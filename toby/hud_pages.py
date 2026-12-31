@@ -620,7 +620,7 @@ def live_steps(h, task, x1, y, x2, bottom, k: float) -> None:
     colors = {"running": state, "done": H.MINT, "failed": H.RED}
     pieces = [s.status for s in task.plan.steps if s.status != "skipped"] if task.plan else []
     if pieces:  # without a plan nobody knows how many steps there will be, so no bar
-        wide, pulse = (x2 - x1 + 3) / len(pieces), 0.85 + 0.15 * math.sin(time.time() * 4)
+        wide, pulse = (x2 - x1 + 3) / len(pieces), 1 if h.still else 0.85 + 0.15 * math.sin(time.time() * 4)
         for n, status in enumerate(pieces):
             color = H.blend(H.LINE, colors[status], pulse if status == "running" and task.working else 1) if status in colors else H.LINE
             h.c.create_rectangle(x1 + n * wide, y, x1 + (n + 1) * wide - 3, y + 5, fill=ink(color), width=0, tags="live")

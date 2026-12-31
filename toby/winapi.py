@@ -430,6 +430,12 @@ def settings_changed() -> None:
     user32.SendMessageTimeoutW(everyone, setting_change, 0, "ImmersiveColorSet", skip_stuck_ones, 100, None)
 
 
+def less_motion() -> bool:
+    """You switched "Animation effects" off in Windows (Settings, Accessibility, Visual effects): then nothing of Toby's moves either."""
+    on = ctypes.c_int(1)
+    return bool(user32.SystemParametersInfoW(0x1042, 0, ctypes.byref(on), 0)) and not on.value  # SPI_GETCLIENTAREAANIMATION
+
+
 def mouse_speed() -> int:
     """1 (slowest) to 20 (fastest)."""
     speed = ctypes.c_int()

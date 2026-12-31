@@ -159,6 +159,7 @@ def pc(monkeypatch):
     monkeypatch.setattr(winapi, "place", lambda hwnd: None)
     monkeypatch.setattr(cursor.Cursors, "show", lambda self, private: None)  # the bar's clock never puts one on the screen
     monkeypatch.setattr(winapi, "mic_in_use", lambda: False)
+    monkeypatch.setattr(winapi, "less_motion", lambda: False)  # not what this PC is set to
     log.sounds = []
     monkeypatch.setattr(sounds, "play", lambda name, cfg: log.sounds.append(name))  # never a real one
     monkeypatch.setattr("toby.buddy._late", lambda: False)  # the tests also run at night

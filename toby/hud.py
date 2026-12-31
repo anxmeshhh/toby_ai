@@ -403,6 +403,7 @@ class Hud:
         self.task_seen: dict[int, str] = {}
         self.bound: set[str] = set()
         self.phase = 0.0
+        self.still = False  # Windows' animation effects are off: every frame looks like the one before, unless something happened
         self.usage = config.usage_today()
         self.facts = 0
         self.results_seen = len(ov.results) if ov is not None else 0
@@ -901,19 +902,21 @@ class Hud:
                 font = (self.body, 12 if self.mini else self.px(1))
                 self.entry.configure(font=font), self.hint.configure(font=font)
             self._static_mini(w, h) if self.mini else self._static(w, h)
-        now = time.time()
+        now, self.still = time.time(), winapi.less_motion()
         t = now - self.opened
         if self.closing:
-            alpha = 1 - (now - self.closing) / 0.25
+            alpha = 0 if self.still else 1 - (now - self.closing) / 0.25
             if alpha <= 0:
                 self._destroy()
                 return 0
         else:
-            alpha = min(1.0, t / 0.35)
+            alpha = 1.0 if self.still else min(1.0, t / 0.35)
         if alpha != self.alpha:
             self.alpha = alpha
             self.win.attributes("-alpha", max(0.0, alpha))
         dt_s, self.last_t = now - self.last_t, now
+        if self.still:
+            t, dt_s = 1.5, 0.0
         for key in self.shown:
             self.shown[key] += (self.data[key] - self.shown[key]) * 0.1
         self._take_results()
@@ -955,7 +958,7 @@ class Hud:
                 or self.ov and (self.ov.pending_confirm or any(t.active for t in self.ov.runner.tasks))):
             return False
         L, *counts = self.core_now
-        return self.c.again(lambda: self._core(L, t, dt_s, *counts))
+        return self.still or self.c.again(lambda: self._core(L, t, dt_s, *counts))
 
     # ------------------------------------------------------------------ drawing ----
 
@@ -1044,7 +1047,7 @@ class Hud:
     def _effects(self, now: float) -> None:
         """Motion layered on top: answered approval rows sliding away."""
         keep = []
-        for fx in self.fx:
+        for fx in self.fx if not self.still else ():
             p = (now - fx[-1]) / 0.45
             if p >= 1:
                 continue
@@ -1255,7 +1258,7 @@ class Hud:
         for i in range(12):
             self.c.create_arc(17, top + 5, 111, top + 99, start=87 - i * 30, extent=-24, style="arc", width=5,
                               outline=color if i in (lead, (lead + 6) % 12) else blend(BG, color, 0.3), tags=("live", "home"))
-        rows = bug.frame(move, t, self.level)
+        rows = bug.still(move, self.level) if self.still else bug.frame(move, t, self.level)
         if (top, rows) == self.beetle:
             return
         self.beetle = top, rows
@@ -1647,7 +1650,8 @@ class Hud:
         if since < 3.5:  # roll call: a sonar sweep while the parts answer one by one
             p = min(1.0, since / 1.2)
             r = R * (0.45 + 0.85 * p)
-            self.c.create_oval(*box(r), outline=blend(BG, theme.ACCENT, 1 - p), width=3, tags="live")
+            if not self.still:
+                self.c.create_oval(*box(r), outline=blend(BG, theme.ACCENT, 1 - p), width=3, tags="live")
             top = "ROLL CALL" if since < 1.6 else "ANSWERED"
             value = f"{min(ok, int(since / 1.4 * ok))} / {total}" if since < 1.6 else f"{ok} / {total}"
         else:
@@ -1684,7 +1688,7 @@ class Hud:
             self.c.itemconfigure(f"wires_{side}", state="hidden" if any(s % 2 == n for s in places) else "normal")
         for key in self.card_y.keys() - slots.keys():
             del self.card_y[key]
-        step, self.card_time = 1 - 0.75 ** ((now - self.card_time) / 0.033), now  # by the clock: just as fast on a busy PC
+        step, self.card_time = 1 if self.still else 1 - 0.75 ** ((now - self.card_time) / 0.033), now  # by the clock: just as fast on a busy PC
         for key, slot in slots.items() if places else ():
             x1, y1, x2, y2 = places[slot]
             y = self.card_y.get(key, y1)
@@ -1692,7 +1696,7 @@ class Hud:
             task = show[key]
             left = TASK_SECONDS - (now - task.finished) if not task.active else 1
             self.c.flush()
-            self._task_card(L, task, (x1, y, x2, y + y2 - y1), min(1.0, (now - task.started) / 0.35, left / 0.6))
+            self._task_card(L, task, (x1, y, x2, y + y2 - y1), 1.0 if self.still else min(1.0, (now - task.started) / 0.35, left / 0.6))
 
     def _task_card(self, L: dict, task, box, k: float) -> None:
         """k: how far it has faded in, 0 to 1."""
@@ -1705,7 +1709,7 @@ class Hud:
         ex, ey = cx + R * math.cos(a), cy + R * math.sin(a)
         self.c.create_line(start, mid, turn, mid, ex, ey, fill=blend(BG, color, 0.55 * k), tags=tie)
         dots = [(start, mid, 3), (ex, ey, 2)]
-        if task.status == "running":  # a spark runs from the core to its card
+        if task.status == "running" and not self.still:  # a spark runs from the core to its card
             p = time.time() * 0.8 % 1
             dots.append((ex + (turn - ex) * p, ey + (mid - ey) * p, 2))
         for x, y, r in dots:
@@ -2029,7 +2033,7 @@ class Hud:
         if not old or old[0] != text:
             old = self.scrambles[key] = (text, now)
         p = (now - old[1]) / 0.5
-        if p >= 1:
+        if p >= 1 or self.still:
             return text
         n = int(len(text) * p)
         return text[:n] + "".join(c if c == " " else random.choice("abcdefghijklmnopqrstuvwxyz") for c in text[n:])

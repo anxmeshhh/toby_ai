@@ -30,6 +30,8 @@ Every page, more examples, and how Toby's buddy side behaves. The short version 
   waits for the end of your quiet hours.
 - **Small sounds** tell you that he heard you, needs your OK, or finished a long job that he doesn't read aloud. Off in calls, in
   full-screen films and games, in private mode and when he's muted. The switch is **Sounds** in `/settings`.
+- **Less motion:** when "Animation effects" are off in Windows (Settings, Accessibility, Visual effects), nothing of Toby's moves by
+  itself: no fading, gliding or spinning. He follows that at once, without a switch of his own.
 - **Messages ask first again,** also in your own words. To skip that for one person in one app, say "send my messages to
   Mom on WhatsApp at once". Then your own typed words go out after 3 seconds, with STOP on screen. "Ask before messages to Mom" ends it.
 - **"Good morning" gives you your day:** meetings, reminders and important mail in a few sentences. "Give me the morning briefing
