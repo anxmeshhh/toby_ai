@@ -70,6 +70,7 @@ from . import (
     ngrok,
     orchestrator,
     orpheus,
+    phone_files,
     phones,
     phonon,
     private,
@@ -1334,15 +1335,35 @@ class Overlay:
         self._feed_open()
         self._line(f"“{name}” wants to connect to Toby. Does it show {check}?", FG, icon="?", icon_color=WARN)
         self._line("If your phone shows another number, or none, press No: then it's somebody else's. If it's the same: what may it do?", DIM, size=10)
-        self._line("You can change this later in /settings, under Phone. Files come with a later update.", DIM, size=9)
+        self._line("You can change this later in /settings, under Phone.", DIM, size=9)
+        self._phone_buttons(answer, ("No", None), ("Only see jobs", ["jobs"]), ("Also ask for things", ["jobs", "ask"]),
+                            ("Also send files", ["jobs", "ask", "files"]))
+        self.speak("A phone wants to connect.")
+
+    def _on_phone_file(self, phone: str, name: str, size: str, answer) -> None:
+        """The first file from this phone. Your yes counts for the next ones too."""
+        if self.quitting:
+            answer(False)
+            return
+        self._come_by()
+        self._feed_open()
+        self._line(f"“{phone}” wants to send you {name} ({size}). May it?", FG, icon="?", icon_color=WARN)
+        self._line(f"It goes to Downloads, in the folder “{phone_files.FOLDER}”. Nothing opens by itself, and programs are refused. "
+                   "I ask this only once for this phone.", DIM, size=10)
+        self._phone_buttons(answer, ("No", False), ("Yes", True))
+        self.speak("Your phone wants to send a file.")
+
+    def _phone_buttons(self, answer, *choices: tuple) -> None:
+        if self.phone_question:  # one at a time: the newest
+            before = self.phone_question[0]
+            before(None)
+            self._close_phone_question(before)
         row = tk.Frame(self.feed, bg=BG)
         row.pack(fill="x", anchor="w", padx=(self._s(22), 0), pady=(self._s(2), self._s(4)))
-        for label, allowed in (("No", None), ("Only see jobs", ["jobs"]), ("Also ask for things", ["jobs", "ask"]),
-                               ("Also get files", ["jobs", "ask", "files"])):
+        for label, allowed in choices:
             Chip(row, label, lambda a=allowed: (answer(a), self._close_phone_question(answer)), bg=BG, fill=SURFACE, hover=HOVER, fg=FG,
                  font=(self.font, 10), height=self._s(28), padx=self._s(12)).pack(side="left", padx=(0, self._s(8)))
         self.phone_question = (answer, row)
-        self.speak("A phone wants to connect.")
         self.activity += 1
         self._resize()
 

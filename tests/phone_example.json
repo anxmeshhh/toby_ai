@@ -47,6 +47,14 @@
   {
    "text": "{\"t\":\"do\",\"what\":\"mute\"}",
    "frame": "7134b321db2fa0ddf6a28f6488ebae8deb9b6129d4280a6c054a5ab7f345936c19cb87cd72bb389c"
+  },
+  {
+   "text": "{\"t\":\"file\",\"id\":\"f1\",\"name\":\"photo.jpg\",\"size\":8}",
+   "frame": "b074d1545ed95882b77af3ed2f470b67584946b8d7a4aea9f4c3b75c6ee39cd1dbc12e10a21eb886fdceedab62f0756fa47450af2a5568a15fae07ff054f383c5a99"
+  },
+  {
+   "text": "{\"t\":\"part\",\"id\":\"f1\",\"i\":0,\"data\":\"AAABAP__AgA\"}",
+   "frame": "321c44c06ea4d363f7ff65e2612c8d3a04f3f4fa3da8fd85c1b26e40fa21c4a5ec41a0fa399f7d6352b85b6aadc6b886832193dfe389161f3554b17465e6f83a21"
   }
  ],
  "pc_to_phone": [
@@ -85,6 +93,18 @@
   {
    "text": "{\"t\":\"error\",\"id\":\"Log\",\"text\":\"This phone may not see log and memory. You can allow it at the PC, in /settings under Phone.\"}",
    "frame": "7158ffc2c2febe9e9c476b88c414516cc43694a239cb59769653d925d0b32af5a09bffb8c670e61c446cc64339b09b9bc28523a8c8ffb4b998fcf600a9d48fa171266120d3b86c807adac99b575e3edcb0d4e53179e4fe30552addc3f3c6904c4e96193c064684dbb2814972f26013a057e81ef79d71fd33bde580c6d8940b4a11f8a83c4cb5b08d795b106367fc"
+  },
+  {
+   "text": "{\"t\":\"file\",\"id\":\"f1\",\"ready\":true}",
+   "frame": "2513011182cbcc3d13d068b80bd14efff605f36d79db1c8e1eb634b75182c44f3792f92a28603a7c887aea98031a5709502d7e"
+  },
+  {
+   "text": "{\"t\":\"file\",\"id\":\"f1\",\"saved\":\"photo.jpg\"}",
+   "frame": "c1c63de4ba17cc8ca3ee0be7dd0eab0049735e23771598ce84db2091d038df043993b9015ad632f5e5ff007f886462b7979c85826dd058700847"
+  },
+  {
+   "text": "{\"t\":\"error\",\"id\":\"f2\",\"text\":\"I don't take .exe files from a phone, only documents, pictures, sound, video and zip files.\"}",
+   "frame": "d2cb213056db7d453046d82e58c6b819ce93c0ec1975d7b89f77964bf8a3e052488811b6265a2057e2b6f05946354f5c611bc58d69c858d5799579130484e520496331f627b032590d05cca979cc59693eb1b71ddfa460ac0e054d51c1851e9a2d5930fbb74364fb8a9f25138340fdef5f0e0368d80d352686a94839635ce486e1335c4128ac9971839c9b96"
   }
  ]
 }

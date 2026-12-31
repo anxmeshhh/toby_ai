@@ -22,7 +22,7 @@ from collections import OrderedDict, deque
 from websockets.exceptions import ConnectionClosed
 from websockets.sync.server import serve
 
-from . import chat, details, ears, lock, ngrok, phones, private, tools, winapi
+from . import chat, details, ears, lock, ngrok, phone_files, phones, private, tools, winapi
 
 log = logging.getLogger("toby.phone")
 logging.getLogger("websockets").setLevel(logging.CRITICAL)  # its log quotes what strangers send
@@ -42,7 +42,7 @@ A_MINUTE = 60  # messages from one phone
 INVITE_SECONDS = 300  # a QR code works that long, and once
 ASK_SECONDS = 120  # for your yes at the PC
 LONGEST_TALK = 60  # seconds
-PART = 600_000  # bytes of sound in one frame
+PART = 600_000  # bytes of sound or of a file in one frame
 LATE = "That came too late, so I did nothing. Send it again if you still want it."
 
 
@@ -58,6 +58,7 @@ class Line:
         self.first: dict = {}  # the message it showed its key with
         self.check = ""  # the digits a new phone shows
         self.talk: tuple[str, int, bytearray | None] = "", 0, None  # (id, parts so far, the sound) while you talk; None: it was refused
+        self.file: dict | None = None  # the one it is sending: {"id", "name", "size", "data": None until it may, "answer", "timer"}
         self.out: queue.Queue = queue.Queue(maxsize=500)
         self.times: deque = deque(maxlen=A_MINUTE)
 
@@ -120,6 +121,7 @@ class Door:
         self.hearing: set[str] = set()  # phones whose words are being understood now
         self.theirs: dict[int, tuple[str, str]] = {}  # task: (the phone that asked, the id it gave that)
         self.questions: dict[str, tuple[dict, str, str, dict]] = {}  # what the phones' own jobs ask now: (the bar's question, _card())
+        self.took: OrderedDict[tuple[str, str], str] = OrderedDict()  # (phone, id) of the files it sent: the name each has here
         self.said: dict[str, deque] = {}  # phone: Toby's last answers, for when it comes back
 
     # ---- open and closed -------------------------------------------------------------
@@ -335,6 +337,7 @@ class Door:
             log.info("a frame didn't open, so the line was closed")
         finally:
             line.gone = True
+            self._drop_file(line)
             line.out.queue.clear()
             line.out.put(None)
             self._was_here(line.phone)
@@ -384,10 +387,11 @@ class Door:
 
     def _heard(self, line: Line, message: dict) -> None:
         now = time.monotonic()
-        if len(line.times) == A_MINUTE and now - line.times[0] < 60 and message.get("t") != "stop":
+        if len(line.times) == A_MINUTE and now - line.times[0] < 60 and message.get("t") not in ("stop", "part"):
             line.send("error", id=_short(message.get("id")), text="That's too much at once. Wait a minute.")
             return
-        line.times.append(now)
+        if message.get("t") != "part":  # a file has many; _part() only takes those of a file it said yes to
+            line.times.append(now)
         does = HEARS.get(message.get("t"))
         if not does:
             line.send("error", id=_short(message.get("id")), text="I can't do that from the phone yet.")
@@ -550,6 +554,94 @@ class Door:
                 if line.phone == phone and phones.may(phone, "ask"):
                     line.send("said", **what)
 
+    # ---- files from there (phone_files.py) -------------------------------------------------------------
+
+    def _file(self, line: Line, message: dict) -> None:
+        """It wants to send one."""
+        file, name, size = (message.get(k) for k in ("id", "name", "size"))
+        if not (_is_id(file) and isinstance(name, str) and type(size) is int):
+            line.send("error", id=_short(file), text="I couldn't read that.")
+            return
+        if saved := self.took.get((line.phone, file)):  # the line broke before it heard so
+            line.send("file", id=file, saved=saved)
+            return
+        self._drop_file(line)
+        try:
+            name = phone_files.safe_name(name)
+            if not 0 < size <= phone_files.BIGGEST:
+                raise tools.ToolError(f"{name} is {'over 25 MB, too big for me' if size > 0 else 'empty'}.")
+        except tools.ToolError as exc:
+            line.send("error", id=file, text=str(exc))
+            return
+        line.file = coming = {"id": file, "name": name, "size": size, "data": None}
+        phone = phones.known().get(line.phone, {})
+
+        def answer(yes: bool) -> None:
+            with self.lock:
+                if line.file is not coming or coming["data"] is not None:  # answered, or it left meanwhile
+                    return
+                if yes:
+                    coming["data"] = bytearray()
+                else:
+                    line.file = None
+            if "timer" in coming:
+                coming["timer"].cancel()
+            if not yes:
+                line.send("error", id=file, text="Your PC said no.")
+                return
+            if not phone.get("sends"):
+                phones.change(line.phone, sends=True)
+                self.did(line.phone, "may send files")
+            line.send("file", id=file, ready=True)
+
+        if phone.get("sends"):
+            answer(True)
+            return
+
+        def late() -> None:
+            answer(False)
+            self.post("phone_gone", answer)
+
+        coming.update(answer=answer, timer=threading.Timer(ASK_SECONDS, late))
+        coming["timer"].daemon = True
+        coming["timer"].start()
+        self.post("phone_file", phone.get("name", ""), name, phone_files.size(size), answer)
+
+    def _drop_file(self, line: Line) -> None:
+        with self.lock:
+            file, line.file = line.file, None
+        if file and "timer" in file:
+            file["timer"].cancel()
+            self.post("phone_gone", file["answer"])
+
+    def _part(self, line: Line, message: dict) -> None:
+        file = line.file
+        if not file or message.get("id") != file["id"]:  # the rest of one I said no to
+            return
+        try:
+            data = base64.urlsafe_b64decode(message["data"] + "==")
+        except (KeyError, TypeError, ValueError):
+            data = b""
+        if file["data"] is None or not data or message.get("i") != file.setdefault("i", 0) or len(file["data"]) + len(data) > file["size"]:
+            self._drop_file(line)
+            line.send("error", id=file["id"], text="That file got mixed up on the way, so I didn't keep it. Send it again.")
+            return
+        file["i"] += 1
+        file["data"] += data
+        if len(file["data"]) < file["size"]:
+            return
+        line.file = None
+        try:
+            saved = phone_files.save(file["name"], bytes(file["data"]), phones.known().get(line.phone, {}).get("name", "your phone"))
+        except tools.ToolError as exc:
+            line.send("error", id=file["id"], text=str(exc))
+            return
+        self.took[line.phone, file["id"]] = saved.name
+        if len(self.took) > 500:
+            self.took.popitem(last=False)
+        self._note(line, "sent a file")
+        line.send("file", id=file["id"], saved=saved.name)
+
     # ---- Toby asks you -------------------------------------------------------------------------
 
     def _look_at_questions(self) -> None:
@@ -706,7 +798,7 @@ class Door:
 
 HEARS = {"ping": ("", Door._ping), "ask": ("ask", Door._ask), "stop": ("ask", Door._stop),
          "answer": ("ask", Door._decide), "voice": ("ask", Door._voice),
-         "page": ("", Door._page), "do": ("ask", Door._do)}  # {what the phone says: (what it needs, what does it)}
+         "page": ("", Door._page), "do": ("ask", Door._do), "file": ("files", Door._file), "part": ("files", Door._part)}  # {what the phone says: (what it needs, what does it)}
 
 
 AT_PC = {"run_command", "coding_agents", "tell_claude", "open_path"}  # these need your yes at the PC, whoever asked
