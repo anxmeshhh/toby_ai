@@ -14,7 +14,7 @@ from . import theme, tools
 PAGES = {
     "overview": "home core", "skills": "tools abilities recipes setups", "approvals": "questions permissions ask auto off allow deny",
     "tasks": "queue running working done", "schedule": "timers calendar today", "usage": "tokens limits budget cost",
-    "connections": "accounts gmail calendar drive docs sheets github notion slack outlook teams onedrive microsoft sign in key", "log": "history undo export what did you do",
+    "connections": "accounts gmail calendar drive docs sheets github notion slack outlook teams onedrive microsoft zoom sign in key", "log": "history undo export what did you do",
     "memory": "facts remember forget learned conversations", "config": "brain ollama smart unlimited auto offline voices kokoro phonon windows sample speed sound settings"}
 SETTINGS = {
     "Your name": "call me", "Voice": "speak sound mute male female", "Mix in": "voice blend second",

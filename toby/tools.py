@@ -200,6 +200,7 @@ SAYS = {
     "github_find": ("what are my open pull requests", "any issues waiting for me", "is there a review for me"),
     "notion_add": ("put milk on my shopping list in notion",),
     "slack_find": ("did anyone mention me on slack",),
+    "zoom_meetings": ("what's my next zoom meeting",),
     "outlook_search": ("any new mail in outlook",),
     "outlook_agenda": ("what's in my outlook calendar today",),
     "onedrive_find": ("find the trip plan in my onedrive",),

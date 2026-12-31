@@ -16,6 +16,8 @@ Every page, more examples, and how Toby's buddy side behaves. The short version 
 - **Outlook, OneDrive and Teams.** "Any new mail in Outlook?", "add lunch on Friday to my Outlook calendar", "find the trip plan in my
   OneDrive", "tell Sam on Teams that I'm late" ([how](../connect/microsoft.md)). Each one is connected by itself, and he asks before he
   saves, adds or sends anything. Teams needs a work or school account.
+- **Zoom.** "What's my next Zoom meeting?", "make a Zoom meeting about the trip tomorrow at 3" ([how](../connect/zoom.md)). He gives you the
+  link, asks before he makes one, and invites nobody.
 - **From one app into another.** "Send the opening hours from this page to Sam on WhatsApp", "put this mail into a Word file",
   "add lamp.png to my report". What arrives is letter for letter what was there. He shows it, where it's from and who gets
   it, and waits for your yes. Then "send it to Alex too" works for ten minutes.

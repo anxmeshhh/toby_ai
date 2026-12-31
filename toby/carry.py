@@ -33,7 +33,7 @@ TAKES = {
     **{name: {"file": FILES} for name in ("send_file", "put_file", "ask_file", "convert_file")},
     "github_issue": {"title": WORDS, "text": WORDS}, "github_comment": {"text": WORDS},
     "notion_page": {"title": WORDS, "text": WORDS}, "notion_add": {"text": WORDS}, "slack_send": {"text": WORDS}, "teams_send": {"text": WORDS},
-    **{name: {"subject": WORDS, "body": WORDS} for name in ("outlook_send", "outlook_draft")}, "outlook_add": {"title": {"text"}, "details": WORDS},
+    **{name: {"subject": WORDS, "body": WORDS} for name in ("outlook_send", "outlook_draft")}, "outlook_add": {"title": {"text"}, "details": WORDS}, "zoom_make": {"title": {"text"}},
     "drive_make": {"name": {"text"}, "text": WORDS}, "drive_add": {"text": WORDS},
     "open_path": {"path": FILES}, "open_web": {"url": {"link"}},
 }

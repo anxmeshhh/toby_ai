@@ -16,8 +16,9 @@ Connect an account when you want Toby to *read* it, or work in it for you:
 | Outlook | search and read mail, write drafts, send, show your calendar, add events (always asks you first) | [microsoft.md](microsoft.md) |
 | OneDrive | find and read your files, save one in Downloads (always asks you first) | [microsoft.md](microsoft.md) |
 | Microsoft Teams | read your chats, send a message (always asks you first). Work or school accounts only | [microsoft.md](microsoft.md) |
+| Zoom | show your next meetings with their links, make one (always asks you first) | [zoom.md](zoom.md) |
 
-One Google setup covers Gmail, Calendar and Drive, and one Microsoft setup Outlook, OneDrive and Teams. The others work with a key you make on their page.
+One Google setup covers Gmail, Calendar and Drive, and one Microsoft setup Outlook, OneDrive and Teams. Zoom has its own. The others work with a key you make on their page.
 
 ```
 toby connect gmail         sign in

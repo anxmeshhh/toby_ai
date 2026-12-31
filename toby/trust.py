@@ -21,7 +21,7 @@ from . import polite, tools
 READS_OTHERS = {"read_window", "look_at_window", "clipboard", "clips", "web_answer", "ask_file", "search_knowledge", "run_command",
                 "gmail_search", "gmail_read", "calendar_agenda", "meeting_info", "find_files", "github_find", "github_read",
                 "notion_search", "notion_read", "slack_find", "slack_read", "drive_find", "drive_read",
-                "outlook_search", "outlook_read", "outlook_agenda", "onedrive_find", "onedrive_read", "teams_find", "teams_read"}
+                "outlook_search", "outlook_read", "outlook_agenda", "onedrive_find", "onedrive_read", "teams_find", "teams_read", "zoom_meetings"}
 # How you'd say it yourself. shortcut: English only, and a skill that isn't here always asks after reading
 SAID_AS = {
     "close_app": r"close|quit|exit|end", "window_control": r"close",

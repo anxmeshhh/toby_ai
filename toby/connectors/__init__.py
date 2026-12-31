@@ -8,7 +8,7 @@
   company.py   signing in with your own app at a company, and calling its services
   google.py, microsoft.py   the addresses of each company
   gmail.py, calendar.py, github.py, notion.py, slack.py, drive.py,
-  outlook.py, onedrive.py, teams.py   what Toby can do with each service
+  outlook.py, onedrive.py, teams.py, zoom.py   what Toby can do with each service
 
 A service's tools only exist while it is connected, and only the ones you allowed on
 its consent page. The AI sees tool results, never a token.
@@ -52,10 +52,10 @@ def saying(text) -> str:
 
 
 def every() -> list[Connector]:
-    from . import calendar, drive, github, gmail, notion, onedrive, outlook, slack, teams
+    from . import calendar, drive, github, gmail, notion, onedrive, outlook, slack, teams, zoom
 
     return [gmail.CONNECTOR, calendar.CONNECTOR, drive.CONNECTOR, github.CONNECTOR, notion.CONNECTOR, slack.CONNECTOR,
-            outlook.CONNECTOR, onedrive.CONNECTOR, teams.CONNECTOR]
+            outlook.CONNECTOR, onedrive.CONNECTOR, teams.CONNECTOR, zoom.CONNECTOR]
 
 
 def get(name: str) -> Connector:

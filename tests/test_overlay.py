@@ -743,21 +743,32 @@ def test_connections_page_connects_and_disconnects(hud_ov, monkeypatch, vault):
         h._frame()
         return [h.c.itemcget(i, "text") for i in h.c.find_all() if h.c.type(i) == "text"]
 
-    assert shown().count(hud.spaced("CONNECT")) == len(connectors.every()) and hud.spaced("CONNECTED") not in shown()
+    assert shown().count(hud.spaced("CONNECT")) == len(connectors.every()) and hud.spaced("ON") not in shown()
     from toby import hud_pages
 
     hud_pages.change_connection(h, "gmail", True)
     hud_pages.change_connection(h, "calendar", True)  # one at a time: ignored
-    assert hud.spaced("WAITING FOR YOU") in shown() and hud.spaced("CONNECT") not in shown()
+    assert hud.spaced("WAITING") in shown() and hud.spaced("CONNECT") not in shown()
     answered.set()
     assert wait_until(hud_ov, lambda: not h.connecting)
     texts = shown()
-    assert hud.spaced("CONNECTED") in texts and hud.spaced("DISCONNECT") in texts
+    assert hud.spaced("ON") in texts and hud.spaced("DISCONNECT") in texts
     assert connectors.granted("gmail") == [gmail.READ] and not connectors.granted("calendar")
     assert said and "Gmail is connected" in said[0]
     hud_pages.change_connection(h, "gmail", False)
     assert wait_until(hud_ov, lambda: not h.connecting)
-    assert hud.spaced("CONNECTED") not in shown()
+    assert hud.spaced("ON") not in shown()
+
+
+@pytest.mark.parametrize("width, height", [(1920, 1080), (1536, 864)])
+def test_every_service_fits_on_the_connections_page(hud_ov, width, height):
+    h = hud_ov.hud
+    h.set_page("connections")
+    drawn(h, width, height)
+    texts = [(h.c.itemcget(i, "text"), h.c.bbox(i)) for i in h.c.find_all() if h.c.type(i) == "text"]
+    for name, (x1, y1, x2, y2) in h.pbox.items():
+        low = max(b[3] for t, b in texts if x1 <= b[0] < x2 and y1 <= b[1] < y2 and t != hud.spaced("CONNECT"))
+        assert low <= (y2 if name == "safety" else y2 - 43), (name, low, y2)  # the button is there
 
 
 def test_connecting_without_a_google_app_says_what_to_do(hud_ov):

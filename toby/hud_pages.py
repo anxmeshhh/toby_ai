@@ -1382,7 +1382,7 @@ def live_usage(h, t) -> None:
 
 PROMISES = ["You sign in on the service's own page, or give me a key you made there. I never see your password.",
             "The sign-in is kept in Windows Credential Manager. The AI only sees results, never the keys.",
-            "Reading runs on its own. Adding something does too, unless you pick Ask in Permissions. Sending always asks.",
+            "Reading runs on its own. Sending, sharing and adding ask first. Only Google Calendar and Gmail drafts follow your Permissions.",
             "Writing a mail or an event for you to send yourself works without connecting anything."]
 
 
@@ -1393,8 +1393,8 @@ def static_connections(h, C) -> None:
     h.accounts = [(c, connectors.granted(c.name)) for c in connectors.every()]
     x1, y1, x2, y2 = C
     g = int(h.size[0] * 0.012)
-    rows = [h.accounts[n:n + 4] for n in range(0, len(h.accounts), 4)]
-    mid = y1 + int((y2 - y1) * (0.6 if len(rows) == 1 else 0.7))
+    rows = [h.accounts[n:n + 5] for n in range(0, len(h.accounts), 5)]
+    mid = y1 + int((y2 - y1) * 0.71)
     high = (mid - y1 - g * (len(rows) - 1)) // len(rows)
     h.pbox = {"safety": (x1, mid + g, x2, y2)}
     for n, row in enumerate(rows):
@@ -1434,23 +1434,25 @@ def live_connections(h, t) -> None:
     for c, allowed in h.accounts:
         box = x1, y1, x2, y2 = h.pbox[c.name]
         busy = h.connecting == c.name
-        h._badge(box, "WAITING FOR YOU" if busy else "CONNECTED" if allowed else "NOT CONNECTED",
+        h._badge(box, "WAITING" if busy else "ON" if allowed else "OFF",
                  H.AMBER if busy else theme.ACCENT if allowed else H.DIM)
-        h._text(x1 + 18, y1 + 56, H.spaced("WHAT I MAY DO HERE" if allowed else "WHAT I WOULD ASK FOR"), 7, H.DIM,
-                font=h.font)
-        y = y1 + 80
+        y = y1 + 56
+        if y2 - y1 > 230:  # a small screen: the squares say it
+            h._text(x1 + 18, y, H.spaced("WHAT I MAY DO HERE" if allowed else "WHAT I WOULD ASK FOR"), 7, H.DIM, font=h.font)
+            y += 24
         for scope, words in c.scopes.items():
+            words = words.replace(", after asking you", "").replace(" after asking you", "")  # the panel below says it
             on = scope in allowed
             h.c.create_rectangle(x1 + 18, y + 6, x1 + 26, y + 14, outline=theme.ACCENT if on else H.DIM,
                                  fill=theme.ACCENT if on else "", tags="live")
-            y = lines(h, x1 + 38, y, words[:1].upper() + words[1:], 12, H.TEXT if on else H.DIM, x2 - x1 - 56) + 10
+            y = lines(h, x1 + 38, y, words[:1].upper() + words[1:], 10, H.TEXT if on else H.DIM, x2 - x1 - 56) + 6
         if not h.connecting:
             button(h, x2 - 18, y2 - 30, "DISCONNECT" if allowed else "CONNECT",
                    lambda n=c.name, on=not allowed: change_connection(h, n, on), primary=not allowed, width=130)
     x1, y1, x2, y2 = h.pbox["safety"]
     y = y1 + 54
     for text in PROMISES:
-        y = lines(h, x1 + 18, y, text, 11, H.TEXT, x2 - x1 - 36) + 8
+        y = lines(h, x1 + 18, y, text, 10, H.TEXT, x2 - x1 - 36) + 5
     if h.connect_note:
         lines(h, x1 + 18, y + 6, "> " + h.connect_note, 11, H.AMBER if h.connecting else theme.ACCENT, x2 - x1 - 36)
 
