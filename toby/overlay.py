@@ -984,11 +984,12 @@ class Overlay:
               "Toby asks before every change, like closing an app", FAINT)
 
         r = row("Messages")
-        ask = self.cfg.get("ask_messages")
-        button(r, "Ask" if ask else "Just send", self._toggle_ask_messages)
-        value(r, "Toby asks before every message" if ask else
-              "in your own words: 3 seconds to stop it, then it's sent" if tools.may_send_yours(self.cfg) else
-              "Toby still asks, because of Changes or Permissions", FAINT)
+        at_once = tools.may_send_yours(cfg)
+        value(r, "Toby asks before each one" + (", except to:" if at_once else ""), FAINT)
+        for p in tools.at_once(cfg) if at_once else ():  # a row each: names can be long
+            button(row(""), f"{p['to'][:30]}, {p['app']}  ✕", lambda p=p: self._ask_before_messages(p))
+        note("Those go out after 3 seconds to press STOP. ✕ asks again." if at_once else
+             "To skip that for one person, say \"send my messages to Mom on WhatsApp at once\".")
 
         r = row("Allowed")
         many = len(cfg.get("allowed", []))
@@ -1432,9 +1433,21 @@ class Overlay:
         self.cfg["write_actions"] = "ask" if self.cfg.get("write_actions") == "auto" else "auto"
         self._save_settings()
 
-    def _toggle_ask_messages(self) -> None:
-        self.cfg["ask_messages"] = not self.cfg.get("ask_messages")
+    def _ask_before_messages(self, person: dict) -> None:
+        self.cfg["send_at_once"] = [p for p in tools.at_once(self.cfg) if p != person]
         self._save_settings()
+
+    def _tell_messages_ask(self) -> None:
+        """Once after the update, if your messages went out by themselves until now."""
+        if self.cfg.get("told_messages_ask"):
+            return
+        before = self.cfg.get("write_actions") == "auto" and not self.cfg.get("ask_messages") and \
+            "message_contact" not in (self.cfg.get("permissions") or {})
+        self.cfg["told_messages_ask"] = True
+        config.save(self.cfg)
+        if before and buddy.actions():  # a new user has nothing to get used to
+            buddy.notify("New: I ask before each message now, also in your own words. To skip that for one person, say "
+                         "\"send my messages to Mom on WhatsApp at once\".", "messages", asked=True, quiet=True)
 
     def _forget_allowed(self) -> None:
         self.cfg["allowed"] = []
@@ -1725,7 +1738,7 @@ class Overlay:
         self.activity += 1
         self._schedule_collapse()
 
-    def _submit(self, text: str, spoken: bool = False) -> None:
+    def _submit(self, text: str, spoken: bool = False, afar: bool = False) -> None:
         said = normalize(text)
         if (switch := private.asked(said)) is not None:
             self.set_private(switch)
@@ -1766,7 +1779,7 @@ class Overlay:
             self.runner.submit(chat.HIDDEN, spoken, secret=text)
             self._status("Thinking…")
             return
-        self.runner.submit(text, spoken)
+        self.runner.submit(text, spoken, afar=afar)
         # the thread gets only the inbox, never self: Tk dies if a background thread drops the last reference to a window
         threading.Thread(target=find_related, args=(text, self.inbox), daemon=True, name="toby-recall").start()
         n = len(self.runner.active())
@@ -1861,7 +1874,7 @@ class Overlay:
                 done, box = threading.Event(), {"ok": entry.get("early", False)}
                 if "early" not in entry and not steered():  # answered from the queue before its turn: no need to ask
                     self._post("confirm", question, done, box, entry)
-                    while not done.wait(0.1):
+                    while not done.wait(0.05):
                         if steered():
                             self._post("withdraw", done)
                             done.wait()
@@ -2003,7 +2016,7 @@ class Overlay:
     def allow_rest(self, entry: dict) -> None:
         """Yes to this step, and to more like it in the same task."""
         if entry.get("shown") and details.may_ok_rest(entry):
-            entry["of"].allowed.add(entry["tool"])
+            details.ok_rest(entry["of"], entry["tool"])
             self._answer_confirm(True)
 
     def _on_withdraw(self, done: threading.Event) -> None:
@@ -2171,7 +2184,7 @@ class Overlay:
             return
         if not self.visible and not self.hud_open():
             self.show(focus=False)
-        self._submit(text)
+        self._submit(text, afar=True)
 
     def _on_back(self, backs: list[survive.Back]) -> None:
         """Tasks from before a crash or a restart: say where you two were, and go on."""
@@ -2822,6 +2835,7 @@ class Overlay:
         self.root.after(1000, self._pump_buddy)
         self.root.after(350, self._watch_files)
         self.root.after(50, self._wake)
+        self.root.after(5000, self._tell_messages_ask)
         self.root.mainloop()
 
 

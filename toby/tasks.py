@@ -109,7 +109,7 @@ class Task:
     back: object = None  # survive.Back: it's a task from before a restart, and goes on where it was
     behind: int = 0  # it waits for this task, which uses the same window, file or account (claims.py)
     # what beta's 6d features keep on a task
-    allowed: set = field(default_factory=set)  # skills, or exact steps, you OK'd for the rest of this task (details.py)
+    allowed: set = field(default_factory=set)  # details.OK: skills, or exact steps, you OK'd for the rest of this task. Never save these
     tokens: int = 0  # AI usage so far
     skills: set[str] = field(default_factory=set)  # what it used: decides which voice may tell you about it (overlay.py)
     waited: float = 0.0  # seconds spent paused or waiting for your OK: that's not Toby's time (limits.py)
@@ -117,6 +117,7 @@ class Task:
     max_seconds: float = 0.0  # "give up after 10 minutes"; 0 = no limit
     max_tokens: int = 0
     times: dict[str, float] = field(default_factory=dict)  # seconds by what they went to (timing.py)
+    afar: bool = False  # it came from your phone, so maybe nobody is here to press STOP
 
     def __post_init__(self):
         self.resume.set()
@@ -195,8 +196,8 @@ class Runner:
         self.ids = itertools.count(1)
 
     def submit(self, text: str, spoken: bool = False, priority: int = 0, parent: int | None = None,
-               work: Callable | None = None, secret: str = "", back=None) -> Task:
-        task = Task(next(self.ids), text, spoken, priority=priority, parent=parent, work=work, secret=secret,
+               work: Callable | None = None, secret: str = "", afar: bool = False, back=None) -> Task:
+        task = Task(next(self.ids), text, spoken, afar=afar, priority=priority, parent=parent, work=work, secret=secret,
                     on_pause=self._pump, on_ai=self._line_up, back=back)
         if back:
             task.key, task.changes = back.key, [{**c, "seen": True} for c in back.changes]

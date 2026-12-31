@@ -84,7 +84,9 @@ DEFAULTS = {
     "main_screen": "hud",
     "hud_after_open": "corner",  # after Toby opens an app/site/file: "corner" (shrink), "full" (stay), "hide"  # what the hotkey opens: "hud" (full screen) or "bar" (small floating bar)
     "write_actions": "auto",  # steps that change something (close an app, edit a file): "auto", or "ask" first
-    "ask_messages": False,  # True: "Allow?" before every message, also when name and text are your own words
+    "ask_messages": False,  # True: nobody in "send_at_once" counts (from before that list was there)
+    "send_at_once": [],  # who gets a message in your own typed words after a countdown, without "Allow?": [{"app": "WhatsApp", "to": "Mom"}]
+    "told_messages_ask": False,  # you know that messages ask first since TR5
     "permissions": {},  # per skill, over the defaults: {"close_app": "auto"}; "ask", "auto" or "off"
     "allowed": [],  # what you said yes to once and for good (details.for_good)
     "pro_mode": False,  # skills for developers, like starting a team of coding agents

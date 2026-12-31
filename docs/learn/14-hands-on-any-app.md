@@ -50,6 +50,9 @@ over in a blink doesn't show it.) `check()` is the important part:
 - **Anywhere else** a text of more than 20 letters is pasted in one go. Sending letters in fast bursts looked
   fine in the tests, but the new Notepad read them too late and repeated the last one of each burst.
 
+Stopping doesn't wait for the AI. It also ends open questions, waiting for another try and jobs that wait for the
+keyboard. `tests/test_stop_speed.py` measures how long that takes with pretend keys: 95 of 100 times under 0.15 seconds.
+
 Esc works in any app, but that app gets the key too, so it may also close a menu there.
 
 ## "Your turn"
@@ -74,9 +77,15 @@ the app's own button" or "with the keyboard".
 If the app doesn't answer after a press, Toby doesn't try the second way. The first press may have
 worked, and pressing "Order" twice is worse than asking you to look.
 
-**Names decide the risk.** Normal buttons just get pressed. Send, Delete, Pay, OK and the like always ask. So
-does a name without Latin letters, because Toby can't judge it. This is a list of English words, so a risky
-button in, say, German could be pressed without a question, unless **Changes** is on "Ask" in `/settings`.
+**Names decide the risk** (`buttons.py`). Send, Delete, Pay, OK and the like always ask. Other buttons just get
+pressed, but only if Toby understands them:
+- he knows all the words, like "Export" or "Save as". That's a list of English words
+- or the app's maker gave the button a harmless inner name, like "SaveButton". You never see that one, and it's the
+  same in every language. If it says "DeleteButton", Toby asks, whatever the button shows
+- or it's a tab, a folder in a list or a drop-down, because those only show you something
+
+Anything else asks, and the question says that Toby can't tell what it does. So "Löschen" asks, but a harmless
+German button often does too.
 
 ## Check before, check after
 Before typing: is it the right window, and is the cursor in a box? After typing: are the words
@@ -97,14 +106,16 @@ since. Every other step says "can't undo", and so does anything sent.
    both "Mom work" and "Mom home" fit, it asks which one. If two chats have the very same name, it
    can't tell them apart, and asks you to open the right one.
 3. It opens the chat and checks that the open chat really has that name.
-4. **It counts down 3 seconds**, with the real name from the app, the text and a STOP button. Touch the
-   mouse or keyboard and it holds, then counts from the start again.
-5. It looks again: still the same chat? Then it types and sends.
+4. **It asks**, with the real name from the app and the text.
+5. After your yes it looks again: still the same chat? Then it types and sends.
 
-There is no "Allow?" here, because your own words are the OK. That only works if they really are yours, so
-`your_message()` in `trust.py` is strict: your whole request must be just this name and this text. **Toby
-asks instead** when the AI worded the text, when another chat has that name in it too, when there's a
-half-written draft in the box, or when you set **Messages** to "Ask" in `/settings`.
+**Send at once.** For one person in one app you can swap the question for a countdown: say "send my messages to
+Mom on WhatsApp at once" and answer yes. Then step 4 is 3 seconds with a STOP button. Only you can add someone: no
+update and no AI does it, and `/settings` shows who is on the list. **Toby still asks** when:
+- your request isn't just this name and this text (`your_message()` in `trust.py`), or the AI worded the text
+- you said it aloud, sent it from your phone, or said "do that again"
+- another chat has that name in it too, or there's a half-written draft in the box
+- the chat looks like a group. Toby can't always see that, so only add a person
 
 The countdown, or the question, comes late on purpose. It shows the chat Toby *found*, not the name it
 *heard*. So the app opens, and the name is typed in its search box, before that. No Enter is pressed on the
@@ -153,6 +164,6 @@ what a real app calls its buttons. Start with things that can't do any harm.
 4. Turn on Show me first, then "click File > Save as in notepad". Look at the
    outline: is it in the right place, also on a second screen?
 5. Open a login page, ask Toby to type something there, log in yourself, and say "go on".
-6. Message yourself on WhatsApp by name. Press STOP during the 3 seconds: nothing may be sent. Then let it go.
+6. Switch "send at once" on for your own chat on WhatsApp, and message yourself by name. Press STOP during the 3 seconds: nothing may be sent. Then let it go.
 7. Turn on Show me once, record two clicks, save them, and say the name.
 8. Read `toby/apps/signal.py`. How little would you need for another messenger?

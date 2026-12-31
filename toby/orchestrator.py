@@ -30,7 +30,7 @@ import re
 import textwrap
 import time
 
-from . import buddy, chat, coding, polite, timers
+from . import buddy, chat, coding, driving, polite, timers
 from .core import normalize
 from .tasks import Runner, Task
 
@@ -146,6 +146,8 @@ def route(text: str, runner: Runner) -> tuple[str, str | None]:
         return _steer("redirect", m["a"] or m["b"], live, runner, note)
     m = VERB.fullmatch(t)
     if m:
+        if not m[2] and m[1] in ("stop", "abort") and len(live) > 1 and driving.now() and driving.stop():
+            return "cancel", "Stopped."  # you see Toby type or click, so you mean that; "which one?" would come too late
         ref = m[2] or "it"
         nth = NTH.fullmatch(ref)
         at = ("first", "second", "third").index(nth[1]) if nth else 0

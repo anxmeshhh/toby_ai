@@ -114,7 +114,9 @@ def test_halfway_he_waits_a_minute_and_stop_ends_the_wait(make, monkeypatch, eve
     monkeypatch.setattr(tasks._local, "task", task, raising=False)
     threading.Timer(0.1, task.cancelled.set).start()
     start = time.monotonic()
-    assert b._hold_on(waits, False) == "m" and time.monotonic() - start < 5
+    with pytest.raises(brain.BrainError, match="Cancelled"):  # and Groq isn't asked again
+        b._hold_on(waits, False)
+    assert time.monotonic() - start < 5
     with pytest.raises(brain.GroqAway):
         b._hold_on({"m": (400.0, True)}, False)
 

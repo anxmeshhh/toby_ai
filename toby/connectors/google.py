@@ -11,7 +11,7 @@ import threading
 import time
 from urllib.parse import urlencode
 
-from .. import config, tools
+from .. import config, driving, tools
 from . import Connector, oauth, vault
 
 AUTH_URL = "https://accounts.google.com/o/oauth2/v2/auth"
@@ -101,6 +101,8 @@ def api(name: str, method: str, url: str, params: dict | None = None, body: dict
     data = json.dumps(body).encode() if body is not None else None
     for attempt in (1, 2):
         headers = {"Authorization": f"Bearer {access_token(name)}", "Content-Type": "application/json"}
+        if method != "GET":
+            driving.check("sent nothing to Google", hold=False)
         try:
             return oauth.fetch(method, url, headers, data, safe=method == "GET")
         except oauth.ApiError as exc:
