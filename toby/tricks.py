@@ -104,4 +104,3 @@ def behind(name: str, args: dict, request: str) -> str:
     recent = [trust._flat(trick) for trick in list(_found)]
     return next((v for k, v in args.items() if k in keys and isinstance(v, str) and len(trust._flat(v).strip()) > 2 and trust._flat(v) not in trust._flat(request)
                  and any(trust._flat(v) in trick for trick in recent)), "") if recent else ""
-
