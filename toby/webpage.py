@@ -17,7 +17,7 @@ from pathlib import Path
 from typing import NamedTuple
 from urllib.parse import urlsplit
 
-from . import browser, carry, claims, driving, filework, private, reading, tasks, timing, tools, uia, winapi
+from . import browser, buttons, carry, claims, driving, filework, private, reading, tasks, timing, tools, uia, winapi
 from .tools import ToolError
 
 OPENS, LOADS = 15, 10  # seconds for a new tab to show up, and for a page to stand still
@@ -32,6 +32,7 @@ class Page(NamedTuple):
     ours: bool = False  # Toby opened this tab, so he may go somewhere else in it
     site: str = ""
     name: str = ""  # of the button, link or box, as the page calls it
+    about: tuple = ("", "")  # what the page's maker calls it inside, and one of uia.KINDS
     has: str = ""  # where the link goes, or what's in the box now
 
 
@@ -272,7 +273,7 @@ def _find(hwnd: int, name: str, boxes: bool) -> uia.Control:
 def _again(win: winapi.Window, page: Page, boxes: bool, done: str) -> uia.Control:
     """The same thing right before the step, scrolled into view. You said yes to that one, not to one like it."""
     control = _find(win.hwnd, page.name, boxes)
-    if control.name != page.name or not boxes and uia.value_of(control) != page.has:
+    if control.name != page.name or (control.inner, control.kind) != page.about or not boxes and uia.value_of(control) != page.has:
         raise ToolError(f"{tools.ON_A_PAGE}“{page.name[:60]}” isn't there any more, so I {done}")
     uia.bring_up(control)
     return _find(win.hwnd, page.name, boxes)  # it's at another place now
@@ -406,7 +407,7 @@ def _prepare(a: dict) -> dict:
         control = _find(win.hwnd, name, boxes)
         if boxes and uia.CARD.search(control.name):
             raise ToolError(YOURS)
-        page = page._replace(name=control.name, has=uia.value_of(control))
+        page = page._replace(name=control.name, about=(control.inner, control.kind), has=uia.value_of(control))
     return {**a, "page": page}
 
 
@@ -420,8 +421,11 @@ def _risk(a: dict) -> str:
     if action in ("open", "scroll", "back"):
         return "read"
     if action != "fill":  # a link only shows another page, unless its name says that it does more
-        final = tools._button_risk({"path": [name]})
-        return "read" if final == "write" and action == "click" and isinstance(page, Page) and _leads_on(page) else final
+        # shortcut: a link's words are often names, so only the English ones for buying, deleting ... and other alphabets ask
+        if isinstance(page, Page) and _leads_on(page):
+            final = buttons.FINAL.search(name) or not re.search("[a-z]", name, re.I)
+            return "sensitive" if final else "read" if action == "click" else "write"
+        return buttons.risk(name, *(page.about if isinstance(page, Page) else ()))
     return "sensitive" if a.get("press_enter") and not tools.SEARCH_BOX.search(name) else "write"  # Enter in a form sends it
 
 
@@ -435,7 +439,9 @@ def _describe(a: dict) -> str:
     if isinstance(page, Page):
         name, where = page.name, f" on “{reading.title(page.win)[:80]}”" + (f" ({page.site})" if page.site else "")
     if action != "fill":
-        return f"{'clicking' if action == 'click' else 'downloading'} “{name}”{where}"
+        unsure = _risk(a) == "sensitive" and not buttons.FINAL.search(name)
+        return (f"{'clicking' if action == 'click' else 'downloading'} “{name}”{where}"
+                + " (I can't tell for sure what that button does)" * unsure)
     text = a.get("text", "")
     old = f", instead of “{page.has[:60]}”" if isinstance(page, Page) and page.has else ""
     return (f"putting “{text if len(text) <= 200 else text[:200] + '…'}” into “{name}”{old}{where}"

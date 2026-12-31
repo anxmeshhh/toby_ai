@@ -326,6 +326,18 @@ def test_paying_and_posting_always_ask_with_what_and_where(toby, desk, chrome, e
     assert len(asked(events)) == 3 and not chrome.log
 
 
+def test_a_button_he_does_not_understand_asks_too(toby, desk, chrome, events):  # noqa: F811
+    toby.cfg["write_actions"], events.allow = "auto", False
+    chrome.sites[SHOP].buttons = {"Löschen": lambda: None, "Next page": lambda: None}
+    do(toby, "open", "shop.example")
+    do(toby, "click", "löschen")
+    assert "clicking “Löschen” on “Shop” (shop.example) (I can't tell for sure what that button does)" in asked(events)[0]
+    assert "Clicked" in do(toby, "click", "next page") and chrome.log == ["pressed Next page"] and len(asked(events)) == 1
+    chrome.page.buttons = {"Weiter": lambda: None}
+    page = webpage._prepare({"action": "click", "target": "weiter"})["page"]
+    assert webpage._risk({"action": "click", "page": page._replace(about=("nextButton", "Button"))}) == "write"  # its inner name says it
+
+
 def test_a_job_goes_on_in_the_tab_a_click_opened(toby, desk, chrome):  # noqa: F811
     toby.cfg["write_actions"] = "auto"
     chrome.sites[SHOP].buttons = {"Show lamps": lambda: chrome.new_tab(LAMPS)}

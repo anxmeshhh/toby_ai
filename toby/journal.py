@@ -239,6 +239,12 @@ def _same(a: str, b: str) -> bool:
     return a <= b or b <= a
 
 
+def like(tool: str, args: dict, done: tuple[str, str, str]) -> bool:
+    """Whether this step is the one that was done. done: (tool, *_about(its details))."""
+    who, content = _about(args)
+    return tool == done[0] and content == done[2] and _same(who, done[1])
+
+
 def twin(task, tool: str, args: dict) -> tuple[str, bool] | None:
     """A step like this one that was done, or may have been. (what it was, True): this very task did exactly this before the
     restart. (a sentence for the question, False): you decide. For a step that reaches the outside, and any that ran before

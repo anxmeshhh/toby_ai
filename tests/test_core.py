@@ -9,7 +9,7 @@ import httpx
 import pytest
 from test_brain import FakeGroq, answer, limited, tool_call
 
-from toby import config, core, memory, recipes, tasks, tools
+from toby import config, core, memory, recipes, tasks, tools, winapi
 
 
 @pytest.mark.parametrize("text", ["what time is it", "Hey Toby, what's the time?", "time"])
@@ -494,7 +494,6 @@ def test_the_ai_hears_every_kind_of_shortcut(assistant, monkeypatch, said, tool,
     did = functools.wraps(tools.TOOLS[tool]["fn"])(lambda **a: "Did it.")  # with its real argument names
     look = (lambda a: {**a, "alone": True, "draft": ""}) if tool == "message_contact" else None
     monkeypatch.setitem(tools.TOOLS, tool, {**tools.TOOLS[tool], "fn": did, "prepare": look})
-    monkeypatch.setattr(core.driving, "last_chance", lambda *a: None)
     monkeypatch.setattr(core.setups, "understand", lambda t: {"action": "restore", "name": "coding"} if t == "coding mode" else None)
     recipes.keep("start my work", [["click_button", {"button": "Export", "window": "word", "shown": True}]])
     assert assistant.handle(said)[1]
@@ -634,3 +633,17 @@ def test_a_yes_is_not_for_an_older_question_when_a_suggestion_came_after_it(aski
     buddy.start(lambda message: None, asking.cfg)
     assert buddy.notify("You promised Sam a call. Shall I remind you?", "promise", button=("Yes", lambda: "Okay."))
     assert "use its buttons" in asking.handle("yes")[0] and asking.sent == ["tidy my notes"]
+
+
+@pytest.mark.parametrize("text, skill, args", [
+    ("Close notepad", "close_app", {"name": "notepad"}), ("quit the spotify app please", "close_app", {"name": "spotify"}),
+    ("minimize chrome", "window_control", {"action": "minimize", "name": "chrome"}), ("maximise this window", "window_control", {"action": "maximize", "name": "Notepad"}),
+    ("take a note: Buy Milk", "notes", {"action": "add", "text": "Buy Milk"}), ("note: call Sam", "notes", {"action": "add", "text": "call Sam"}),
+    ("close the deal with Sam", "", {}), ("close it", "", {}), ("note the time", "", {}), ("quit smoking tips", "", {})])
+def test_simple_window_and_note_commands_need_no_ai(assistant, monkeypatch, text, skill, args):
+    done = []
+    monkeypatch.setattr(assistant, "run_tool", lambda name, a: done.append((name, a)) or "ok")
+    monkeypatch.setattr(tools, "current_window", lambda: winapi.Window(1, "x - Notepad", "notepad.exe"))
+    assistant.brain.ask = lambda text: "AI"
+    said = assistant.handle(text)[0]
+    assert (done, said != "AI") == (([(skill, args)], True) if skill else ([], False))

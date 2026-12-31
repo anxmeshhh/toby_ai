@@ -15,7 +15,7 @@ import itertools
 import json
 from dataclasses import dataclass, field
 
-from . import buddy, carry, tools
+from . import buddy, carry, details, tools
 
 MOST = 10  # steps; a longer list can't really be read before saying yes
 _ids = itertools.count(1)
@@ -29,6 +29,7 @@ class Step:
     later: list[str]  # needed details the AI doesn't know yet
     status: str = "next"  # next, running, done, failed, skipped
     cut: bool = False  # the list had no room for all of it when it asked, so you didn't see it all
+    ok: details.OK | None = None  # your yes to it
 
 
 @dataclass
@@ -46,7 +47,7 @@ class Plan:
             if s.status == "next":
                 s.status = "skipped"
 
-    def find(self, name: str, args: dict) -> tuple[Step | None, bool]:
+    def find(self, name: str, args: dict, task=None) -> tuple[Step | None, bool]:
         """(the step this call belongs to, whether your OK covers it)."""
         mine = [s for s in self.steps if s.tool == name]
         waiting = [s for s in mine if s.status == "next"]
@@ -54,7 +55,8 @@ class Plan:
             for s in group:
                 if _fits(s, args):
                     exact = args == s.args and not s.cut or tools.risk_of(name, args) != "sensitive"
-                    return s, exact and not self.each and s.status == "next" and not tools.TOOLS[name].get("prepare")
+                    yes = exact and s.ok and s.ok.holds(task, s.tool, s.args)
+                    return s, bool(yes) and not self.each and s.status == "next" and not tools.TOOLS[name].get("prepare")
         # not quite a listed step: the next one of its kind, without its OK, or one you skipped
         return next(iter(waiting or [s for s in mine if s.status == "skipped"]), None), False
 
@@ -121,10 +123,10 @@ def final(name: str, args: dict) -> bool:
     return risk == "sensitive" or name not in buddy.SOMETIMES
 
 
-def question(plan: Plan) -> str:
+def question(plan: Plan, warning: str = "") -> str:
     listed = "; ".join(f"{n}) {s.what}{FINAL if final(s.tool, s.args) else ''}"
                        for n, s in enumerate(plan.steps, 1))
-    return f"Toby wants to: do these {len(plan.steps)} steps: {listed}. Allow?"
+    return f"Toby wants to: do these {len(plan.steps)} steps: {listed}.{warning} Allow?"
 
 
 @tools.tool("Call this first when a job needs 2 or more steps that change or send something: the user sees all the steps "

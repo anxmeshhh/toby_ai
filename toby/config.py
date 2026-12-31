@@ -84,7 +84,9 @@ DEFAULTS = {
     "main_screen": "hud",
     "hud_after_open": "corner",  # after Toby opens an app/site/file: "corner" (shrink), "full" (stay), "hide"  # what the hotkey opens: "hud" (full screen) or "bar" (small floating bar)
     "write_actions": "auto",  # steps that change something (close an app, edit a file): "auto", or "ask" first
-    "ask_messages": False,  # True: "Allow?" before every message, also when name and text are your own words
+    "ask_messages": False,  # True: nobody in "send_at_once" counts (from before that list was there)
+    "send_at_once": [],  # who gets a message in your own typed words after a countdown, without "Allow?": [{"app": "WhatsApp", "to": "Mom"}]
+    "told_messages_ask": False,  # you know that messages ask first since TR5
     "permissions": {},  # per skill, over the defaults: {"close_app": "auto"}; "ask", "auto" or "off"
     "allowed": [],  # what you said yes to once and for good (details.for_good)
     "pro_mode": False,  # skills for developers, like starting a team of coding agents
@@ -95,6 +97,10 @@ DEFAULTS = {
     "chat_quiet_to": "08:00",
     "learn": True,  # learn about you by himself, from your own words and what you often do (learn.py)
     "day_chat": False,  # after the day wrap, ask how it went and what's first tomorrow (chat.py)
+    "quiet_in_calls": True,  # nothing aloud while another app has the microphone, or during a meeting in your calendar (moments.py)
+    "quiet_by_hand": [],  # ["quiet" or "talk", until when]: what you said yourself
+    "context": False,  # the AI may know the name of the file in front (things.py)
+    "left_off": False,  # keep which windows are open, for "continue where I left off" (leftoff.py)
     "morning": "",  # when to give the morning briefing by itself, like "08:00"; "" = only when you ask (morning.py)
     "weather_place": [],  # [name, latitude, longitude] for its weather; [] = no weather
     "day_wrap": "",  # when to give the end-of-day wrap, like "18:00"; "" = off

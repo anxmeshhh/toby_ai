@@ -40,6 +40,7 @@ def go_to_tab(link: str) -> str:
         for tab in uia.tabs(win.hwnd):
             if not names & set(focus.title_parts(tab.name)):
                 continue
+            driving.check("didn't go to the tab", hold=False)
             try:
                 uia.press(tab)
             except Exception:  # COMError: it was just closed

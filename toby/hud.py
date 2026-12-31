@@ -47,6 +47,7 @@ from . import (
     details,
     driving,
     focus,
+    minutes,
     private,
     shield,
     showme,
@@ -105,7 +106,7 @@ LEAF = 7  # mini mode: how far a card behind the plate sticks out
 STAY = 0.4  # seconds the details stay after the mouse has left
 HAPPY_SECONDS = 6  # the mini buddy's beetle, after a job is done
 OPENERS = ("open_app", "open_web", "web_page", "open_path", "vscode_open", "compose", "type_into", "rewrite_selection", "reply_here",
-           "message_contact", "send_file", "tell_claude", "open_claude", "coding_agents")  # results that put something on screen
+           "message_contact", "send_file", "put_file", "tell_claude", "open_claude", "coding_agents")  # results that put something on screen
 
 # how fast the core turns in each of Toby's moods, and what it says
 MOODS = {"idle": 0.4, "thinking": 3.0, "working": 2.2, "talking": 1.4, "listening": 0.8, "happy": 1.2,
@@ -1396,6 +1397,9 @@ class Hud:
         rec = showme.recording()
         if rec:
             return f"Recording steps: {showme.progress(rec)}", [("STOP", showme.stop)]
+        notes = minutes.current()
+        if notes:
+            return f"Taking notes, microphone on: {minutes.progress(notes)}", [("STOP", minutes.stop)]
         if shield.on(self.cfg):
             return shield.words(self.cfg)[0], [("SHOW ANYWAY", lambda: shield.show_anyway(self.cfg))]
         nudge = buddy.current() if self.ov else None

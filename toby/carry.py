@@ -20,16 +20,17 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 
-from . import clips, details, tasks, tools, trust
+from . import clips, details, driving, filework, tasks, tools, trust, verify, winapi
 from .tools import ToolError
 
 KINDS = ("text", "link", "table", "picture", "file")
 WORDS, FILES = {"text", "link", "table"}, {"picture", "file"}
 # Where an item may go: the skill, its detail, and which kinds. Never who gets something, and never a command, a rule or a memory
 TAKES = {
-    **{name: {"text": WORDS} for name in ("message_contact", "reply_here", "type_into", "desktop_doc", "notes", "clipboard")},
-    **{name: {"subject": WORDS, "body": WORDS} for name in ("compose", "gmail_send", "gmail_draft")},
-    **{name: {"file": FILES} for name in ("send_file", "ask_file", "convert_file")},
+    **{name: {"text": WORDS} for name in ("message_contact", "reply_here", "type_into", "notes", "clipboard")},
+    "desktop_doc": {"text": WORDS, "picture": {"picture"}}, "compose": {"subject": WORDS, "body": WORDS},
+    **{name: {"subject": WORDS, "body": WORDS, "file": FILES} for name in ("gmail_send", "gmail_draft")},
+    **{name: {"file": FILES} for name in ("send_file", "put_file", "ask_file", "convert_file")},
     "open_path": {"path": FILES}, "open_web": {"url": {"link"}},
     "web_page": {"text": WORDS, "target": {"link"}},
 }
@@ -48,6 +49,7 @@ _CARD = re.compile(r"(?<!\d)\d(?:[ -]?\d){12,18}(?!\d)")
 _PHONE = re.compile(r"\+\d[\d ()-]{6,}\d")
 _MARK = re.compile(r"\[\[\s*item\s+(\d+)\s*\]\]", re.I)
 _MISSPELT = re.compile(r"[\[{<]\s*item\s*#?\d+", re.I)
+_TOLD = re.compile(r"(?:\[\[item \d+\]\] .{1,400}\n)+")
 _KEY_FILE = re.compile(r"\.env(?:\..+)?|id_(?:rsa|dsa|ecdsa|ed25519)|.+\.(?:pem|key|pfx|p12|kdbx?|ppk)", re.I)
 
 
@@ -121,8 +123,9 @@ def _drop(number: int) -> None:
             _held.pop(number, None)
 
 
-def go_on(request: str, answers: bool = False) -> None:
-    """You ask for something new. If it's about "it", or answers his question, this task gets what the last ones held. Else that is gone."""
+def go_on(request: str, answers: bool = False) -> str:
+    """You ask for something new. If it's about "it", or answers his question, this task gets what the last ones held. Else that is gone.
+    Returns a line for the AI with the marks alone: it goes under your words, and what others wrote mustn't stand there."""
     mine = _task()
     with _lock:
         ended = sorted(_over | {0} & _held.keys())  # 0: without a task nothing says when it's over
@@ -130,6 +133,10 @@ def go_on(request: str, answers: bool = False) -> None:
         _over.clear()
         if old and (answers or _IT.search(request)):
             _held[mine] = {n: item for held in (*old, _held.get(mine, {})) for n, item in held.items()}
+        else:
+            return ""
+    left = ", ".join(f"[[item {i.number}]] {i.kind}" for i in items())  # without those whose time is over
+    return f"\n(Still held: {left}.)" if left else ""
 
 
 def forget_all() -> None:
@@ -150,7 +157,7 @@ def secret(text: str) -> bool:
     return any(clips.looks_secret(w) for w in words if not w.strip(".,;:!?()").isdigit())
 
 
-def stamp(path: str) -> tuple[int, int] | None:
+def _stamp(path: str) -> tuple[int, int] | None:
     """Changes when the file does. None: it isn't there, or can't be read."""
     try:
         now = Path(path).stat()
@@ -190,7 +197,7 @@ def keep(kind: str, value, label: str, source: str) -> int:
     value = _checked(kind, value)
     label, source = (" ".join(tools._typable(str(s)).split())[:SHOWN] for s in (label, source))
     item = Item(next(_numbers), kind, value, label, source, time.monotonic() + LASTS,
-                stamp(value) if kind in ("picture", "file") else None)
+                _stamp(value) if kind in ("picture", "file") else None)
     with _lock:
         mine = _held.setdefault(_task(), {})
         mine[item.number] = item
@@ -245,13 +252,25 @@ def offer(kind: str, value, label: str, source: str) -> None:
     _new.lines = [*getattr(_new, "lines", []), said]
 
 
+HAND_ON = ("(To hand one on, write its mark as the text, link or file of a later step; never copy it yourself. "
+           "hold_part takes an exact part of it.)")
+
+
 def told() -> str:
     """What was offered on this thread since the last time, for the AI."""
     lines, _new.lines = getattr(_new, "lines", []), []
     if any(_MARK.match(said) for said in lines):
-        lines.append("(To hand one on, write its mark as the text, link or file of a later step; never copy it yourself. "
-                     "hold_part takes an exact part of it.)")
+        lines.append(HAND_ON)
     return "".join(f"{said}\n" for said in lines)
+
+
+def on_top(content: str) -> str:
+    """The lines of told() in a result the AI got, for when brain.py makes that short: without them it can't hand the item on."""
+    try:
+        found = _TOLD.match(json.loads(content)["data"])
+    except (ValueError, TypeError, KeyError):
+        return ""
+    return found[0] if found else ""
 
 
 def window(win) -> str:
@@ -293,7 +312,7 @@ def _filled(text: str, key: str, skill: str) -> str:
                             + (f": only {' or '.join(k for k in KINDS if k in takes)}" if takes else ""))
         if not takes & {"text"} and text.strip() != m[0]:
             raise ToolError(f"the {key} must be {m[0]} alone, with nothing around it")
-        if item.stamp and stamp(item.value) != item.stamp:
+        if item.stamp and _stamp(item.value) != item.stamp:
             raise ToolError(f"{Path(item.value).name} was changed since you took it. Look for it again first")
         parts += [text[at:m.start()], item]
         at = m.end()
@@ -349,7 +368,7 @@ def unchanged(carried: list[Item]) -> None:
     if gone:
         raise ToolError("what the user took isn't held any more, so nothing was done. Read it again if they still want it")
     for item in carried:
-        if item.stamp and stamp(item.value) != item.stamp:
+        if item.stamp and _stamp(item.value) != item.stamp:
             raise ToolError(f"{Path(item.value).name} was changed while the user was asked, so their yes doesn't count and nothing was done. "
                             "Tell them, and look for it again")
 
@@ -383,3 +402,43 @@ def hold_part(item: int, start: str, end: str = "") -> str:
         return line(keep("table", whole.value[a:b + 1], whole.label, whole.source))
     part = text[first.start():last]
     return line(keep("link" if re.fullmatch(r"https?://\S+", part) else "text", part, whole.label, whole.source))
+
+
+# ---- a picture or a file into an app ----------------------------------------------------------
+
+def _prepare_put(a: dict) -> dict:
+    path, win = filework.find(a["file"]), tools.find_window_soon(a["window"])
+    if tools.is_terminal(win):
+        raise ToolError("that's a terminal, and it takes no files")
+    return {"window": a["window"], "file": str(path), "win": win, "to": tools._chat_in(win) if tools._messenger(win) else "", "stamp": _stamp(str(path))}
+
+
+def _putting(a: dict) -> str:
+    win, size = a.get("win"), a.get("stamp")
+    who = f", to “{a['to']}”" if a.get("to") else " (I can't see which chat is open, so check it first)" if win and tools._messenger(win) else ""
+    return (f"putting the file {Path(a.get('file', '')).name}{f' ({max(1, size[0] // 1024)} KB)' if size else ''} "
+            f"into “{tools.shown_as(win) if win else a.get('window', '')}”{who}")
+
+
+@tools.tool("Paste a picture or file into an open app's window, where its cursor is. In a chat the user then presses Send. "
+            "For WhatsApp use send_file.",
+            {"window": tools._str("App or part of the window title"), "file": tools._str("File name or full path")}, ["window", "file"],
+            describe=_putting, risk="sensitive", prepare=_prepare_put)
+def put_file(window: str, file: str, win=None, to: str = "", stamp: tuple[int, int] | None = None) -> str:
+    path, nothing = Path(file), "pasted nothing"
+    with driving.hands(f"putting {path.name} into {tools._app_name(win)}"):
+        tools.your_window_first(win, nothing)
+        if tools._messenger(win) and tools._chat_in(win) != to:
+            raise ToolError(f"another chat is open now, so I {nothing}")
+        tools._check_box(win)
+        if _stamp(file) != stamp:
+            raise ToolError(f"{path.name} was changed after the user said yes to it, so I {nothing}. Call this again to ask about the new one")
+        with tools._borrowed_clipboard():
+            winapi.copy_file(file)
+            tools._still_in_front(win, nothing)
+            if winapi.modifier_held():
+                raise ToolError(f"a Ctrl, Shift, Alt or Windows key is being held down, so I {nothing}")
+            winapi.press("ctrl", "v")
+            time.sleep(1)  # apps read the clipboard a moment after the key press, and a file takes longer than words
+        verify.later(lambda: None)  # shortcut: no app says that it took a file; look at the window when one does
+    return f"Pasted {path.name} into {tools._app_name(win)}. Nothing was sent by me: the user should look at it there."

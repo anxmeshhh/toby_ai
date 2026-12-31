@@ -11,6 +11,7 @@ import csv
 import html
 import io
 import re
+import string
 import subprocess
 import tempfile
 import zipfile
@@ -28,6 +29,34 @@ _NEVER = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\ud800-\udfff\ufffe\uffff]")  #
 
 NAVY, BLUE, WHITE = "14304F", "2E75B6", "FFFFFF"
 SLIDE_LINES, LINE = 9, 75  # what fits on one slide; and the letters on one of its lines
+
+
+# What he carries from another app (carry.py) isn't written with signs: "# 7" in it is a number, not a heading. While the file is
+# made, its signs are moved to a place in Unicode that nobody uses, and _unsigned() moves them back.
+_FAR = 0x10F000
+_EMPTY = chr(_FAR)  # a line or a cell with nothing in it, which would be left out
+_UP = {ord(c): _FAR + ord(c) for c in string.punctuation} | {ord("•"): _FAR + 0x80}
+_DOWN = {far: near for near, far in _UP.items()} | {_FAR: None} | {_FAR + n: n for n in range(0x20, 0x7F)}
+
+
+def as_it_is(text: str) -> str:
+    """The text for make() and holds(), with the parts he carries safe from being read as signs."""
+    def kept(words: str) -> str:
+        words = (_EMPTY if words.startswith("\t") else "") + words.rstrip()  # in Excel a tab in front is an empty first cell
+        indent = len(words) - len(words.lstrip(" "))
+        first = "".join(chr(_FAR + ord(c)) if 0x20 <= ord(c) < 0x7F else c for c in words[:indent + 1])  # "slide 2: x" is no heading either
+        return (first + words[indent + 1:]).translate(_UP) or _EMPTY
+
+    out = ""
+    for part in getattr(text, "parts", (text,)):
+        if isinstance(part, str):
+            out += part
+        elif part.kind == "table":
+            rows = "\n".join("| " + " | ".join(kept(" ".join(c.split())) for c in row) + " |" for row in part.value)
+            out = f"{out}\n{rows}\n" if out.strip(" \n") else f"{rows}\n"
+        else:
+            out += "\n".join(map(kept, part.value.splitlines()))
+    return out
 
 
 def pieces(text: str) -> list[tuple[str, object]]:
@@ -53,11 +82,15 @@ _SIGNS = re.compile(r"`(.+?)`|(?<![\w*])\*([^\s*](?:[^*]*[^\s*])?)\*(?![\w*])") 
 
 
 def _unsigned(words: str) -> str:
-    return _SIGNS.sub(lambda m: m[1] or m[2], words)
+    return _SIGNS.sub(lambda m: m[1] or m[2], words).translate(_DOWN)
+
+
+def _not_bold(words: str) -> str:
+    return _BOLD.sub(r"\1", words)
 
 
 def _plain(words: str) -> str:
-    return _unsigned(_BOLD.sub(r"\1", words))
+    return _unsigned(_not_bold(words))
 
 
 def _fill(paragraph, words: str) -> None:
@@ -70,13 +103,45 @@ def _fill(paragraph, words: str) -> None:
                 run.font.bold = True
 
 
-def make(path: Path, text: str, old: bytes | None = None) -> bytes:
-    """The whole file, for a path that ends in one of KINDS. old: add to this one, and leave what's in it."""
+def make(path: Path, text: str, old: bytes | None = None, picture: Path | None = None) -> bytes:
+    """The whole file, for a path that ends in one of KINDS. old: add to this one, and leave what's in it.
+    picture: goes under the text, in Word and PowerPoint."""
     from .tools import ToolError
 
     if not pieces(text):
         raise ToolError("there is nothing to put in it")
-    return {".docx": _word, ".pptx": _slides, ".xlsx": _sheet, ".pdf": _pdf}[path.suffix.lower()](path.stem, text, old)
+    make_it = {".docx": _word, ".pptx": _slides, ".xlsx": _sheet, ".pdf": _pdf}[path.suffix.lower()]
+    return make_it(path.stem, text, old, *([_picture(picture)] if picture else []))
+
+
+def _picture(path: Path) -> io.BytesIO:
+    """The picture as it is, or as a PNG when Office doesn't know its kind."""
+    from PIL import Image
+
+    from .tools import ToolError
+
+    try:
+        data = path.read_bytes()
+        with Image.open(io.BytesIO(data)) as picture:
+            picture.load()
+            if picture.format in ("PNG", "JPEG", "GIF", "BMP"):
+                return io.BytesIO(data)
+            out = io.BytesIO()
+            picture.save(out, "PNG")
+            return out
+    except (OSError, ValueError, Image.DecompressionBombError):
+        raise ToolError(f"I can't read the picture {path.name}, so I changed nothing") from None
+
+
+def _fits_in(picture: io.BytesIO, width: int, height: int) -> dict[str, int]:
+    """Its size on a page with this much room, in the shape it has: never larger than it is at 96 dots per inch."""
+    from PIL import Image
+
+    with Image.open(picture) as p:
+        wide, high = p.size
+    picture.seek(0)
+    dot = min(914400 / 96, width / wide, height / high)
+    return {"width": int(wide * dot), "height": int(high * dot)}
 
 
 def _titled(text: str) -> list[tuple[str, object]]:
@@ -85,7 +150,7 @@ def _titled(text: str) -> list[tuple[str, object]]:
     found = pieces(text)
     if len(found) < 2 or not {k for k, _ in found}.isdisjoint({"title", "head"}):
         return found
-    short = [kind == "text" and len(what) <= LINE for kind, what in found]
+    short = [kind == "text" and len(what) <= LINE and _FAR > ord(what[0]) for kind, what in found]
     heads = [n for n, (_, what) in enumerate(found[:-1]) if n and short[n] and not short[n + 1] and what[-1] not in ".,:;!?"]
     if len(heads) > 1:
         for n in heads:
@@ -103,7 +168,7 @@ def _saved(document) -> bytes:
 
 # ---- Word ------------------------------------------------------------------------------
 
-def _word(name: str, text: str, old: bytes | None) -> bytes:
+def _word(name: str, text: str, old: bytes | None, picture: io.BytesIO | None = None) -> bytes:
     from docx import Document
     from docx.shared import Inches
 
@@ -127,7 +192,7 @@ def _word(name: str, text: str, old: bytes | None) -> bytes:
             table = doc.add_table(len(rows), max(map(len, rows)), style="Table Grid" if "Table Grid" in styles else None)
             for r, cells in enumerate(rows):
                 for c, words in enumerate(cells):
-                    _fill(table.cell(r, c).paragraphs[0], f"**{_plain(words)}**" if r == 0 and words else words)
+                    _fill(table.cell(r, c).paragraphs[0], f"**{_not_bold(words)}**" if r == 0 and words else words)
             doc.add_paragraph()
             rows = []
         if kind == "title":
@@ -141,6 +206,10 @@ def _word(name: str, text: str, old: bytes | None) -> bytes:
             shape.left_indent, shape.first_line_indent = Inches(0.3), Inches(-0.3)
         elif kind == "text":
             paragraph(words=what)
+    if picture:
+        page = doc.sections[-1]
+        doc.add_picture(picture, **_fits_in(picture, page.page_width - page.left_margin - page.right_margin,
+                                            (page.page_height - page.top_margin - page.bottom_margin) * 9 // 10))
     if not old:
         doc.core_properties.author, doc.core_properties.title, doc.core_properties.comments = "", name, ""
     return _saved(doc)
@@ -226,7 +295,7 @@ def _look(prs) -> None:
     ids.remove(ids[0])
 
 
-def _slides(name: str, text: str, old: bytes | None) -> bytes:
+def _slides(name: str, text: str, old: bytes | None, picture: io.BytesIO | None = None) -> bytes:
     from pptx import Presentation
     from pptx.dml.color import RGBColor
     from pptx.enum.shapes import PP_PLACEHOLDER
@@ -274,6 +343,12 @@ def _slides(name: str, text: str, old: bytes | None) -> bytes:
                 paragraph.space_after = Pt(8)
                 for run in paragraph.runs:
                     run.font.size = Pt(28 if full <= 5 else 22 if full <= SLIDE_LINES else 18)
+    if picture:  # on a slide of its own: no text can lie under it
+        slide = prs.slides.add_slide(min(prs.slide_layouts, key=lambda one: len(one.placeholders)))
+        for holder in list(slide.placeholders):
+            holder._element.getparent().remove(holder._element)
+        size = _fits_in(picture, prs.slide_width * 9 // 10, prs.slide_height * 9 // 10)
+        slide.shapes.add_picture(picture, (prs.slide_width - size["width"]) // 2, (prs.slide_height - size["height"]) // 2, **size)
     if not old:
         prs.core_properties.author, prs.core_properties.title = "", title
     return _saved(prs)
@@ -383,7 +458,7 @@ def _rows(text: str) -> list[list[str]]:
     lines = [line for line in lines if line and not _NOTHING.fullmatch(line) and not line.startswith("#")]
     if any(line.startswith("|") for line in lines):
         return [[_plain(c.strip()) for c in line.strip("|").split("|")] for line in lines]
-    return [[c.strip() for c in row] for row in csv.reader(lines, delimiter="\t" if any("\t" in x for x in lines) else ",",
+    return [[c.strip().translate(_DOWN) for c in row] for row in csv.reader(lines, delimiter="\t" if any("\t" in x for x in lines) else ",",
                                                            skipinitialspace=True)]
 
 

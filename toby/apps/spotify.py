@@ -223,6 +223,7 @@ def play_song(song: str) -> str:
         return (f"I can't find {song} in Spotify's results, so I pressed nothing. "
                 "The search is open: press play on the one you want.")
     before = playing(win)
+    driving.check("didn't press play", hold=False)
     if not uia.press(button):
         return "Spotify didn't let me press play. The search is open: press play on the one you want."
     driving.go_back(win)

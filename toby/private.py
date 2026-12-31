@@ -147,6 +147,9 @@ def go() -> tuple[list[str], bool]:
             saved = False
         going, lines = list(_going), set(_lines)
         _lines.clear()
+    from . import details
+
+    details.end_all()  # whoever is at the PC now may not be the one who said yes
     for what, stop in going:
         if stop:
             try:

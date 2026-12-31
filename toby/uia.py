@@ -201,7 +201,7 @@ def on_page(hwnd: int, name: str = "", boxes: bool = False) -> list[Control]:
                 if boxes and (not value or value.QueryInterface(names.IUIAutomationValuePattern).CurrentIsReadOnly):
                     continue  # a list to choose from is pressed, not filled in
                 key = tuple(e.GetRuntimeId() or ())
-                found[key] = Control(called, kind, rect_of(e), e, key)
+                found[key] = Control(called, kind, rect_of(e), e, key, getattr(e, "CurrentAutomationId", "") or "")
         return list(found.values())
     except Exception:
         log.warning("couldn't look for buttons in the page of window %s", hwnd, exc_info=True)
@@ -356,6 +356,7 @@ class Control(NamedTuple):
     rect: tuple[int, int, int, int]  # left, top, right, bottom on the screen
     element: Any  # only usable on the thread that found it
     id: tuple = ()  # to find it again on another thread
+    inner: str = ""  # what the app's maker calls it: the same in every language, but often empty
 
 
 def same_name(name: str) -> str:
@@ -381,7 +382,7 @@ def controls(hwnds: list[int], name: str = "") -> list[Control]:
                 kind, called = kinds.get(element.CurrentControlType), " ".join((element.CurrentName or "").split())
                 if kind and called and element.CurrentIsEnabled:
                     found.append(Control(called, kind, rect_of(element), element,
-                                         tuple(element.GetRuntimeId() or ())))
+                                         tuple(element.GetRuntimeId() or ()), getattr(element, "CurrentAutomationId", "") or ""))
                     if not name and len(found) >= MOST_NAMES:
                         return found
         except Exception:  # that window just closed, or it doesn't answer
@@ -622,8 +623,12 @@ def put_text(hwnd: int, box_id: tuple, expected: str, text: str) -> str:
 
 
 def heading(hwnd: int, box: Box) -> str:
-    """The name at the top of the chat that `box` belongs to: the first label straight above it, in the
-    top fifth of the window. "" when there is none."""
+    """The name at the top of the chat that `box` belongs to. "" when there is none."""
+    return next(iter(above(hwnd, box)), "")
+
+
+def above(hwnd: int, box: Box) -> list[str]:
+    """The labels at the top of the chat that `box` belongs to: straight above it, in the top fifth of the window."""
     try:
         names, auto = _automation()
         window, below = auto.ElementFromHandle(hwnd).CurrentBoundingRectangle, box.element.CurrentBoundingRectangle
@@ -633,10 +638,10 @@ def heading(hwnd: int, box: Box) -> str:
             at, name = element.CurrentBoundingRectangle, (element.CurrentName or "").strip()
             if name and at.top < limit and at.bottom <= below.top and at.right > below.left and at.left < below.right:
                 labels.append((at.top, at.left, name))
-        return min(labels)[2] if labels else ""
+        return [name for *_, name in sorted(labels)]
     except Exception:
         log.warning("couldn't read whose chat is open in window %s", hwnd, exc_info=True)
-        return ""
+        return []
 
 
 def focus(box: Box | Control) -> bool:

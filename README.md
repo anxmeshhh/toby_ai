@@ -64,13 +64,15 @@ toby logs        what Toby has been doing (-f to follow, -n 100 for more)
 | Files | `find my resume` · `make a ppt about space` (real Word, PowerPoint, Excel and PDF files) · `what's the total in invoice.pdf?` · `tidy my downloads` · `convert photo.png to jpg` |
 | Your PC | `how's my battery?` · `what's using my memory?` · `turn on dark mode` |
 | Web | `what's the latest version of Python?` (answers with links) |
-| Mail and calendar | Gmail and Google Calendar, after you connect them on the Connections page |
-| Other apps | `message Mom on WhatsApp that I'll be late` (3 seconds to press STOP, then it's sent) · `send report.pdf to Sam on WhatsApp` · `send it to me on WhatsApp` (he always asks before he sends a file) · `click File > Save as in notepad` |
+| Mail and calendar | Gmail and Google Calendar, after you connect them on the Connections page · `good morning` (your day in a few sentences) · `get everything ready for the meeting` |
+| Other apps | `message Mom on WhatsApp that I'll be late` (he shows it and asks) · `send my messages to Mom on WhatsApp at once` (then 3 seconds to press STOP) · `send report.pdf to Sam on WhatsApp` · `send it to me on WhatsApp` (he always asks before he sends a file) · `click File > Save as in notepad` |
 | Drafts | `draft me a message to the team that the demo moves to Friday` (saved in your notes, never sent) · `locate it` |
 | Claude Code | `open a terminal and run claude` · `I want Claude to build a login page` (Toby writes the prompt and shows it first; `send it`) · he tells you when Claude is finished or asks something |
 | Work mode | `let's work on my-app` (opens the project, Claude and your music) · `we decided to use SQLite` · `where were we?` · `stop working` |
 | Time | `set a 10 minute timer for tea` · `make it 15 minutes` · `focus 45 minutes, block Discord` · `whenever I open VS Code, play lofi` |
+| Hindi | `volume kam kar aur Spotify chala` · `kal subah 8 baje meeting ke liye remind kar dena` |
 | Memory | `remember that my project folder is D:\work` · `what do you know about me?` · he also learns by himself, in one file you can read and change |
+| Private | `go private` (no mic, nothing leaves this PC, nothing is kept) · `I'm presenting` (covers private things) |
 | Chat | he starts one himself at quiet moments, up to 10 a day · `let's chat` · `just between us` (off the record) · `back to work` (ends it) |
 | Steer it | `no, I meant the other one` (next time he gets it right) · `also CC Sam` · `pause everything` · `undo that` · `what did you do today?` |
 
@@ -86,12 +88,12 @@ Type `/settings`. Other commands: `/help`, `/hud`, `/mute`, `/unmute`, `/clear`,
 
 | | Settings |
 | --- | --- |
-| On at first | voice, hold to talk, screen shield, "Watch me type", 3 suggestions a day, up to 10 chats a day, learning about you, the mic opens for 6 seconds after Toby asks something aloud, changes run by themselves, messages in your own words go out after 3 seconds |
-| Off at first | "Hey Jarvis", dictation, offline speech-to-text, clipboard history, Rewind, day wrap, end-of-day chat, meeting prep, promise catcher, phone handoff, "Show me first" (Toby's cursor and outline), "Show me once", pro mode (coding agents) |
+| On at first | voice, hold to talk, screen shield, "Watch me type", 3 suggestions a day, up to 10 chats a day, learning about you, changes run by themselves |
+| Off at first | "Hey Jarvis", dictation, offline speech-to-text, clipboard history, Rewind, day wrap, end-of-day chat, meeting prep, promise catcher, phone handoff, morning briefing by itself, the mic opening for 6 seconds after a question, messages that go out at once, "Show me first" (Toby's cursor and outline), "Show me once", pro mode (coding agents) |
 | You choose | name, voice and speed, colors, hotkey, full screen or small bar, which brain, AI model, daily tokens, quiet hours |
 
-**Want the questions back?** Set **Changes** to "Ask" for every change (that includes messages), or only **Messages**
-to "Ask". Ask, Auto or Off for each skill is on the Approvals page.
+**Want the questions back?** Set **Changes** to "Ask" for every change. Messages always ask, except to people you
+switched "send at once" on for. Ask, Auto or Off for each skill is on the Approvals page.
 
 ## Two brains
 
@@ -145,19 +147,21 @@ From left to right: the chat, Toby asks before he sends something, he listens, a
 ## Safety
 
 - **Just runs:** everyday changes, like typing, normal buttons, closing an app or a PC setting. Many can be undone.
-- **Goes out after 3 seconds, with STOP on screen:** a message when your whole request is just the name and the text,
-  and only one chat fits. A message the AI worded, or two chats that fit: Toby asks.
+- **A message asks first.** For one person in one app you can switch on "send at once": then what you type yourself goes out
+  after 3 seconds, with STOP on screen.
 - **Always asks first:** shutting down, restarting, sleeping, signing out, PowerShell, opening `.exe` or script files,
   sending mail or a reply, replacing a whole document, a picture of a window for the AI, and buttons like Send, Post,
-  Delete or Pay. You see exactly who, what and how much.
+  Delete or Pay, or one whose name Toby doesn't understand. You see exactly who, what and how much.
 - **Asks after reading text from others** (a mail, a web page, a window, a file): any change you didn't ask for yourself,
   and any link the AI made up, whatever the settings say.
+- **A yes counts for exactly what you saw,** for 15 minutes. After a restart it's over.
+- **After a crash** Toby says where he was. What may have been sent already is never sent again by itself.
 - **Never:** types into a password box, closes system processes, or gets past a login or CAPTCHA. Those are your turn.
 - **Esc or STOP** ends typing and clicking at once. Toby holds still while you use the mouse or keyboard.
 - **Never read:** password managers, and private browser windows that say so in their title. Chrome's don't, so Toby can't
   tell those from normal ones.
-- **The mic** is on only while you hold the key, after you click it, and for 6 seconds after Toby asks you something
-  aloud. Only "Hey Jarvis" keeps it open, and that listening stays on your PC. Sound is never saved.
+- **The mic** is on only while you hold the key, after you click it, and for 6 seconds after a question if you
+  turn that on. Only "Hey Jarvis" keeps it open, and that listening stays on your PC. Sound is never saved.
 - **Sent to Groq (the AI):** your requests, what you say (unless speech-to-text is offline), and only the bits of
   memory, files, pages or mail a request needs. To learn about you, he sends some of your own requests once more, at
   most 4 times a day. Passwords are never learned, and private things only after your yes.
@@ -175,13 +179,10 @@ What each option saves or sends: [Safety, privacy and limits](docs/learn/safety-
 - **Sharing your screen in Discord is not noticed**, so private things can still show. Teams, Zoom, Chrome, Edge
   and Brave are noticed (Zoom isn't checked live yet).
 - While you share, the small question bar isn't covered.
-- Toby knows risky buttons and CAPTCHAs by English words. A risky button in another language could be pressed
-  without asking, unless **Changes** is on "Ask".
-- "Your own words" are English only too: a message you ask for in another language asks first.
+- Toby knows CAPTCHAs by English words. In an app in another language he also asks about many harmless buttons.
 - Playing a song right away needs Spotify's app, in English. Otherwise Toby opens the search and you press play.
 - Toby can't read a web page that is covered or minimized. It says so.
-- Undo works until Toby stops. Sent mail, closed apps and PowerShell can't be undone.
-- Timers end when Toby stops.
+- Undo works for 30 days, also after a restart. Sent mail, closed apps and PowerShell can't be undone.
 - Toby can't mute Windows' own notifications.
 
 All of them: [Safety, privacy and limits](docs/learn/safety-and-privacy.md).
@@ -207,7 +208,7 @@ TOBY
 │   ├── ⬜ Real Word, PowerPoint and Excel files             MN9.7 #229
 │   ├── ⬜ A broken answer from the AI is mended             MN8.4 #227
 │   ├── ⬜ You work in one app, Toby in another              MN7.3 #225
-│   ├── ⬜ Fewer questions, and 3 seconds to stop a message  PL2.7, MN6.6 #221
+│   ├── ⬜ Fewer questions, and messages that ask first      PL2.7, MN6.6 #221
 │   ├── ⬜ Web pages in your browser                         PL4.6
 │   │
 │   ├── Phase KY  KNOWS YOU
@@ -224,6 +225,20 @@ TOBY
 │   │   ├── ⬜ IM4 A real conversation: just answer, and corrections stick      #241
 │   │   └── ⬜ IM5 More accurate, measured with real requests                   #242
 │   │
+│   ├── Phase TR  TRUST FIRST
+│   │   ├── ⬜ TR1 He checks files properly                                     #286
+│   │   ├── ⬜ TR2 Honest results everywhere                                    #287
+│   │   ├── ⬜ TR3 Reminders and timers never get lost                          #288
+│   │   ├── ⬜ TR4 "Toby, go private"                                           #289
+│   │   ├── 👀 TR5 One set of rules for every way in                            #290
+│   │   ├── ⬜ TR6 Tasks survive a crash                                        #291
+│   │   ├── ⬜ TR7 Undo that lasts                                              #292
+│   │   └── ⬜ TR8 Several tasks without getting in each other's way            #293
+│   │
+│   ├── Phase HI  SPEAKS LIKE YOU
+│   │   ├── ⬜ HI1 English, Hindi and Hinglish                                  #299
+│   │   └── ⬜ HI2 His character, set by you                                    #300
+│   │
 │   └── Phase SB  SECOND BRAIN (needs Ollama)
 │       ├── ⬜ SB1 Brain setting in the Config tab: Smart, Unlimited or Auto    #243
 │       ├── ⬜ SB2 Pick the Ollama model inside Toby                            #244
@@ -232,36 +247,22 @@ TOBY
 │
 └── ⏳ TO DO
     │
-    ├── Phase TR  TRUST FIRST   ⏳ being built now
-    │   ├── ⬜ TR1 He checks files properly                                            #286
-    │   ├── ⬜ TR2 Honest results everywhere                                           #287
-    │   ├── ⬜ TR3 Reminders and timers never get lost                                 #288
-    │   ├── ⬜ TR4 "Toby, go private"                                                  #289
-    │   ├── ⬜ TR5 One set of rules for every way in                                   #290
-    │   ├── ⬜ TR6 Tasks survive a crash                                               #291
-    │   ├── ⬜ TR7 Undo that lasts                                                     #292
-    │   └── ⬜ TR8 Several tasks without getting in each other's way                   #293
-    │
     ├── Phase XA  ANY APP, ANY JOB
     │   ├── ⬜ XA1 Reads any app you name                                              #264
     │   ├── ⬜ XA2 Works in web pages, step by step                                    #265
-    │   ├── ⬜ XA3 Carries things between apps                                         #266
-    │   ├── ⬜ XA4 Puts it anywhere                                                    #267
-    │   ├── ⬜ XA5 Long jobs to the end                                                #268
-    │   ├── ⬜ XA6 "Get everything ready for the meeting"                              #269
-    │   ├── ⬜ XA7 Just talking, also during a job                                     #270
+    │   ├── 👀 XA3 Carries things between apps                                         #266
+    │   ├── 👀 XA4 Puts it anywhere                                                    #267
+    │   ├── 👀 XA5 Long jobs to the end                                                #268
+    │   ├── 👀 XA6 "Get everything ready for the meeting"                              #269
+    │   ├── 👀 XA7 Just talking, also during a job                                     #270
     │   └── ⬜ XA8 Proof: 20 real jobs across apps                                     #271
     │
     ├── Phase CX  KNOWS THE CONTEXT
-    │   ├── ⬜ CX1 Knows what you mean by "it" and "the previous version"              #294
-    │   ├── ⬜ CX2 A memory you can check                                              #295
-    │   ├── ⬜ CX3 "Continue where I left off"                                         #296
-    │   ├── ⬜ CX4 Knows when to be quiet                                              #297
-    │   └── ⬜ CX5 The day's review, and routines you can change                       #298
-    │
-    ├── Phase HI  SPEAKS LIKE YOU
-    │   ├── ⬜ HI1 English, Hindi and Hinglish                                         #299
-    │   └── ⬜ HI2 His character, set by you                                           #300
+    │   ├── 👀 CX1 Knows what you mean by "it" and "the previous version"              #294
+    │   ├── 👀 CX2 A memory you can check                                              #295
+    │   ├── 👀 CX3 "Continue where I left off"                                         #296
+    │   ├── 👀 CX4 Knows when to be quiet                                              #297
+    │   └── 👀 CX5 The day's review, and routines you can change                       #298
     │
     ├── Phase PH  TOBY'S WEB APP: phone, tablet, laptop
     │   ├── ✅ PH0 The look: a page you can click, with made-up data                   #257
@@ -273,12 +274,12 @@ TOBY
     │   └── ⬜ PH6 He writes first: a job is done, or he needs your yes                #274
     │
     ├── Phase DL  DAILY LIFE
-    │   ├── ⬜ DL1 Timers that survive a restart                                       #275
+    │   ├── 👀 DL1 Timers that survive a restart                                       #275
     │   ├── ⬜ DL2 Offers fixes: "Chrome uses 4 GB, close it?"                         #276
-    │   ├── ⬜ DL3 Morning briefing: meetings, important mail, weather                 #277
+    │   ├── 👀 DL3 Morning briefing: meetings, important mail, weather                 #277
     │   ├── ⬜ DL4 Spots repeated work and offers to do it                             #278
     │   ├── ⬜ DL5 "What's this?" key: explains what's on screen                       #279
-    │   ├── ⬜ DL6 Meeting helper: notes and a to-do list                              #280
+    │   ├── 👀 DL6 Meeting helper: notes and a to-do list                              #280
     │   └── ⬜ DL7 Shield against tricks in web pages and mails                        #281
     │
     ├── Phase 7  MORE PLATFORMS
@@ -311,6 +312,7 @@ What each item means: [Roadmap in detail](docs/learn/roadmap-details.md).
 | --- | --- |
 | [Using Toby](docs/learn/using-toby.md) | every page, example and the buddy side |
 | [Safety, privacy and limits](docs/learn/safety-and-privacy.md) | what is saved, what is sent, what Toby can't do |
+| [Try it by hand](docs/learn/hand-test.md) | 23 small checks on your own PC, with nothing at stake |
 | [Code map](docs/learn/code-map.md) | which file does what, and where your data is |
 | [Roadmap in detail](docs/learn/roadmap-details.md) | every phase, step by step |
 | Lessons | [1 Foundation](docs/learn/01-foundation.md) · [2 On screen](docs/learn/02-on-screen.md) · [3 Solid base](docs/learn/03-solid-base.md) · [4 Ears](docs/learn/04-ears.md) · [5 Stronger brain](docs/learn/05-stronger-brain.md) · [6 Memory](docs/learn/06-memory.md) · [7 Search by meaning](docs/learn/07-semantic.md) · [8 The agent](docs/learn/08-toby-the-agent.md) · [9 Buddy](docs/learn/09-buddy-foundation.md) · [10 Voice](docs/learn/10-toby-s-voice.md) · [11 Helpers](docs/learn/11-handy-helpers.md) · [12 Chat](docs/learn/12-toby-starts-the-chat.md) · [13 Watch and steer](docs/learn/13-watch-and-steer.md) · [14 Any app](docs/learn/14-hands-on-any-app.md) · [15 Malnutrition](docs/learn/15-malnutrition.md) |

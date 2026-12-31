@@ -1,15 +1,37 @@
 """Carrying something from one app to another. Pretend apps only: no real window, chat, mail or clipboard."""
 
+import json
 import re
 import threading
 from types import SimpleNamespace
+from urllib.parse import parse_qs, urlsplit
 
 import pytest
 from test_apps import more_names, phone, preview  # noqa: F401  (fixtures)
-from test_hands import CHAT, asked, desk  # noqa: F401
+from test_brain import FakeGroq, answer, limited, tool_call  # noqa: F401
+from test_gmail import http, sent_mail  # noqa: F401
+from test_hands import CHAT, NOTES, TERM, asked, desk  # noqa: F401
 from test_uia import show  # noqa: F401
 
-from toby import buddy, carry, config, core, details, journal, plans, private, recipes, tasks, tools, trust, winapi
+from toby import (
+    brain,
+    buddy,
+    carry,
+    config,
+    core,
+    details,
+    journal,
+    orchestrator,
+    plans,
+    private,
+    recipes,
+    tasks,
+    tools,
+    trust,
+    uia,
+    verify,
+    winapi,
+)
 
 SHOP = "Chrome: Shop page"
 ADDRESS = "12 High Street,\n  Springfield 62704"
@@ -285,7 +307,7 @@ def test_a_small_view_offers_the_details_first(toby):
 @pytest.fixture
 def auto(toby):
     """Everything that can be on "just do it" is."""
-    toby.cfg["write_actions"], toby.cfg["ask_messages"] = "auto", False
+    toby.cfg.update(write_actions="auto", ask_messages=False, send_at_once=[{"app": "WhatsApp", "to": "Mom"}])
     toby._did.said = "get the address from chrome and send it to mom on whatsapp"
     return toby
 
@@ -311,7 +333,7 @@ def test_the_same_request_twice_asks_twice(auto, phone, desk, events):  # noqa: 
 
 def test_no_plan_and_no_earlier_yes_covers_it(auto, events):
     in_task(5)
-    tasks.current().allowed.add("clipboard")
+    details.ok_rest(tasks.current(), "clipboard")
     carry.keep("text", ADDRESS, "", SHOP)
     events.allow = False
     assert "declined" in auto.run_tool("clipboard", {"action": "write", "text": "[[item 1]]"}, approved=True)
@@ -362,7 +384,7 @@ def test_it_is_gone_with_the_next_request_unless_you_go_on_with_it(next_, kept):
     run(lambda: carry.keep("text", ADDRESS, "", SHOP) and None)
     in_task(77)
     assert carry.items() == []  # not yours to use before you say so
-    carry.go_on(next_)
+    assert carry.go_on(next_) == ("\n(Still held: [[item 1]] text.)" if kept else "")
     assert [i.value for i in carry.items()] == ([ADDRESS] if kept else []) and list(carry._held) == ([77] if kept else [])
 
 
@@ -389,10 +411,12 @@ def test_stop_halfway_sends_nothing_and_forgets_it(toby, phone, desk, events):  
     def work():
         carry.keep("text", ADDRESS, "", SHOP)
         events.confirm = lambda question: tasks.current().cancelled.set() or True
-        said.append(toby._ai_step("message_contact", TO_MOM))
+        with pytest.raises(brain.BrainError, match="Cancelled"):
+            toby._ai_step("message_contact", TO_MOM)
+        said.append(True)
 
     run(work)
-    assert "cancelled" in said[0] and "High Street" not in desk.got[CHAT] and not carry._held
+    assert said and "High Street" not in desk.got[CHAT] and not carry._held
 
 
 def test_private_mode_ends_it_and_sends_nothing(toby, phone, desk, events):  # noqa: F811
@@ -437,3 +461,393 @@ def test_a_message_from_before_a_restart_is_not_sent_again(toby, phone, desk, ev
     assert "It is not done again" in toby._ai_step("message_contact", {"to": "mom", "text": "Here: [[item 2]]"})
     assert desk.got[CHAT].count("High Street") == 1
     journal.close()
+
+
+# ---- XA4.1: into messages and mails ------------------------------------------------------------
+
+def test_a_mail_gets_the_whole_text_letter_for_letter(auto, http, events):  # noqa: F811
+    text = "Größe 40–42 🙂\n\n  * 2 lamps\n" + "word " * 3000 + "THE END"
+    carry.keep("text", text, "Order", SHOP)
+    http.answers.append({"id": "s1", "labelIds": ["SENT"]})
+    auto._ai_step("gmail_send", {"to": "sam@example.com", "subject": "Order", "body": "Hi Sam,\n\n[[item 1]]"})
+    question, = asked(events)
+    assert "to sam@example.com" in question and f"Taken from “{SHOP}”" in question
+    assert sent_mail(http.calls[0]).get_content() == f"Hi Sam,\n\n{text}\n"
+
+
+@pytest.mark.parametrize("skill", ["gmail_send", "gmail_draft"])
+def test_a_mail_you_decline_goes_nowhere(auto, http, events, skill):  # noqa: F811
+    in_task(5)
+    carry.keep("table", [["Lamp", "$30"], ["Desk", "$120"]], "", SHOP)
+    seen = []
+    events.confirm = lambda question: seen.append(details.rows(*tasks.current().asking))  # and no yes
+    assert "declined" in auto._ai_step(skill, {"to": "sam@example.com", "subject": "Prices", "body": "[[item 1]]"}) and not http.calls
+    assert ("Text", "Lamp | $30\nDesk | $120") in seen[0]
+
+
+@pytest.mark.parametrize("skill, args", [("message_contact", {"to": "mom"}), ("reply_here", {})])
+def test_a_text_too_long_for_a_message_is_never_cut(auto, phone, desk, events, skill, args, monkeypatch):  # noqa: F811
+    monkeypatch.setattr(winapi, "last_window", CHAT)
+    carry.keep("text", "word " * 300 + "THE END", "", SHOP)
+    said = auto._ai_step(skill, {**args, "text": "[[item 1]]"})
+    assert "1507 characters" in said and "which part" in said and not asked(events) and "word" not in desk.got[CHAT]
+
+
+def test_a_reply_in_the_open_chat(auto, phone, desk, events, monkeypatch):  # noqa: F811
+    monkeypatch.setattr(winapi, "last_window", CHAT)
+    carry.keep("table", [["Lamp", "$30"], ["Desk", "$120"]], "", SHOP)
+    phone.open = "Mom"
+    auto._ai_step("reply_here", {"text": "[[item 1]]"})
+    assert asked(events)[0].startswith(f"Toby wants to: sending “Lamp | $30\nDesk | $120” to “Mom” in WhatsApp. Taken from “{SHOP}”.")
+    assert "Lamp | $30\nDesk | $120" in desk.got[CHAT].replace("<shift+enter>", "\n")
+
+
+def test_a_page_that_opens_filled_in_gets_all_or_nothing(auto, pc, events):
+    carry.keep("text", "a/b " * 200, "", SHOP), carry.keep("text", "a/b " * 2000, "", SHOP)
+    auto._ai_step("compose", {"target": "gmail", "to": "sam@example.com", "body": "[[item 1]]"})
+    assert parse_qs(urlsplit(pc.browser[0]).query)["body"] == ["a/b " * 200]
+    assert "opened nothing" in auto._ai_step("compose", {"target": "gmail", "to": "sam@example.com", "body": "[[item 2]]"}) and len(pc.browser) == 1
+
+
+# ---- XA4.2: into Word, Excel, PowerPoint and notes -----------------------------------------------
+
+# Everything the AI's own texts use as a sign, and what Excel or Word would like to change
+SIGNS = ("# 7 High Street\n\n  - 2 lamps *new*\n1. **bold** and `code` and __init__\n| not | a table |\n---\nslide 2: the end\n"
+         "=HYPERLINK(\"https://evil.example\")\n• a dot, with a comma")
+PRICES = [["Name", "Price", "Code"], ["Lamp *new*", "1,299.50", "007"], ["", "$30", "=1+1"], ["", "", ""], ["Desk | oak", "12", "A-1"]]
+
+
+@pytest.fixture
+def desktop(auto, tmp_path, monkeypatch):
+    monkeypatch.setattr(tools, "known_folder", lambda name: tmp_path)
+    auto._did.said = "write it in a file"
+    return tmp_path
+
+
+def test_word_gets_every_line_as_it_is(auto, desktop, events):
+    from docx import Document
+
+    carry.keep("text", SIGNS, "", SHOP), carry.keep("table", PRICES, "", SHOP)
+    said = auto._ai_step("desktop_doc", {"action": "create", "name": "lamps.docx", "text": "# My lamps\n- see:\n[[item 1]]\n## Prices\nHere: [[item 2]]\nDone"})
+    assert said.startswith("created") and "couldn't" not in auto._did.note and not asked(events)
+    doc = Document(desktop / "lamps.docx")
+    lines = [(p.style.name, p.text) for p in doc.paragraphs]
+    assert lines[:2] == [("Title", "My lamps"), ("List Bullet", "see:")]
+    assert lines[2:11] == [("Normal", line) for line in SIGNS.split("\n")]
+    assert lines[11:13] == [("Heading 1", "Prices"), ("Normal", "Here:")] and lines[-1] == ("Normal", "Done")
+    assert [[c.text for c in row.cells] for row in doc.tables[0].rows] == PRICES
+
+
+def test_excel_gets_the_rows_and_adds_more(auto, desktop):
+    from openpyxl import load_workbook
+
+    carry.keep("table", PRICES, "", SHOP), carry.keep("table", [PRICES[0], ["Chair", "45", "009"]], "", SHOP)
+    assert auto._ai_step("desktop_doc", {"action": "create", "name": "p.xlsx", "text": "[[item 1]]"}).startswith("created")
+    sheet = load_workbook(desktop / "p.xlsx").active
+    rows = [[c.value for c in row] for row in sheet.iter_rows()]
+    assert rows[1] == ["Lamp *new*", 1299.5, "007"] and rows[2][1:] == ["$30", "=1+1"] and rows[4] == ["Desk | oak", 12, "A-1"]
+    assert sheet["C3"].data_type == "s"  # words, never a formula from a page
+    assert auto._ai_step("desktop_doc", {"action": "append", "name": "p.xlsx", "text": "[[item 2]]"}).startswith("done")
+    assert [c.value for c in load_workbook(desktop / "p.xlsx").active[6]] == ["Chair", 45, "009"]
+
+
+def test_text_with_commas_stays_in_one_cell_and_tabs_make_columns(auto, desktop):
+    from openpyxl import load_workbook
+
+    carry.keep("text", "12 High Street, Springfield\nLamp\t30\n\tno name", "", SHOP)
+    auto._ai_step("desktop_doc", {"action": "create", "name": "a.xlsx", "text": "[[item 1]]"})
+    assert [[c.value for c in row] for row in load_workbook(desktop / "a.xlsx").active.iter_rows()] == \
+        [["12 High Street, Springfield", None], ["Lamp", 30], [None, "no name"]]
+
+
+def test_powerpoint_gets_every_line(auto, desktop):
+    from pptx import Presentation
+
+    carry.keep("text", SIGNS, "", SHOP), carry.keep("table", PRICES[:2], "", SHOP)
+    said = auto._ai_step("desktop_doc", {"action": "create", "name": "l.pptx", "text": "# My lamps\n## Address\n[[item 1]]\n## Prices\n[[item 2]]"})
+    assert said.startswith("created") and "couldn't" not in auto._did.note
+    slides = [[p.text for s in slide.shapes if s.has_text_frame for p in s.text_frame.paragraphs] for slide in Presentation(desktop / "l.pptx").slides]
+    assert slides[0] == ["My lamps"] and sum((s[1:] for s in slides[1:-1]), []) == SIGNS.split("\n")
+    assert slides[-1] == ["Prices", "Name – Price – Code", "Lamp *new* – 1,299.50 – 007"]
+
+
+def test_a_pdf_and_a_text_file(auto, desktop, monkeypatch):
+    from toby import office
+
+    pages = []
+    monkeypatch.setattr(office, "_print", lambda page: pages.append(page) or b"%PDF"), monkeypatch.setattr(office, "holds", lambda *a: True)
+    carry.keep("text", SIGNS, "", SHOP)
+    auto._ai_step("desktop_doc", {"action": "create", "name": "l.pdf", "text": "[[item 1]]"})
+    assert "<p># 7 High Street</p>" in pages[0] and "<p>1. **bold** and `code` and __init__</p>" in pages[0] and "<h" not in pages[0]
+    auto._ai_step("desktop_doc", {"action": "create", "name": "l.txt", "text": "[[item 1]]"})
+    assert (desktop / "l.txt").read_text("utf-8") == SIGNS + "\n"
+
+
+def test_notes_keep_all_of_it_and_the_mark(auto, events):
+    carry.keep("text", ADDRESS, "", SHOP)
+    auto._ai_step("notes", {"action": "add", "text": "Shop: [[item 1]]"})
+    assert tools._notes()[-1].endswith(f"{tools.FROM_OTHERS} Shop: 12 High Street,\n    Springfield 62704") and not asked(events)
+
+
+def test_replacing_a_file_asks_and_shows_all_of_it(auto, desktop, events):
+    (desktop / "l.txt").write_text("mine")
+    in_task(5)
+    carry.keep("text", SIGNS, "", SHOP)
+    seen = []
+    events.confirm = lambda question: seen.append((question, details.rows(*tasks.current().asking)))
+    assert "declined" in auto._ai_step("desktop_doc", {"action": "replace", "name": "l.txt", "text": "[[item 1]]"})
+    assert f"Taken from “{SHOP}”" in seen[0][0] and ("Text", SIGNS) in seen[0][1] and (desktop / "l.txt").read_text() == "mine"
+
+
+# ---- XA4.3: into a box in any open app -----------------------------------------------------------
+
+WEB = 9
+
+
+@pytest.fixture
+def web(desk):  # noqa: F811
+    desk.titles[WEB], desk.exes[WEB], desk.got[WEB] = "Order form - Google Chrome", "chrome.exe", ""
+    return desk
+
+
+@pytest.mark.parametrize("window, hwnd, said, asks", [
+    ("notepad", NOTES, "paste the address into notepad", False),  # stays on this PC, and you asked for it
+    ("notepad", NOTES, "what is the address", True),
+    ("order form", WEB, "paste the address into the order form", True),  # a page can reach a site
+    ("work", TERM, "paste the address into the terminal", True)])
+def test_into_the_box_of_any_app(auto, web, events, window, hwnd, said, asks):
+    carry.keep("text", ADDRESS, "", SHOP)
+    auto._did.said = said
+    auto._ai_step("type_into", {"window": window, "text": "To: [[item 1]]"})
+    assert web.got[hwnd].replace("<shift+enter>", "\n") == f"To: {ADDRESS}" and not any(web.got[h] for h in web.got if h != hwnd)
+    assert [q.count(f"typing “To: {ADDRESS}” into “{web.titles[hwnd]}”") and q.count(SHOP) for q in asked(events)] == [1] * asks
+
+
+def test_a_box_of_an_app_that_is_not_in_front(auto, web, events, monkeypatch):
+    """Notepad's own box takes it without the keyboard, and all of a long text."""
+    page = ["mine"]
+    monkeypatch.setattr(winapi, "text_box", lambda hwnd: 70 if hwnd == NOTES else 0)
+    monkeypatch.setattr(winapi, "box_text", lambda box: page[0])
+    monkeypatch.setattr(winapi, "write_box", lambda box, text, keep=None: page.__setitem__(0, (page[0] if keep is None else keep) + text))
+    carry.keep("text", SIGNS * 40, "", SHOP)
+    auto._did.said = "put it in notepad"
+    auto._ai_step("type_into", {"window": "notepad", "text": "[[item 1]]"})
+    assert page[0] == "mine\n" + SIGNS * 40 and not asked(events) and web.front == 99
+
+
+def test_a_no_types_nothing_and_neither_does_a_password_box(auto, web, events, monkeypatch):
+    carry.keep("text", ADDRESS, "", SHOP)
+    args = {"window": "order form", "text": "[[item 1]]"}
+    events.allow = False
+    assert "declined" in auto._ai_step("type_into", args) and not web.got[WEB]
+    events.allow = True
+    monkeypatch.setattr(uia, "cursor", lambda: uia.Field("Password", "", True, False, (), None))
+    assert "password box" in auto._ai_step("type_into", args) and not web.got[WEB]
+
+
+def test_stop_halfway_through_the_typing(auto, web, events):
+    in_task(5)
+    carry.keep("text", ADDRESS, "", SHOP)
+    web.on_type = lambda: tasks.current().cancelled.set()
+    with pytest.raises(brain.BrainError, match="Cancelled"):
+        auto._ai_step("type_into", {"window": "work", "text": "[[item 1]]"})  # a terminal gets it in parts
+    assert 0 < len(web.got[TERM]) < len(ADDRESS)
+    carry.over(tasks.current())
+    assert not carry._held
+
+
+# ---- XA4.4: pictures and files too -----------------------------------------------------------------
+
+@pytest.fixture
+def photo(tmp_path, monkeypatch):
+    from PIL import Image
+
+    monkeypatch.setattr(tools, "known_folder", lambda name: tmp_path if name in ("desktop", "downloads") else None)
+    path = tmp_path / "lamp.png"
+    Image.new("RGB", (1600, 400), "red").save(path)
+    return path
+
+
+@pytest.fixture
+def pasted(web, monkeypatch):
+    """What each window got with Ctrl+V as a file."""
+    got, real = [], web.press
+    monkeypatch.setattr(winapi, "copy_file", lambda path: web.put_clipboard([(15, path)]))
+    monkeypatch.setattr(winapi, "press", lambda *keys: got.append((web.front, dict(web.clip)[15])) if keys == ("ctrl", "v") else real(*keys))
+    return got
+
+
+def test_a_found_picture_goes_to_a_chat(toby, preview, events, monkeypatch):  # noqa: F811
+    monkeypatch.setattr(uia, "read", lambda hwnd: "")
+    photo = preview.file.with_name("lamp.png")
+    photo.write_bytes(b"x" * 3000)
+    assert toby._ai_step("find_files", {"name": "lamp"}).startswith("[[item 1]] picture, lamp.png")
+    assert toby._ai_step("send_file", {"to": "mom", "file": "[[item 1]]"}).startswith("Sent lamp.png to Mom")
+    assert preview.sent == [("Mom", str(photo))] and "Taken from" in asked(events)[0]
+
+
+@pytest.mark.parametrize("name", ["l.docx", "l.pptx"])
+def test_a_picture_into_a_document(auto, photo, events, name):
+    import zipfile
+
+    carry.keep("picture", photo, "", "Downloads")
+    auto._did.said = "put the picture in a word document"
+    assert auto._ai_step("desktop_doc", {"action": "create", "name": name, "text": "# Lamps\nThis one:", "picture": "[[item 1]]"}).startswith("created")
+    assert auto._did.note == verify.SEEN and not asked(events)
+    assert auto._ai_step("desktop_doc", {"action": "append", "name": name, "text": "Once more:", "picture": "[[item 1]]"}).startswith("done")
+    assert auto._did.note == verify.SEEN
+    with zipfile.ZipFile(photo.with_name(name)) as parts:
+        assert photo.read_bytes() in [parts.read(n) for n in parts.namelist() if "media/" in n]
+    if name == "l.docx":
+        from docx import Document
+
+        shapes = Document(photo.with_name(name)).inline_shapes
+        assert len(shapes) == 2 and shapes[0].width == 6 * 914400 and shapes[0].width == pytest.approx(4 * shapes[0].height, rel=0.01)
+
+
+def test_a_picture_only_goes_where_it_can(auto, photo, events):
+    carry.keep("picture", photo, "", "Downloads"), carry.keep("file", photo, "", "Downloads")
+    for name, mark, why in (("l.xlsx", 1, "Word document"), ("l.txt", 1, "Word document"), ("l.docx", 2, "only picture")):
+        assert why in auto._ai_step("desktop_doc", {"action": "create", "name": name, "text": "x", "picture": f"[[item {mark}]]"})
+    photo.write_bytes(b"not a picture")
+    carry.keep("picture", photo, "", "Downloads")
+    assert "can't read the picture" in auto._ai_step("desktop_doc", {"action": "create", "name": "l.docx", "text": "x", "picture": "[[item 3]]"})
+    assert [p.name for p in photo.parent.iterdir()] == ["lamp.png"]
+
+
+def test_a_picture_into_any_open_app_asks_and_presses_nothing_more(auto, photo, pasted, web, events):
+    carry.keep("picture", photo, "", "Downloads")
+    said = auto._ai_step("put_file", {"window": "order form", "file": "[[item 1]]"})
+    assert said.startswith("Pasted lamp.png into Google Chrome. Nothing was sent") and pasted == [(WEB, str(photo))]
+    assert asked(events)[0].startswith("Toby wants to: putting the file lamp.png (")
+    assert " into “Order form - Google Chrome”. Taken from “Downloads”." in asked(events)[0]
+    assert auto._did.note == verify.NOT_SURE and web.clip == [(8, b"a picture")]  # what you had copied is back
+    events.allow = False
+    assert "declined" in auto._ai_step("put_file", {"window": "order form", "file": str(photo)}) and len(pasted) == 1  # not carried: asks too
+
+
+@pytest.mark.parametrize("why, says", [("terminal", "takes no files"), ("changed", "was changed"), ("chat", "another chat is open"), ("password", "password box")])
+def test_a_file_is_not_pasted_when_something_is_off(auto, photo, pasted, phone, events, monkeypatch, why, says):  # noqa: F811
+    phone.open = "Mom"
+
+    def confirm(question):
+        assert "to “Mom”" in question or why != "chat"
+        if why == "changed":
+            photo.write_bytes(b"another one")
+        if why == "chat":
+            phone.open = "Boss"
+        return True
+
+    events.confirm = confirm
+    if why == "password":
+        monkeypatch.setattr(uia, "cursor", lambda: uia.Field("Password", "", True, False, (), None))
+    window = {"terminal": "work", "chat": "whatsapp"}.get(why, "notepad")
+    assert says in auto._ai_step("put_file", {"window": window, "file": str(photo)}) and not pasted
+
+
+def test_a_mail_with_a_file(auto, photo, http, events):  # noqa: F811
+    carry.keep("picture", photo, "", "Downloads")
+    args = {"to": "sam@example.com", "subject": "Lamp", "body": "See the picture."}
+    http.answers.append({"id": "s1", "labelIds": ["SENT"]})
+    auto._ai_step("gmail_send", {**args, "file": "[[item 1]]"})
+    assert "with the file lamp.png. Taken from “Downloads”." in asked(events)[0]
+    mail = sent_mail(http.calls[0])
+    attached, = mail.iter_attachments()
+    assert (attached.get_filename(), attached.get_content_type(), attached.get_content()) == ("lamp.png", "image/png", photo.read_bytes())
+    calls = len(http.calls)
+    assert "full path" in auto._ai_step("gmail_send", {**args, "file": "lamp.png"}) and len(http.calls) == calls
+    photo.write_bytes(b"")
+    assert "is empty" in auto._ai_step("gmail_send", {**args, "file": str(photo)}) and len(http.calls) == calls
+
+
+def test_a_file_carried_into_a_mail_that_changed_meanwhile_is_not_sent(auto, photo, http, events):  # noqa: F811
+    carry.keep("file", photo, "", "Downloads")
+    events.confirm = lambda question: bool(photo.write_bytes(b"another one"))
+    args = {"to": "sam@example.com", "subject": "x", "body": "x", "file": "[[item 1]]"}
+    assert "their yes doesn't count" in auto._ai_step("gmail_send", args) and not http.calls
+
+
+def test_using_a_file_by_its_name_is_no_item(auto, photo):
+    from toby import filework
+
+    assert filework.find("lamp") == photo.resolve() and not carry.items() and not carry.told()
+
+
+@pytest.mark.parametrize("request_", ["get the opening hours from chrome and send it to sam on whatsapp", "send the address on this page to mom"])
+def test_the_ai_gets_both_skills_for_it_at_once(request_):
+    names = [s["function"]["name"] for s in tools.relevant({}, request_)]
+    assert {"read_window", "message_contact"} <= set(names)
+
+
+# ---- together with long jobs, talk while he works, and routines ------------------------------
+
+def step(name, **args):
+    return answer(calls=[tool_call(name, json.dumps(args))])
+
+
+@pytest.mark.parametrize("in_time", [True, False])
+def test_do_the_rest_uses_what_he_held_only_while_its_time_lasts(toby, phone, desk, events, monkeypatch, in_time):  # noqa: F811
+    monkeypatch.setattr(winapi, "get_clipboard", lambda: ADDRESS)
+    phone.chats, away = ["Mom"], [limited("500")] * 3
+    toby.brain.client = FakeGroq(step("clipboard", action="read"), *away, step("message_contact", **TO_MOM), answer("That's all of it."))
+    assert "do the rest" in toby.handle("get the address from chrome and send it to mom on whatsapp")[0]
+    if not in_time:
+        monkeypatch.setattr(carry, "time", SimpleNamespace(monotonic=lambda now=carry.time.monotonic() + carry.LASTS + 1: now))
+    toby.handle("do the rest")
+    asked_ai = json.dumps(toby.brain.client.requests[-1]["messages"])
+    assert ("(Still held: [[item 1]] text.)" in asked_ai) is in_time and "Still held: .)" not in asked_ai
+    assert ("High Street" in desk.got[CHAT]) is in_time and bool(asked(events)) is in_time
+    assert ("there is no item 1 (any more)" in asked_ai) is not in_time
+
+
+def test_a_long_job_never_loses_the_line_about_what_he_holds():
+    for n in range(2):
+        carry.offer("text", f"{n} long story " * 2000, "Contact" * 11, SHOP * 5)
+    lines = [carry.line(1), carry.line(2)]
+    convo = [{"role": "user", "content": "do it"}]
+    for n, result in enumerate([f"{carry.told()}{'x' * 5000}", *["y" * 5000] * 12]):
+        convo += [{"role": "assistant", "content": "", "tool_calls": [
+            {"id": str(n), "type": "function", "function": {"name": "look", "arguments": "{}"}}]},
+            {"role": "tool", "tool_call_id": str(n), "content": brain.tool_message(result)}]
+    first = brain._fit(convo)[2]["content"]
+    assert first.startswith("\n".join(lines)) and "x" * 400 not in first and len(first) < 1200
+
+
+def test_to_someone_else_too_while_the_job_is_still_running(auto, phone, events):  # noqa: F811
+    phone.chats, events.allow = ["Mom", "Alex"], False
+    held, told, ended, said = threading.Event(), threading.Event(), threading.Event(), []
+
+    def work(text):
+        if text == "older":
+            carry.keep("text", "an older job's text", "", SHOP)
+            return "ok", True
+        carry.keep("text", ADDRESS, "", SHOP)
+        held.set()
+        assert told.wait(20)
+        said.append(auto._ai_step("message_contact", {"to": "Alex", "text": "[[item 2]]"}))  # planned before you said it
+        said.extend(auto._ai_step("message_contact", {"to": "Alex", "text": f"[[item {n}]]"}) for n in (1, 2))
+        return "ok", True
+
+    runner = tasks.Runner(work, lambda t: ended.set())
+    runner.submit("older")
+    assert ended.wait(20)
+    ended.clear()
+    runner.submit("send the address on this page to mom on whatsapp")
+    assert held.wait(20) and orchestrator.route("send it to Alex too", runner)[0] == "redirect"
+    told.set()
+    assert ended.wait(20) and len(said) == 3
+    assert said[0].startswith(tasks.CHANGED) and "there is no item 1" in said[1] and "declined" in said[2]
+    question, = asked(events)
+    assert ADDRESS in question and "Alex" in question and f"Taken from “{SHOP}”" in question
+
+
+def test_a_routine_never_fills_in_what_he_carries(auto, phone, desk, events, monkeypatch):  # noqa: F811
+    """It can't be learned with a mark in it, so someone wrote it into the file."""
+    carry.keep("text", ADDRESS, "", SHOP)
+    key = recipes._key("send the news to mom")
+    recipes._put_back(key, {"text": "send the news to mom", "steps": [["message_contact", {**TO_MOM, "app": "WhatsApp"}]], "worked": 5, "failed": 0,
+                            "last": 0, "shown": True})
+    asked_ai = []
+    monkeypatch.setattr(auto.brain, "ask", lambda text: asked_ai.append(text) or "What should I send?")
+    assert auto.handle("send the news to mom")[0] == "What should I send?"
+    assert len(asked_ai) == 1 and "[[item" not in asked_ai[0] and not asked(events) and not desk.got[CHAT]
