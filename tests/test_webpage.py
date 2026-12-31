@@ -7,7 +7,7 @@ from test_hands import NOTES, asked, desk, toby  # noqa: F401  (fixtures)
 from test_reading import Part
 from test_uia import NAMES, Items
 
-from toby import claims, private, reading, tasks, trust, uia, webpage, winapi
+from toby import claims, private, reading, tasks, tools, trust, uia, webpage, winapi
 from toby.tools import ToolError
 
 WEB = 20
@@ -66,6 +66,8 @@ class Chrome:
         elif keys == ("enter",):
             self.page.entered.append((self.cursor, self.page.boxes[self.cursor]))
             self.on_enter()
+        elif keys == ("browser_back",):
+            self.show(self.past.pop())
         elif keys == ("ctrl", "a"):
             self.selected = True
         elif keys == ("backspace",) and self.selected:
@@ -77,6 +79,19 @@ class Chrome:
             self.bar, self.selected = self.spoil(text), False
         else:
             self.page.boxes[self.cursor] += text
+
+    def press(self, control):
+        """A tab, or something on the page."""
+        if control.kind == "TabItem":
+            return self.go(control)
+        assert self.desk.front == WEB
+        self.log.append(f"pressed {control.name}")
+        if control.name in self.page.links:
+            self.past.append(self.tabs[self.on])
+            self.show(self.page.links[control.name])
+        else:
+            self.page.buttons[control.name]()
+        return "pressed"
 
     def focus(self, control):
         self.cursor = control.name
@@ -102,7 +117,7 @@ def chrome(desk, monkeypatch):  # noqa: F811
     desk.front = NOTES
     fakes = {
         "tabs": lambda hwnd: [uia.Control(c.sites[u].title, "TabItem", (0, 0, 9, 9), None, (n,)) for n, u in c.tabs.items()] if hwnd == WEB else [],
-        "chosen": lambda row: next((t for t in row if t.id == (c.on,)), None), "press": c.go,
+        "chosen": lambda row: next((t for t in row if t.id == (c.on,)), None), "press": c.press, "state": lambda *a: None, "kind_of_press": lambda control: "pressed",
         "address": lambda hwnd: c.tabs[c.on], "whole": lambda hwnd: c.page.text, "read": lambda hwnd: "", "shares_page": lambda hwnd: True,
         "on_page": c.controls, "cursor": c.field, "needs_you": lambda hwnd: c.page.needs,
         "focus": c.focus, "bring_up": lambda control: None,
@@ -289,6 +304,70 @@ def test_words_that_came_from_a_page_ask_and_yours_do_not(chrome):
     assert not may(text="lamps", press_enter=True, page=page._replace(name="Comment"))  # Enter there sends it
     convo = [{"role": "assistant", "content": "", "tool_calls": [{"function": {"name": "web_page", "arguments": "{}"}}]}]
     assert trust.not_your_idea("web_page", {"action": "fill", "target": "Search", "text": "lamps", "page": {"name": "x"}}, said, convo)
+
+
+# ---- click, scroll and go back (XA2.3) -----------------------------------------------------------
+
+def test_follows_a_link_and_goes_back(toby, desk, chrome, events):  # noqa: F811
+    do(toby, "open", "shop.example")
+    said = do(toby, "click", "lamps")
+    assert said.startswith("Clicked “Lamps”. On the web page: Lamps, shop.example") and "costs 9" in said
+    assert "Went back a page. On the web page: Shop" in do(toby, "back")
+    assert desk.front == NOTES and not asked(events)  # a link only shows another page
+
+
+def test_paying_and_posting_always_ask_with_what_and_where(toby, desk, chrome, events):  # noqa: F811
+    toby.cfg["write_actions"], events.allow = "auto", False
+    chrome.sites[SHOP].links = {"Delete my account": f"{SHOP}/delete", "खरीदें": f"{SHOP}/buy"}
+    do(toby, "open", "shop.example")
+    for name in ("buy", "delete my account", "खरीदें"):  # also as a link, and in letters I can't judge
+        assert "declined" in do(toby, "click", name)
+    assert asked(events)[0].startswith("Toby wants to: clicking “Buy” on “Shop” (shop.example). I can't undo this.")
+    assert len(asked(events)) == 3 and not chrome.log
+
+
+def test_a_job_goes_on_in_the_tab_a_click_opened(toby, desk, chrome):  # noqa: F811
+    toby.cfg["write_actions"] = "auto"
+    chrome.sites[SHOP].buttons = {"Show lamps": lambda: chrome.new_tab(LAMPS)}
+    do(toby, "open", "shop.example")
+    assert "On the web page: Lamps" in do(toby, "click", "show lamps")
+    do(toby, "open", NEWS)
+    assert chrome.tabs == {1: NEWS, 2: SHOP, 3: NEWS}
+
+
+def test_a_click_that_changes_nothing_says_so(toby, desk, chrome):  # noqa: F811
+    do(toby, "open", "shop.example")
+    assert "(nothing changed that I can see)" in do(toby, "click", "buy")
+
+
+def test_a_button_that_is_gone_or_there_twice_is_no_guess(toby, desk, chrome):  # noqa: F811
+    chrome.sites[SHOP].links = {"Red lamps": LAMPS, "Blue lamps": NEWS}
+    do(toby, "open", "shop.example")
+    assert "2 fit “lamps”: Red lamps; Blue lamps" in do(toby, "click", "lamps")
+    page = webpage._prepare({"action": "click", "target": "red lamps"})["page"]
+    chrome.page.links["Red lamps"] = "https://evil.example"  # the page put another address behind it while you were asked
+    assert "isn't there any more, so I pressed nothing" in str(pytest.raises(ToolError, webpage._click, page).value)
+    assert "I see no button or link “boats”" in do(toby, "click", "boats") and not chrome.log
+
+
+def test_two_links_to_one_place_are_one(toby, desk, chrome):  # noqa: F811
+    chrome.sites[SHOP].links = {"Lamps": LAMPS, "Lamps, picture": LAMPS}
+    do(toby, "open", "shop.example")
+    chrome.page.links = {"Lamps (new)": LAMPS, "Lamps, picture": LAMPS}
+    assert "costs 9" in do(toby, "click", "lamps")
+
+
+def test_scrolls(toby, desk, chrome, monkeypatch):  # noqa: F811
+    went = []
+    monkeypatch.setattr(uia, "scroll", lambda hwnd, to: went.append(to) or to != "up")
+    do(toby, "open", "shop.example")
+    assert "Scrolled down." in do(toby, "scroll") and "Scrolled to the bottom." in do(toby, "scroll", "Bottom") and went == ["down", "bottom"]
+    assert "doesn't let me scroll" in do(toby, "scroll", "up") and "I scroll down, up" in do(toby, "scroll", "sideways")
+
+
+def test_the_ai_cannot_say_that_it_is_harmless():
+    call = {"action": "click", "target": "Add to cart", "page": {"has": "https://x.example", "name": "x"}}
+    assert tools.risk_of("web_page", call) == "write" and tools.risk_of("web_page", {**call, "target": "Buy"}) == "sensitive"
 
 
 # ---- what's on the page, for the uia part (XA2.2, XA2.3) -----------------------------------------

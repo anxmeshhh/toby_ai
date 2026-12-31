@@ -295,6 +295,51 @@ def _fill(page: Page, text: str, enter: bool) -> str:
     return _step(page, "filling in a web page", done, act, loads=enter)
 
 
+def _leads_on(page: Page) -> bool:
+    return bool(re.match(r"https?://", page.has, re.I))
+
+
+def _click(page: Page) -> str:
+    done = "pressed nothing"
+
+    def act(win: winapi.Window) -> str:
+        control = _again(win, page, False, done)
+        driving.check(done)
+        if winapi.front() not in winapi.family(win.hwnd):
+            raise ToolError(f"another window came to the front, so I {done}")
+        tools.press_button(win, control)
+        return f"Clicked “{page.name[:60]}”."
+
+    return _step(page, "clicking on a web page", done, act, loads=_leads_on(page))
+
+
+def _scroll(page: Page, to: str) -> str:
+    to = to.lower().strip() or "down"
+    if to not in ("down", "up", "top", "bottom"):
+        raise ToolError("I scroll down, up, to the top or to the bottom")
+
+    def act(win: winapi.Window) -> str:
+        if not uia.scroll(win.hwnd, to):
+            raise ToolError("this page doesn't let me scroll it. read_window gives all of its text anyway")
+        return f"Scrolled {'to the ' * (to in ('top', 'bottom'))}{to}."
+
+    return _step(page, "scrolling a web page", "scrolled nothing", act)
+
+
+def _back(page: Page) -> str:
+    done = "didn't go back"
+
+    def act(win: winapi.Window) -> str:
+        tools._in_front_again(win, done)
+        if winapi.modifier_held():
+            raise ToolError(f"a Ctrl, Shift, Alt or Windows key is being held down, so I {done}")
+        with private.out("a page for your browser"):
+            winapi.press("browser_back")
+        return "Went back a page."
+
+    return _step(page, "going back a page", done, act)
+
+
 # ---- the skill -----------------------------------------------------------------------------------
 
 def _prepare(a: dict) -> dict:
@@ -302,6 +347,8 @@ def _prepare(a: dict) -> dict:
     if a["action"] == "open":
         return {**a, "page": None}
     page, name = _page(), a.get("target", "")
+    if a["action"] in ("scroll", "back"):
+        return {**a, "page": page}
     with reading.opened(page.win, page.tab) as win:
         if not uia.shares_page(win.hwnd):
             raise ToolError(f"I can't see the page in {tools._app_name(win)}, so I did nothing")
@@ -323,8 +370,11 @@ def _risk(a: dict) -> str:
     """page: only from _prepare(). Before that, this is about the words of the AI."""
     page, action = a.get("page"), a.get("action")
     name = page.name if isinstance(page, Page) else a.get("target", "")
-    if action == "open":
+    if action in ("open", "scroll", "back"):
         return "read"
+    if action != "fill":  # a link only shows another page, unless its name says that it does more
+        final = tools._button_risk({"path": [name]})
+        return "read" if final == "write" and action == "click" and isinstance(page, Page) and _leads_on(page) else final
     return "sensitive" if a.get("press_enter") and not tools.SEARCH_BOX.search(name) else "write"  # Enter in a form sends it
 
 
@@ -332,9 +382,13 @@ def _describe(a: dict) -> str:
     page, action, name = a.get("page"), a.get("action"), a.get("target", "")
     if action == "open":
         return f"opening {name or 'a web page'}"
+    if action in ("scroll", "back"):
+        return "scrolling the web page" if action == "scroll" else "going back a page"
     where = ""
     if isinstance(page, Page):
         name, where = page.name, f" on “{reading.title(page.win)[:80]}”" + (f" ({page.site})" if page.site else "")
+    if action == "click":
+        return f"clicking “{name}”{where}"
     text = a.get("text", "")
     old = f", instead of “{page.has[:60]}”" if isinstance(page, Page) and page.has else ""
     return (f"putting “{text if len(text) <= 200 else text[:200] + '…'}” into “{name}”{old}{where}"
@@ -343,15 +397,22 @@ def _describe(a: dict) -> str:
 
 @tools.tool("Work on a web page in the user's own browser, in one tab, step by step. Each step returns what the page shows then. "
             "Only to do something on it; to look something up use web_answer.",
-            {"action": tools._str("What to do", enum=["open", "fill"]),
-             "target": tools._str("open: address, site or open tab. fill: the box, as the page names it"),
+            {"action": tools._str("What to do", enum=["open", "fill", "click", "scroll", "back"]),
+             "target": tools._str("open: address, site or open tab. fill, click: the box, button or link, as the page names it. "
+                                  "scroll: down, up, top or bottom"),
              "text": tools._str("fill: what goes in the box"), "press_enter": {"type": "boolean"}},
             ["action"], confirm=_risk, describe=_describe, risk="read", prepare=_prepare)
 def web_page(action: str, target: str = "", text: str = "", press_enter: bool = False, page: Page | None = None) -> str:
-    if not target.strip():
+    if not target.strip() and action not in ("scroll", "back"):
         raise ToolError("which page?" if action == "open" else "which one? Give its name on the page")
     if action == "open":
         return _open(target)
     if not isinstance(page, Page):
         page = _prepare({"action": action, "target": target})["page"]
+    if action == "scroll":
+        return _scroll(page, target)
+    if action == "back":
+        return _back(page)
+    if action == "click":
+        return _click(page)
     return _fill(page, tools._typable(text), press_enter)
