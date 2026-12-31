@@ -181,6 +181,82 @@ def links(hwnd: int) -> list[tuple[str, str]]:
     return found
 
 
+def on_page(hwnd: int, name: str = "", boxes: bool = False) -> list[Control]:
+    """What can be pressed in the page of a browser window, or with boxes what can be filled in; also what's scrolled out of
+    view, and never the browser's own buttons. name: only with this in the name."""
+    try:
+        names, auto = _automation()
+        kinds = {getattr(names, f"UIA_{kind}ControlTypeId"): kind for kind in (("Edit", "ComboBox") if boxes else KINDS)}
+        wanted = auto.CreatePropertyConditionEx(names.UIA_NamePropertyId, name, names.PropertyConditionFlags_IgnoreCase
+                                                | names.PropertyConditionFlags_MatchSubstring) if name else auto.CreateTrueCondition()
+        found: dict[tuple, Control] = {}  # a frame is a page inside a page: each thing once
+        for root in _find(names, auto, hwnd, names.UIA_ControlTypePropertyId, names.UIA_DocumentControlTypeId):
+            elements = root.FindAll(names.TreeScope_Subtree, wanted)
+            for i in range(min(elements.Length, 2000)):
+                e = elements.GetElement(i)
+                kind, called = kinds.get(e.CurrentControlType), " ".join((e.CurrentName or "").split())
+                if not (kind and called and e.CurrentIsEnabled) or e.CurrentIsPassword:
+                    continue
+                value = e.GetCurrentPattern(names.UIA_ValuePatternId) if boxes else None
+                if boxes and (not value or value.QueryInterface(names.IUIAutomationValuePattern).CurrentIsReadOnly):
+                    continue  # a list to choose from is pressed, not filled in
+                key = tuple(e.GetRuntimeId() or ())
+                found[key] = Control(called, kind, rect_of(e), e, key)
+        return list(found.values())
+    except Exception:
+        log.warning("couldn't look for buttons in the page of window %s", hwnd, exc_info=True)
+        return []
+
+
+def value_of(control: Control) -> str:
+    """Where a link goes, or what's in a box."""
+    try:
+        names, _ = _automation()
+        value = _way(names, control, "Value")
+        return (value.CurrentValue or "").strip() if value else ""
+    except Exception:
+        log.info("couldn't see the value of %r", control.name, exc_info=True)
+        return ""
+
+
+def bring_up(control: Control) -> None:
+    """Scroll a page until this is in view, if the app can."""
+    try:
+        names, _ = _automation()
+        if way := _way(names, control, "ScrollItem"):
+            way.ScrollIntoView()
+    except Exception:
+        log.info("couldn't scroll to %r", control.name, exc_info=True)
+
+
+def scroll(hwnd: int, to: str) -> bool:
+    """Scroll the page of a browser window "down" or "up" by about a screen, or to the "top" or "bottom". False: it can't."""
+    try:
+        names, auto = _automation()
+        for page in _find(names, auto, hwnd, names.UIA_ControlTypePropertyId, names.UIA_DocumentControlTypeId):
+            pattern = page.GetCurrentPattern(names.UIA_ScrollPatternId)
+            way = pattern.QueryInterface(names.IUIAutomationScrollPattern) if pattern else None
+            if way and way.CurrentVerticallyScrollable:
+                if to in ("top", "bottom"):
+                    way.SetScrollPercent(-1, 0 if to == "top" else 100)
+                else:
+                    way.Scroll(names.ScrollAmount_NoAmount, names.ScrollAmount_LargeDecrement if to == "up" else names.ScrollAmount_LargeIncrement)
+                return True
+    except Exception:
+        log.info("couldn't scroll window %s", hwnd, exc_info=True)
+    return False
+
+
+def in_page(hwnd: int, rect: tuple | None) -> bool:
+    """Whether this place is in the page, and not in the browser's own bars. True when I can't tell."""
+    try:
+        names, auto = _automation()
+        return not rect or _in_a_page(rect, [rect_of(e) for e in _find(
+            names, auto, hwnd, names.UIA_ControlTypePropertyId, names.UIA_DocumentControlTypeId)])
+    except Exception:
+        return True
+
+
 def shares_page(hwnd: int) -> bool:
     """Whether this browser window shows its page now, and not only its own tabs and buttons. A covered or minimized
     page is asleep and doesn't (measured with Brave 159: awake, it's there on the second look).
@@ -386,7 +462,7 @@ def matching(name: str, found: list[Control]) -> list[Control]:
     exact = [c for c in found if same_name(c.name) == same_name(name)]
     left: list[Control] = []
     for c in exact or found:
-        inside = any(o.rect[0] <= c.rect[0] and o.rect[1] <= c.rect[1] and o.rect[2] >= c.rect[2] and o.rect[3] >= c.rect[3]
+        inside = c.rect[2] > c.rect[0] and any(o.rect[0] <= c.rect[0] and o.rect[1] <= c.rect[1] and o.rect[2] >= c.rect[2] and o.rect[3] >= c.rect[3]
                      and same_name(o.name) == same_name(c.name) for o in left)
         if not inside:
             left.append(c)

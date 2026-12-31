@@ -101,7 +101,7 @@ def _prepare(a: dict) -> dict:
 
 
 @contextlib.contextmanager
-def _open(win: winapi.Window, tab: tuple):
+def opened(win: winapi.Window, tab: tuple):
     """This window, or this tab of it, ready to be read inside the block."""
     with browser.on_tab(win, tab, NOTHING) if tab else contextlib.nullcontext(win) as now:
         with showing(now):
@@ -110,15 +110,19 @@ def _open(win: winapi.Window, tab: tuple):
             yield now
 
 
-def _kept(kind: str, value, label: str, win: winapi.Window) -> str:
+def title(win: winapi.Window) -> str:
+    """The name of the page or document, without the app's."""
+    return win.title.removesuffix(tools._app_name(win)).rstrip(" -–—|")
+
+
+def kept(kind: str, value, label: str, win: winapi.Window) -> str:
     """Hold it for a later step of this job (carry.py). Returns the line about it for the AI, or ""."""
     try:
         from . import carry
     except ImportError:  # shortcut: carry.py comes with XA3; without it the AI passes on the words it read
         return ""
-    app = tools._app_name(win)
     try:
-        return "\n" + carry.line(carry.keep(kind, value, label, f"{app}: {win.title.removesuffix(app).rstrip(' -–—|')}"))
+        return "\n" + carry.line(carry.keep(kind, value, label, f"{tools._app_name(win)}: {title(win)}"))
     except ToolError:  # a password or a card number in it, or too long: then it's only read, not handed on
         return ""
 
@@ -143,7 +147,7 @@ def _tables(win: winapi.Window, find: str) -> str:
         more = f", only the first {len(t.rows)} read" if t.all_rows > len(t.rows) else ""
         rows = "\n".join(" | ".join(row) for row in t.rows)
         out.append(f"Table {n}{f' “{t.name[:60]}”' * bool(t.name)}, {t.all_rows} rows x {len(t.rows[0])}{more}:\n"
-                   f"{rows[:room]}{'…' * (len(rows) > room)}{_kept('table', t.rows, t.name, win)}")
+                   f"{rows[:room]}{'…' * (len(rows) > room)}{kept('table', t.rows, t.name, win)}")
         room = max(0, room - len(rows))
     return "\n".join([*out, f"(and {len(found) - FEW} more tables: use find)"] if len(found) > FEW else out)
 
@@ -153,7 +157,7 @@ def _links(win: winapi.Window, find: str, part: int) -> str:
     if not found:
         raise ToolError(f"I see no link{f' about “{find}”' * bool(find)} in {tools._app_name(win)}")
     if len(found) <= FEW:
-        return "\n".join(f"{name}: {url}{_kept('link', url, name, win)}" for name, url in found)
+        return "\n".join(f"{name}: {url}{kept('link', url, name, win)}" for name, url in found)
     parts, page = -(-len(found) // LINKS), max(part, 1)
     if page > parts:
         raise ToolError(f"it has only {parts} part{'s' * (parts > 1)}")
@@ -183,7 +187,7 @@ def read_window(window: str = "", what: str = "text", find: str = "", part: int 
         raise ToolError(CLOSED)
     yours = not window  # only there, a selection is what you mean, and Ctrl+C is fine
     app, terminal = tools._app_name(win), tools.is_terminal(win)
-    with _open(win, tab) as win:  # with the title it has while that tab is showing
+    with opened(win, tab) as win:  # with the title it has while that tab is showing
         hidden = is_browser(win) and not uia.shares_page(win.hwnd)
         if what != "text" and not hidden:
             return f"Window: {win.title}\n{_tables(win, find) if what == 'tables' else _links(win, find, part)}"
@@ -202,7 +206,7 @@ def read_window(window: str = "", what: str = "text", find: str = "", part: int 
         text = f"(only what they selected: the browser doesn't share the page itself)\n{text}"
     if len(whole) < len(text):  # some apps share only what's in view
         whole = ""
-    most, kept = tools.WINDOW_CHARS, _kept("text", whole, "", win) if whole else ""
+    most, held = tools.WINDOW_CHARS, kept("text", whole, "", win) if whole else ""
     if len(whole) > most and (find or part > 0):
         text = _part(whole, part, find)
     elif len(whole) > most:
@@ -212,4 +216,4 @@ def read_window(window: str = "", what: str = "text", find: str = "", part: int 
         text = whole
     elif len(text) > most:  # the news is at the end of a terminal, and at the start of anything else
         text = "…" + text[-most:] if terminal else text[:most] + "…"
-    return f"Window: {win.title}\n{text}{kept}"
+    return f"Window: {win.title}\n{text}{held}"

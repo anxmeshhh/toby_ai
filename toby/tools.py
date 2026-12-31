@@ -183,6 +183,7 @@ SAYS = {
     "desktop_doc": ("write a letter to the principal", "write an application for leave", "write a report about space"),
     "find_files": ("where is my marksheet", "where did I save that file"),
     "open_web": ("open instagram", "open amazon", "open netflix"),
+    "web_page": ("open the shop page and search for lamps", "fill in the form on that page", "download the invoice from that site"),
     "read_window": ("get the address from chrome", "what does the page in edge say", "read me what's in word"),
     "web_answer": ("cricket match score", "who won the game", "gold price today", "what is the newest version of node"),
     "media_keys": ("volume 20", "unmute the sound"),
@@ -2260,4 +2261,5 @@ from . import (  # noqa: E402, F401  (each adds its own tool)
     tidy,
     watching,
     web,
+    webpage,
 )

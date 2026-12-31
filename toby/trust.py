@@ -18,7 +18,7 @@ import unicodedata
 from . import polite, tools
 
 # These give the AI text that someone else may have written.
-READS_OTHERS = {"read_window", "look_at_window", "clipboard", "clips", "web_answer", "ask_file", "search_knowledge", "run_command",
+READS_OTHERS = {"read_window", "web_page", "look_at_window", "clipboard", "clips", "web_answer", "ask_file", "search_knowledge", "run_command",
                 "gmail_search", "gmail_read", "calendar_agenda", "find_files"}
 # How you'd say it yourself. shortcut: English only, and a skill that isn't here always asks after reading
 SAID_AS = {
@@ -166,6 +166,7 @@ def leak(name: str, args: dict, request: str, convo: list[dict]) -> str:
         links = LINK.findall(text) + (BARE.findall(LINK.sub(" ", text)) if name == "web_answer" else [])
         links = [link.rstrip(".,;:!?)>]\"'") for link in links]
         if (name == "open_web" and text == args.get("url")
+                or name == "web_page" and text == args.get("target") and args.get("action") == "open"
                 or name == "watch" and text == args.get("target") and args.get("kind") in ("page", "price")):
             links = [text]  # whatever it looks like, it's opened as an address
         for link in links:
