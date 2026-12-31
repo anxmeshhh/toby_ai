@@ -23,7 +23,7 @@ import time
 import uuid
 from pathlib import Path
 
-from . import buddy, config, filework, knowledge, private, tidy, tools, verify, watching
+from . import buddy, config, filework, knowledge, phone_files, private, tidy, tools, verify, watching
 from .tools import ToolError
 
 log = logging.getLogger("toby.living")
@@ -126,7 +126,7 @@ def _folder(what: str, mine: Path) -> tuple[str, str]:
     names = f"{len(found)} files. Newest first: " + ", ".join(p.name for _, _, p, _ in found[:100])
     texts = []
     for _, _, p, online in found[:FILES]:
-        if p.suffix.lower() in filework.READABLE and not online:  # reading it would download it first
+        if p.suffix.lower() in filework.READABLE and not online and not phone_files.for_secrets(p.name):  # online: reading it would download it first
             texts.append(f"## {p.name}\n{knowledge.read_text(p)[:1500]}")
     return looks, "\n\n".join([names, *texts])
 

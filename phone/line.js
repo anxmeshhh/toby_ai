@@ -35,5 +35,5 @@ function connect(pc, kind, first, on) {
     within(15);
     if (kind === 'phone') beat = setInterval(() => { if (Date.now() - heard > 50e3) hangUp(); else send({t: 'ping'}); }, 20e3);
   } catch { setTimeout(ended); }
-  return {send, hangUp, check() { if (send({t: 'ping'})) within(6); }};  // check: is it still alive, after the phone slept?
+  return {send, hangUp, waiting: () => ws.bufferedAmount, check() { if (send({t: 'ping'})) within(6); }};  // check: is it still alive, after the phone slept?
 }

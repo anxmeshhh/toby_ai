@@ -75,8 +75,10 @@ STAYS_HERE = {
     "second.graphics": "nvidia-smi tells the size of the graphics card",
     "ngrok.signed": "asks Windows who signed a file",
     "ngrok.Road._run": "ngrok, which the door ends while he is private",
-    "cli.launch_overlay": "starts Toby himself",
-    "cli.set_autostart": "starts Toby with Windows",
+    "cli.detached": "starts Toby himself, or his installer",
+    "cli.shortcut": "makes his shortcuts",
+    "install.remove": "deletes his own folder",
+    "install._take_over": "opens the setup in a window of its own",
     "tools.launch": "opens a program or a page of Windows' settings; a link into another app goes through out()",
     "supervisor.run": "starts Toby himself",
     "coding._git": "looks at a folder on this PC",
@@ -137,7 +139,7 @@ def test_a_new_way_out_is_noticed(tmp_path, monkeypatch):
 
 def test_no_new_module_talks_to_the_network():
     """A library that can reach the internet, in a file where it wasn't: look at its ways out, and add it here."""
-    known = {"brain": {"groq"}, "doctor": {"groq"}, "ears": {"groq"}, "orpheus": {"groq"}, "hud": {"socket"}, "kokoro": {"urllib.request"},
+    known = {"brain": {"groq"}, "doctor": {"groq"}, "ears": {"groq"}, "orpheus": {"groq"}, "hud": {"socket"}, "kokoro": {"urllib.request"}, "push": {"http"}, "updates": {"urllib.request"},
              "private": {"socket", "webbrowser"}, "door": {"websockets"}, "ngrok": {"urllib.request"}, "second": {"http"}, "semantic": {"fastembed"}, "watching": {"urllib.request"},
              "connectors.oauth": {"http", "socketserver", "urllib.request"}}
     found = {}

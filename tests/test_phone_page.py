@@ -202,6 +202,7 @@ def phone(browser, site):
         page.on("console", lambda m: noise.append(m.text))
         page.on("pageerror", lambda e: noise.append(str(e)))
         page.route_web_socket("**", pc.come_in)
+        page.add_init_script("delete Navigator.prototype.share; delete Navigator.prototype.canShare")  # never the share window of this PC
         if pc.mode == "away":
             page.add_init_script(AWAY)
         if known:
@@ -715,3 +716,222 @@ def test_what_can_go_wrong_when_you_talk(phone):
     pc.say("state", busy=False, locked=False, now=time.time() + 100, can=["jobs"])  # you took it away at the PC
     until(page, lambda: page.is_disabled("#talk") and page.is_disabled("#call"))
     assert page.evaluate("turn") is None and page.evaluate("tracks.every(t => t.readyState === 'ended')")
+
+
+def choose(page, name, data):
+    page.set_input_files("input[type=file]", {"name": name, "mimeType": "application/octet-stream", "buffer": data})
+
+
+def came_over(pc, file):
+    parts = [m for m in pc.of("part") if m["id"] == file and m["data"]]
+    start = max(i for i, m in enumerate(parts) if m["i"] == 0)  # after a broken line it starts again
+    assert [m["i"] for m in parts[start:]] == list(range(len(parts) - start))
+    return b"".join(base64.urlsafe_b64decode(m["data"] + "==") for m in parts[start:])
+
+
+def send_file(pc, name, data, i=0, ask="a1"):
+    pc.say("file", id=f"his-{i}", ask=ask, name=name, size=len(data))
+    for n, at in enumerate(range(0, len(data), 50_000)):
+        pc.say("part", id=f"his-{i}", i=n, data=b64(data[at:at + 50_000]))
+
+
+def test_send_a_photo_to_the_pc(phone):
+    pc = PC()
+    pc.can = ["files"]  # this one may do nothing else
+    page = phone(pc)
+    ready(page)
+    page.click("#plus")
+    assert page.locator("#more button:enabled").all_inner_texts() == ["Send a photo or file"]
+    with page.expect_file_chooser() as chooser:
+        page.click("#more button:enabled")
+    data = os.urandom(300_001)
+    chooser.value.set_files({"name": "beach.jpg", "mimeType": "image/jpeg", "buffer": data})
+    until(page, lambda: pc.of("file"))
+    file = pc.of("file")[0]["id"]
+    assert pc.of("file") == [{"t": "file", "id": file, "name": "beach.jpg", "size": 300_001}]
+    until(page, lambda: "Look at your PC" in page.inner_text("#log"))
+    assert not pc.of("part") and page.evaluate("choose.disabled")  # not before your yes there
+    pc.say("file", id=file, ready=True)
+    pc.say("file", id=file, ready=True)
+    until(page, lambda: pc.of("part") and len(came_over(pc, file)) == len(data))
+    assert came_over(pc, file) == data and len(pc.of("part")) == 3
+    pc.say("file", id=file, saved="beach (2).jpg")
+    until(page, lambda: "Saved on your PC as beach (2).jpg" in page.inner_text("#log"))
+    assert page.locator("#log .doing").count() == 0 and page.evaluate("!choose.disabled && !sending")
+    choose(page, "nothing.txt", b"")
+    choose(page, "film.mp4", bytes(25_000_001))
+    until(page, lambda: "film.mp4 is over 25 MB" in page.inner_text("#log"))
+    assert "nothing.txt is empty" in page.inner_text("#log") and len(pc.of("file")) == 1
+
+
+def test_a_file_when_the_line_breaks_and_when_you_stop_it(phone):
+    pc = PC()
+    pc.can = ["jobs", "ask", "files"]
+    page = phone(pc)
+    ready(page)
+    choose(page, "a.pdf", b"first " * 50_000)
+    until(page, lambda: pc.of("file"))
+    first = pc.of("file")[0]
+    pc.say("file", id=first["id"], ready=True)
+    until(page, lambda: pc.of("part"))
+    pc.ws.close()
+    until(page, lambda: len(pc.of("file")) == 2)
+    assert pc.of("file")[1] == first  # the same id, so it can't be there twice
+    pc.say("file", id=first["id"], ready=True)
+    until(page, lambda: came_over(pc, first["id"]) == b"first " * 50_000)
+    pc.say("file", id=first["id"], saved="a.pdf")
+    until(page, lambda: "Saved on your PC as a.pdf" in page.inner_text("#log"))
+
+    choose(page, "b.exe", b"no")
+    until(page, lambda: len(pc.of("file")) == 3)
+    for _ in range(2):
+        pc.say("error", id=pc.of("file")[2]["id"], text="I don't take .exe files from a phone.")
+    until(page, lambda: "I don't take .exe" in page.inner_text("#log"))
+
+    choose(page, "c.pdf", b"stop me")
+    until(page, lambda: len(pc.of("file")) == 4)
+    page.click("#log .doing button")
+    until(page, lambda: pc.of("part")[-1] == {"t": "part", "id": pc.of("file")[3]["id"], "i": 0, "data": ""})
+    pc.say("error", id=pc.of("file")[3]["id"], text="That file got mixed up on the way.")
+    pc.say("file", id=pc.of("file")[3]["id"], ready=True)
+    page.wait_for_timeout(300)
+    text = page.inner_text("#log")
+    assert "Stopped sending it." in text and "mixed up" not in text and text.count("I don't take .exe") == 1
+    pc.say("file", id=pc.of("file")[3]["id"], saved="c.pdf")
+    until(page, lambda: "Too late to stop it. Saved on your PC as c.pdf" in page.inner_text("#log"))
+    assert pc.of("part")[-1]["data"] == "" and page.locator("#log .doing").count() == 0
+
+    choose(page, "d.pdf", b"not any more")
+    until(page, lambda: len(pc.of("file")) == 5)
+    pc.say("state", busy=False, locked=False, now=time.time() + 100, can=["jobs", "ask"])  # you took it away at the PC
+    until(page, lambda: "This phone may not send files" in page.inner_text("#log"))
+    assert page.evaluate("choose.disabled && !$('plus').disabled")
+
+
+def test_a_file_from_the_pc_opens_in_the_chat(phone):
+    pc = PC()
+    pc.can = ["jobs", "ask", "files"]
+    page = phone(pc)
+    page.evaluate("""window.given = []; navigator.canShare = () => true; navigator.share = async d => { given.push([d.files[0].name, await d.files[0].text()]); };
+        const real = matchMedia; window.matchMedia = q => q === '(pointer:coarse)' ? {matches: true} : real(q)""")
+    ready(page)
+    ask(page, "send me my notes")
+    until(page, lambda: pc.of("ask"))
+    notes = ("<b>Milk</b> and eggs\n" * 6000).encode()
+    send_file(pc, "notes.txt", notes, ask=pc.of("ask")[0]["id"])
+    until(page, lambda: page.locator("#log .doc").count() == 1)
+    until(page, lambda: pc.of("file") == [{"t": "file", "id": "his-0", "got": True}])
+    assert "Milk" not in page.inner_text("#log")  # only when you press it
+    page.click(".doc button")
+    until(page, lambda: "<b>Milk</b>" in page.inner_text(".doc pre"))
+    assert page.locator(".doc b").count() == 1 and "Save it to read all of it" in page.text_content(".doc pre")
+    page.click(".doc .save")
+    until(page, lambda: page.evaluate("given.length") == 1)
+    assert page.evaluate("given[0]") == ["notes.txt", notes.decode()]
+    page.click(".doc button")
+    assert page.is_hidden(".doc pre")
+
+    send_file(pc, "logo.png", (PAGE / "icon-180.png").read_bytes(), 1)
+    until(page, lambda: page.locator(".doc").count() == 2)
+    page.locator(".doc").nth(1).locator("button").first.click()
+    until(page, lambda: page.evaluate("document.querySelector('.doc img').naturalWidth") == 180)
+
+    page.evaluate("navigator.share = async () => { throw new TypeError('no'); }; 0")
+    send_file(pc, "report.docx", b"PK report", 2)
+    until(page, lambda: page.locator(".doc").count() == 3)
+    with page.expect_download() as download:
+        page.locator(".doc").nth(2).locator("button").click()
+    assert download.value.suggested_filename == "report.docx" and Path(download.value.path()).read_bytes() == b"PK report"
+
+
+def test_a_file_from_the_pc_that_does_not_come_whole(phone):
+    pc = PC()
+    pc.can = ["jobs", "ask", "files"]
+    page = phone(pc)
+    ready(page)
+    pc.say("file", id="x1", ask="", name="mixed.pdf", size=6)
+    pc.say("part", id="x1", i=1, data=b64(b"abc"))
+    until(page, lambda: "got mixed up" in page.inner_text("#log"))
+    pc.say("file", id="x2", ask="", name="long.pdf", size=2)
+    pc.say("part", id="x2", i=0, data=b64(b"abc"))
+    pc.say("file", id="x3", ask="", name="stopped.pdf", size=6)
+    pc.say("part", id="x3", i=0, data=b64(b"abc"))
+    pc.say("error", id="x3", text="That file didn't come through. Ask again.")
+    until(page, lambda: "didn't come through" in page.inner_text("#log"))
+    pc.say("file", id="x4", ask="", name="huge.pdf", size=25_000_001)
+    pc.say("file", id="x5", ask="", name="half.pdf", size=6)
+    until(page, lambda: "Getting half.pdf" in page.inner_text("#log"))
+    pc.ws.close()
+    until(page, lambda: "The line broke, so that file is not here" in page.inner_text("#log"))
+    assert not pc.of("file") and page.locator(".doc").count() == 0 and "huge" not in page.inner_text("#log")
+
+
+BELL = """window.permits = 0; window.sub = null; window.answer = 'granted'; window.Notification = {permission: 'default', requestPermission: async () => { permits++; return Notification.permission = answer; }};
+window.PushManager = function () {};  // a pretend push service: nothing goes to a real one, and nothing comes up on this PC
+const manager = {getSubscription: async () => sub, subscribe: async how => (sub ??= {options: {applicationServerKey: how.applicationServerKey.buffer}, unsubscribe: async () => { sub = null; },
+  toJSON: () => ({endpoint: 'https://web.push.apple.com/made-up', keys: {p256dh: 'cA', auth: 'YQ'}})})};
+if (navigator.serviceWorker) for (const [name, get] of [['ready', async () => ({pushManager: manager})], ['getRegistration', () => async () => ({pushManager: manager})]])
+  Object.defineProperty(navigator.serviceWorker, name, {get});"""
+ON = {"t": "push", "endpoint": "https://web.push.apple.com/made-up", "p256dh": "cA", "auth": "YQ"}
+
+
+def test_notifications_only_when_you_switch_them_on(phone):
+    pc, pushed, key = PC(), lambda: pc.of("push"), b64(b"\4" + bytes(64))
+    page = phone(pc)
+    page.context.add_init_script(BELL)
+    page.reload()
+    ready(page)
+    page.click("#menu")
+    row = page.locator("#page li", has_text="Notifications").first
+    assert "You can allow them at the PC" in row.inner_text() and not pushed()
+    pc.say("state", busy=False, locked=False, now=time.time() + 100, can=["jobs", "ask", "push"])
+    until(page, lambda: pushed() == [{"t": "push"}])
+    pc.say("push", key=key, on=False)
+    until(page, lambda: row.locator("input:not([aria-disabled])").count() == 1)
+    assert not row.locator("input").is_checked() and page.evaluate("permits") == 0  # it never asks by itself
+    page.evaluate("answer = 'default'")
+    row.locator("input").click()
+    until(page, lambda: "Your phone said no" in page.inner_text("#toast"))
+    until(page, lambda: not row.locator("input").is_checked())
+    page.evaluate("answer = 'granted'")
+    row.locator("input").click()
+    until(page, lambda: pushed()[1:] == [ON])
+    assert row.locator("input[aria-disabled=true]").count() and "One moment" in row.inner_text()
+    pc.say("push", key=key, on=True)
+    until(page, lambda: row.locator("input:not([aria-disabled])").count() == 1 and row.locator("input").is_checked())
+    row.locator("input").click()
+    until(page, lambda: pushed()[2:] == [{"t": "push", "on": False}])
+    pc.say("push", key=key, on=False)
+    until(page, lambda: row.locator("input:not([aria-disabled])").count() == 1 and not row.locator("input").is_checked())
+    assert page.evaluate("sub") is None
+
+    row.locator("input").click()
+    until(page, lambda: len(pushed()) == 4)
+    pc.say("error", id="push", text="I don't know that push service, so notifications stay off.")
+    until(page, lambda: "stay off" in page.inner_text("#toast") and page.evaluate("sub") is None)
+    assert "push service" not in page.inner_text("#log") and not row.locator("input").is_checked()
+
+
+def test_notifications_after_a_new_start(phone):
+    pc, pushed = PC(), lambda: pc.of("push")
+    pc.can = ["jobs", "push"]
+    page = phone(pc)
+    page.context.add_init_script(BELL + "Notification.permission = 'granted';")
+    page.reload()
+    until(page, pushed)
+    pc.got.clear()
+    page.evaluate("sub = {options: {applicationServerKey: new Uint8Array(3).buffer}, unsubscribe: async () => { sub = null; }}; 0")
+    pc.say("push", key=b64(b"\4" + bytes(64)), on=True)
+    until(page, lambda: pushed() == [ON])  # the one for another PC is gone, and he has the address of today
+    pc.say("push", key=b64(b"\4" + bytes(64)), on=True)
+    page.wait_for_timeout(200)
+    assert len(pushed()) == 1
+    pc.say("state", busy=False, locked=False, now=time.time() + 100, can=["jobs"])  # you took it away at the PC
+    until(page, lambda: page.evaluate("sub") is None)
+    page.evaluate("Notification.permission = 'denied'")  # you blocked them in the phone's settings
+    pc.say("state", busy=False, locked=False, now=time.time() + 100, can=["jobs", "push"])
+    until(page, lambda: len(pushed()) == 2)
+    pc.say("push", key=b64(b"\4" + bytes(64)), on=True)
+    until(page, lambda: pushed()[2:] == [{"t": "push", "on": False}])
+    page.click("#menu")
+    assert "Your phone blocks them" in page.inner_text("#page")

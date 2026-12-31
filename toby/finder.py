@@ -37,7 +37,7 @@ SETTINGS = {
     "Show me once": "record clicks teach", "Show me first": "outline before cursor pointer", "Watch me type": "slow letter by letter", "From phone": "handoff mail note", "Phone": "web app iphone android qr code connect", "ngrok": "phone download", "ngrok key": "phone token", "Web app": "phone address page", "Phone log": "what my phone did history", "New phone": "qr code connect scan iphone", "Promises": "reminder",
     "Private mode": "off record nothing sent kept microphone incognito", "Presenting": "share screen hide projector discord",
     "Meeting prep": "calendar card", "Hotkey": "keyboard shortcut ctrl space", "Brain": "model ai groq", "Daily tokens": "budget limit usage",
-    "Groq key": "api password"}
+    "Groq key": "api password", "Updates": "new version install github"}
 ROWS = 8
 
 

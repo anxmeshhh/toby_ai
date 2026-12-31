@@ -14,7 +14,7 @@ and with a natural voice.
 
 ## Status
 
-- **Version 0.4.0**, 5026 automated tests.
+- **Version 0.4.0**, 5196 automated tests.
 - What is done and what comes next: [the tree](#roadmap).
 - The newest features have only been tested with stand-ins, not yet with a real microphone, real apps or
   real mail.
@@ -274,8 +274,8 @@ TOBY
     │   ├── 👀 PH2 Chat: same Toby, all his tasks, and a STOP button                   #260
     │   ├── 👀 PH3 Talk: he answers in his own voice                                   #272
     │   ├── 👀 PH4 Quick buttons and the nine pages                                    #273
-    │   ├── 🔨 PH5 Files: phone to PC and back, and on WhatsApp                        #261
-    │   └── 🔨 PH6 He writes first: a job is done, or he needs your yes                #274
+    │   ├── 👀 PH5 Files: phone to PC and back, and on WhatsApp                        #261
+    │   └── 👀 PH6 He writes first: a job is done, or he needs your yes                #274
     │
     ├── Phase DL  DAILY LIFE
     │   ├── 👀 DL1 Timers that survive a restart                                       #275
@@ -298,7 +298,7 @@ TOBY
     │   ├── 👀 PS1 Sounds and less motion                                              #282
     │   ├── 👀 PS2 Speed and accessibility                                             #283
     │   ├── 👀 PS3 The final guide                                                     #284
-    │   └── 🔨 PS4 Installer and updates                                               #285
+    │   └── 👀 PS4 Installer and updates                                               #285
     │
     ├── Phase SB  SECOND BRAIN, the last part (needs Ollama)
     │   └── 👀 SB5 Tested with real requests before it is trusted                      #247

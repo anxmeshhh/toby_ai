@@ -50,6 +50,7 @@ from . import (
     memory,
     moments,
     morning,
+    phone_files,
     phones,
     plans,
     polite,
@@ -70,6 +71,7 @@ from . import (
     tools,
     tricks,
     trust,
+    updates,
     verify,
     work,
     wrap,
@@ -518,6 +520,10 @@ class Assistant:
             return phones.HIDDEN
         if tasks.from_afar() and (rewind.ON.fullmatch(t) or rewind.INCLUDE.fullmatch(t)):  # the bar refuses this too, but not "again"
             return "I only do that when you say it here at the PC."
+        file = phone_files.understand(t) if tasks.from_afar() else ""
+        if file:
+            result = self.run_tool("send_to_phone", {"file": file})
+            return self._said(result, result) or f"I couldn't do that: {result.removeprefix('error: ')}."
         because = chat.why(t)
         if because:
             return because
@@ -551,6 +557,8 @@ class Assistant:
         wanted = wrap.understand(t)
         if wanted:
             return self._wrap(*wanted)
+        if updates.ASK.fullmatch(t):
+            return updates.run(self.cfg, self.events.confirm)
         notes = meeting_notes.understand(t)
         if notes:
             return self._minutes(notes)

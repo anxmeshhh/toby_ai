@@ -116,6 +116,8 @@ DEFAULTS = {
     "promises": 0,  # offer reminders for promises in mail you send: 0 = off, else when you turned it on
     "fixes": 0,  # offer to fix what's wrong with the PC (fixes.py): 0 = off, else when you turned it on
     "handoff": 0,  # do what you mail yourself from your phone: 0 = off, else when you turned it on
+    "updates": 0,  # look for a new Toby once a day: 0 = off, else when you turned it on (updates.py)
+    "update_told": "",  # the newest version he told you about
     "handoff_tag": "toby:",  # how the subject of such a mail starts
     "phone": False,  # the door for Toby's web app on your phone (door.py)
     "phone_page": "",  # where that web app is: the address you published it at

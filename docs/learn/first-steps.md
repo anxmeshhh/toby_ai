@@ -81,6 +81,7 @@ One example for each skill. The names are the ones on the Skills page.
 | **Messages, mail and dates** | |
 | message contact | `message Mom on WhatsApp that I'll be late` |
 | send file | `send report.pdf to Sam on WhatsApp` |
+| send to phone | `send me my resume` (say it on your phone) |
 | reply here | `reply saying I'll come at 6` (in the chat you have open) |
 | compose | `write a mail to my teacher that I'm ill` (he fills it in, you send it) |
 | meeting info | `get everything ready for the meeting` |

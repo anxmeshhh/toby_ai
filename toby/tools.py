@@ -186,12 +186,13 @@ def schemas(cfg: dict) -> list[dict]:
 
 CORE = ("open_app", "run_command", "plan")  # sent with every request
 MORE = "more_skills"  # how the AI asks for a skill that wasn't sent; the brain answers it
-REQUEST_TOKENS = 1350  # about what the skills in one request may cost
+REQUEST_TOKENS = 1360  # about what the skills in one request may cost
 _skill_vectors: tuple = ((), None)  # (skill texts, their embeddings)
 # How people ask for a skill whose description sounds different. Only to pick the skills: Groq never gets these.
 SAYS = {
     "compose": ("send an email to my teacher", "mail the invoice to sam", "write a mail to my boss that I'm on leave",
                 "add a meeting to my calendar", "schedule a call for monday", "how do I get to the station", "directions to the mall"),
+    "send_to_phone": ("send me my resume", "send the report to my phone", "send it to me"),
     "message_contact": ("msg alex hello", "tell mom I'm on my way", "let dad know that I reached", "wish my friend good luck",
                         "send the address from this page to mom", "get the price from chrome and send it on whatsapp"),
     "read_window": ("the table from this page", "the date on this page", "the text of the mail I have open", "send the address from this page to mom", "get the price from chrome and send it on whatsapp",
@@ -246,6 +247,8 @@ def relevant(cfg: dict, request: str, named: str = "", earlier: str = "") -> lis
     best = _closest([request, earlier] if earlier else [request], offered)
     for name in [*best[:3], *(n for p in parts[:5] for n in _closest([p], offered)[:2] if len(parts) > 1), *best]:
         if in_app and name == "desktop_doc":
+            continue
+        if name == "send_to_phone" and not tasks.from_afar():  # it only sends to the phone you ask on
             continue
         if name not in send and size + _tokens(offered[name]) <= REQUEST_TOKENS:
             send.append(name)
@@ -1559,7 +1562,7 @@ def _may_run(path: Path) -> bool:
 
 @tool("Open a file or folder. Accepts 'downloads', 'desktop', 'documents' etc., or a full path.",
       {"path": _str("Folder name or full path")}, ["path"],
-      confirm=lambda a: _may_run(_resolve(a.get("path", ""))),
+      confirm=lambda a: _may_run(_resolve(a.get("path", ""))) or filework.hidden(_resolve(a.get("path", ""))),  # open, it could be read
       describe=lambda a: f"opening {a.get('path', '')}", risk="read")
 def open_path(path: str) -> str:
     target = _resolve(path)
@@ -2203,12 +2206,12 @@ def memory(action: str, fact: str = "") -> str:
       describe=lambda a: "searching your documents" if a.get("where", "documents") == "documents"
       else "reading my own code", risk="read")
 def search_knowledge(query: str, where: str = "documents") -> str:
-    from . import knowledge, semantic
+    from . import filework, knowledge, semantic
 
     if not semantic.available():
         raise ToolError("search by meaning isn't set up (pip install fastembed)")
     try:
-        hits = knowledge.search(query, where)
+        hits = [(score, it) for score, it in knowledge.search(query, where) if not filework.hidden(Path(it["path"]))]
     except semantic.SemanticUnavailable as exc:
         raise ToolError(str(exc)) from None
     if not hits:
@@ -2327,6 +2330,7 @@ from . import (  # noqa: E402, F401  (each adds its own tool)
     living,
     looking,
     pc_settings,
+    phone_files,
     plans,
     reading,
     tidy,

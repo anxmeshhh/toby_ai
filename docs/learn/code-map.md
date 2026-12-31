@@ -19,9 +19,12 @@ Which file does what, and where your data is.
 | `toby/setups.py`, `toby/recipes.py`, `toby/wrap.py`, `toby/rewind.py` | saved window setups, learned jobs, end-of-day wrap, Rewind |
 | `toby/automations.py`, `toby/focus.py`, `toby/coding.py` | "whenever X, do Y", focus sessions, Claude Code |
 | `toby/meetings.py`, `toby/promises.py`, `toby/handoff.py`, `toby/reminders.py`, `toby/timers.py` | meeting prep, promise catcher, phone handoff, saved reminders and timers, timers by words |
-| `toby/door.py`, `toby/lock.py`, `toby/phones.py`, `toby/phone_pages.py`, `toby/ngrok.py` | Toby on your phone: the door, the encryption, which phones may do what, the way there ([how it works](phone.md)) |
+| `toby/door.py`, `toby/lock.py`, `toby/phones.py`, `toby/phone_pages.py`, `toby/phone_files.py`, `toby/ngrok.py` | Toby on your phone: the door, the encryption, which phones may do what, the way there ([how it works](phone.md)) |
 | `toby/minutes.py` | meeting notes: speech to text on this PC, then a summary and a to-do list |
+| `toby/install.py`, `installer/build.py` | the one file that installs Toby on a PC without Python ([how it works](installer.md)) |
+| `toby/updates.py` | looks for a new Toby once a day, when you switched that on, and installs it after your yes |
 | `toby/things.py` | what "it" and "the previous version" are, per job; "what am I working on?" |
+| `toby/push.py` | notifications on your phone: "a job is done" or "he needs your yes", and nothing else |
 | `toby/sources.py` | "how do you know that?", everything about one person or project, and the memory as a file |
 | `toby/routines.py` | your routines: look, try without effect, change, delete; stops before anything that sends |
 | `toby/leftoff.py` | "continue where I left off": what was open last time |

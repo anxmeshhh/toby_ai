@@ -85,7 +85,7 @@ function came(m) {
 /** Words like in the chat, and the answer comes up here as well. */
 function quick(text) { const id = request(text); if (id) asks.get(id).quick = true; else toast("We're not connected, so I sent nothing."); }
 const says = (icon, label, text) => round(icon, label, () => quick(text));
-const MAY = {jobs: 'See my jobs', ask: 'Ask for things and answer my questions', files: 'Get files', private: 'See log and memory'};
+const MAY = {jobs: 'See my jobs', ask: 'Ask for things and answer my questions', files: 'Send and get files', private: 'See log and memory', push: 'Get notifications'};
 function home() {
   const words = Object.entries(MAY).filter(([k]) => may(k)).map(([, text]) => text);
   const bye = act('Forget', () => { if (confirm("Forget this PC? This phone's key is deleted. To come back, you need a new code from the PC.")) forget(); }, 'this PC');
@@ -97,6 +97,6 @@ function home() {
     group('Your PC', item('Battery, memory, disk', '', act('Ask', () => quick('how is my pc?'), 'how is my PC')), item('Lock it', pcIs === 'Your PC is locked' ? 'It is locked' : '', act('Lock', () => quick('lock my pc'), 'my PC'))));
   if (may('jobs')) out.push(group('More', ...Object.entries(PAGES).map(([name, [says]]) => link(name, says(), () => { go(name); look(true); }))));
   out.push(group('This phone', item(can ? 'Connected' : 'Not connected', can ? `Since ${clock(since)}` : seen ? `Your PC was last seen: ${day(seen)}` : ''),
-    ...words.length ? [item('It may', words.join('. '))] : [], item('Your PC', 'Only this phone and your PC can read what we say', bye)));
+    bellRow(), ...words.length ? [item('It may', words.join('. '))] : [], item('Your PC', 'Only this phone and your PC can read what we say', bye)));
   return out;
 }
