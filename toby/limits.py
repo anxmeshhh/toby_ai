@@ -123,7 +123,7 @@ REPEATABLE: dict[str, set[str] | None] = {
                      "github_find", "github_read", "notion_search", "notion_read", "slack_find", "slack_read",
                      "drive_find", "drive_read",
                      "outlook_search", "outlook_read", "outlook_agenda", "onedrive_find", "onedrive_read", "teams_find", "teams_read", "zoom_meetings")),
-    "media_keys": {"set_volume", "whats_playing"}, "clipboard": {"read"}, "memory": {"list"}, "notes": {"read", "find"},
+    "web_page": {"open", "scroll"}, "media_keys": {"set_volume", "whats_playing"}, "clipboard": {"read"}, "memory": {"list"}, "notes": {"read", "find"},
     "set_timer": {"list"}, "clips": {"find", "list_snippets"}, "window_setup": {"list"}, "automation": {"list"}, "living_doc": {"list"},
     "window_control": {"focus", "minimize", "maximize", "restore", "snap_left", "snap_right"}, "power": {"lock"}}
 # These change something, but only on this PC. Whatever isn't here or above may reach the outside, or can't be taken back

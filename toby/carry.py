@@ -36,6 +36,7 @@ TAKES = {
     **{name: {"subject": WORDS, "body": WORDS} for name in ("outlook_send", "outlook_draft")}, "outlook_add": {"title": {"text"}, "details": WORDS}, "zoom_make": {"title": {"text"}},
     "drive_make": {"name": {"text"}, "text": WORDS}, "drive_add": {"text": WORDS},
     "open_path": {"path": FILES}, "open_web": {"url": {"link"}},
+    "web_page": {"text": WORDS, "target": {"link"}},
 }
 LASTS = 30 * 60  # seconds an item can be used: after that the page may say something else
 GO_ON = 10 * 60  # seconds after the task that you can still say "send it to Alex too"

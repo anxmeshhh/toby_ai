@@ -236,6 +236,26 @@ def test_what_counts_as_this_pc(address, here):
     assert private._here(address) is here
 
 
+def test_the_watcher_ends_with_private_mode_and_comes_back_with_it(monkeypatch):
+    """Windows may give the number of a connection to a new one, and that one isn't cut after he stopped being private."""
+    tried, made = [], threading.Event()  # made: the connection is there now, so it can be cut
+    monkeypatch.setattr(private, "_cut", lambda line: tried.append((line, private._on)) or made.is_set())
+    watchers = lambda: [t for t in threading.enumerate() if t.name == "toby-private"]  # noqa: E731
+    private._lines.add(987654)
+    private.go()
+    private.leave()
+    for t in watchers():
+        t.join(5)
+    assert not watchers() and all(on for _, on in tried) and 987654 in private._lines  # not forgotten
+    tried.clear()
+    private.go()  # private again, and it still wasn't made: somebody has to go on looking
+    assert tried and watchers()
+    made.set()
+    for t in watchers():
+        t.join(5)
+    assert not watchers() and 987654 not in private._lines
+
+
 def test_a_running_request_is_cut_off(monkeypatch):
     monkeypatch.setattr(private, "_here", lambda address: False)  # the pretend server is on this PC
     ended = threading.Event()
