@@ -82,6 +82,7 @@ DEFAULTS = {
     "daily_token_budget": 150_000,
     "hotkey": "ctrl+space",  # shows/hides the bar; see overlay.HOTKEYS for the choices
     "main_screen": "hud",
+    "explain_key": True,  # Ctrl+Alt+W in any app: Toby explains what's in that window (overlay.EXPLAIN_KEY)
     "hud_after_open": "corner",  # after Toby opens an app/site/file: "corner" (shrink), "full" (stay), "hide"  # what the hotkey opens: "hud" (full screen) or "bar" (small floating bar)
     "write_actions": "auto",  # steps that change something (close an app, edit a file): "auto", or "ask" first
     "ask_messages": False,  # True: nobody in "send_at_once" counts (from before that list was there)

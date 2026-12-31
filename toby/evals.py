@@ -54,6 +54,7 @@ CASES: list[tuple[str, dict, str]] = [
     ("type good morning into notepad", {"type_into": {"window": "notepad", "text": "good morning"}}, ""),
     ("write about software testing techniques in notepad", {"type_into": {"window": "notepad", "text": "\n\n"}}, ""),  # a whole text
     ("make the text I selected more polite", {"rewrite_selection": {"how": "polite"}}, ""),
+    ("What's this on my screen? Explain it simply. If it's an error, say how to fix it.", {"read_window": {}}, "requests"),  # the key
     ("what's this error on my screen?", {"read_window": {}}, "requests"),
     ("get the error from the terminal window", {"read_window": {"window": "terminal"}}, "requests"),
     ("which table is on the page in Chrome?", {"read_window": {"window": "chrome", "what": "tables"}}, ""),

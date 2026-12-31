@@ -147,6 +147,8 @@ HOTKEYS = {
     "alt+space": (MOD_ALT, 0x20),
     "ctrl+alt+t": (MOD_CONTROL | MOD_ALT, 0x54),
 }
+EXPLAIN_KEY, EXPLAIN = "Ctrl+Alt+W", (MOD_CONTROL | MOD_ALT, 0x57)
+WHATS_THIS = "What's this on my screen? Explain it simply. If it's an error, say how to fix it."
 WM_HOTKEY, WM_REREGISTER = 0x0312, 0x8001  # 0x8001 = WM_APP + 1, our own "hotkey changed" message
 
 user32 = ctypes.windll.user32
@@ -235,6 +237,7 @@ class Overlay:
         self.wake: wake.Listener | None = None
         self.hotkey_vk = 0x20
         self.hotkey_label = "ctrl+space"
+        self.explain_taken = False  # another app has the "What's this?" key
         self.bug_state, self.bug_since, self.bug_token = "sleeping", time.time(), 0
         self.typing: dict | None = None
         self.thinking_since: float | None = None
@@ -803,6 +806,7 @@ class Overlay:
                             ("/hud", "full-screen live dashboard"),
                             ("/private", "private mode on or off: no mic, no internet, nothing kept"),
                             ("/present", "cover private things while others see your screen, on or off"),
+                            (EXPLAIN_KEY, "\"what's this?\" about the window you're in"),
                             ("/hide  or  esc", f"hide the bar ({self.hotkey_label} brings it back)"),
                             ("/quit", "put Toby to sleep"), ("drag the beetle", "move the bar"),
                             ("right-click the beetle", "menu")):
@@ -962,6 +966,12 @@ class Overlay:
         dictating = cfg.get("dictation")
         button(r, "On" if dictating else "Off", self._toggle_dictation, OK if dictating else DIM)
         value(r, f"hold {dictate.LABEL}, talk, and it's typed at your cursor", FAINT)
+
+        r = row("What's this?")
+        explains = cfg.get("explain_key", True)
+        button(r, "On" if explains else "Off", self._toggle_explain, OK if explains else DIM)
+        value(r, f"another app uses {EXPLAIN_KEY}, so the key doesn't work now" if explains and self.explain_taken else
+              f"{EXPLAIN_KEY} explains the window you're in, like an error", FAINT)
 
         r = row("Main screen")
         main = self.cfg.get("main_screen", "hud")
@@ -1601,9 +1611,7 @@ class Overlay:
         current = self.cfg.get("hotkey", "ctrl+space")
         i = keys.index(current) if current in keys else 0
         self.cfg["hotkey"] = keys[(i + step) % len(keys)]
-        tid = getattr(self, "hotkey_thread_id", None)
-        if tid:
-            user32.PostThreadMessageW(tid, WM_REREGISTER, 0, 0)
+        self._ask_for_hotkeys()
         self._save_settings()
 
     def _cycle_model(self, step: int) -> None:
@@ -2698,9 +2706,37 @@ class Overlay:
         if held or not hushed:
             self._post("talk_stop" if held else "toggle")
 
+    def _explain_pressed(self) -> None:
+        """(Hotkey thread.) "What's this?" about the window you're in. While Toby is typing or clicking, it only stops that."""
+        self.hush()
+        if not driving.stop(by_key=True):
+            winapi.note_front()
+            self._post("explain")
+
+    def _on_explain(self) -> None:
+        if self.recorder.recording or not winapi.window(winapi.last_window):  # you're talking to him, or no app is open
+            return
+        self.show()  # the box is ready for your next question; the small bar, so you still see what it's about
+        self._submit(WHATS_THIS)
+
+    def _toggle_explain(self) -> None:
+        self.cfg["explain_key"] = not self.cfg.get("explain_key", True)
+        self._save_settings()
+        self._ask_for_hotkeys()
+
+    def _ask_for_hotkeys(self) -> None:
+        tid = getattr(self, "hotkey_thread_id", None)
+        if tid:
+            user32.PostThreadMessageW(tid, WM_REREGISTER, 0, 0)
+
     def _register_hotkey(self) -> None:
         """(Hotkey thread only.) Register the chosen hotkey; if another app already owns
         it, fall back to the first free choice and say so."""
+        user32.UnregisterHotKey(None, 2)
+        mods, vk = EXPLAIN
+        self.explain_taken = bool(self.cfg.get("explain_key", True)) and not user32.RegisterHotKey(None, 2, mods | MOD_NOREPEAT, vk)
+        if self.explain_taken:
+            log.warning("another app uses %s", EXPLAIN_KEY)
         user32.UnregisterHotKey(None, 1)
         wanted = self.cfg.get("hotkey", "ctrl+space")
         order = [wanted] + [k for k in HOTKEYS if k != wanted]
@@ -2722,7 +2758,7 @@ class Overlay:
         msg = wintypes.MSG()
         while user32.GetMessageW(ctypes.byref(msg), None, 0, 0) > 0:
             if msg.message == WM_HOTKEY:
-                self._hotkey_pressed()
+                self._explain_pressed() if msg.wParam == 2 else self._hotkey_pressed()
             elif msg.message == WM_REREGISTER:
                 self._register_hotkey()
 
