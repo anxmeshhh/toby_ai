@@ -107,7 +107,7 @@ NOT_SURE = "\nnote: I looked again and couldn't confirm that this really happene
 UNSEEN = "\nnote: nobody checked whether this worked. Say what you did, not that it worked."
 # These ask another program to do something, and often leave no check: only the user sees what came of it.
 ASKS_AN_APP = {"close_app", "window_control", "type_into", "click_button", "rewrite_selection", "reply_here",
-               "send_file", "tell_claude"}  # not media_keys: you hear that yourself
+               "send_file", "put_file", "tell_claude"}  # not media_keys: you hear that yourself
 
 
 def note(name: str, changes: bool, checked: list) -> str:

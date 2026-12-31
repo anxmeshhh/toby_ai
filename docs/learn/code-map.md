@@ -32,6 +32,7 @@ Which file does what, and where your data is.
 | `toby/hinglish.py` | everyday commands in Hindi and Hinglish, without the AI |
 | `toby/steps.py`, `toby/verify.py`, `toby/details.py`, `toby/limits.py` | how each step ended, the second look, the exact details in a question, limits per task |
 | `toby/journal.py`, `toby/survive.py`, `toby/ways.py` | what a task is doing, saved before it does it; "this is where we were" after a crash; undo that lasts |
+| `toby/carry.py` | what a job took from one app for another one: "[[item 1]]", put into a later step letter for letter |
 | `toby/claims.py` | two tasks never use the same window, file or account at once |
 | `toby/work.py` | work mode: "let's work on my-app", the goal, what was decided, what is next |
 | `toby/polite.py`, `toby/orchestrator.py` | drops "pls", "can you" and the like; whether your words are a new job or change a running one |

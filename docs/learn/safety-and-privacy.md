@@ -24,6 +24,10 @@ What Toby saves, what it sends, and what it can't do. The short version is in th
   didn't ask for yourself, and before it opens an address the AI made up. No setting turns this off.
   A harmless step on this PC, like typing into Notepad or closing an app, only needs a request of that kind
   ("close everything"). In a browser every detail must be yours.
+- **What he carries from one app to another** was written by others, so sending it asks every time, whatever your settings say. The
+  question shows the real text or file, where it's from and who gets it, and only that is sent. Passwords, codes, card numbers and
+  key files are not picked up. He holds it in memory only, until ten minutes after the job, or until you go private or
+  stop the job. The log and the journal get only its name.
 - **Toby looks again after a change.** A file counts as done only when it holds exactly what it should. If a step isn't there on the second look,
   he says that it didn't work, and he doesn't do it again by himself. If he can't tell, he says that too.
 - **A file you change while he asks** is left alone, also after your yes.
@@ -101,6 +105,8 @@ What Toby saves, what it sends, and what it can't do. The short version is in th
   focus session it holds back its own messages.
 - Hands-free listens for "Hey Jarvis": there is no ready-made "Hey Toby" yet.
 - The natural voice and offline speech-to-text know English only.
+- What he carries comes from what a window shows him: at most 20,000 letters of it. A message takes 600 letters, and he asks which part
+  you want instead of cutting. A pasted picture or file can't be checked in the other app, so he says that you should look.
 - Text size, pointer size and night light can't be changed by Toby; it opens the right Settings page.
 - Deleting a memory doesn't remove the same words from the older activity log.
 - Phone handoff takes text and links that you mail yourself, not voice notes.

@@ -49,7 +49,7 @@ def test_a_maker_that_leaves_your_text_out_is_not_confirmed(desktop, monkeypatch
         return
     doc("create", name, text)
     monkeypatch.setattr(tools, "_added", (None, "", 0, 0.0))
-    monkeypatch.setattr(office, "make", lambda path, text, old: old + b"\0")  # the file changed, but the text isn't in it again
+    monkeypatch.setattr(office, "make", lambda path, text, old, picture: old + b"\0")  # the file changed, but the text isn't in it again
     doc("append", name, text)
     assert verify.run() == [None]
 

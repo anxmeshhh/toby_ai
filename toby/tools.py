@@ -192,15 +192,19 @@ _skill_vectors: tuple = ((), None)  # (skill texts, their embeddings)
 SAYS = {
     "compose": ("send an email to my teacher", "mail the invoice to sam", "write a mail to my boss that I'm on leave",
                 "add a meeting to my calendar", "schedule a call for monday", "how do I get to the station", "directions to the mall"),
-    "message_contact": ("msg alex hello", "tell mom I'm on my way", "let dad know that I reached", "wish my friend good luck"),
+    "message_contact": ("msg alex hello", "tell mom I'm on my way", "let dad know that I reached", "wish my friend good luck",
+                        "send the address from this page to mom", "get the price from chrome and send it on whatsapp"),
+    "read_window": ("the table from this page", "the date on this page", "the text of the mail I have open", "send the address from this page to mom", "get the price from chrome and send it on whatsapp"),
+    "put_file": ("paste the photo into telegram", "put that picture into paint"),
     "send_file": ("send my resume to alex on whatsapp", "send it to me on whatsapp", "share the photo with mom"),
     "convert_file": ("make it a pdf", "turn my resume into a pdf"),
-    "desktop_doc": ("write a letter to the principal", "write an application for leave", "write a report about space"),
-    "find_files": ("where is my marksheet", "where did I save that file"),
+    "desktop_doc": ("write a letter to the principal", "write an application for leave", "write a report about space", "make an excel sheet of my costs"),
+    "open_path": ("find my marksheet and open it",),
+    "find_files": ("where is my marksheet", "where did I save that file", "find my latest resume", "open report.docx"),
     "open_web": ("open instagram", "open amazon", "open netflix"),
     "web_answer": ("cricket match score", "who won the game", "gold price today", "what is the newest version of node"),
     "media_keys": ("volume 20", "unmute the sound"),
-    "notes": ("write down that the fees are due", "jot down what I say"),
+    "notes": ("write down that the fees are due", "jot down what I say", "note the address", "copy the phone number into my notes"),
     "tidy_folder": ("clean up my downloads", "clear the mess on the desktop"),
     "set_timer": ("remind me in an hour", "wake me at 7"),
     "automation": ("remind me every monday to water the plants",),
@@ -214,6 +218,9 @@ _NOTE = re.compile(r"\s*(?:please\s+)?note\b", re.I)  # "note: call mom at 8" so
 _TEXT_APP = re.compile(r"\b(?:in|into|to|open)\s+(?:(?:my|the|a|an|new|microsoft|ms)\s+)*(?:notepad|wordpad|vs ?code)\b", re.I)
 
 
+_JOBS_IN = re.compile(r"\s*(?:[,;?!]|\.(?=\s)|\b(?:and|then|aur|phir)\b)\s*", re.I)
+
+
 def relevant(cfg: dict, request: str, named: str = "", earlier: str = "") -> list[dict]:
     """The skills to send with this request: the core, those quoted in `named` (what the AI
     called or asked for), then the closest in meaning while they fit. MORE lists the rest.
@@ -223,7 +230,9 @@ def relevant(cfg: dict, request: str, named: str = "", earlier: str = "") -> lis
     always = {*CORE, *(["type_into"] if in_app else []), *(["notes"] if _NOTE.match(request) else [])}
     send = [n for n in offered if n in always or re.search(rf"""["']{n}["'\\]""", named)]
     size = sum(_tokens(offered[n]) for n in send) + _tokens(_more(list(offered)))
-    for name in _closest([request, earlier] if earlier else [request], offered):
+    parts = [p for p in _JOBS_IN.split(request) if len(p.split()) > 1]  # as one text, two jobs are close to neither of their skills
+    best = _closest([request, earlier] if earlier else [request], offered)
+    for name in [*best[:3], *(n for p in parts[:5] for n in _closest([p], offered)[:2] if len(parts) > 1), *best]:
         if in_app and name == "desktop_doc":
             continue
         if name not in send and size + _tokens(offered[name]) <= REQUEST_TOKENS:
@@ -1280,6 +1289,7 @@ def read_window(win: winapi.Window | None = None) -> str:
     text = "" if hidden else uia.read(win.hwnd)  # hidden: it would be the browser's own buttons
     if not text and not is_terminal(win):  # the app doesn't share its text
         text = copy_selection(win)
+    whole = text
     if hidden:
         if not text.strip():
             raise ToolError(f"I can't see the page in {_app_name(win)}. A page that's covered or minimized is asleep: "
@@ -1288,6 +1298,8 @@ def read_window(win: winapi.Window | None = None) -> str:
     if not text.strip():
         raise ToolError(f"I can't read the text in {_app_name(win)}. Select the part you mean and ask me again"
                         if not is_terminal(win) else "I can't read the text in that terminal")
+    carry.offer("text", whole, "what they selected" if hidden else "the text in the window" if len(whole) < uia.MAX_CHARS
+                else "the first part of the text in the window", carry.window(win))
     if len(text) > WINDOW_CHARS:  # the news is at the end of a terminal, and at the start of anything else
         text = "…" + text[-WINDOW_CHARS:] if is_terminal(win) else text[:WINDOW_CHARS] + "…"
     return f"Window: {win.title}\n{text}"
@@ -1380,7 +1392,10 @@ def _open_chat(app: str, win: winapi.Window, box: uia.Box) -> str:
 
 def sendable(text: str) -> str:
     """The text as it will be typed, or why it can't be."""
-    text = _typable(text)
+    carried, text = isinstance(text, carry.Taken), _typable(text)
+    if carried and len(text) > SHOWN_IN_FULL:  # never cut: they'd think that was all of it
+        raise ToolError(f"that's {len(text)} characters, and a message can have {SHOWN_IN_FULL}. Ask the user which part to send (hold_part), "
+                        "or whether to put all of it in a file (desktop_doc) and send that")
     if not text or len(text) > SHOWN_IN_FULL:
         raise ToolError(f"the reply must be 1 to {SHOWN_IN_FULL} characters, so the approval can show all of it")
     return text
@@ -1577,6 +1592,17 @@ def open_path(path: str) -> str:
        "folder": _str("Where to look; default: all user folders")}, ["name"],
       describe=lambda a: f"searching for '{a.get('name', '')}'", risk="read")
 def find_files(name: str, folder: str = "") -> str:
+    hits = files_named(name, folder)
+    if not hits:
+        return f"no files matching '{name}'"
+    if len(hits) == 1 and os.path.isfile(hits[0]):  # with more of them, which one is not for Toby to guess
+        carry.offer("picture" if Path(hits[0]).suffix.lower() in filework.PICTURES else "file", hits[0], "", Path(hits[0]).parent.name)
+    dated = sorted(((os.path.getmtime(h) if os.path.exists(h) else 0.0, h) for h in dict.fromkeys(hits)), reverse=True)[:15]
+    return "\n".join(h for _, h in dated) + (  # "my latest resume", "the previous version"
+        f"\n(newest first, changed: {', '.join(f'{dt.datetime.fromtimestamp(at):%Y-%m-%d}' for at, _ in dated)})" if len(dated) > 1 else "")
+
+
+def files_named(name: str, folder: str = "") -> list[str]:
     roots = [_resolve(folder)] if folder else [p for p in (known_folder(f) for f in
              ("desktop", "documents", "downloads", "pictures", "videos", "music")) if p]
     needle, hits, deadline = name.lower(), [], time.time() + 6
@@ -1586,11 +1612,7 @@ def find_files(name: str, folder: str = "") -> str:
             hits += [os.path.join(dirpath, f) for f in files + dirs if needle in f.lower()]
             if len(hits) >= 200 or time.time() > deadline:
                 break
-    if not hits:
-        return f"no files matching '{name}'"
-    dated = sorted(((os.path.getmtime(h) if os.path.exists(h) else 0.0, h) for h in dict.fromkeys(hits)), reverse=True)[:15]
-    return "\n".join(h for _, h in dated) + (  # "my latest resume", "the previous version"
-        f"\n(newest first, changed: {', '.join(f'{dt.datetime.fromtimestamp(at):%Y-%m-%d}' for at, _ in dated)})" if len(dated) > 1 else "")
+    return hits
 
 
 def _undo_file(path: Path, before: bytes | None) -> None:
@@ -1648,15 +1670,15 @@ def _doc_path(name: str, real: bool = False) -> Path:
 _added: tuple = (None, "", 0, 0.0)  # the last thing added: the file, the text, how the file was left, and when
 
 
-def _write_office(path: Path, action: str, text: str) -> str:
+def _write_office(path: Path, action: str, text: str, picture: Path | None = None) -> str:
     global _added
-    same = "".join(text.split())
+    same = "".join(text.split()) + str(picture or "")
     if (action == "append" and path == _added[0] and same in _added[1] and path.stat().st_mtime_ns == _added[2]
             and time.monotonic() - _added[3] < 20):  # the AI saying it again, not you
         return f"that is in {path} already, once. It's done: don't add it again"
     try:
         before = path.read_bytes() if path.exists() else None
-        new = office.make(path, text, before if action == "append" else None)
+        new = office.make(path, text, before if action == "append" else None, picture)
         _write_over(path, before, new)
     except PermissionError:  # Word and PowerPoint lock what they show
         raise ToolError(f"{path.name} is open in {office.KINDS[path.suffix.lower()]}, so I changed nothing. Close it there first") from None
@@ -1673,21 +1695,26 @@ def _write_office(path: Path, action: str, text: str) -> str:
                       enum=["create", "append", "replace"]),
        "name": _str("File name with its ending: .docx for a document or report, .pptx for slides, .xlsx for a table, .pdf, .txt for plain text"),
        "text": _str("All of its text; an article: 250+ words. docx, pdf and pptx: '# title', '## heading' (pptx: a new slide, 5 or more, "
-                    "each with 3 to 5 '- ' lines that say something, 8 to 15 words). xlsx: a line for each row, '| a | b |', names of the columns first, a total as =SUM(B2:B9); append: then only the new rows")},
+                    "each with 3 to 5 '- ' lines that say something, 8 to 15 words). xlsx: a line for each row, '| a | b |', names of the columns first, a total as =SUM(B2:B9); append: then only the new rows"),
+       "picture": _str("docx, pptx: a picture to put under the text")},
       ["action", "name", "text"],
       confirm=lambda a: a.get("action") == "replace",  # overwriting loses the old text
       describe=lambda a: {"append": "adding to", "replace": "replacing everything in"}.get(
-          a.get("action"), "creating") + f" '{a.get('name', '')}' on your Desktop", risk="write",
+          a.get("action"), "creating") + f" '{a.get('name', '')}' on your Desktop"
+      + (f", with the picture {Path(a['picture']).name}" if a.get("picture") else ""), risk="write",
       state=lambda a: _bytes(_doc_path(a["name"], real=True)) if a.get("action") == "replace" else None)
-def desktop_doc(action: str, name: str, text: str) -> str:
+def desktop_doc(action: str, name: str, text: str, picture: str = "") -> str:
     path = _doc_path(name, real=True)
+    if picture and path.suffix.lower() not in (".docx", ".pptx"):
+        raise ToolError("a picture can only go into a Word document (.docx) or a presentation (.pptx)")
     if path.suffix.lower() in office.KINDS:
+        text = office.as_it_is(text)
         if action == "create" and path.exists():
             raise ToolError(f"{path.name} already exists; use append, or replace to overwrite it")
         if action != "create" and not path.exists():
             same = sorted(p.name for p in path.parent.glob(f"*{path.suffix}") if not p.name.startswith("~$"))[:8]
             raise ToolError(f"there is no {path.name} on the Desktop; " + (f"there is: {', '.join(same)}" if same else "use create"))
-        return _write_office(path, action, text)
+        return _write_office(path, action, text, filework.find(picture) if picture else None)
     text = re.sub(r"\r\n?", "\n", text).rstrip("\n") + "\n"
     whole = text.replace("\n", os.linesep).encode()
     if action == "create":
@@ -1741,6 +1768,7 @@ def clipboard(action: str, text: str = "") -> str:
     copied = winapi.get_clipboard()
     if not copied.strip():
         raise ToolError("there is no text on the clipboard")
+    carry.offer("text", copied, "what the user copied", "the clipboard")
     if len(copied) > CLIPBOARD_CHARS:
         return copied[:CLIPBOARD_CHARS] + f"\n(only the first {CLIPBOARD_CHARS} of {len(copied)} characters)"
     return copied
@@ -1889,7 +1917,7 @@ def system_summary() -> str:
         if not battery.power_plugged and isinstance(left, int) and left > 0:
             state += f", ~{_dur(left)} left"
         parts.append(f"battery {battery.percent:.0f}% ({state})")
-    parts.append(f"CPU {psutil.cpu_percent(interval=0.4):.0f}%")
+    parts.append(f"CPU {psutil.cpu_percent(interval=0.1):.0f}%")
     mem = psutil.virtual_memory()
     parts.append(f"memory {mem.percent:.0f}% of {mem.total / 2**30:.0f} GB")
     drive = os.environ.get("SystemDrive", "C:") + "\\"
@@ -2303,6 +2331,7 @@ TOOLS.update(connectors.tools())
 from . import (  # noqa: E402, F401  (each adds its own tool)
     apps,
     automations,
+    carry,
     clips,
     filework,
     focus,
