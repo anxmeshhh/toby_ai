@@ -1044,7 +1044,7 @@ class Overlay:
         r = row("In calls")
         on = cfg.get("quiet_in_calls", True)
         button(r, "quiet" if on else "talks", self._toggle_calls, OK if on else DIM)
-        value(r, "nothing aloud while another app uses the microphone; \"you can talk\" ends it for today", FAINT)
+        value(r, "nothing aloud while an app uses the mic; say \"you can talk\" to end it", FAINT)
 
         r = row("Morning")
         at = cfg.get("morning", "")
