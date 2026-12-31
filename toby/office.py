@@ -103,13 +103,45 @@ def _fill(paragraph, words: str) -> None:
                 run.font.bold = True
 
 
-def make(path: Path, text: str, old: bytes | None = None) -> bytes:
-    """The whole file, for a path that ends in one of KINDS. old: add to this one, and leave what's in it."""
+def make(path: Path, text: str, old: bytes | None = None, picture: Path | None = None) -> bytes:
+    """The whole file, for a path that ends in one of KINDS. old: add to this one, and leave what's in it.
+    picture: goes under the text, in Word and PowerPoint."""
     from .tools import ToolError
 
     if not pieces(text):
         raise ToolError("there is nothing to put in it")
-    return {".docx": _word, ".pptx": _slides, ".xlsx": _sheet, ".pdf": _pdf}[path.suffix.lower()](path.stem, text, old)
+    make_it = {".docx": _word, ".pptx": _slides, ".xlsx": _sheet, ".pdf": _pdf}[path.suffix.lower()]
+    return make_it(path.stem, text, old, *([_picture(picture)] if picture else []))
+
+
+def _picture(path: Path) -> io.BytesIO:
+    """The picture as it is, or as a PNG when Office doesn't know its kind."""
+    from PIL import Image
+
+    from .tools import ToolError
+
+    try:
+        data = path.read_bytes()
+        with Image.open(io.BytesIO(data)) as picture:
+            picture.load()
+            if picture.format in ("PNG", "JPEG", "GIF", "BMP"):
+                return io.BytesIO(data)
+            out = io.BytesIO()
+            picture.save(out, "PNG")
+            return out
+    except (OSError, ValueError, Image.DecompressionBombError):
+        raise ToolError(f"I can't read the picture {path.name}, so I changed nothing") from None
+
+
+def _fits_in(picture: io.BytesIO, width: int, height: int) -> dict[str, int]:
+    """Its size on a page with this much room, in the shape it has: never larger than it is at 96 dots per inch."""
+    from PIL import Image
+
+    with Image.open(picture) as p:
+        wide, high = p.size
+    picture.seek(0)
+    dot = min(914400 / 96, width / wide, height / high)
+    return {"width": int(wide * dot), "height": int(high * dot)}
 
 
 def _titled(text: str) -> list[tuple[str, object]]:
@@ -136,7 +168,7 @@ def _saved(document) -> bytes:
 
 # ---- Word ------------------------------------------------------------------------------
 
-def _word(name: str, text: str, old: bytes | None) -> bytes:
+def _word(name: str, text: str, old: bytes | None, picture: io.BytesIO | None = None) -> bytes:
     from docx import Document
     from docx.shared import Inches
 
@@ -174,6 +206,10 @@ def _word(name: str, text: str, old: bytes | None) -> bytes:
             shape.left_indent, shape.first_line_indent = Inches(0.3), Inches(-0.3)
         elif kind == "text":
             paragraph(words=what)
+    if picture:
+        page = doc.sections[-1]
+        doc.add_picture(picture, **_fits_in(picture, page.page_width - page.left_margin - page.right_margin,
+                                            (page.page_height - page.top_margin - page.bottom_margin) * 9 // 10))
     if not old:
         doc.core_properties.author, doc.core_properties.title, doc.core_properties.comments = "", name, ""
     return _saved(doc)
@@ -259,7 +295,7 @@ def _look(prs) -> None:
     ids.remove(ids[0])
 
 
-def _slides(name: str, text: str, old: bytes | None) -> bytes:
+def _slides(name: str, text: str, old: bytes | None, picture: io.BytesIO | None = None) -> bytes:
     from pptx import Presentation
     from pptx.dml.color import RGBColor
     from pptx.enum.shapes import PP_PLACEHOLDER
@@ -307,6 +343,12 @@ def _slides(name: str, text: str, old: bytes | None) -> bytes:
                 paragraph.space_after = Pt(8)
                 for run in paragraph.runs:
                     run.font.size = Pt(28 if full <= 5 else 22 if full <= SLIDE_LINES else 18)
+    if picture:  # on a slide of its own: no text can lie under it
+        slide = prs.slides.add_slide(min(prs.slide_layouts, key=lambda one: len(one.placeholders)))
+        for holder in list(slide.placeholders):
+            holder._element.getparent().remove(holder._element)
+        size = _fits_in(picture, prs.slide_width * 9 // 10, prs.slide_height * 9 // 10)
+        slide.shapes.add_picture(picture, (prs.slide_width - size["width"]) // 2, (prs.slide_height - size["height"]) // 2, **size)
     if not old:
         prs.core_properties.author, prs.core_properties.title = "", title
     return _saved(prs)

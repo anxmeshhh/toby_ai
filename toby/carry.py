@@ -20,16 +20,17 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 
-from . import clips, details, tasks, tools, trust
+from . import clips, details, driving, filework, tasks, tools, trust, verify, winapi
 from .tools import ToolError
 
 KINDS = ("text", "link", "table", "picture", "file")
 WORDS, FILES = {"text", "link", "table"}, {"picture", "file"}
 # Where an item may go: the skill, its detail, and which kinds. Never who gets something, and never a command, a rule or a memory
 TAKES = {
-    **{name: {"text": WORDS} for name in ("message_contact", "reply_here", "type_into", "desktop_doc", "notes", "clipboard")},
-    **{name: {"subject": WORDS, "body": WORDS} for name in ("compose", "gmail_send", "gmail_draft")},
-    **{name: {"file": FILES} for name in ("send_file", "ask_file", "convert_file")},
+    **{name: {"text": WORDS} for name in ("message_contact", "reply_here", "type_into", "notes", "clipboard")},
+    "desktop_doc": {"text": WORDS, "picture": {"picture"}}, "compose": {"subject": WORDS, "body": WORDS},
+    **{name: {"subject": WORDS, "body": WORDS, "file": FILES} for name in ("gmail_send", "gmail_draft")},
+    **{name: {"file": FILES} for name in ("send_file", "put_file", "ask_file", "convert_file")},
     "open_path": {"path": FILES}, "open_web": {"url": {"link"}},
 }
 LASTS = 30 * 60  # seconds an item can be used: after that the page may say something else
@@ -149,7 +150,7 @@ def secret(text: str) -> bool:
     return any(clips.looks_secret(w) for w in words if not w.strip(".,;:!?()").isdigit())
 
 
-def stamp(path: str) -> tuple[int, int] | None:
+def _stamp(path: str) -> tuple[int, int] | None:
     """Changes when the file does. None: it isn't there, or can't be read."""
     try:
         now = Path(path).stat()
@@ -189,7 +190,7 @@ def keep(kind: str, value, label: str, source: str) -> int:
     value = _checked(kind, value)
     label, source = (" ".join(tools._typable(str(s)).split())[:SHOWN] for s in (label, source))
     item = Item(next(_numbers), kind, value, label, source, time.monotonic() + LASTS,
-                stamp(value) if kind in ("picture", "file") else None)
+                _stamp(value) if kind in ("picture", "file") else None)
     with _lock:
         mine = _held.setdefault(_task(), {})
         mine[item.number] = item
@@ -292,7 +293,7 @@ def _filled(text: str, key: str, skill: str) -> str:
                             + (f": only {' or '.join(k for k in KINDS if k in takes)}" if takes else ""))
         if not takes & {"text"} and text.strip() != m[0]:
             raise ToolError(f"the {key} must be {m[0]} alone, with nothing around it")
-        if item.stamp and stamp(item.value) != item.stamp:
+        if item.stamp and _stamp(item.value) != item.stamp:
             raise ToolError(f"{Path(item.value).name} was changed since you took it. Look for it again first")
         parts += [text[at:m.start()], item]
         at = m.end()
@@ -348,7 +349,7 @@ def unchanged(carried: list[Item]) -> None:
     if gone:
         raise ToolError("what the user took isn't held any more, so nothing was done. Read it again if they still want it")
     for item in carried:
-        if item.stamp and stamp(item.value) != item.stamp:
+        if item.stamp and _stamp(item.value) != item.stamp:
             raise ToolError(f"{Path(item.value).name} was changed while the user was asked, so their yes doesn't count and nothing was done. "
                             "Tell them, and look for it again")
 
@@ -382,3 +383,43 @@ def hold_part(item: int, start: str, end: str = "") -> str:
         return line(keep("table", whole.value[a:b + 1], whole.label, whole.source))
     part = text[first.start():last]
     return line(keep("link" if re.fullmatch(r"https?://\S+", part) else "text", part, whole.label, whole.source))
+
+
+# ---- a picture or a file into an app ----------------------------------------------------------
+
+def _prepare_put(a: dict) -> dict:
+    path, win = filework.find(a["file"]), tools.find_window_soon(a["window"])
+    if tools.is_terminal(win):
+        raise ToolError("that's a terminal, and it takes no files")
+    return {"window": a["window"], "file": str(path), "win": win, "to": tools._chat_in(win) if tools._messenger(win) else "", "stamp": _stamp(str(path))}
+
+
+def _putting(a: dict) -> str:
+    win, size = a.get("win"), a.get("stamp")
+    who = f", to “{a['to']}”" if a.get("to") else " (I can't see which chat is open, so check it first)" if win and tools._messenger(win) else ""
+    return (f"putting the file {Path(a.get('file', '')).name}{f' ({max(1, size[0] // 1024)} KB)' if size else ''} "
+            f"into “{tools.shown_as(win) if win else a.get('window', '')}”{who}")
+
+
+@tools.tool("Paste a picture or file into an open app's window, where its cursor is. In a chat the user then presses Send. "
+            "For WhatsApp use send_file.",
+            {"window": tools._str("App or part of the window title"), "file": tools._str("File name or full path")}, ["window", "file"],
+            describe=_putting, risk="sensitive", prepare=_prepare_put)
+def put_file(window: str, file: str, win=None, to: str = "", stamp: tuple[int, int] | None = None) -> str:
+    path, nothing = Path(file), "pasted nothing"
+    with driving.hands(f"putting {path.name} into {tools._app_name(win)}"):
+        tools.your_window_first(win, nothing)
+        if tools._messenger(win) and tools._chat_in(win) != to:
+            raise ToolError(f"another chat is open now, so I {nothing}")
+        tools._check_box(win)
+        if _stamp(file) != stamp:
+            raise ToolError(f"{path.name} was changed after the user said yes to it, so I {nothing}. Call this again to ask about the new one")
+        with tools._borrowed_clipboard():
+            winapi.copy_file(file)
+            tools._still_in_front(win, nothing)
+            if winapi.modifier_held():
+                raise ToolError(f"a Ctrl, Shift, Alt or Windows key is being held down, so I {nothing}")
+            winapi.press("ctrl", "v")
+            time.sleep(1)  # apps read the clipboard a moment after the key press, and a file takes longer than words
+        verify.later(lambda: None)  # shortcut: no app says that it took a file; look at the window when one does
+    return f"Pasted {path.name} into {tools._app_name(win)}. Nothing was sent by me: the user should look at it there."

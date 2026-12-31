@@ -11,7 +11,23 @@ from test_gmail import http, sent_mail  # noqa: F401
 from test_hands import CHAT, NOTES, TERM, asked, desk  # noqa: F401
 from test_uia import show  # noqa: F401
 
-from toby import buddy, carry, config, core, details, journal, plans, private, recipes, tasks, tools, trust, uia, winapi
+from toby import (
+    buddy,
+    carry,
+    config,
+    core,
+    details,
+    journal,
+    plans,
+    private,
+    recipes,
+    tasks,
+    tools,
+    trust,
+    uia,
+    verify,
+    winapi,
+)
 
 SHOP = "Chrome: Shop page"
 ADDRESS = "12 High Street,\n  Springfield 62704"
@@ -631,3 +647,120 @@ def test_stop_halfway_through_the_typing(auto, web, events):
     assert said.startswith("error") and 0 < len(web.got[TERM]) < len(ADDRESS)
     carry.over(tasks.current())
     assert not carry._held
+
+
+# ---- XA4.4: pictures and files too -----------------------------------------------------------------
+
+@pytest.fixture
+def photo(tmp_path, monkeypatch):
+    from PIL import Image
+
+    monkeypatch.setattr(tools, "known_folder", lambda name: tmp_path if name in ("desktop", "downloads") else None)
+    path = tmp_path / "lamp.png"
+    Image.new("RGB", (1600, 400), "red").save(path)
+    return path
+
+
+@pytest.fixture
+def pasted(web, monkeypatch):
+    """What each window got with Ctrl+V as a file."""
+    got, real = [], web.press
+    monkeypatch.setattr(winapi, "copy_file", lambda path: web.put_clipboard([(15, path)]))
+    monkeypatch.setattr(winapi, "press", lambda *keys: got.append((web.front, dict(web.clip)[15])) if keys == ("ctrl", "v") else real(*keys))
+    return got
+
+
+def test_a_found_picture_goes_to_a_chat(toby, preview, events, monkeypatch):  # noqa: F811
+    monkeypatch.setattr(uia, "read", lambda hwnd: "")
+    photo = preview.file.with_name("lamp.png")
+    photo.write_bytes(b"x" * 3000)
+    assert toby._ai_step("find_files", {"name": "lamp"}).startswith("[[item 1]] picture, lamp.png")
+    assert toby._ai_step("send_file", {"to": "mom", "file": "[[item 1]]"}).startswith("Sent lamp.png to Mom")
+    assert preview.sent == [("Mom", str(photo))] and "Taken from" in asked(events)[0]
+
+
+@pytest.mark.parametrize("name", ["l.docx", "l.pptx"])
+def test_a_picture_into_a_document(auto, photo, events, name):
+    import zipfile
+
+    carry.keep("picture", photo, "", "Downloads")
+    auto._did.said = "put the picture in a word document"
+    assert auto._ai_step("desktop_doc", {"action": "create", "name": name, "text": "# Lamps\nThis one:", "picture": "[[item 1]]"}).startswith("created")
+    assert auto._did.note == verify.SEEN and not asked(events)
+    assert auto._ai_step("desktop_doc", {"action": "append", "name": name, "text": "Once more:", "picture": "[[item 1]]"}).startswith("done")
+    assert auto._did.note == verify.SEEN
+    with zipfile.ZipFile(photo.with_name(name)) as parts:
+        assert photo.read_bytes() in [parts.read(n) for n in parts.namelist() if "media/" in n]
+    if name == "l.docx":
+        from docx import Document
+
+        shapes = Document(photo.with_name(name)).inline_shapes
+        assert len(shapes) == 2 and shapes[0].width == 6 * 914400 and shapes[0].width == pytest.approx(4 * shapes[0].height, rel=0.01)
+
+
+def test_a_picture_only_goes_where_it_can(auto, photo, events):
+    carry.keep("picture", photo, "", "Downloads"), carry.keep("file", photo, "", "Downloads")
+    for name, mark, why in (("l.xlsx", 1, "Word document"), ("l.txt", 1, "Word document"), ("l.docx", 2, "only picture")):
+        assert why in auto._ai_step("desktop_doc", {"action": "create", "name": name, "text": "x", "picture": f"[[item {mark}]]"})
+    photo.write_bytes(b"not a picture")
+    carry.keep("picture", photo, "", "Downloads")
+    assert "can't read the picture" in auto._ai_step("desktop_doc", {"action": "create", "name": "l.docx", "text": "x", "picture": "[[item 3]]"})
+    assert [p.name for p in photo.parent.iterdir()] == ["lamp.png"]
+
+
+def test_a_picture_into_any_open_app_asks_and_presses_nothing_more(auto, photo, pasted, web, events):
+    carry.keep("picture", photo, "", "Downloads")
+    said = auto._ai_step("put_file", {"window": "order form", "file": "[[item 1]]"})
+    assert said.startswith("Pasted lamp.png into Google Chrome. Nothing was sent") and pasted == [(WEB, str(photo))]
+    assert asked(events)[0].startswith("Toby wants to: putting the file lamp.png (")
+    assert " into “Order form - Google Chrome”. Taken from “Downloads”." in asked(events)[0]
+    assert auto._did.note == verify.NOT_SURE and web.clip == [(8, b"a picture")]  # what you had copied is back
+    events.allow = False
+    assert "declined" in auto._ai_step("put_file", {"window": "order form", "file": str(photo)}) and len(pasted) == 1  # not carried: asks too
+
+
+@pytest.mark.parametrize("why, says", [("terminal", "takes no files"), ("changed", "was changed"), ("chat", "another chat is open"), ("password", "password box")])
+def test_a_file_is_not_pasted_when_something_is_off(auto, photo, pasted, phone, events, monkeypatch, why, says):  # noqa: F811
+    phone.open = "Mom"
+
+    def confirm(question):
+        assert "to “Mom”" in question or why != "chat"
+        if why == "changed":
+            photo.write_bytes(b"another one")
+        if why == "chat":
+            phone.open = "Boss"
+        return True
+
+    events.confirm = confirm
+    if why == "password":
+        monkeypatch.setattr(uia, "cursor", lambda: uia.Field("Password", "", True, False, (), None))
+    window = {"terminal": "work", "chat": "whatsapp"}.get(why, "notepad")
+    assert says in auto._ai_step("put_file", {"window": window, "file": str(photo)}) and not pasted
+
+
+def test_a_mail_with_a_file(auto, photo, http, events):  # noqa: F811
+    carry.keep("picture", photo, "", "Downloads")
+    args = {"to": "sam@example.com", "subject": "Lamp", "body": "See the picture."}
+    http.answers.append({"id": "s1", "labelIds": ["SENT"]})
+    auto._ai_step("gmail_send", {**args, "file": "[[item 1]]"})
+    assert "with the file lamp.png. Taken from “Downloads”." in asked(events)[0]
+    mail = sent_mail(http.calls[0])
+    attached, = mail.iter_attachments()
+    assert (attached.get_filename(), attached.get_content_type(), attached.get_content()) == ("lamp.png", "image/png", photo.read_bytes())
+    calls = len(http.calls)
+    assert "full path" in auto._ai_step("gmail_send", {**args, "file": "lamp.png"}) and len(http.calls) == calls
+    photo.write_bytes(b"")
+    assert "is empty" in auto._ai_step("gmail_send", {**args, "file": str(photo)}) and len(http.calls) == calls
+
+
+def test_a_file_carried_into_a_mail_that_changed_meanwhile_is_not_sent(auto, photo, http, events):  # noqa: F811
+    carry.keep("file", photo, "", "Downloads")
+    events.confirm = lambda question: bool(photo.write_bytes(b"another one"))
+    args = {"to": "sam@example.com", "subject": "x", "body": "x", "file": "[[item 1]]"}
+    assert "their yes doesn't count" in auto._ai_step("gmail_send", args) and not http.calls
+
+
+def test_using_a_file_by_its_name_is_no_item(auto, photo):
+    from toby import filework
+
+    assert filework.find("lamp") == photo.resolve() and not carry.items() and not carry.told()

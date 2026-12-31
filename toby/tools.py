@@ -179,6 +179,7 @@ SAYS = {
     "compose": ("send an email to my teacher", "mail the invoice to sam", "write a mail to my boss that I'm on leave",
                 "add a meeting to my calendar", "schedule a call for monday", "how do I get to the station", "directions to the mall"),
     "message_contact": ("msg alex hello", "tell mom I'm on my way", "let dad know that I reached", "wish my friend good luck"),
+    "put_file": ("paste the photo into telegram", "put that picture into paint"),
     "send_file": ("send my resume to alex on whatsapp", "send it to me on whatsapp", "share the photo with mom"),
     "desktop_doc": ("write a letter to the principal", "write an application for leave", "write a report about space"),
     "find_files": ("where is my marksheet", "where did I save that file"),
@@ -1561,6 +1562,15 @@ def open_path(path: str) -> str:
        "folder": _str("Where to look; default: all user folders")}, ["name"],
       describe=lambda a: f"searching for '{a.get('name', '')}'", risk="read")
 def find_files(name: str, folder: str = "") -> str:
+    hits = files_named(name, folder)
+    if not hits:
+        return f"no files matching '{name}'"
+    if len(hits) == 1 and os.path.isfile(hits[0]):  # with more of them, which one is not for Toby to guess
+        carry.offer("picture" if Path(hits[0]).suffix.lower() in filework.PICTURES else "file", hits[0], "", Path(hits[0]).parent.name)
+    return "\n".join(hits[:15])
+
+
+def files_named(name: str, folder: str = "") -> list[str]:
     roots = [_resolve(folder)] if folder else [p for p in (known_folder(f) for f in
              ("desktop", "documents", "downloads", "pictures", "videos", "music")) if p]
     needle, hits, deadline = name.lower(), [], time.time() + 6
@@ -1570,11 +1580,7 @@ def find_files(name: str, folder: str = "") -> str:
             hits += [os.path.join(dirpath, f) for f in files + dirs if needle in f.lower()]
             if len(hits) >= 15 or time.time() > deadline:
                 break
-    if not hits:
-        return f"no files matching '{name}'"
-    if len(hits) == 1 and os.path.isfile(hits[0]):  # with more of them, which one is not for Toby to guess
-        carry.offer("picture" if Path(hits[0]).suffix.lower() in filework.PICTURES else "file", hits[0], "", Path(hits[0]).parent.name)
-    return "\n".join(hits[:15])
+    return hits
 
 
 def _undo_file(path: Path, before: bytes | None) -> None:
@@ -1632,15 +1638,15 @@ def _doc_path(name: str, real: bool = False) -> Path:
 _added: tuple = (None, "", 0, 0.0)  # the last thing added: the file, the text, how the file was left, and when
 
 
-def _write_office(path: Path, action: str, text: str) -> str:
+def _write_office(path: Path, action: str, text: str, picture: Path | None = None) -> str:
     global _added
-    same = "".join(text.split())
+    same = "".join(text.split()) + str(picture or "")
     if (action == "append" and path == _added[0] and same in _added[1] and path.stat().st_mtime_ns == _added[2]
             and time.monotonic() - _added[3] < 20):  # the AI saying it again, not you
         return f"that is in {path} already, once. It's done: don't add it again"
     try:
         before = path.read_bytes() if path.exists() else None
-        new = office.make(path, text, before if action == "append" else None)
+        new = office.make(path, text, before if action == "append" else None, picture)
         _write_over(path, before, new)
     except PermissionError:  # Word and PowerPoint lock what they show
         raise ToolError(f"{path.name} is open in {office.KINDS[path.suffix.lower()]}, so I changed nothing. Close it there first") from None
@@ -1657,14 +1663,18 @@ def _write_office(path: Path, action: str, text: str) -> str:
                       enum=["create", "append", "replace"]),
        "name": _str("File name with its ending: .docx for a document or report, .pptx for slides, .xlsx for a table, .pdf, .txt for plain text"),
        "text": _str("All of its text; an article: 250+ words. docx, pdf and pptx: '# title', '## heading' (pptx: a new slide, 5 or more, "
-                    "each with 3 to 5 '- ' lines that say something, 8 to 15 words). xlsx: a line for each row, '| a | b |', names of the columns first, a total as =SUM(B2:B9); append: then only the new rows")},
+                    "each with 3 to 5 '- ' lines that say something, 8 to 15 words). xlsx: a line for each row, '| a | b |', names of the columns first, a total as =SUM(B2:B9); append: then only the new rows"),
+       "picture": _str("docx, pptx: a picture to put under the text")},
       ["action", "name", "text"],
       confirm=lambda a: a.get("action") == "replace",  # overwriting loses the old text
       describe=lambda a: {"append": "adding to", "replace": "replacing everything in"}.get(
-          a.get("action"), "creating") + f" '{a.get('name', '')}' on your Desktop", risk="write",
+          a.get("action"), "creating") + f" '{a.get('name', '')}' on your Desktop"
+      + (f", with the picture {Path(a['picture']).name}" if a.get("picture") else ""), risk="write",
       state=lambda a: _bytes(_doc_path(a["name"], real=True)) if a.get("action") == "replace" else None)
-def desktop_doc(action: str, name: str, text: str) -> str:
+def desktop_doc(action: str, name: str, text: str, picture: str = "") -> str:
     path = _doc_path(name, real=True)
+    if picture and path.suffix.lower() not in (".docx", ".pptx"):
+        raise ToolError("a picture can only go into a Word document (.docx) or a presentation (.pptx)")
     if path.suffix.lower() in office.KINDS:
         text = office.as_it_is(text)
         if action == "create" and path.exists():
@@ -1672,7 +1682,7 @@ def desktop_doc(action: str, name: str, text: str) -> str:
         if action != "create" and not path.exists():
             same = sorted(p.name for p in path.parent.glob(f"*{path.suffix}") if not p.name.startswith("~$"))[:8]
             raise ToolError(f"there is no {path.name} on the Desktop; " + (f"there is: {', '.join(same)}" if same else "use create"))
-        return _write_office(path, action, text)
+        return _write_office(path, action, text, filework.find(picture) if picture else None)
     text = re.sub(r"\r\n?", "\n", text).rstrip("\n") + "\n"
     whole = text.replace("\n", os.linesep).encode()
     if action == "create":
