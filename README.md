@@ -10,6 +10,7 @@ and with a natural voice.
 | **Esc** | stop Toby talking, typing or clicking; otherwise hide it |
 | **Ctrl+M** | shrink to the corner, or back to full screen |
 | **Ctrl+K** | find any page, setting or skill |
+| **Ctrl+Alt+W** | "What's this?": Toby explains the window you're in |
 | **Ctrl+1 … Ctrl+9, Ctrl+0** | open a page |
 
 ## Status
@@ -17,7 +18,7 @@ and with a natural voice.
 - **Version 0.4.0**, 5196 automated tests.
 - What is done and what comes next: [the tree](#roadmap).
 - The newest features have only been tested with stand-ins, not yet with a real microphone, real apps or
-  real mail.
+  real mail, a real phone or real accounts.
 
 **New here?** [First steps](docs/learn/first-steps.md) takes ten minutes.
 
@@ -51,6 +52,7 @@ toby status      awake or asleep? tokens used today?
 toby setup       guided setup again: name, AI key, voice, startup
 toby autostart   on | off | status: wake Toby when you log in to Windows
 toby hud         open the control room (also works while Toby is asleep)
+toby connect github   connect an account; `toby connections` shows them all
 toby index       make your documents and Toby's own code searchable by meaning
 toby doctor      check everything and say how to fix each problem
 toby eval        test the AI on 10 real requests and score it (uses tokens)
@@ -67,7 +69,9 @@ toby logs        what Toby has been doing (-f to follow, -n 100 for more)
 | Files | `find my resume` · `make a ppt about space` (real Word, PowerPoint, Excel and PDF files) · `what's the total in invoice.pdf?` · `tidy my downloads` · `convert photo.png to jpg` |
 | Your PC | `how's my battery?` · `what's using my memory?` · `turn on dark mode` |
 | Web | `what's the latest version of Python?` (answers with links) |
-| Mail and calendar | Gmail, Google Calendar, Google Drive, GitHub, Notion, Slack, Outlook, OneDrive, Teams and Zoom, after you connect them (`toby connections`) · `good morning` (your day in a few sentences) · `get everything ready for the meeting` |
+| Web pages | in your own browser: `search for lamps on that page` · `what does the page in Chrome say?` · logins, codes and payments stay your part |
+| From app to app | `send the address on this page to me on WhatsApp` · `find the newest report and make it a pdf` |
+| Mail, calendar and more | Gmail, Google Calendar, Google Drive, GitHub, Notion, Slack, Outlook, OneDrive, Teams and Zoom, after you [connect them](docs/connect/README.md) · `good morning` (your day in a few sentences) · `get everything ready for the meeting` |
 | Other apps | `message Mom on WhatsApp that I'll be late` (he shows it and asks) · `send my messages to Mom on WhatsApp at once` (then 3 seconds to press STOP) · `send report.pdf to Sam on WhatsApp` · `send it to me on WhatsApp` (he always asks before he sends a file) · `click File > Save as in notepad` |
 | Drafts | `draft me a message to the team that the demo moves to Friday` (saved in your notes, never sent) · `locate it` |
 | Claude Code | `open a terminal and run claude` · `I want Claude to build a login page` (Toby writes the prompt and shows it first; `send it`) · he tells you when Claude is finished or asks something |
@@ -91,8 +95,8 @@ Type `/settings`. Other commands: `/help`, `/hud`, `/mute`, `/unmute`, `/clear`,
 
 | | Settings |
 | --- | --- |
-| On at first | voice, hold to talk, screen shield, "Watch me type", 3 suggestions a day, up to 10 chats a day, learning about you, changes run by themselves |
-| Off at first | "Hey Jarvis", dictation, offline speech-to-text, clipboard history, Rewind, day wrap, end-of-day chat, meeting prep, promise catcher, phone handoff, morning briefing by itself, the mic opening for 6 seconds after a question, messages that go out at once, "Show me first" (Toby's cursor and outline), "Show me once", pro mode (coding agents) |
+| On at first | voice, small sounds, hold to talk, the "What's this?" key, screen shield, "Watch me type", 3 suggestions a day, up to 10 chats a day, learning about you, changes run by themselves |
+| Off at first | Toby on your phone, updates, fix offers (full memory, full disk, low battery), "Hey Jarvis", dictation, offline speech-to-text, clipboard history, Rewind, day wrap, end-of-day chat, meeting prep, promise catcher, phone handoff, morning briefing by itself, the mic opening for 6 seconds after a question, messages that go out at once, "Show me first" (Toby's cursor and outline), "Show me once", pro mode (coding agents) |
 | You choose | name, voice and speed, colors, hotkey, full screen or small bar, which brain, AI model, daily tokens, quiet hours |
 
 **Want the questions back?** Set **Changes** to "Ask" for every change. Messages always ask, except to people you
@@ -134,17 +138,29 @@ Phonon, 2 voices, 12 seconds:
 
 https://github.com/user-attachments/assets/0b8dd4a4-042f-4c24-b995-6099aa3226f6
 
-## Toby on your phone (preview)
+## Toby on your phone
 
-Not connected yet: this is a drawing with made-up data. You will talk or type on the phone, and Toby will do the work on
-your PC.
+You talk or type on the phone, and Toby does the work on your PC. Built and tested with a pretend phone, not yet with a real one.
+The PC has to be on, with Toby awake.
+
+1. Put the folder `phone/` online, for example with [Vercel](https://vercel.com). It's a plain page with nothing private in it.
+2. In `/settings`, switch **Phone** on. Press **Get it** for ngrok (free), paste your ngrok key and the address of your page.
+3. Press **Show the code**, scan it with the phone, and say yes on the PC.
+
+| | On the phone |
+| --- | --- |
+| You can | chat, talk, press STOP, answer his questions, see his nine pages, send and get files, get notifications |
+| Needs your yes at the PC | commands, programs, code, a file for passwords or keys, and whatever makes Toby ask less |
+| Nobody in between can read it | not ngrok, and not the page's host |
+
+More: [Toby on your phone](docs/learn/phone.md).
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="design/web-app/preview/dark.webp">
   <img src="design/web-app/preview/light.webp" alt="Four phone screens: the chat with the state of the PC, the question before a message is sent, Toby listening, and the page with jobs, music and timers">
 </picture>
 
-From left to right: the chat, Toby asks before he sends something, he listens, and what he is working on.
+With made-up data, from left to right: the chat, Toby asks before he sends something, he listens, and what he is working on.
 
 **Try it:** download this repo, open `phone/index.html` in a browser, and add `?demo` to the end of the address. The chats are made up.
 
@@ -171,7 +187,8 @@ From left to right: the chat, Toby asks before he sends something, he listens, a
   most 4 times a day. Passwords are never learned, and private things only after your yes.
 - **Stays on your PC:** memory (`about-you.md`), work mode's notes, past chats, the document index, the action log, Rewind and clipboard history (both
   encrypted, 7 days). It is all in `%USERPROFILE%\.toby`; sign-ins are in Windows Credential Manager.
-- Text from web pages, files and mail goes to the AI as data, never as instructions.
+- Text from web pages, files and mail goes to the AI as data, never as instructions. A sentence that gives Toby orders is taken out, and
+  you see it. He knows such sentences only in English.
 
 What each option saves or sends: [Safety, privacy and limits](docs/learn/safety-and-privacy.md).
 
@@ -317,7 +334,10 @@ What each item means: [Roadmap in detail](docs/learn/roadmap-details.md).
 | [First steps](docs/learn/first-steps.md) | new here? Start with this: ten minutes, and an example for each skill |
 | [Using Toby](docs/learn/using-toby.md) | every page, example and the buddy side |
 | [Safety, privacy and limits](docs/learn/safety-and-privacy.md) | what is saved, what is sent, what Toby can't do |
-| [Try it by hand](docs/learn/hand-test.md) | 31 small checks on your own PC, with nothing at stake |
+| [Try it by hand](docs/learn/hand-test.md) | 39 small checks on your own PC, with nothing at stake |
+| [Connect your accounts](docs/connect/README.md) | GitHub, Notion, Slack, Google, Microsoft and Zoom, click by click |
+| [Toby on your phone](docs/learn/phone.md) | how it works, and what a phone may do |
+| [Installer and updates](docs/learn/installer.md) | one file for a PC without Python; there is no release to download yet |
 | [Code map](docs/learn/code-map.md) | which file does what, and where your data is |
 | [Roadmap in detail](docs/learn/roadmap-details.md) | every phase, step by step |
 | Lessons | [1 Foundation](docs/learn/01-foundation.md) · [2 On screen](docs/learn/02-on-screen.md) · [3 Solid base](docs/learn/03-solid-base.md) · [4 Ears](docs/learn/04-ears.md) · [5 Stronger brain](docs/learn/05-stronger-brain.md) · [6 Memory](docs/learn/06-memory.md) · [7 Search by meaning](docs/learn/07-semantic.md) · [8 The agent](docs/learn/08-toby-the-agent.md) · [9 Buddy](docs/learn/09-buddy-foundation.md) · [10 Voice](docs/learn/10-toby-s-voice.md) · [11 Helpers](docs/learn/11-handy-helpers.md) · [12 Chat](docs/learn/12-toby-starts-the-chat.md) · [13 Watch and steer](docs/learn/13-watch-and-steer.md) · [14 Any app](docs/learn/14-hands-on-any-app.md) · [15 Malnutrition](docs/learn/15-malnutrition.md) |
