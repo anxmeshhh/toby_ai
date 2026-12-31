@@ -8,6 +8,8 @@ Every page, more examples, and how Toby's buddy side behaves. The short version 
 - **Long jobs get finished.** Up to 24 rounds of steps for one job, and he waits up to a minute and a half for Groq instead of leaving it half done.
   If he has to stop, he says what is done and what is left. "Do the rest" goes on from there, also later that day, and never
   sends the same thing twice.
+- **Talk while he works.** A chat never waits behind long jobs. "And a table at the end" changes the job you just asked for, "also open
+  Spotify" is a new one, "are you done yet?" tells you how far he is, and "never mind" stops it.
 - **He knows when to be quiet.** In a call nothing is said aloud, and in a full-screen game or film you only hear timers and
   answers to what you said yourself. "Don't disturb me until 5" and "you can talk again" always win. What he wants to suggest
   waits for the end of your quiet hours.

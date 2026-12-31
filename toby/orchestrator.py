@@ -8,6 +8,9 @@
     "task 2: don't answer them"           → redirect: the note reaches the AI at its next step
     "also CC Sam", "actually skip the PDF" → the same, for the one task that's going
     "make it shorter", "change it to snow" → the same
+    "and a table at the end", "not too long" → the same, right after you asked for it
+    "are you done yet?"                   → how far the running task is
+    "never mind"                          → cancel, when Toby didn't just ask you something
     "what did you do today?"              → a summary of the action log
     "do task 3 first"                     → priority
     "do task 4 before task 2"             → before, after, last: the order of what's waiting
@@ -63,7 +66,7 @@ ASIDE = re.compile(rf"(?:(?:oh|wait|and),? )*(?:(?:also|plus),? (?:{ABOUT_IT})|(
                    r"|(?:(?:oh|no|wait),? )*(?:actually|i meant|on second thought|no,? wait),? .+"
                    r"|(?:(?:oh|no|wait),? )*(?:skip|leave out|never mind) the .+"
                    r"|(?:(?:oh|no|wait),? )*(?:skip|leave out|(?:don't|do not) (?:include|add|attach|mention|send|b?cc)) .+"
-                   r"|(?:use|send|write|say|put) .+ instead|(?:make it|change it (?:in)?to) .+"
+                   r"|(?:(?:oh|no|wait),? )*(?:use|send|write|say|put) .+ instead|(?:make it|change it (?:in)?to) .+"
                    r"|keep it (?:(?:very|more|nice and) )?(?:short|brief|simple|formal|casual|friendly|polite|under|below)\b.*", re.S)
 # "also message Mom that I'll be late": a job of its own, not an extra for the task that's going. "Also open it" isn't
 OWN_JOB = re.compile(r"(?:(?:oh|no|wait|and|also|plus|actually),? )*(?:remind me|add an? (?:\S+ )?(?:reminder|timer|alarm)"
@@ -71,6 +74,15 @@ OWN_JOB = re.compile(r"(?:(?:oh|no|wait|and|also|plus|actually),? )*(?:remind me
                      r"|(?:message|msg|text|whatsapp|e?-?mail|call|tell(?! me)|find(?: me)?|open|play)"
                      r"(?! (?:it|them|him|her|that|this|those|these|the (?:\S+ )?ones?)\b))\b"
                      r"(?!.*(?:\binstead|\bthere$|\bwhen (?:it|you|that)\b)).+", re.S)
+# Half sentences: they only make sense about what you asked last, so only while that is still going
+MORE = re.compile(r"(?:(?:oh|wait),? )*(?:and|plus|with) (?:an?|the|some|more|less|no|in|at|on|for|\d+) .+"
+                  r"|(?:(?:oh|wait|and),? )*(?:one|another) (?:more|last) thing[:,]? .+|(?:but )?(?:not (?:too|so|that) |keep the |leave the ).+"
+                  r"|(?:(?:oh|no|wait),? )*use (?:the|an?) .+|(?:the|its) .+ should (?:be|say|have) .+|(?:only )?\S+ \S+ (?:is|are) enough"
+                  r"|(?:aur|and) .+ (?:bhi )?(?:daal|jod|add|likh)(?: kar)? (?:do|de|dena)", re.S)
+CAN_YOU = re.compile(r"(?:hey |hi )?(?:toby,? )?(?:can|could|would|will) you\b.*\b(?:also|add|include|mention)\b", re.I | re.S)
+PROGRESS = re.compile(r"(?:are you|is it|is that)(?: all)? (?:done|ready|finished)(?: yet| now| already)?|how far are you(?: with (?:it|that))?"
+                      r"|how (?:long|much longer)(?: (?:will|does) (?:it|that|this) take| left| to go)?|what'?s left|ho gaya(?: kya)?")
+NEVER_MIND = re.compile(r"(?:(?:oh|ok|okay|no|ah),? )*(?:never ?mind(?: (?:it|that))?|forget (?:about )?it)")
 QUESTION = re.compile(r"(?:.*\b(?:actually|also|plus|and|wait),? )?(?:what|who|when|where|why|how|which|is|are|was|do|does|did"
                       r"|can|could|will|would|should)(?:'s|'re)? (?!not\b)")
 # the music, a timer, or the PC itself: "make it louder", "make it full screen"
@@ -97,6 +109,10 @@ def route(text: str, runner: Runner) -> tuple[str, str | None]:
         return "new", None
     if STATUS.fullmatch(t):
         return "status", status(live)
+    if live and PROGRESS.fullmatch(t) and not chat.talking():
+        return "status", " ".join(filter(None, [status(live), *map(_progress, live)]))
+    if live and NEVER_MIND.fullmatch(t) and not (chat.talking() or buddy.current() or buddy.question_open()):
+        return _steer("cancel", "it", live, runner)
     if TODAY.fullmatch(t):
         return "today", buddy.today()
     if UNDO.fullmatch(t):
@@ -137,7 +153,9 @@ def route(text: str, runner: Runner) -> tuple[str, str | None]:
             ref = f"task {offered[at].id}"
         return _steer(KINDS.get(m[1], m[1]), ref, live, runner)
     yours = [x for x in live if not x.work]  # a rule's steps are fixed: there's nothing in it to change
-    if yours and ASIDE.fullmatch(t) and not (OWN_JOB.fullmatch(t) or timers.understand(t) or text.rstrip().endswith("?")
+    just_asked = len(yours) == 1 and yours[0] is runner.tasks[-1]
+    if yours and (ASIDE.fullmatch(t) or just_asked and MORE.fullmatch(t)) and not (
+            OWN_JOB.fullmatch(t) or timers.understand(t) or text.rstrip().endswith("?") and not CAN_YOU.match(text)
                                              or QUESTION.match(t) or MEDIA.search(t) or chat.talking()
                                              or time.time() - coding.asked_at() < coding.DRAFT_SECONDS):  # it's about that prompt
         note = polite.front(text).rstrip(" .!?")
@@ -259,6 +277,14 @@ def status(live: list[Task]) -> str:
         groups[name].append(_label(t) + (f" (waiting for task {t.behind})" if t.behind else ""))
     return " ".join(f"{name}{'' if name == 'Working on' else ':'} {'; '.join(items)}."
                     for name, items in groups.items() if items) or "Nothing running right now."
+
+
+def _progress(t: Task) -> str:
+    """How far it is: "3 steps done, now typing into Notepad, 2 to go."."""
+    done, now = sum(bool(s[1]) for s in t.steps), next((s[0] for s in reversed(t.steps) if s[1] is None), "")
+    left = sum(s.status == "next" for s in t.plan.steps) if t.plan else 0
+    said = [f"{done} step{'s' * (done != 1)} done" if done else "", f"now {now}" if now else "", f"{left} to go" if left else ""]
+    return f"Task {t.id}: {', '.join(filter(None, said))}." if any(said) else ""
 
 
 def _paused(t: Task) -> bool:

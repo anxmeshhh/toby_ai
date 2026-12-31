@@ -314,7 +314,11 @@ class Runner:
         threading.Thread(target=self._run, args=(task,), daemon=True, name=f"toby-task-{task.id}").start()
 
     def _line_up(self, task: Task) -> None:
-        """A task that started ahead needs the AI after all: from here on it waits its turn, like any other."""
+        """A task that started ahead needs the AI after all: from here on it waits its turn, like any other. Not when you only talk."""
+        from . import chat
+
+        if not task.cancelled.is_set() and chat.is_talk(task.secret or task.text):
+            return
         with self.lock:
             if not task.cancelled.is_set():
                 task.status, task.started = "queued", 0.0
