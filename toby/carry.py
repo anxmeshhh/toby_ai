@@ -13,6 +13,7 @@ instruction. A password, a code or a card number is not picked up at all.
 from __future__ import annotations
 
 import itertools
+import json
 import re
 import threading
 import time
@@ -263,6 +264,23 @@ def within(args: dict) -> list[Item]:
 def whence(carried: list[Item]) -> str:
     """For the question: where it comes from."""
     return f"{TAKEN}{' and '.join(dict.fromkeys(f'“{i.source}”' for i in carried))}." if carried else ""
+
+
+def must_ask(name: str, args: dict) -> bool:
+    """Whether a step with something carried in it always asks: when it changes or sends something. compose too, for the
+    page that it fills in gets the text."""
+    return bool(within(args)) and (name == "compose" or tools.risk_of(name, args) != "read")
+
+
+def rest_is_yours(args: dict, request: str) -> bool:
+    """Whether everything around the items, like who gets them, is in your own words."""
+    words = trust._flat(request)
+    return all(isinstance(v, (Taken, bool)) or trust._said(v, words) for v in args.values())
+
+
+def as_read(carried: list[Item]) -> list[dict]:
+    """The items as something the AI read, for trust.py: a link inside one is not an address that the AI made up."""
+    return [{"role": "tool", "others": True, "content": json.dumps({"data": i.text})} for i in carried]
 
 
 def unchanged(carried: list[Item]) -> None:

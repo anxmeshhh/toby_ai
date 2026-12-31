@@ -753,7 +753,7 @@ class Assistant:
         return None
 
     def _blocked(self, name: str, args: dict, approved: bool = False, foreign: bool = False, what: str = "",
-                 unproven: bool = False, warn: str = "", taken: str = "") -> str | None:
+                 unproven: bool = False, warn: str = "", taken: str = "", you_said: bool = False) -> str | None:
         """Why this step may not run (turned off, steered away, or you said no), or None. Asks if it has to.
         approved: you already said yes to exactly this, in a plan. (Or earlier in this task: details.repeat(), or once and
         for good: details.for_good().)
@@ -761,7 +761,8 @@ class Assistant:
         what: the question's words for it, if not the step's own.
         unproven: the brain on this PC wants to send or delete something.
         warn: something you must know first, so it always asks.
-        taken: where the content comes from, if he carries it from another app (carry.py)."""
+        taken: where the content comes from, if he carries it from another app (carry.py).
+        you_said: you asked for all the rest of it yourself, so the question doesn't doubt that."""
         if self._off(name) or private.refuses(name, args):
             return self._off(name) or f"error: {private.refuses(name, args)}"
         task, same = tasks.current(), None if what else details.repeat(name, args)
@@ -770,7 +771,7 @@ class Assistant:
         if warn or not approved and (foreign or unproven or tools.needs_ok(name, args, self.cfg) and not details.covered(task, name, args)):
             if task:
                 task.asking = (name, args)
-            warning = (taken + (trust.ASKING if foreign else "") + (UNPROVEN if unproven else "") + warn + (" I can't undo this." if plans.final(name, args) else "")
+            warning = (taken + (trust.ASKING if foreign and not you_said else "") + (UNPROVEN if unproven else "") + warn + (" I can't undo this." if plans.final(name, args) else "")
                        + (" I'll ask only this once." if for_good else ""))
             with limits.your_turn(task):
                 allowed = self.events.confirm(f"Toby wants to: {what or tools.TOOLS[name]['describe'](args)}.{warning} "
@@ -917,10 +918,11 @@ class Assistant:
 
     def _perform(self, name: str, spec: dict, args: dict, task: tasks.Task | None, approved: bool) -> str:
         foreign = unproven = False
-        carried = carry.within(args)
+        carried, said = carry.within(args), getattr(self._did, "said", "")
+        you_said = bool(carried) and carry.rest_is_yours(args, said)
         if getattr(self._did, "by_ai", False):
             unproven = self.brain.planned_here() and (name == "message_contact" or args.get("press_enter") or args.get("action") in DELETES)
-            said, convo = getattr(self._did, "said", ""), self.brain.reads_from()
+            convo = [*carry.as_read(carried), *self.brain.reads_from()]
             foreign, address = trust.not_your_idea(name, args, said, convo), trust.leak(name, args, said, convo)
             if name == "notes":  # a note keeps this mark
                 args = {**args, "others": trust.marked(args["action"], args.get("text", ""), said, convo)}
@@ -930,6 +932,8 @@ class Assistant:
                     if blocked.startswith("error: the user declined"):
                         steps.never_ran(task, f"contacting {address}", steps.SAID_NO)
                     return blocked
+        if carry.must_ask(name, args):  # others wrote it, so no setting, plan or earlier yes sends it
+            foreign, approved = True, False
         driving.new_step()
         yours = (name == "message_contact" and not foreign and not unproven and tools.may_send_yours(self.cfg) and not (task and task.changes)
                  and trust.your_message(args["to"], args["text"], args.get("app") or "WhatsApp", getattr(self._did, "said", "")))
@@ -961,7 +965,7 @@ class Assistant:
         except (OSError, tools.ToolError):
             state = None  # the step itself says what is wrong
         saved = journal.wants(task, name, args, desc, out)  # before he asks, and before it runs (journal.py)
-        blocked = self._blocked(name, args, approved, foreign, unproven=unproven, taken=carry.whence(carried),
+        blocked = self._blocked(name, args, approved, foreign, unproven=unproven, taken=carry.whence(carried), you_said=you_said,
                                 warn=f" {before[0]}" if before else "")
         if blocked:
             journal.over(saved, "refused" if blocked.startswith(("error: the user declined", f"error: {private.SORRY}")) else "failed")
