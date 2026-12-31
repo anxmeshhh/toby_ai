@@ -178,6 +178,11 @@ class Brain:
     def client(self, client) -> None:
         self._key, self._client = "", client
 
+    def warm_up(self) -> None:
+        """Load what the first request needs, in the background once the bar is up. Else you'd wait 0.4 s longer for that one."""
+        if self.client:
+            _ = self.client.chat.completions
+
     def reset(self) -> None:
         self.history.clear()
 

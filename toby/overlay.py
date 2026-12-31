@@ -2421,6 +2421,7 @@ class Overlay:
         from . import doctor
 
         try:
+            self.assistant.brain.warm_up()
             detail = self._check_ai()
             for name in config.damaged:
                 buddy.notify(f"One of my files was damaged, so I began a new one. The old one is still in my folder, as {name}.",
