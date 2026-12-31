@@ -3,6 +3,7 @@
 import datetime as dt
 import json
 import time
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -14,6 +15,7 @@ from toby import (
     coding,
     config,
     connectors,
+    door,
     living,
     memory,
     overlay,
@@ -243,6 +245,21 @@ def test_a_page_nobody_knows(gate, let_in, name):  # noqa: F811
     phone = let_in("jobs")
     phone.send(t="page", name=name)
     assert len(phone.until("error")["id"]) <= 64
+
+
+def test_the_door_knows_every_message_of_the_example_and_of_the_docs(gate, let_in, cfg):  # noqa: F811
+    root = Path(__file__).parent
+    said = [json.loads(f["text"]) for f in json.loads((root / "phone_example.json").read_text("utf-8"))["phone_to_pc"]]
+    docs = (root.parent / "docs/learn/phone.md").read_text("utf-8")
+    assert {m["t"] for m in said} == set(door.HEARS) and all(f"\n| `{t}` |" in docs for t in door.HEARS)
+    assert all(f"\n| `{name}` |" in docs for name in phone_pages.PAGES)
+    gate.cfg.update(cfg)
+    phone, gate.since = let_in(*phones.MAY), 0.0
+    for message in said:
+        if message["t"] in ("page", "do", "voice"):
+            phone.send(**{**message, **({"at": time.time()} if "at" in message else {})})
+    # the made-up sound is a millisecond long
+    assert "too short" in phone.until("error")["text"] and phone.until("page") and wait(lambda: len(gate.posted) == 2)
 
 
 def test_a_page_that_breaks_says_so(gate, let_in, monkeypatch):  # noqa: F811

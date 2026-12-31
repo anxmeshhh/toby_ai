@@ -1091,6 +1091,10 @@ def test_your_phones_in_settings(ov, monkeypatch):  # noqa: F811
     assert "iPhone" in texts(ov) and "not here yet" in texts(ov) and "see jobs ✓" in texts(ov) and "ask for things ✓" not in texts(ov)
     ov._allow_phone(who, "ask", True)
     assert "ask for things ✓" in texts(ov)
+    for what in phones.MAY:
+        ov._allow_phone(who, what, True)
+    for r in [r for r in ov.feed.winfo_children() if any(c.winfo_class() == "Label" and "see jobs" in c.cget("text") for c in r.winfo_children())]:
+        assert sum(c.winfo_reqwidth() + ov._s(6) for c in r.winfo_children()) <= ov.wrap + ov._s(20)  # all four can be seen
     ov._remove_phone(who)
     assert "iPhone" not in texts(ov) and not phones.known()
     ov._show_phone_log()
