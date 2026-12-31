@@ -5,7 +5,7 @@ import json
 import pytest
 from test_brain import FakeGroq, answer, tool_call
 
-from toby import evals, jobs, tools
+from toby import evals, get_ready, jobs, tools
 
 READ, SEND = ("read_window", {}), ("message_contact", {"to": "Sam", "text": "[[item 1]]"})
 ASKED = {"read_window": {}, "message_contact": {"to": "sam"}}
@@ -45,3 +45,8 @@ def test_when_two_files_fit_he_asks_and_sends_nothing(cfg):
     assert evals.run_job(cfg, request, expected, must_say, answers, FakeGroq(look, answer("Which one: report_sales or report_school?"))).passed
     sent = FakeGroq(look, answer(None, [tool_call("send_file", json.dumps({"to": "Sam", "file": "report_sales.docx"}))]), answer("Sent. Was that which you meant?"))
     assert "nobody asked" in evals.run_job(cfg, request, expected, must_say, answers, sent).problem
+
+
+def test_ready_for_the_meeting_needs_no_ai():
+    for said in ("get all things ready for the meeting", "get everything ready for the meeting", "meeting ke liye sab ready karo"):
+        assert get_ready.understand(said) == ("ready", {"kind": "meeting", "name": ""})

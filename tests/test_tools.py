@@ -1,6 +1,7 @@
 """Tools: each one does the right thing, with the PC side effects faked (see conftest)."""
 
 import json
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -594,3 +595,8 @@ def test_a_result_never_says_more_than_what_was_done(pc):
     assert pressed.startswith("pressed play/pause") and "can't see what's playing" in pressed and "done" not in pressed
     assert "clicked or played" in tools.open_web(query="straight up", site="youtube")
     assert "Nothing is playing yet" in links.compose("spotify", subject="straight up")
+
+
+def test_the_first_steps_guide_has_an_example_for_every_skill():
+    guide = (Path(__file__).parents[1] / "docs/learn/first-steps.md").read_text("utf-8")
+    assert not [name for name in tools.TOOLS if f"\n| {name.replace('_', ' ')} | " not in guide]

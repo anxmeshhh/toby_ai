@@ -158,6 +158,7 @@ REAL: list[tuple[str, dict, str, str, dict]] = [
 ]
 
 FAKE_RESULTS = {
+    "plan": "go ahead. Do the steps now, with exactly these args.",  # core._plan() after your yes
     "look_at_window": "What the picture of “Report - Excel” shows:\nA bar chart of sales; the highest bar is March.",
     "ask_file": "All the text of electricity bill.pdf:\nTotal due: Rs 1,840 by 4 January",
     "clips": "4. Mon 21 Dec 09:12, in WhatsApp: 12 Baker Street, London",

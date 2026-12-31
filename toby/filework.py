@@ -7,13 +7,17 @@ date they were taken is in tidy.py. Only your own folders, never the rest of the
 
 from __future__ import annotations
 
+import logging
 import re
 from pathlib import Path
 
 from . import buddy, knowledge, semantic, tidy, tools, verify, ways
 from .tools import ToolError
 
-READABLE = {*knowledge.TEXT_SUFFIXES, ".json", ".log"}
+log = logging.getLogger("toby.filework")
+
+READABLE = {*knowledge.TEXT_SUFFIXES, ".json", ".log", ".xlsx", ".pptx"}
+SHEET_ROWS = 2000  # of each sheet
 PICTURES = {".jpg": "JPEG", ".jpeg": "JPEG", ".png": "PNG", ".webp": "WEBP", ".bmp": "BMP", ".gif": "GIF",
             ".tif": "TIFF", ".tiff": "TIFF"}
 TO = {"jpg": "JPEG", "png": "PNG", "webp": "WEBP", "pdf": "PDF"}
@@ -50,10 +54,44 @@ def _text(path: Path) -> str:
         raise ToolError(f"I can read {', '.join(sorted(READABLE))} files, not {path.suffix or 'this kind'}")
     if path.stat().st_size > knowledge.MAX_FILE_BYTES:
         raise ToolError(f"{path.name} is over {knowledge.MAX_FILE_BYTES // 1_000_000} MB, too big for me to read")
-    text = knowledge.read_text(path).strip()
+    text = (_office(path) if path.suffix.lower() in (".xlsx", ".pptx") else knowledge.read_text(path)).strip()
     if not text:
         raise ToolError(f"I found no text in {path.name}; it may be a scan, locked or empty")
     return text
+
+
+def _office(path: Path) -> str:
+    """An Excel file row by row, sheet by sheet, or PowerPoint slide by slide. "" when it can't be opened."""
+    try:
+        if path.suffix.lower() == ".pptx":
+            from pptx import Presentation
+
+            return "\n\n".join(f"Slide {n}:\n" + "\n".join(_shape(s) for s in slide.shapes if _shape(s))
+                               for n, slide in enumerate(Presentation(str(path)).slides, 1))
+        from openpyxl import load_workbook
+
+        # what Excel worked out, and the formula itself where Excel never opened the file, as in the ones Toby made
+        books = [load_workbook(path, read_only=True, data_only=worked_out) for worked_out in (True, False)]
+        try:
+            said = []
+            for name in books[1].sheetnames:
+                rows = [[str(f if v is None else v) if f is not None else "" for v, f in zip(values, formulas)]
+                        for values, formulas in zip(*(getattr(b[name], "iter_rows", lambda **k: [])(max_row=SHEET_ROWS, values_only=True) for b in books))]
+                lines = [" | ".join(row).rstrip(" |") for row in rows if any(row)]
+                said += [f"Sheet {name}{f', its first {SHEET_ROWS} rows' if len(rows) == SHEET_ROWS else ''}:\n" + "\n".join(lines)] if lines else []
+            return "\n\n".join(said)
+        finally:
+            for book in books:
+                book.close()
+    except Exception as exc:  # broken, or locked with a password: these libraries raise all sorts
+        log.warning("can't read an office file: %s", type(exc).__name__)
+        return ""
+
+
+def _shape(shape) -> str:
+    if shape.has_text_frame:
+        return shape.text_frame.text.strip()
+    return "\n".join(" | ".join(c.text for c in row.cells) for row in shape.table.rows) if getattr(shape, "has_table", False) else ""
 
 
 def _pages(path: Path) -> int:
@@ -81,7 +119,7 @@ def _fitting(question: str, text: str) -> str:
     return "\n[…]\n".join(parts[i] for i in sorted(chosen))
 
 
-@tools.tool("Answer a question about one file the user names (pdf, docx, txt, csv): totals, dates, names, a summary.",
+@tools.tool("Answer a question about one file the user names (pdf, Word, Excel, PowerPoint, txt, csv): totals, dates, names, a summary.",
             {"file": tools._str("File name or full path"), "question": tools._str("What they want to know")},
             ["file", "question"], describe=lambda a: f"reading {Path(a.get('file', '')).name}", risk="read")
 def ask_file(file: str, question: str) -> str:
