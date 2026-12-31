@@ -128,6 +128,7 @@ def pc(monkeypatch):
     monkeypatch.setattr(winapi, "text_box", lambda hwnd: 0)
     monkeypatch.setattr(winapi, "kernel32", None)
     monkeypatch.setattr(winapi, "dwmapi", None)
+    monkeypatch.setattr(winapi, "shell32", None)  # nor the real recycle bin
     monkeypatch.setattr(winapi, "gdi32", None)  # nor take a picture
     monkeypatch.setattr(winapi, "app_windows", lambda: [])
     monkeypatch.setattr(winapi, "family", lambda hwnd: [hwnd])

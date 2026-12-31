@@ -165,12 +165,12 @@ def ease(k: float) -> float:
 def alerts(d: dict, online: bool, hog: tuple[str, float] | None) -> list[tuple[str, str, str]]:
     """(key, title, detail) for each thing worth interrupting you about right now."""
     out = []
-    if d["bat"] is not None and not d["plugged"] and d["bat"] <= 20:
+    if d["bat"] is not None and not d["plugged"] and d["bat"] <= fixes.LOW_BATTERY:
         out.append(("battery", f"Battery at {d['bat']:.0f}%", "Plug in soon."))
     if d["mem"] >= fixes.FULL_MEMORY:
         detail = f"{hog[0]} is using {hog[1]:.1f} GB." if hog else "Close something you're not using."
         out.append(("memory", f"Memory is {d['mem']:.0f}% full", detail))
-    if d["disk_free"] < 5e9:
+    if d["disk_free"] < fixes.LITTLE_SPACE:
         out.append(("disk", f"Only {d['disk_free'] / 1e9:.1f} GB of disk left", "Empty Downloads or the Recycle Bin."))
     if not online:
         out.append(("offline", "You're offline", "Simple commands still work. The AI needs internet."))

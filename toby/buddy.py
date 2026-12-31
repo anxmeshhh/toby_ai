@@ -226,6 +226,11 @@ def _welcome(message: Message) -> bool:
             and not said_before(message.text, message.kind))
 
 
+def may_offer(kind: str) -> bool:
+    """Whether a suggestion of this kind has a chance today, for when finding out more takes work."""
+    return not private.on() and _welcome(Message("", kind, False))
+
+
 def current() -> Message | None:
     """The suggestion on screen that you haven't answered yet."""
     nudge = _nudge
