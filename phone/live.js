@@ -29,7 +29,7 @@ function dial() {
 }
 function over(how) {
   line = null; can = null; fresh = null; sheets.clear();
-  broke();
+  broke(); filesBroke();
   if (how === 'lost') { saw(); if (Date.now() - since > 10e3) tries = 0; }
   for (const c of cards.values()) c.li.querySelectorAll('button').forEach(b => { b.disabled = true; });
   noes = how === 'refused' ? noes + 1 : 0; refused = noes > 1;  // twice: once can be bad luck, when strangers crowd the door
@@ -63,10 +63,12 @@ document.addEventListener('visibilitychange', awake); addEventListener('online',
 // ---- what he says ----
 const HEARS = {
   state(m) {
+    const again = !fresh;
     if (Number.isFinite(m.now)) ahead = m.now - Date.now() / 1000;
     if (!fresh) { fresh = new Set(); since = Date.now(); saw(); $('stop').hidden = true; mode('chat'); down(); }
     pcIs = m.locked ? 'Your PC is locked' : 'Your PC is on';
     if (Array.isArray(m.can)) { const could = can; can = m.can; allowed(could); }
+    if (again) offer();  // a file that was on its way when the line broke
     calm_down();
   },
   pong(m) {
@@ -103,10 +105,11 @@ const HEARS = {
     if (a.text) { calm_down(); if (!asked && !waiting()) mood('done', 'Done', 3); }
   },
   page: came,
-  voice,
+  voice, file: fileSaid, part: partCame,
   error(m) {
     const id = str(m.id), a = asks.get(id), text = str(m.text) || "That didn't work.";
     if (Object.hasOwn(PAGES, id)) return void sheets.set(id, {problem: text, at: Date.now()});
+    if (fileFailed(id, text)) return;
     a?.li?.remove(); if (a) a.li = null;
     failed(id);
     if (body.classList.contains('open')) toast(text);
@@ -176,7 +179,9 @@ function gone(q) {  // the card stays to read, without its buttons
 /** What this phone may do changed, at the PC. */
 function allowed(could) {
   const ask = can.includes('ask'), t = $('text');
-  t.disabled = $('plus').disabled = $('talk').disabled = $('call').disabled = !ask; t.placeholder = ask ? 'Ask Toby' : 'This phone can only look';
+  t.disabled = $('talk').disabled = $('call').disabled = !ask; t.placeholder = ask ? 'Ask Toby' : 'This phone can only look';
+  for (const b of $('more').children) b.disabled = !ask;
+  filesAllowed(); $('plus').disabled = !ask && !may('files');
   if (!ask) for (const q of [...cards.keys()]) gone(q);
   if (!ask && turn) quit();  // the microphone goes off
   if (!ask && could?.includes('ask') !== false) say('toby', 'You can see my jobs here, but not ask for things. You can allow that on the PC: in Settings, under Phone.');
@@ -188,7 +193,7 @@ async function forget() {
   const old = line; pc = null; line = null; refused = false; noes = 0; clearTimeout(again); old?.hangUp(); clearTimeout(again);
   for (const c of cards.values()) c.li.remove();
   await store('readwrite', s => s.clear()).catch(() => {});
-  cards.clear(); asks.clear(); sheets.clear(); asked = null; jobs = []; seen = 0; lists(); $('log').replaceChildren(); $('text').value = ''; typed();
+  forgetFiles(); cards.clear(); asks.clear(); sheets.clear(); asked = null; jobs = []; seen = 0; lists(); $('log').replaceChildren(); $('text').value = ''; typed();
   $('stop').hidden = true; if (body.classList.contains('open')) panel(false);
   first();
 }

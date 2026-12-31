@@ -85,7 +85,7 @@ function came(m) {
 /** Words like in the chat, and the answer comes up here as well. */
 function quick(text) { const id = request(text); if (id) asks.get(id).quick = true; else toast("We're not connected, so I sent nothing."); }
 const says = (icon, label, text) => round(icon, label, () => quick(text));
-const MAY = {jobs: 'See my jobs', ask: 'Ask for things and answer my questions', files: 'Get files', private: 'See log and memory'};
+const MAY = {jobs: 'See my jobs', ask: 'Ask for things and answer my questions', files: 'Send and get files', private: 'See log and memory'};
 function home() {
   const words = Object.entries(MAY).filter(([k]) => may(k)).map(([, text]) => text);
   const bye = act('Forget', () => { if (confirm("Forget this PC? This phone's key is deleted. To come back, you need a new code from the PC.")) forget(); }, 'this PC');
