@@ -22,7 +22,7 @@ log = logging.getLogger("toby.ways")
 
 # Only these are ever run from what the journal says
 WAYS = {"ways.file_back", "tidy._undo", "pc_settings.switch_back", "pc_settings.mouse_back", "memory.forget", "memory.put_back",
-        "setups.put", "automations.delete", "automations.put_back", "connectors.calendar.take_out"}
+        "setups.put", "automations.delete", "automations.put_back", "connectors.calendar.take_out", "connectors.outlook.take_out"}
 
 
 def _name(fn) -> str:

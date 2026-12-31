@@ -276,9 +276,8 @@ def cmd_index(args) -> int:
 
 
 def cmd_connect(args) -> int:
-    """Sign in to a service in the browser (and set up your own Google app the first time), or with a key you paste."""
+    """Sign in to a service in the browser (and set up your own app there the first time), or with a key you paste."""
     from . import connectors, tools
-    from .connectors import google
 
     try:
         from rich.prompt import Prompt
@@ -288,13 +287,13 @@ def cmd_connect(args) -> int:
             ui.info(f"{c.label} works with a key that you make there: {c.page}")
             ui.info(f"How to, step by step: https://github.com/anxmeshhh/toby_ai/blob/main/docs/connect/{c.name}.md")
             return _connected(connectors.connect(c.name, Prompt.ask("  Key (hidden while you paste)", console=ui.console, password=True)))
-        if args.new_app or not google.client_id():
-            ui.info("Toby signs in through your own Google app. Making one takes about 10 minutes, once:")
-            ui.info("https://github.com/anxmeshhh/toby_ai/blob/main/docs/connect/google.md")
-            google.save_client(Prompt.ask("  Client ID", console=ui.console),
-                               Prompt.ask("  Client secret (hidden while you paste)", console=ui.console, password=True))
+        if args.new_app or not c.company.client_id():
+            ui.info(f"Toby signs in through your own {c.company.label} app. Making one takes about 10 minutes, once:")
+            ui.info(f"https://github.com/anxmeshhh/toby_ai/blob/main/docs/connect/{c.company.name}.md")
+            c.company.save_client(Prompt.ask("  Client ID", console=ui.console),
+                                  Prompt.ask("  Client secret (hidden while you paste)", console=ui.console, password=True) if c.company.secret else "")
         ui.info(f"Opening the consent page for {c.label} in your browser. I'm waiting for your answer there…")
-        ui.info("Google shows an error page instead? Press Ctrl+C, then run this again with --new-app.")
+        ui.info(f"{c.company.label} shows an error page instead? Press Ctrl+C, then run this again with --new-app.")
         done = connectors.connect(c.name)
     except (tools.ToolError, ConnectionError) as exc:
         ui.warn(f"Not connected: {exc}.")
@@ -408,9 +407,9 @@ def main(argv: list[str] | None = None) -> int:
     p = sub.add_parser("index", help="index documents / Toby's code for search by meaning")
     p.add_argument("what", nargs="?", default="all", choices=["all", "documents", "project"])
     p.set_defaults(fn=cmd_index)
-    p = sub.add_parser("connect", help="connect an account: gmail, calendar, drive, github, notion or slack")
+    p = sub.add_parser("connect", help="connect an account: gmail, calendar, drive, github, notion, slack, outlook, onedrive or teams")
     p.add_argument("service")
-    p.add_argument("--new-app", action="store_true", help="paste a different Google client ID and secret")
+    p.add_argument("--new-app", action="store_true", help="paste another client ID (Google: and secret)")
     p.set_defaults(fn=cmd_connect)
     p = sub.add_parser("disconnect", help="disconnect an account")
     p.add_argument("service")

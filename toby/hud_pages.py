@@ -1408,7 +1408,6 @@ def static_connections(h, C) -> None:
 def change_connection(h, name: str, on: bool) -> None:
     """Connect or disconnect on a worker thread, which only sets plain values: the next frame draws them."""
     from . import connectors
-    from .connectors import google
 
     if h.connecting:
         return
@@ -1426,7 +1425,8 @@ def change_connection(h, name: str, on: bool) -> None:
             h.ov.notify(note)  # you're in the browser by now, not on this page
 
     threading.Thread(target=work, daemon=True).start()
-    if on and google.client_id() and not connectors.get(name).check:
+    company = connectors.get(name).company
+    if on and company and company.client_id():
         h.step_aside()
 
 

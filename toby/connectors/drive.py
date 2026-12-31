@@ -166,4 +166,5 @@ CONNECTOR = Connector(
      "drive_share": {**spec(drive_share, "Share a file in Drive that Toby made with one person.",
                             {"file": _FILE, "to": {**_TEXT, "description": "Email address"}, "role": {**_TEXT, "enum": list(ROLES)}}, ["file", "to"], "sensitive",
                             lambda a: f"share “{a.get('name') or 'a file'}” with {a.get('to', '')}, who can then {ROLES.get(a.get('role') or 'reader', 'read')} it, "
-                            "and Google mails them", OWN), "prepare": _mine}})
+                            "and Google mails them", OWN), "prepare": _mine}},
+    company=google.GOOGLE)

@@ -358,7 +358,7 @@ def goodbye() -> list[str]:
 # ---- what Toby did, and undoing it --------------------------------------------------------
 
 # Tools that leave a way back through can_undo(). Sensitive steps that aren't here say so when Toby asks.
-CAN_UNDO = {"desktop_doc", "window_control", "clipboard", "calendar_add", "set_timer", "notes", "memory",
+CAN_UNDO = {"desktop_doc", "window_control", "clipboard", "calendar_add", "outlook_add", "set_timer", "notes", "memory",
             "window_setup", "rewrite_selection", "automation", "focus", "tidy_folder", "pc_setting",
             "clips", "convert_file", "living_doc"}
 NO_WAY_BACK = {("clips", "clear"), ("window_control", "close")}  # except when they do this

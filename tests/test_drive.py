@@ -6,7 +6,7 @@ from urllib.parse import unquote
 import pytest
 
 from toby import carry, connectors, tools, verify
-from toby.connectors import drive, google, oauth
+from toby.connectors import company, drive, oauth
 
 ID, SHEET = "1AbCdEfGhIjKlMnOpQrStUv", "1ShEeTShEeTShEeTShEeTSh"
 
@@ -16,7 +16,7 @@ def cloud(monkeypatch, vault):
     """answers by "METHOD path"; a list answers one after the other. calls: (method, url, body, safe, headers)."""
     vault["toby", "drive"] = json.dumps({"refresh_token": "r", "scopes": list(drive.CONNECTOR.scopes)})
     connectors.refresh()
-    monkeypatch.setattr(google, "access_token", lambda name: "secret-token")
+    monkeypatch.setattr(company.Company, "access_token", lambda self, name: "secret-token")
 
     class Cloud:
         answers: dict = {}

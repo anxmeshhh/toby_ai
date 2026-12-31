@@ -13,6 +13,9 @@ Every page, more examples, and how Toby's buddy side behaves. The short version 
   ([how](../connect/slack.md)). A message goes out as you, and only after your yes.
 - **Google Drive, Docs and Sheets.** "Find the budget sheet in my Drive", "what does it say?", "make a Google Doc with this", "share it
   with sam@example.com" ([how](../connect/google.md)). He reads all your files, and only changes the ones he made himself.
+- **Outlook, OneDrive and Teams.** "Any new mail in Outlook?", "add lunch on Friday to my Outlook calendar", "find the trip plan in my
+  OneDrive", "tell Sam on Teams that I'm late" ([how](../connect/microsoft.md)). Each one is connected by itself, and he asks before he
+  saves, adds or sends anything. Teams needs a work or school account.
 - **From one app into another.** "Send the opening hours from this page to Sam on WhatsApp", "put this mail into a Word file",
   "add lamp.png to my report". What arrives is letter for letter what was there. He shows it, where it's from and who gets
   it, and waits for your yes. Then "send it to Alex too" works for ten minutes.

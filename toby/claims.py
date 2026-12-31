@@ -31,7 +31,7 @@ _kept: dict[str, object] = {}  # windows a running task types in, also between i
 _MESSAGES = {"message_contact", "send_file"}
 _TYPES = {"put_file", "type_into", "click_button", "rewrite_selection", "reply_here"}
 _WINDOWS = {"window_control", "close_app", "read_window", "look_at_window"}
-_ACCOUNT = re.compile(r"(gmail|calendar|drive|github|notion|slack)_")
+_ACCOUNT = re.compile(r"(gmail|calendar|drive|github|notion|slack|outlook|onedrive|teams)_")
 
 
 def _window(name: str) -> set[str]:

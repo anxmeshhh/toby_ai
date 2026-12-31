@@ -722,20 +722,20 @@ def test_connections_page_connects_and_disconnects(hud_ov, monkeypatch, vault):
     import json
 
     from toby import connectors
-    from toby.connectors import gmail, google
+    from toby.connectors import company, gmail
 
     main, answered, said = threading.current_thread(), threading.Event(), []
     hud_ov.cfg["hud_after_open"] = "full"
     monkeypatch.setattr(hud_ov, "notify", said.append)
 
-    def sign_in(c):
+    def sign_in(self, c):
         assert threading.current_thread() is not main  # waiting for the browser must not freeze the screen
         answered.wait(5)
         vault["toby", c.name] = json.dumps({"refresh_token": "r", "scopes": [gmail.READ]})
         return [gmail.READ]
 
-    monkeypatch.setattr(google, "sign_in", sign_in)
-    monkeypatch.setattr(google, "sign_out", lambda c, others: vault.pop(("toby", c.name)) and "")
+    monkeypatch.setattr(company.Company, "sign_in", sign_in)
+    monkeypatch.setattr(company.Company, "sign_out", lambda self, c, others: vault.pop(("toby", c.name)) and "")
     h = hud_ov.hud
     h.set_page("connections")
 

@@ -1,4 +1,4 @@
-"""The words of a file that is in the cloud, for drive.py and outlook.py."""
+"""The words of a file that is in the cloud, for drive.py and onedrive.py."""
 
 from __future__ import annotations
 

@@ -72,7 +72,7 @@ def _api_error(exc: HTTPError) -> ApiError:
         body = json.loads(exc.read())
         err = body.get("error") or body.get("code", "")
         if isinstance(err, dict):  # APIs: {"error": {"status", "message"}}
-            code, message = str(err.get("status", "")), str(err.get("message", ""))
+            code, message = str(err.get("status") or err.get("code", "")), str(err.get("message", ""))  # Microsoft has only the code
         else:  # sign-in: {"error", "error_description"}, GitHub: {"message"}, Notion: {"code", "message"}
             code, message = str(err), str(body.get("error_description") or body.get("message", ""))
     except (OSError, ValueError, AttributeError, HTTPException):
@@ -95,8 +95,8 @@ def token(token_url: str, **form: str) -> dict:
 
 
 def sign_in(auth_url: str, token_url: str, client_id: str, client_secret: str, scopes: list[str],
-            **extra: str) -> dict:
-    """The whole browser round trip. Returns the token endpoint's answer."""
+            back: str = "http://127.0.0.1:{}/", **extra: str) -> dict:
+    """The whole browser round trip. Returns the token endpoint's answer. back: this PC's address, as the service knows it."""
     verifier, challenge = pkce()
     state = secrets.token_urlsafe(24)
     got: dict[str, str] = {}
@@ -129,7 +129,7 @@ def sign_in(auth_url: str, token_url: str, client_id: str, client_secret: str, s
 
     with TCPServer(("127.0.0.1", 0), Handler) as server:
         server.timeout = 1
-        redirect = f"http://127.0.0.1:{server.server_address[1]}/"
+        redirect = back.format(server.server_address[1])
         page = auth_url + "?" + urlencode({
             "client_id": client_id, "redirect_uri": redirect, "response_type": "code", "scope": " ".join(scopes),
             "state": state, "code_challenge": challenge, "code_challenge_method": "S256", **extra}, quote_via=quote)

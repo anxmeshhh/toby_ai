@@ -13,8 +13,11 @@ Connect an account when you want Toby to *read* it, or work in it for you:
 | GitHub | find and read issues, pull requests, notifications and code, make an issue, write a comment (always asks you first) | [github.md](github.md) |
 | Notion | find and read the pages you choose, make a page, add text to one (always asks you first) | [notion.md](notion.md) |
 | Slack | read channels and chats, find messages, send one (always asks you first) | [slack.md](slack.md) |
+| Outlook | search and read mail, write drafts, send, show your calendar, add events (always asks you first) | [microsoft.md](microsoft.md) |
+| OneDrive | find and read your files, save one in Downloads (always asks you first) | [microsoft.md](microsoft.md) |
+| Microsoft Teams | read your chats, send a message (always asks you first). Work or school accounts only | [microsoft.md](microsoft.md) |
 
-One Google setup covers Gmail, Calendar and Drive. The others work with a key you make on their page.
+One Google setup covers Gmail, Calendar and Drive, and one Microsoft setup Outlook, OneDrive and Teams. The others work with a key you make on their page.
 
 ```
 toby connect gmail         sign in
