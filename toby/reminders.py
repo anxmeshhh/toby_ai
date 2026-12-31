@@ -62,6 +62,11 @@ def timers() -> list[Timer]:
     return [t for t in list(_running.values()) if t.until > time.monotonic()]
 
 
+def secret(item_id: str) -> bool:
+    """Set in private mode: its name stays on this PC's screen."""
+    return item_id in _names
+
+
 def _start(item: dict) -> None:
     _stop(item["id"])
     _running[item["id"]] = t = Timer(item)

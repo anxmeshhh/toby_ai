@@ -256,6 +256,14 @@ def test_a_sentence_becomes_sound(model):
     assert not engine.playing()
 
 
+def test_a_sentence_for_the_phone_is_no_sound_here(model):
+    sound, rate = ready(model).sound("hi, tom", 1, lambda: True)
+    samples = np.frombuffer(sound, "<i2")
+    assert rate == kokoro.RATE and len(samples) == kokoro.RATE // 20 + 2400 * 7 + int(kokoro.RATE * kokoro.PAUSE)
+    assert samples.max() == 32767 and not model.speaker.played
+    assert ready(model).sound("hi, tom", 1, lambda: False) is None and not model.runs
+
+
 def test_a_long_sentence_starts_at_its_first_comma(model):
     long = "the three latest mails are from Sam about the budget, from Ann about lunch, and from the bank about your account"
     assert kokoro.parts(long) == [long[:53], long[54:]]

@@ -1,9 +1,8 @@
 // Toby on your PC, behind the page. What both sides say to each other is in docs/learn/phone.md.
 let pc = null, line = null, can = null;  // {door, id, key}; the connection; what this phone may do
 let ahead = 0, seen = 0, since = 0, tries = 0, again = 0, noes = 0, refused = false, fresh = null;  // ahead: the PC's clock minus ours, in seconds. fresh: what came since we connected
-let shown = '';
+const may = what => !!can?.includes(what);
 const asks = new Map(), cards = new Map();  // what you asked: {text, li, job, answer}; his open questions: {li, title, said, born}
-const clock = ms => new Date(ms).toLocaleTimeString([], {hour: 'numeric', minute: '2-digit'});
 const day = ms => new Date(ms).toDateString() === new Date().toDateString() ? clock(ms) : new Date(ms).toLocaleString([], {day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit'});
 const str = value => typeof value === 'string' ? value : '';
 
@@ -29,7 +28,8 @@ function dial() {
   line = connect(pc, 'phone', {t: 'ping'}, {got: heard, over});
 }
 function over(how) {
-  line = null; can = null; fresh = null;
+  line = null; can = null; fresh = null; sheets.clear();
+  broke(); filesBroke(); pushBroke();
   if (how === 'lost') { saw(); if (Date.now() - since > 10e3) tries = 0; }
   for (const c of cards.values()) c.li.querySelectorAll('button').forEach(b => { b.disabled = true; });
   noes = how === 'refused' ? noes + 1 : 0; refused = noes > 1;  // twice: once can be bad luck, when strangers crowd the door
@@ -63,10 +63,12 @@ document.addEventListener('visibilitychange', awake); addEventListener('online',
 // ---- what he says ----
 const HEARS = {
   state(m) {
+    const again = !fresh;
     if (Number.isFinite(m.now)) ahead = m.now - Date.now() / 1000;
     if (!fresh) { fresh = new Set(); since = Date.now(); saw(); $('stop').hidden = true; mode('chat'); down(); }
     pcIs = m.locked ? 'Your PC is locked' : 'Your PC is on';
     if (Array.isArray(m.can)) { const could = can; can = m.can; allowed(could); }
+    if (again) offer();  // a file that was on its way when the line broke
     calm_down();
   },
   pong(m) {
@@ -89,18 +91,35 @@ const HEARS = {
     calm_down();
   },
   said(m) {
-    const id = str(m.id), text = str(m.text), a = asks.get(id) || {text: '', li: null};
+    const id = str(m.id), text = str(m.text), a = asks.get(id) || {text: '', li: null}, old = !asks.has(id);
     if (!asks.has(id)) { if (!$('log').querySelector('.when')) put(el('li', 'when', 'Before you opened this page')); asks.set(id, a); }
+    if (m.who === 'you') {  // what he understood
+      if (a.you) a.you.textContent = text; else { a.you = say('you', text); if (a.li) a.li.before(a.you); }
+      a.text = old ? '' : text; understood(id); return;
+    }
     a.li?.remove(); a.li = null;
+    if (a.quick && body.classList.contains('open')) toast(text);
     if (a.answer) { a.answer.textContent = text; return; }
     a.answer = say('toby', text);
+    if (answered(id)) return;
     if (a.text) { calm_down(); if (!asked && !waiting()) mood('done', 'Done', 3); }
   },
-  error(m) { const a = asks.get(str(m.id)); a?.li?.remove(); if (a) a.li = null; say('toby', str(m.text) || "That didn't work.", true); calm_down(); },
+  page: came,
+  voice, file: fileSaid, part: partCame, push: pushSaid,
+  error(m) {
+    const id = str(m.id), a = asks.get(id), text = str(m.text) || "That didn't work.";
+    if (Object.hasOwn(PAGES, id)) return void sheets.set(id, {problem: text, at: Date.now()});
+    if (fileFailed(id, text) || pushFailed(id, text)) return;
+    a?.li?.remove(); if (a) a.li = null;
+    failed(id);
+    if (body.classList.contains('open')) toast(text);
+    if (id || !shown) say('toby', text, true);
+    calm_down();
+  },
   question(m) {
     const q = str(m.q), old = cards.get(q)?.li, facts = {}, text = str(m.text), to = str(m.to);
     if (!q) return;
-    fresh?.add(q);
+    fresh?.add(q); if (turn && turn.part !== 'listening') quit();
     if (to && !/^To: /m.test(text)) facts.To = to;
     if (text) facts['All of it'] = text;
     const li = card(str(m.title), facts, to ? "Don't send" : 'No', to ? 'Send' : 'Yes', ok => decide(q, ok)), follow = atEnd();
@@ -114,7 +133,7 @@ const HEARS = {
 };
 const heard = m => { if (Object.hasOwn(HEARS, str(m.t))) HEARS[m.t](m); if (body.classList.contains('open')) redraw(); };
 const waiting = () => [...asks.values()].some(a => a.li?.classList.contains('dots'));
-function calm_down() { if (asked || !waiting()) rest(); }
+function calm_down() { if ((asked || !waiting()) && turn?.part !== 'talking') rest(); }
 
 function doing(a, j) {  // each step, where you asked for it
   if (!a.li.classList.contains('doing')) {
@@ -131,14 +150,16 @@ function lists() { LIST.busy.replaceChildren(); LIST.past.replaceChildren(); LIS
 function request(text) {
   const long = text.length > 4000, id = crypto.randomUUID();
   if (long || !can?.includes('ask') || !line?.send({t: 'ask', id, text, at: Date.now() / 1000 + ahead})) {
-    $('text').value = text; typed();
+    if (!$('text').value) { $('text').value = text; typed(); }
     say('toby', long ? "That's too long: 4,000 characters at most. I sent nothing." : "We're not connected, so I sent nothing. Your words are still in the box.", true); down();
-    return;
+    return '';
   }
+  if (turn) quit();
   say('you', text); fixable(text);
   const dots = put(el('li', 'dots', '...')); dots.setAttribute('role', 'img'); dots.ariaLabel = 'Toby is thinking'; down();
   asks.set(id, {text, li: dots, job: ''});
   if (!asked) mood('thinking', 'Thinking');
+  return id;
 }
 function pressedStop(j) {
   if (j.stopping || !line?.send({t: 'stop', job: j.id})) return;
@@ -158,28 +179,23 @@ function gone(q) {  // the card stays to read, without its buttons
 /** What this phone may do changed, at the PC. */
 function allowed(could) {
   const ask = can.includes('ask'), t = $('text');
-  t.disabled = $('plus').disabled = !ask; t.placeholder = ask ? 'Ask Toby' : 'This phone can only look';
+  t.disabled = $('talk').disabled = $('call').disabled = !ask; t.placeholder = ask ? 'Ask Toby' : 'This phone can only look';
+  for (const b of $('more').children) b.disabled = !ask;
+  filesAllowed(); pushAllowed(could); $('plus').disabled = !ask && !may('files');
   if (!ask) for (const q of [...cards.keys()]) gone(q);
+  if (!ask && turn) quit();  // the microphone goes off
   if (!ask && could?.includes('ask') !== false) say('toby', 'You can see my jobs here, but not ask for things. You can allow that on the PC: in Settings, under Phone.');
-  if (!can.includes('jobs')) { jobs = []; lists(); }
+  if (!can.includes('jobs')) { jobs = []; lists(); if (shown && body.classList.contains('open')) go(''); }
+  sheets.clear(); look(true);
 }
 
-// ---- the panel ----
-const MAY = {jobs: 'See my jobs', ask: 'Ask for things and answer my questions', files: 'Get files'};
-function redraw() {
-  const may = Object.entries(MAY).filter(([k]) => can?.includes(k)).map(([, words]) => words);
-  const at = document.activeElement?.id === 'bye';
-  const bye = act('Forget', () => { if (confirm("Forget this PC? This phone's key is deleted. To come back, you need a new code from the PC.")) forget(); }, 'this PC'); bye.id = 'bye';
-  $('page').replaceChildren(LIST.box, group('This phone', item(can ? 'Connected' : 'Not connected', can ? `Since ${clock(since)}` : seen ? `Your PC was last seen: ${day(seen)}` : ''),
-    ...may.length ? [item('It may', may.join('. '))] : [], item('Your PC', 'Only this phone and your PC can read what we say', bye)));
-  if (at) $('bye').focus({preventScroll: true});
-}
-function go() { redraw(); $('side').scrollTop = 0; }
 async function forget() {
+  if (may('push')) line?.send({t: 'push', on: false});
+  bellOff().catch(() => {});
   const old = line; pc = null; line = null; refused = false; noes = 0; clearTimeout(again); old?.hangUp(); clearTimeout(again);
   for (const c of cards.values()) c.li.remove();
   await store('readwrite', s => s.clear()).catch(() => {});
-  cards.clear(); asks.clear(); asked = null; jobs = []; seen = 0; lists(); $('log').replaceChildren(); $('text').value = ''; typed();
+  forgetFiles(); cards.clear(); asks.clear(); sheets.clear(); asked = null; jobs = []; seen = 0; lists(); $('log').replaceChildren(); $('text').value = ''; typed();
   $('stop').hidden = true; if (body.classList.contains('open')) panel(false);
   first();
 }
@@ -251,8 +267,9 @@ async function pair() {
 }
 
 (async () => {
-  $('send').hidden = false; lists(); typed(); mood('thinking', 'Looking for your PC');
+  lists(); typed(); mood('thinking', 'Looking for your PC');
   const bad = code && !(invited = readCode(code)) ? "That code didn't come over whole. Scan it again." : ''; code = '';
+  store('readonly', s => s.get('aloud')).then(kept => { aloud = kept !== false; }).catch(() => {});
   try { [pc, seen] = [await store('readonly', s => s.get('pc')) || null, await store('readonly', s => s.get('seen')) || 0]; } catch { pc = null; }
   if (invited || bad || !pc) first(bad); else dial();
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});  // so it opens without internet, and says so

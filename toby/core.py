@@ -49,6 +49,8 @@ from . import (
     memory,
     moments,
     morning,
+    phone_files,
+    phones,
     plans,
     polite,
     private,
@@ -372,8 +374,10 @@ class Assistant:
 
     def _open_question(self) -> str:
         """The question your words can be about: not one that came after you said them."""
-        question, when, _ = self._asked
+        question, when, asker = self._asked
         mine = tasks.current()
+        if mine and mine.afar and not (asker and asker.afar):  # your phone never saw that one
+            return ""
         return question if when <= (mine.created if mine else time.time()) else ""
 
     def _answer(self, text: str) -> tuple[str, bool]:
@@ -492,6 +496,16 @@ class Assistant:
         talk = self.small_talk(t)
         if talk:
             return talk
+        if tasks.hides() and (chat.WHY.fullmatch(t) or rewind.ASK.fullmatch(t) or sources.EXPORT.fullmatch(t) or wrap.NOW.fullmatch(t)
+                              or things.ASKS.fullmatch(t)  # the file in front, your project and its goal
+                              or (m := sources.WHY.fullmatch(t)) and (m["what"] or "that") in sources._THAT):
+            return phones.HIDDEN
+        if tasks.from_afar() and (rewind.ON.fullmatch(t) or rewind.INCLUDE.fullmatch(t)):  # the bar refuses this too, but not "again"
+            return "I only do that when you say it here at the PC."
+        file = phone_files.understand(t) if tasks.from_afar() else ""
+        if file:
+            result = self.run_tool("send_to_phone", {"file": file})
+            return self._said(result, result) or f"I couldn't do that: {result.removeprefix('error: ')}."
         because = chat.why(t)
         if because:
             return because
@@ -519,6 +533,8 @@ class Assistant:
             return doing
         known = sources.understand(t, self._last)
         if known:
+            if tasks.hides():
+                return phones.HIDDEN
             return self._said(self._blocked("memory", {"action": "list"}) or "", known)
         wanted = wrap.understand(t)
         if wanted:
@@ -843,7 +859,7 @@ class Assistant:
             back = old and memory.replace(old, told, text)
             if back:
                 buddy.record(f"remembering {fact}", back, tool="memory")
-                return f"Got it. I had this, and changed it: {old}."
+                return "Got it, I'll remember that." if tasks.hides() else f"Got it. I had this, and changed it: {old}."
             if not memory.remember(told, said=text):
                 return f"I already know {fact}."
             buddy.record(f"remembering {fact}", partial(memory.forget, told, exact=True), tool="memory")
@@ -876,6 +892,8 @@ class Assistant:
                              lambda: (back(), sources.bring_back(talks)), tool="memory")
             too = f"{len(talks)} earlier conversation{'s' * (len(talks) != 1)} about it" if talks else ""
             left = "; ".join([*gone, *topics, *([too] if too else [])])
+            if left and tasks.hides():
+                return f"Okay, I've forgotten what I had about {about}."
             return f"Forgotten: {left}." if left else f"I don't have anything about {about}."
         if re.fullmatch(r"what do you (know|remember) about me|what do you remember|show (your |my )?memory", t.lower()):
             blocked = self._blocked("memory", {"action": "list"})
@@ -939,6 +957,8 @@ class Assistant:
         you_said: you asked for all the rest of it yourself, so the question doesn't doubt that."""
         if self._off(name) or private.refuses(name, args):
             return self._off(name) or f"error: {private.refuses(name, args)}"
+        if name == "memory" and args.get("action") == "list" and tasks.hides():
+            return f"error: {phones.HIDDEN}"
         task, same = tasks.current(), None if what else details.repeat(name, args)
         for_good = "" if what or foreign else details.for_good(name, args)
         approved = approved or bool(task and same and any(ok.holds(task, name, same) for ok in list(task.allowed))) \
@@ -988,7 +1008,7 @@ class Assistant:
 
     def _said(self, result: str, reply: str = "") -> str | None:
         """The answer to a command handled without the AI. None (let the AI try) if it failed."""
-        if result.startswith(("error: You turned off", f"error: {private.SORRY}")):
+        if result.startswith(("error: You turned off", f"error: {private.SORRY}", f"error: {phones.HIDDEN}")):
             return result.removeprefix("error: ")
         if result.startswith("error: the user declined"):
             return "Okay, I won't."

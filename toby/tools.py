@@ -149,6 +149,12 @@ def set_permission(name: str, mode: str, cfg: dict) -> None:
     cfg["permissions"] = {**(cfg.get("permissions") or {}), name: mode}
 
 
+def stricter(name: str, cfg: dict) -> tuple[str, ...]:
+    """What your phone may set this skill to: he asks more, or leaves it."""
+    order = ("auto", "ask", "off")
+    return order[order.index(permission(name, cfg)) + 1:]
+
+
 def at_once(cfg: dict) -> list[dict]:
     """Who you switched "send at once" on for: [{"app", "to"}]. Only you add someone (core.py), never an update or the AI."""
     saved = cfg.get("send_at_once")
@@ -180,12 +186,13 @@ def schemas(cfg: dict) -> list[dict]:
 
 CORE = ("open_app", "run_command", "plan")  # sent with every request
 MORE = "more_skills"  # how the AI asks for a skill that wasn't sent; the brain answers it
-REQUEST_TOKENS = 1350  # about what the skills in one request may cost
+REQUEST_TOKENS = 1360  # about what the skills in one request may cost
 _skill_vectors: tuple = ((), None)  # (skill texts, their embeddings)
 # How people ask for a skill whose description sounds different. Only to pick the skills: Groq never gets these.
 SAYS = {
     "compose": ("send an email to my teacher", "mail the invoice to sam", "write a mail to my boss that I'm on leave",
                 "add a meeting to my calendar", "schedule a call for monday", "how do I get to the station", "directions to the mall"),
+    "send_to_phone": ("send me my resume", "send the report to my phone", "send it to me"),
     "message_contact": ("msg alex hello", "tell mom I'm on my way", "let dad know that I reached", "wish my friend good luck",
                         "send the address from this page to mom", "get the price from chrome and send it on whatsapp"),
     "read_window": ("the table from this page", "the date on this page", "the text of the mail I have open", "send the address from this page to mom", "get the price from chrome and send it on whatsapp",
@@ -230,6 +237,8 @@ def relevant(cfg: dict, request: str, named: str = "", earlier: str = "") -> lis
     best = _closest([request, earlier] if earlier else [request], offered)
     for name in [*best[:3], *(n for p in parts[:5] for n in _closest([p], offered)[:2] if len(parts) > 1), *best]:
         if in_app and name == "desktop_doc":
+            continue
+        if name == "send_to_phone" and not tasks.from_afar():  # it only sends to the phone you ask on
             continue
         if name not in send and size + _tokens(offered[name]) <= REQUEST_TOKENS:
             send.append(name)
@@ -1993,7 +2002,7 @@ def only_looks(command: str) -> bool:
 
 
 @tool("Run a PowerShell command and return its output. Only when nothing else fits; the user must approve.",
-      {"command": _str("PowerShell command")}, ["command"], confirm=lambda a: not only_looks(a.get("command", "")),
+      {"command": _str("PowerShell command")}, ["command"], confirm=lambda a: tasks.from_afar() or not only_looks(a.get("command", "")),
       describe=lambda a: f"running: {a.get('command', '')}", risk="read")
 def run_command(command: str) -> str:
     shell = subprocess.Popen(
@@ -2303,6 +2312,7 @@ from . import (  # noqa: E402, F401  (each adds its own tool)
     living,
     looking,
     pc_settings,
+    phone_files,
     plans,
     reading,
     tidy,

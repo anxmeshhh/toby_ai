@@ -1152,7 +1152,7 @@ def test_a_note_from_your_phone_says_where_it_came_from(hud_ov, monkeypatch):
     seen = []
     monkeypatch.setattr(hud_ov.runner, "submit", lambda text, spoken=False, **k: seen.append(k))
     hud_ov._on_handoff("message Mom on WhatsApp that I'll be late")
-    assert seen == [{"afar": True}]
+    assert seen == [{"afar": True, "sees": True}]  # the answer stays at the PC, so it may use your memory
 
 
 def test_hotkey_brings_toby_back_as_it_was(hud_ov, monkeypatch):

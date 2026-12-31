@@ -61,12 +61,15 @@ def _is_card(text: str) -> bool:
     return sum(d // 10 + d % 10 for d in doubled) % 10 == 0
 
 
+KEY = re.compile(r"\b(?:sk-|gsk_|gh[pousr]_|github_pat_|xox[a-z]-|AKIA|AIza|eyJ)[\w-]{12,}")
+
+
 def looks_secret(text: str) -> bool:
     """A password, key, card number or sign-in code. A guess: an ordinary word used as a password gets through."""
     t = text.strip()
     if re.fullmatch(r"\d{3}[ -]?\d{3}|\d{4,8}", t) or _is_card(t) or "PRIVATE KEY-----" in t:
         return True
-    if re.search(r"\b(?:sk-|gsk_|gh[pousr]_|github_pat_|xox[a-z]-|AKIA|AIza|eyJ)[\w-]{12,}", t):
+    if KEY.search(t):
         return True
     if re.search(r"\s", t) or not 8 <= len(t) <= 200 or re.match(r"\w+://|www\.|[A-Za-z]:\\|[\w.+-]+@[\w-]+\.\w", t):
         return False

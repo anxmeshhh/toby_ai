@@ -60,6 +60,7 @@ from toby import (  # noqa: E402  (must come after TOBY_HOME and the keyring are
     kokoro,
     learn,
     leaving,
+    phones,
     private,
     reminders,
     rewind,
@@ -167,6 +168,7 @@ def pc(monkeypatch):
     private.reset()
     buddy.start(None)
     reminders.reset()
+    phones.reset()
     chat.reset()
     monkeypatch.setattr(chat, "_wants_lines", lambda cfg: False)  # no test asks the real AI for something to say
     learn.reset()

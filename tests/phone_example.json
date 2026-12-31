@@ -23,6 +23,54 @@
   {
    "text": "{\"t\":\"stop\",\"job\":\"7f3a-2\"}",
    "frame": "2c99410acb10d62d422afdc042da712f07fb072b21400917cf67ec458d1dd822e8aec191dd79d31997fbbd"
+  },
+  {
+   "text": "{\"t\":\"voice\",\"id\":\"v1\",\"i\":0,\"last\":false,\"data\":\"AAABAP__AgA\"}",
+   "frame": "09122b6938ed4b60323def20773ba5999d050f15fe068d87e5268f29a07a0e49c2c8250f752e1c1756b2ecabe5ebdbb2dcc915ff81323d91f556b97cfc3822330da6dbd8fab8e123c8a40efae6070b"
+  },
+  {
+   "text": "{\"t\":\"voice\",\"id\":\"v1\",\"i\":1,\"last\":true,\"data\":\"AAABAP__AgA\",\"at\":1800000002.25,\"sound\":true}",
+   "frame": "70dd887e0dd13db24d1e8349dfc0b393da527ae338831420a46677a0dc7c9175cd13079327ae76f74bf239ac6c75db88f05e6fe14eeb32a8a7e32d0bfe745d1c6579641f048e6608571777f334fde30d4aa8fe46c2721d93458ee746ffc5852cd56e66e9efb72a7947d57b829292"
+  },
+  {
+   "text": "{\"t\":\"stop\",\"voice\":true}",
+   "frame": "a2b3beb407a8381781c54e4b08a96318007f6ecde34663b7f580495c7d7fb00aa1968e81ff76653ca0"
+  },
+  {
+   "text": "{\"t\":\"page\",\"name\":\"Permissions\"}",
+   "frame": "246d74d13b8db98c11997938def9e67736debb5fbb902436cd635d4517d50f1fa9a2ae5154e59076457cde2e5aa9857669"
+  },
+  {
+   "text": "{\"t\":\"do\",\"what\":\"permission\",\"skill\":\"open_app\",\"to\":\"ask\"}",
+   "frame": "00b107e05eda44abb2e1808c9c921cf2329748acd0b63f7fe097fddb7f98c2c2e7eca1a485a534e8e3a62dd7c90f88a700c47baa5b51475dba46ab52ff15bd8b7d3a8dfa9ef76a096f8b28f7"
+  },
+  {
+   "text": "{\"t\":\"do\",\"what\":\"mute\"}",
+   "frame": "7134b321db2fa0ddf6a28f6488ebae8deb9b6129d4280a6c054a5ab7f345936c19cb87cd72bb389c"
+  },
+  {
+   "text": "{\"t\":\"file\",\"id\":\"f1\",\"name\":\"photo.jpg\",\"size\":8}",
+   "frame": "b074d1545ed95882b77af3ed2f470b67584946b8d7a4aea9f4c3b75c6ee39cd1dbc12e10a21eb886fdceedab62f0756fa47450af2a5568a15fae07ff054f383c5a99"
+  },
+  {
+   "text": "{\"t\":\"part\",\"id\":\"f1\",\"i\":0,\"data\":\"AAABAP__AgA\"}",
+   "frame": "321c44c06ea4d363f7ff65e2612c8d3a04f3f4fa3da8fd85c1b26e40fa21c4a5ec41a0fa399f7d6352b85b6aadc6b886832193dfe389161f3554b17465e6f83a21"
+  },
+  {
+   "text": "{\"t\":\"file\",\"id\":\"9c1d\",\"got\":true}",
+   "frame": "6d920a680b1c2cb48fc4f3a4e84c7f9a3181ef5a80100a2bcc2f4be691e24cfb1af49091f2eaee3209490d40c8795373e3d0d7"
+  },
+  {
+   "text": "{\"t\":\"push\"}",
+   "frame": "755bf7ca52186f8f89d513572e5acf6edc99e7d655645f59b180dab9"
+  },
+  {
+   "text": "{\"t\":\"push\",\"endpoint\":\"https://web.push.apple.com/made-up\",\"p256dh\":\"BCVxsr7N_eNgVRqvHtD0zTZsEc6-VV-JvLexhqUzORcxaOzi6-AYWXvTBHm4bjyPjs7Vd8pZGH6SRpkNtoIAiw4\",\"auth\":\"BTBZMqHH6r4Tts7J_aSIgg\"}",
+   "frame": "4e2163b68b9ca516fbfc8ffefc282acf87f01a2afec13bcb237d4724905eae587068a776ebe4849e68ed00fee9910b797e3eb1074f3b8ff19e0a2ff70e98612559583a62d659c46c86d6c1833a53480120690df52ff8a15cfd16d2d2c666b477b8c6af5bd396de69ffcb2ba6dc9ce84d62f4d4b20f2a6346bb1eac214d10b829ef576138ae4284b0f6f5cc2783f034e00059319a2b50ff9dd7edaaa828f8e5edacc734da336d34d191db57bbc3925ac3890f81e38d31eb613a4eacd2984bdb0017f4271ee59462d85a74eeb074105c"
+  },
+  {
+   "text": "{\"t\":\"push\",\"on\":false}",
+   "frame": "08530f7b78582d7cef171b7a8fa90671abca10d4a98bd0c0865e7b30ed99ff5acaa33c7b4de149"
   }
  ],
  "pc_to_phone": [
@@ -41,6 +89,50 @@
   {
    "text": "{\"t\":\"pong\",\"now\":1800000001.0}",
    "frame": "c1b078ca9e8c4c7d4c48b28ec6ccd1c12ffca02d353ca30958c9b518cc0aa9b5fcbe1c0fdbd8835421e1af2fced85a"
+  },
+  {
+   "text": "{\"t\":\"said\",\"id\":\"v1\",\"who\":\"you\",\"text\":\"open Spotify\",\"job\":\"\"}",
+   "frame": "5628e3795f74303a3392636b22d78bf8cb0b15e83988e28ed5fe16df83fa1942edfda276739afa28baf5c3c96b8350c98918fd3d5c6f7ecd3285b86d780d429132416ed2adbec1e60f19cd0a00cafc65da"
+  },
+  {
+   "text": "{\"t\":\"said\",\"id\":\"v1\",\"who\":\"toby\",\"text\":\"Opening Spotify.\",\"job\":\"7f3a-3\"}",
+   "frame": "3568b3d8c2be8bd2e59bf33e7f7404add705a5543a766d66c508458d46a2cdfa04f8727ff082c6e62f0a472d69f3d7d3dfea969171ff773340d15889b48e8e47dc3d8125aca8c46ac31ec57227a4d562c5f6e65f4fab2f86015538a6"
+  },
+  {
+   "text": "{\"t\":\"voice\",\"id\":\"v1\",\"rate\":24000,\"data\":\"AAABAP__AgA\",\"last\":true}",
+   "frame": "becc648ac2e63e0de8941943edc1dbfc29d81cc3e0615637ce83aa4bdedb48d3bacc38e4d5ea2ecbac4885495de4f7cf387214d0b725b4b89482c56e817c1df7b930840978f6d9bd7003a8625fe1c5873361672c5f"
+  },
+  {
+   "text": "{\"t\":\"page\",\"name\":\"Permissions\",\"rows\":[{\"in\":\"Looks things up, harmless\",\"text\":\"Open app\",\"note\":\"\",\"skill\":\"open_app\",\"now\":\"auto\",\"can\":[\"ask\",\"off\"]}]}",
+   "frame": "d83e61aeb6adf9c436bae961963507a54c4c00bd0834e70e27b3dbadc59db535497833b0bf73a1cef38b436d2131d2e973bf4937aec2f07516b120d1599728ce725849e4702d124062bbc95da2e0158f5bc768ca81f866d06ced440a341df245adf37b7dfbcb61763e091c80a20808fbcdaf10b5e15054a3e44d0500c77da6bfeded08e15ad77a1e5ff2f618c424805d275650e9a6636def83315cb87f56becf08fb0dd9ab198fd34e2eb65fbc"
+  },
+  {
+   "text": "{\"t\":\"error\",\"id\":\"Log\",\"text\":\"This phone may not see log and memory. You can allow it at the PC, in /settings under Phone.\"}",
+   "frame": "7158ffc2c2febe9e9c476b88c414516cc43694a239cb59769653d925d0b32af5a09bffb8c670e61c446cc64339b09b9bc28523a8c8ffb4b998fcf600a9d48fa171266120d3b86c807adac99b575e3edcb0d4e53179e4fe30552addc3f3c6904c4e96193c064684dbb2814972f26013a057e81ef79d71fd33bde580c6d8940b4a11f8a83c4cb5b08d795b106367fc"
+  },
+  {
+   "text": "{\"t\":\"file\",\"id\":\"f1\",\"ready\":true}",
+   "frame": "2513011182cbcc3d13d068b80bd14efff605f36d79db1c8e1eb634b75182c44f3792f92a28603a7c887aea98031a5709502d7e"
+  },
+  {
+   "text": "{\"t\":\"file\",\"id\":\"f1\",\"saved\":\"photo.jpg\"}",
+   "frame": "c1c63de4ba17cc8ca3ee0be7dd0eab0049735e23771598ce84db2091d038df043993b9015ad632f5e5ff007f886462b7979c85826dd058700847"
+  },
+  {
+   "text": "{\"t\":\"file\",\"id\":\"9c1d\",\"ask\":\"a2\",\"name\":\"resume.pdf\",\"size\":8}",
+   "frame": "d2cb213056db7e5e2e4c8820568db55fd68bdbe91a33d9b6c9739d54f8a3e07a5ace52fa6f4f6d46a1e7b70b0d2342542453dc856a99549178936e56479ead350874d316e977ed6cb5b26be1547b8c36"
+  },
+  {
+   "text": "{\"t\":\"part\",\"id\":\"9c1d\",\"i\":0,\"data\":\"AAABAP__AgA\"}",
+   "frame": "525cf47b458ef265be7dc03212069b3fbcb021f6cffbcd47ab68d64bc853b2fe3c7dfeedaed9fbbce374217a22deb4adaec406e58cf1efac166523f815bfad32070dea"
+  },
+  {
+   "text": "{\"t\":\"error\",\"id\":\"f2\",\"text\":\"I don't take .exe files from a phone, only documents, pictures, sound, video and zip files.\"}",
+   "frame": "919d1f294f9e5de04d07129452f850f12856fbea6d5c54b243b076026c0c40ba213b0eefd9713c8b36cef1687f8d9ab3c967f1b27e39a23502f0185db6544c6abda619e99bd6368c423e6378cd9f7e43cb04fc8c01ef6ac2cbc8e0f6893c79793d7dfb60826fa0878115008a2c7d7df7bdcec5562c3080531273971c11c06eb1be6be046492cf34a9d06d227"
+  },
+  {
+   "text": "{\"t\":\"push\",\"key\":\"BP4z9KsN6nGRTbVYI_c7VJSPQTBtkgcy27mlmlMoZIIgDll6e3vCYLocInmYWAmS6TlzAC8wEqKK6PBru3jl7A8\",\"on\":true}",
+   "frame": "6087d906cfd9817ed78642f961efc3065d9cfa8a8cb625569c844f0eb99843d406c37e8d2d218003adc23ae2974798f174d22339a0d9fb9934cab25f53f72bc9b5ac859a901e52233866273e6931e5ead95e12d01dc691f3e4143be71836d80404805be1ab2e2feb174068892b874b4054548e2db87a8005af346c95de0d66c76f2bca3d5561"
   }
  ]
 }

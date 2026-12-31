@@ -6,6 +6,7 @@ const icon = name => { const s = document.createElementNS('http://www.w3.org/200
 const round = (name, label, does) => { const b = el('button', 'round'); b.type = 'button'; b.ariaLabel = label; b.append(icon(name)); b.onclick = does; return b; };
 
 // ---- his mood, and the line under his name ----
+let talks = DEMO;  // whether you can talk here
 let jobs = [], moodEnds = 0, pcIs = 'Your PC is on';
 function mood(state, line, seconds = 0) {
   beetle.state = state;
@@ -34,7 +35,7 @@ function fixable(text) {  // only your last request can be fixed
 }
 function typed() {
   const t = $('text'), has = !!t.value.trim();
-  if (DEMO) { $('send').hidden = !has; $('talk').hidden = has; } else $('send').disabled = !has;
+  if (talks) { $('send').hidden = !has; $('talk').hidden = has; } else { $('send').hidden = false; $('send').disabled = !has; }
   t.style.height = 'auto'; t.style.height = t.scrollHeight + 'px';
 }
 $('text').oninput = typed;

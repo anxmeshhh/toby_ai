@@ -72,6 +72,8 @@ STAYS_HERE = {
     "orpheus.Orpheus.__init__": "only makes the client; make() asks it, behind out()",
     "second._ollama": "Ollama on this PC; a download by it is behind out() in _get",
     "second.graphics": "nvidia-smi tells the size of the graphics card",
+    "ngrok.signed": "asks Windows who signed a file",
+    "ngrok.Road._run": "ngrok, which the door ends while he is private",
     "cli.detached": "starts Toby himself, or his installer",
     "cli.shortcut": "makes his shortcuts",
     "install.remove": "deletes his own folder",
@@ -135,8 +137,8 @@ def test_a_new_way_out_is_noticed(tmp_path, monkeypatch):
 
 def test_no_new_module_talks_to_the_network():
     """A library that can reach the internet, in a file where it wasn't: look at its ways out, and add it here."""
-    known = {"brain": {"groq"}, "doctor": {"groq"}, "ears": {"groq"}, "orpheus": {"groq"}, "hud": {"socket"}, "kokoro": {"urllib.request"}, "updates": {"urllib.request"},
-             "private": {"socket", "webbrowser"}, "second": {"http"}, "semantic": {"fastembed"}, "watching": {"urllib.request"},
+    known = {"brain": {"groq"}, "doctor": {"groq"}, "ears": {"groq"}, "orpheus": {"groq"}, "hud": {"socket"}, "kokoro": {"urllib.request"}, "push": {"http"}, "updates": {"urllib.request"},
+             "private": {"socket", "webbrowser"}, "door": {"websockets"}, "ngrok": {"urllib.request"}, "second": {"http"}, "semantic": {"fastembed"}, "watching": {"urllib.request"},
              "connectors.oauth": {"http", "socketserver", "urllib.request"}}
     found = {}
     for path in CODE.rglob("*.py"):
