@@ -78,3 +78,26 @@ setInterval(() => {
 }, 70);
 
 function button(name, label) { $('talk').replaceChildren(icon(name)); $('talk').ariaLabel = label; }
+const HOLD = 350;  // milliseconds: shorter is a tap
+let turn = null;  // while you talk with him
+// The round button does the next sensible thing: start, send what you said, or make him stop talking.
+let held = 0, began = false;
+function press(hands) {
+  if (!turn || turn.back) { listen(hands); return true; }
+  if (turn.part === 'listening') send(); else quit();
+  return false;
+}
+$('talk').onpointerdown = e => { if (e.button) return; e.target.closest('button').setPointerCapture(e.pointerId); held = performance.now(); began = press(false); };
+$('talk').onpointerup = e => {
+  if (!began || !['starting', 'listening'].includes(turn?.part)) return;
+  began = false;
+  if (document.elementFromPoint(e.clientX, e.clientY)?.closest('#cancel')) return quit();
+  if (performance.now() - held > HOLD) return send();
+  handsFree();  // a tap
+};
+$('talk').onpointercancel = () => { if (began) quit(); };
+$('talk').onclick = e => { if (!e.detail) press(true); };  // Enter or Space
+$('talk').oncontextmenu = e => e.preventDefault();
+$('call').onclick = () => press(true);
+$('cancel').onclick = () => quit();
+addEventListener('keydown', e => { if (e.key === 'Escape' && turn) quit(); });

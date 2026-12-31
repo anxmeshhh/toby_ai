@@ -29,6 +29,7 @@ function dial() {
 }
 function over(how) {
   line = null; can = null; fresh = null; sheets.clear();
+  broke();
   if (how === 'lost') { saw(); if (Date.now() - since > 10e3) tries = 0; }
   for (const c of cards.values()) c.li.querySelectorAll('button').forEach(b => { b.disabled = true; });
   noes = how === 'refused' ? noes + 1 : 0; refused = noes > 1;  // twice: once can be bad luck, when strangers crowd the door
@@ -88,19 +89,26 @@ const HEARS = {
     calm_down();
   },
   said(m) {
-    const id = str(m.id), text = str(m.text), a = asks.get(id) || {text: '', li: null};
+    const id = str(m.id), text = str(m.text), a = asks.get(id) || {text: '', li: null}, old = !asks.has(id);
     if (!asks.has(id)) { if (!$('log').querySelector('.when')) put(el('li', 'when', 'Before you opened this page')); asks.set(id, a); }
+    if (m.who === 'you') {  // what he understood
+      if (a.you) a.you.textContent = text; else { a.you = say('you', text); if (a.li) a.li.before(a.you); }
+      a.text = old ? '' : text; understood(id); return;
+    }
     a.li?.remove(); a.li = null;
     if (a.quick && body.classList.contains('open')) toast(text);
     if (a.answer) { a.answer.textContent = text; return; }
     a.answer = say('toby', text);
+    if (answered(id)) return;
     if (a.text) { calm_down(); if (!asked && !waiting()) mood('done', 'Done', 3); }
   },
   page: came,
+  voice,
   error(m) {
     const id = str(m.id), a = asks.get(id), text = str(m.text) || "That didn't work.";
     if (Object.hasOwn(PAGES, id)) return void sheets.set(id, {problem: text, at: Date.now()});
     a?.li?.remove(); if (a) a.li = null;
+    failed(id);
     if (body.classList.contains('open')) toast(text);
     if (id || !shown) say('toby', text, true);
     calm_down();
@@ -108,7 +116,7 @@ const HEARS = {
   question(m) {
     const q = str(m.q), old = cards.get(q)?.li, facts = {}, text = str(m.text), to = str(m.to);
     if (!q) return;
-    fresh?.add(q);
+    fresh?.add(q); if (turn && turn.part !== 'listening') quit();
     if (to && !/^To: /m.test(text)) facts.To = to;
     if (text) facts['All of it'] = text;
     const li = card(str(m.title), facts, to ? "Don't send" : 'No', to ? 'Send' : 'Yes', ok => decide(q, ok)), follow = atEnd();
@@ -122,7 +130,7 @@ const HEARS = {
 };
 const heard = m => { if (Object.hasOwn(HEARS, str(m.t))) HEARS[m.t](m); if (body.classList.contains('open')) redraw(); };
 const waiting = () => [...asks.values()].some(a => a.li?.classList.contains('dots'));
-function calm_down() { if (asked || !waiting()) rest(); }
+function calm_down() { if ((asked || !waiting()) && turn?.part !== 'talking') rest(); }
 
 function doing(a, j) {  // each step, where you asked for it
   if (!a.li.classList.contains('doing')) {
@@ -143,6 +151,7 @@ function request(text) {
     say('toby', long ? "That's too long: 4,000 characters at most. I sent nothing." : "We're not connected, so I sent nothing. Your words are still in the box.", true); down();
     return '';
   }
+  if (turn) quit();
   say('you', text); fixable(text);
   const dots = put(el('li', 'dots', '...')); dots.setAttribute('role', 'img'); dots.ariaLabel = 'Toby is thinking'; down();
   asks.set(id, {text, li: dots, job: ''});
@@ -167,7 +176,7 @@ function gone(q) {  // the card stays to read, without its buttons
 /** What this phone may do changed, at the PC. */
 function allowed(could) {
   const ask = can.includes('ask'), t = $('text');
-  t.disabled = $('plus').disabled = !ask; t.placeholder = ask ? 'Ask Toby' : 'This phone can only look';
+  t.disabled = $('plus').disabled = $('talk').disabled = $('call').disabled = !ask; t.placeholder = ask ? 'Ask Toby' : 'This phone can only look';
   if (!ask) for (const q of [...cards.keys()]) gone(q);
   if (!ask && could?.includes('ask') !== false) say('toby', 'You can see my jobs here, but not ask for things. You can allow that on the PC: in Settings, under Phone.');
   if (!can.includes('jobs')) { jobs = []; lists(); if (shown && body.classList.contains('open')) go(''); }
@@ -250,8 +259,9 @@ async function pair() {
 }
 
 (async () => {
-  $('send').hidden = false; lists(); typed(); mood('thinking', 'Looking for your PC');
+  lists(); typed(); mood('thinking', 'Looking for your PC');
   const bad = code && !(invited = readCode(code)) ? "That code didn't come over whole. Scan it again." : ''; code = '';
+  store('readonly', s => s.get('aloud')).then(kept => { aloud = kept !== false; }).catch(() => {});
   try { [pc, seen] = [await store('readonly', s => s.get('pc')) || null, await store('readonly', s => s.get('seen')) || 0]; } catch { pc = null; }
   if (invited || bad || !pc) first(bad); else dial();
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});  // so it opens without internet, and says so

@@ -2,7 +2,7 @@
 // every 10 seconds. Nothing here changes a thing by itself: it sends words like you'd type them, or asks for something stricter.
 const sheets = new Map();  // page: {rows, problem, at: when we asked}. Gone when the line breaks
 const pcTime = seconds => (seconds - ahead) * 1000;  // the PC's time, on this phone's clock
-const isNumber = n => typeof n === 'number' && Number.isFinite(n), cap = s => s && s[0].toUpperCase() + s.slice(1);
+const isNumber = n => typeof n === 'number' && Number.isFinite(n), cap = s => /^[a-z]+( |$)/.test(s) ? s[0].toUpperCase() + s.slice(1) : s;  // not "gpt-oss-120b"
 
 /** What a row says under its name. */
 function about(r) {
@@ -53,6 +53,7 @@ function sheet(name) {
   if (!s.rows.length && !out.length) out.push(note('Nothing here yet.'));
   if (s.problem) out.push(note(s.problem));
   if (NOTES[name]) out.push(note(NOTES[name]));
+  if (name === 'Voice and brain' && talks) out.unshift(group('On this phone', item('Answer aloud when I talk', '', flip(aloud, 'Answer aloud when I talk', on => { aloud = on; store('readwrite', s => s.put(on, 'aloud')).catch(() => {}); }))));
   return out;
 }
 const PAGES = Object.fromEntries(Object.entries({

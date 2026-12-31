@@ -4,8 +4,10 @@ import base64
 import functools
 import http.server
 import json
+import math
 import os
 import shutil
+import struct
 import subprocess
 import threading
 import time
@@ -149,13 +151,18 @@ def site():
     server.shutdown()
 
 
-@pytest.fixture(scope="module", params=["chromium", "webkit"])
+# whatever breaks, nothing leaves this PC: no name is ever looked up, or it goes to a proxy that isn't there
+ALONE = {"chromium": {"args": ["--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1"]},
+         "webkit": {"proxy": {"server": "http://127.0.0.1:9", "bypass": "127.0.0.1"}}}
+
+
+@pytest.fixture(scope="module", params=list(ALONE))
 def browser(request):
     pytest.importorskip("cryptography")
     api = pytest.importorskip("playwright.sync_api")
     with api.sync_playwright() as p:
         try:
-            engine = getattr(p, request.param).launch()
+            engine = getattr(p, request.param).launch(**ALONE[request.param])
         except api.Error:
             pytest.skip(f"Playwright has no {request.param} here")
         yield engine
@@ -223,6 +230,19 @@ def ready(page):
 def ask(page, text):
     page.fill("#text", text)
     page.press("#text", "Enter")
+
+
+def test_nothing_leaves_this_pc(browser, site):
+    other = Server(("127.0.0.2", 0), Site)  # stands for all other addresses
+    threading.Thread(target=other.serve_forever, daemon=True).start()
+    page = browser.new_page(bypass_csp=True)
+    page.goto(site)
+    try:
+        assert page.evaluate("fetch('/').then(() => 'out', () => 'stays')") == "out"
+        assert page.evaluate("url => fetch(url, {mode: 'no-cors'}).then(() => 'out', () => 'stays')", f"http://127.0.0.2:{other.server_port}/") == "stays"
+    finally:
+        page.close()
+        other.shutdown()
 
 
 def test_connect_with_the_code_and_the_same_four_digits(phone):
@@ -450,7 +470,7 @@ def everything(now):
     return {
         "Jobs": [row("Watching", "the download to finish", since=now - 60), row("Kept up to date", "Trip plan", "the page example.com", last=0, on=True),
                  row("Automatic", "Every day at 9, tidy Downloads", on=False), row("Claude Code", "dark-mode", "finished, 2 commits")],
-        "Schedule": [row("Timers and reminders", "Tea", ends=now + 252, total=600), row("Timers and reminders", "call Sam", ends=now + 5700, total=0),
+        "Schedule": [row("Timers and reminders", "Tea", ends=now + 255, total=600), row("Timers and reminders", "call Sam", ends=now + 5690, total=0),
                      row("Done since he started", "open notes", "done", when=now - 300)],
         "Permissions": [row("Looks things up, harmless", "Open app", skill="open_app", now="auto", can=["ask", "off"]),
                         row("Sensitive, never on its own", "Power", skill="power", now="ask", can=["off"])],
@@ -563,3 +583,132 @@ def test_a_page_is_asked_for_again_and_keeps_your_place(phone):
     assert page.evaluate("document.activeElement.textContent.startsWith('Spotify')")
     pc.ws.close()
     until(page, lambda: page.evaluate("sheets.size") == 0 or pc.lines == 2)
+
+
+# ---- talking (PH3) ----
+
+MIC = """window.tracks = [];
+if (navigator.mediaDevices) navigator.mediaDevices.getUserMedia = async () => {  // a pretend microphone: a tone as loud as you say
+  if (window.nomic) throw new DOMException('no', nomic);
+  const c = new AudioContext(), tone = c.createOscillator(), to = c.createMediaStreamDestination(); window.gain = c.createGain();
+  tone.frequency.value = 440; gain.gain.value = window.talking || 0; tone.connect(gain).connect(to); tone.start(); await c.resume();
+  tracks.push(...to.stream.getTracks()); return to.stream;
+};
+window.say_it = on => { window.talking = on; if (window.gain) gain.gain.value = on; };"""
+
+
+def with_mic(phone, pc):
+    page = phone(pc)
+    page.context.add_init_script(MIC)
+    page.reload()
+    ready(page)
+    if not page.evaluate("talks"):
+        assert page.is_hidden("#talk") and page.is_hidden("#call") and page.is_visible("#send")
+        pytest.skip("Playwright's browser can't record here")
+    return page
+
+
+def heard_by(pc):
+    """The last thing you said: its first message, its last one, and the sound."""
+    parts = [m for m in pc.of("voice") if m["id"] == pc.of("voice")[-1]["id"]]
+    assert [m["i"] for m in parts] == list(range(len(parts))) and [m["last"] for m in parts] == [False] * (len(parts) - 1) + [True]
+    raw = b"".join(base64.urlsafe_b64decode(m["data"] + "==") for m in parts)
+    return parts[-1], struct.unpack(f"<{len(raw) // 2}h", raw)
+
+
+def tone(seconds, rate=24000):
+    return b64(struct.pack(f"<{int(seconds * rate)}h", *(int(8000 * math.sin(n / 20)) for n in range(int(seconds * rate)))))
+
+
+def hold(page, seconds):
+    box = page.locator("#talk").bounding_box()
+    page.mouse.move(box["x"] + 20, box["y"] + 20)
+    page.mouse.down()
+    until(page, lambda: page.evaluate("turn?.part") == "listening")
+    page.wait_for_timeout(seconds * 1000)
+    page.mouse.up()
+
+
+def test_hold_talk_and_hear_him(phone):
+    pc = PC()
+    page = with_mic(phone, pc)
+    page.evaluate("say_it(.3)")
+    hold(page, 1.2)
+    until(page, lambda: pc.of("voice"))
+    last, heard = heard_by(pc)
+    assert last["sound"] is True and abs(last["at"] - time.time() - 100) < 5
+    seconds = len(heard) / 16000
+    crossings = sum(a < 0 <= b for a, b in zip(heard, heard[1:], strict=False))
+    assert .5 < seconds < 2.5 and abs(crossings / seconds - 440) < 60 and max(heard) > 5000  # the tone, at 16,000 a second
+    assert page.evaluate("tracks.every(t => t.readyState === 'ended')")  # the microphone is off again
+    assert page.get_attribute("body", "data-mode") == "chat"
+    pc.say("said", id=last["id"], who="you", text="open Spotify", job="")
+    until(page, lambda: "open Spotify" in page.inner_text("#log .you"))
+    pc.say("said", id=last["id"], who="toby", text="Opening Spotify.", job="")
+    pc.say("voice", id="something older", rate=24000, data=tone(.2), last=True)
+    pc.say("voice", id=last["id"], rate=24000, data=tone(.4), last=False)
+    pc.say("voice", id=last["id"], rate=24000, data=tone(.4), last=True)
+    until(page, lambda: page.evaluate("turn?.part") == "talking")
+    assert "Touch to stop me" in page.inner_text("#me") and page.evaluate("turn.playing.size") <= 2
+    until(page, lambda: page.evaluate("turn") is None)
+    assert not pc.of("stop") and page.locator("#log > li.you").count() == 1 and page.locator("#log .dots").count() == 0
+
+
+def test_hands_free_until_you_close_it(phone):
+    pc = PC()
+    page = with_mic(phone, pc)
+    page.click("#call")
+    until(page, lambda: page.evaluate("turn?.part") == "listening")
+    page.wait_for_timeout(1000)
+    assert not pc.of("voice")  # silence isn't sent
+    page.evaluate("say_it(.3)")
+    page.wait_for_timeout(900)
+    page.evaluate("say_it(0)")
+    until(page, lambda: pc.of("voice"))  # it notices that you are done
+    last, heard = heard_by(pc)
+    assert 1.5 < len(heard) / 16000 < 4
+    pc.say("said", id=last["id"], who="you", text="how is my pc?", job="")
+    pc.say("said", id=last["id"], who="toby", text="Your PC is fine.", job="")
+    pc.say("voice", id=last["id"], rate=22050, data=tone(5, 22050), last=False)
+    until(page, lambda: page.evaluate("turn?.part") == "talking" and page.evaluate("sound.state") == "running")
+    page.mouse.click(200, 400)  # you touch the screen: he is silent, and listens again
+    until(page, lambda: pc.of("stop"))
+    assert pc.of("stop") == [{"t": "stop", "voice": True}]
+    until(page, lambda: page.evaluate("turn?.part") == "listening")
+    pc.say("voice", id=last["id"], rate=22050, data=tone(1, 22050), last=True)  # it was on its way
+    page.wait_for_timeout(200)
+    assert page.evaluate("turn.part") == "listening" and page.evaluate("turn.playing.size") == 0
+    page.click("#cancel")
+    assert page.evaluate("turn") is None and page.evaluate("tracks.every(t => t.readyState === 'ended')")
+    assert len(pc.of("voice")) == 1 and page.get_attribute("body", "data-mode") == "chat"
+
+
+def test_what_can_go_wrong_when_you_talk(phone):
+    pc = PC()
+    page = with_mic(phone, pc)
+    page.evaluate("window.nomic = 'NotAllowedError'")
+    page.click("#call")
+    until(page, lambda: "may not use the microphone" in page.inner_text("#log"))
+    page.evaluate("window.nomic = ''; say_it(.3)")
+    hold(page, .38)
+    until(page, lambda: "Hold it while you talk" in page.inner_text("#me"))
+    assert not pc.of("voice")
+    page.evaluate("let n = 0; window.words = setInterval(() => say_it(n++ % 3 ? .3 : .01), 150)")  # an even tone would be the room, not you
+    page.click("#talk")  # a tap: hands-free
+    until(page, lambda: page.evaluate("turn?.part") == "listening" and page.evaluate("turn.hands"))
+    until(page, lambda: len(pc.of("voice")) >= 1, 12)  # the first part goes while you still talk
+    assert pc.of("voice")[0]["last"] is False
+    pc.ws.close()
+    until(page, lambda: "The line broke while you talked" in page.inner_text("#log"))
+    ready(page)
+    assert page.evaluate("turn") is None and page.evaluate("tracks.every(t => t.readyState === 'ended')")
+    page.evaluate("clearInterval(words); say_it(.3)")
+    hold(page, .8)
+    until(page, lambda: pc.of("voice")[-1]["last"])
+    last, _ = heard_by(pc)
+    pc.say("error", id=last["id"], text="I didn't catch that. Try again?")
+    until(page, lambda: "I didn't catch that" in page.inner_text("#log"))
+    assert page.locator("#log .dots").count() == 0 and page.evaluate("turn") is None
+    pc.can = ["jobs"]
+    pc.say("state", busy=False, locked=False, now=time.time() + 100, can=["jobs"])
+    until(page, lambda: page.is_disabled("#talk") and page.is_disabled("#call"))

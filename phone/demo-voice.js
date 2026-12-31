@@ -1,8 +1,7 @@
 // Talking. Hold the mic and let go to send, or tap it (or the phone) once and talk hands-free until you close it.
 // A drawing: what you "say" comes from HEARD, and the wave follows a made-up voice.
 const HEARD = ['what are you doing?', 'play starboy by the weeknd', "message Sam I'm on my way"];
-const HOLD = 350;  // milliseconds: shorter is a tap
-let turn = null, next = 0;
+let next = 0;
 const loud = () => Math.abs(Math.sin(performance.now() / 170) * Math.sin(performance.now() / 410)) * .8 + .2;
 
 function end() { clearInterval(turn?.timer); clearTimeout(turn?.wait); if (turn?.part === 'listening') turn.li?.remove(); turn = null; level = 0; button('mic', 'Talk: hold, or tap for hands-free'); }
@@ -33,24 +32,4 @@ function speak(reply, li, hands) {
   mood('talking', 'Talking');
   mine.timer = setInterval(() => { level = loud(); if (++n % 3 === 0) { li.textContent = words.slice(0, n / 3).join(' '); down(); } if (n / 3 > words.length + 1) done(); }, 90);
 }
-// The round button does the next sensible thing: start, send what you said, or make him stop talking.
-let held = 0, began = false;
-function press(hands) {
-  if (!turn) { listen(hands); return true; }
-  if (turn.part === 'listening') send(); else quit();
-  return false;
-}
-$('talk').onpointerdown = e => { if (e.button) return; e.target.closest('button').setPointerCapture(e.pointerId); held = performance.now(); began = press(false); };
-$('talk').onpointerup = e => {
-  if (!began || turn?.part !== 'listening') return;
-  began = false;
-  if (document.elementFromPoint(e.clientX, e.clientY)?.closest('#cancel')) return quit();
-  if (performance.now() - held > HOLD) return send();
-  turn.hands = true; next--; listen(true);  // a tap: the same sentence, hands-free
-};
-$('talk').onpointercancel = () => { if (began) quit(); };
-$('talk').onclick = e => { if (!e.detail) press(true); };  // Enter or Space
-$('talk').oncontextmenu = e => e.preventDefault();
-$('call').onclick = () => listen(true);
-$('cancel').onclick = quit;
-addEventListener('keydown', e => { if (e.key === 'Escape' && turn) quit(); });
+function handsFree() { turn.hands = true; next--; listen(true); }  // the same sentence, hands-free
