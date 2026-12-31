@@ -1,7 +1,7 @@
 // The page's lock against tests/phone_example.json, the file the PC's side is tested with. test_phone_page.py runs this in Node.
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {runInThisContext} from 'node:vm';
+import {runInNewContext, runInThisContext} from 'node:vm';
 
 const here = name => readFileSync(new URL(name, import.meta.url), 'utf8');
 const {Lock, checkDigits, fromText, keep, toText} = runInThisContext(here('../phone/lock.js') + '\n;({Lock, checkDigits, fromText, keep, toText})');
@@ -25,4 +25,17 @@ for (const text of ['', 'abc', 'a'.repeat(42), '!'.repeat(43), '_'.repeat(43), x
 assert.equal(toText(fromText(x.key)), x.key);
 const digits = await checkDigits(key, ...n);
 assert.match(digits, /^\d{4}$/);
+
+// sw.js: a notification says one of two things, and nothing that came with it
+const on = {}, shown = [], opened = [], windows = [], work = [];
+runInNewContext(here('../phone/sw.js'), {URL, self: {registration: {scope: 'https://page/'}}, registration: {showNotification: async (...all) => { shown.push(all); }},
+  addEventListener: (name, does) => { on[name] = does; }, clients: {matchAll: async () => windows, openWindow: async to => { opened.push(to); }}});
+const wait = work.push.bind(work), json = text => ({json: () => JSON.parse(text)});
+for (const data of [json('{"k": "done"}      '), json('{"k": "yes", "title": "Sam"}'), json('{"k": "constructor"}'), json('Sam'), null]) on.push({data, waitUntil: wait});
+const click = {notification: {close() { shown.push('closed'); }}, waitUntil: wait};
+on.notificationclick(click); await Promise.all(work);
+windows.push({focus: async () => { opened.push('the open one'); }}); on.notificationclick(click); await Promise.all(work);
+assert.deepEqual(shown.filter(x => x !== 'closed').map(x => x[0]), ['Toby: a job is done', 'Toby needs your yes', 'Toby', 'Toby', 'Toby']);
+assert.ok(!JSON.stringify(shown).includes('Sam') && shown.length === 7);
+assert.deepEqual(opened, ['./', 'the open one']);
 console.log(JSON.stringify({digits}));

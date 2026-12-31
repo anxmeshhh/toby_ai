@@ -4,8 +4,10 @@ import base64
 import functools
 import http.server
 import json
+import math
 import os
 import shutil
+import struct
 import subprocess
 import threading
 import time
@@ -65,7 +67,7 @@ class PC:
 
     def __init__(self, mode="on"):
         self.mode, self.got, self.lines, self.can = mode, [], 0, ["jobs", "ask"]
-        self.jobs, self.questions, self.said, self.ws, self.digits = [], [], [], None, ""
+        self.jobs, self.questions, self.said, self.ws, self.digits, self.pages = [], [], [], None, "", {}
 
     def come_in(self, ws):
         self.lines += 1
@@ -92,6 +94,11 @@ class PC:
                 for t, what in [("job", j) for j in self.jobs] + [("said", s) for s in self.said] + [("question", q) for q in self.questions]:
                     self.say(t, **what)
             self.say("pong", now=time.time() + 100)
+        elif message["t"] == "page":
+            if message["name"] in self.pages:
+                self.say("page", name=message["name"], rows=self.pages[message["name"]])
+            else:
+                self.say("error", id=message["name"], text="This phone may not see log and memory. You can allow it at the PC, in /settings under Phone.")
 
     def greet(self, hello):
         from cryptography.hazmat.primitives.ciphers.aead import AESGCM
@@ -195,6 +202,7 @@ def phone(browser, site):
         page.on("console", lambda m: noise.append(m.text))
         page.on("pageerror", lambda e: noise.append(str(e)))
         page.route_web_socket("**", pc.come_in)
+        page.add_init_script("delete Navigator.prototype.share; delete Navigator.prototype.canShare")  # never the share window of this PC
         if pc.mode == "away":
             page.add_init_script(AWAY)
         if known:
@@ -450,3 +458,480 @@ def test_the_made_up_one_still_works(phone):
     ask(page, "message Sam I'm on my way")
     page.wait_for_selector(".card")
     assert "made-up data" in page.text_content("#screens") and not pc.lines
+
+
+# ---- the quick buttons and the pages (PH4) ----
+
+def row(where, text, note="", **more):
+    return {"in": where, "text": text, "note": note, **more}
+
+
+def everything(now):
+    """All nine pages, with rows as phone_pages.py on the PC makes them. now: in the PC's time."""
+    return {
+        "Jobs": [row("Watching", "the download to finish", since=now - 60), row("Kept up to date", "Trip plan", "the page example.com", last=0, on=True),
+                 row("Automatic", "Every day at 9, tidy Downloads", on=False), row("Claude Code", "dark-mode", "finished, 2 commits")],
+        "Schedule": [row("Timers and reminders", "Tea", ends=now + 255, total=600), row("Timers and reminders", "call Sam", ends=now + 5690, total=0),
+                     row("Done since he started", "open notes", "done", when=now - 300)],
+        "Permissions": [row("Looks things up, harmless", "Open app", skill="open_app", now="auto", can=["ask", "off"]),
+                        row("Sensitive, never on its own", "Power", skill="power", now="ask", can=["off"])],
+        "Memory": [row("Basics", "Likes tea", "2030-01-01", number=3), row("Earlier chats", "read my notes", "2030-01-02")],
+        "Log": [row("Today", "Today I did 2 things for you."), row("What he did", "opening Spotify", "No need to ask", when=now - 60, how="undone")],
+        "Skills": [row("Try one", "Spotify", "play lofi on Spotify"), row("Your window setups", "study", "Chrome and Notepad"), row("All skills", "Set timer", "sets a timer", skill="set_timer")],
+        "Usage": [row("Tokens a day", f"2030-01-{n:02}", used=n * 1000) for n in range(1, 15)] + [row("Limits", "Toby's budget", "tokens", used=14000, most=140000), row("Limits", "Voice", "minutes", used=3, most=0)],
+        "Connections": [row("Gmail", "Connected", on=True), row("Gmail", "Read your mail", on=True), row("Phones", "iPhone", last=now)],
+        "Voice and brain": [row("Brain", "Who thinks", "Groq thinks.", now="Auto"), row("How he speaks", "Aloud at the PC", "on", on=True), row("Something new", "<b>x</b>", "a note")],
+    }
+
+
+def test_the_nine_pages_show_what_the_pc_says(phone):
+    pc = PC()
+    pc.can, pc.pages = ["jobs", "ask", "private"], everything(time.time() + 100)
+    page = phone(pc)
+    ready(page)
+    seen = {}
+    for name in pc.pages:
+        page.click("#menu") if not page.evaluate("document.body.classList.contains('open')") else page.click("#back")
+        page.click(f"#page .link button:has(b:text-is('{name}'))")
+        until(page, lambda n=name: page.evaluate("n => !!sheets.get(n)?.rows", n))
+        seen[name] = page.inner_text("#page")
+        assert page.evaluate("$('side').scrollWidth - $('side').clientWidth") <= 0
+    assert [m["name"] for m in pc.of("page")] == list(pc.pages)  # only the open one, once
+    assert "the download to finish" in seen["Jobs"] and "Not yet" in seen["Jobs"] and "Paused" in seen["Jobs"]
+    assert "4:1" in seen["Schedule"] and "Reminds you at" in seen["Schedule"] and "1 h 34 min" in seen["Schedule"]
+    assert "Likes tea" in seen["Memory"] and "Undone" in seen["Log"] and "14K" in seen["Usage"] and "105K" in seen["Usage"] and "10%" in seen["Usage"]
+    assert "Allowed" in seen["Connections"] and "<b>x</b>" in seen["Voice and brain"]
+
+
+def test_only_stricter_from_the_phone(phone):
+    pc = PC()
+    pc.pages = everything(time.time() + 100)
+    del pc.pages["Memory"]
+    page = phone(pc)
+    ready(page)
+    page.click("#menu")
+    page.evaluate("go('Permissions')")
+    page.wait_for_selector(".skill")
+    can = page.evaluate("[...document.querySelectorAll('.skill')].map(s => [...s.querySelectorAll('button')].filter(b => !b.disabled).map(b => b.textContent))")
+    assert can == [["Ask", "Auto", "Off"], ["Ask", "Off"]]
+    page.click(".skill button:text-is('Auto')")  # it's that already
+    pc.pages["Permissions"][0].update(now="ask", can=["off"])
+    page.click(".skill button:text-is('Ask')")
+    until(page, lambda: pc.of("do"))
+    assert pc.of("do") == [{"t": "do", "what": "permission", "skill": "open_app", "to": "ask"}]
+    pc.say("page", name="Permissions", rows=pc.pages["Permissions"])
+    until(page, lambda: page.is_disabled(".skill button:text-is('Auto')"))
+    page.evaluate("go('Memory')")
+    until(page, lambda: "may not see log and memory" in page.inner_text("#page"))
+    assert "may not see" not in page.inner_text("#log")
+    page.evaluate("go('Voice and brain')")
+    page.click("#page button:text-is('Mute')")
+    until(page, lambda: pc.of("do")[1:] == [{"t": "do", "what": "mute"}])
+
+
+def test_the_quick_buttons_only_send_words(phone):
+    pc = PC()
+    page = phone(pc)
+    ready(page)
+    page.fill("#text", "a letter I'm writing")
+    page.click("#menu")
+    for name in ("Previous song", "Pause the music", "Play", "Next song", "Quieter", "Louder", "Mute: the sound", "Ask: how is my PC", "Lock: my PC"):
+        page.locator(f'#page button[aria-label="{name}"], #page button:text-is("{name}")').first.click()
+    until(page, lambda: len(pc.of("ask")) == 9)
+    assert [m["text"] for m in pc.of("ask")] == ["previous song", "pause the music", "play", "next track", "make it quieter", "make it louder", "mute the sound",
+                                                 "how is my pc?", "lock my pc"]
+    pc.say("said", id=pc.of("ask")[-1]["id"], who="toby", text="Your PC is locked.", job="")
+    until(page, lambda: "Your PC is locked." in page.inner_text("#toast"))
+    pc.say("question", q="q1", title="Send it?", text="hi", to="Sam")
+    page.click("text=Tap to see it in the chat")
+    page.wait_for_selector(".card .two")
+    page.evaluate("line = null; quick('play')")
+    assert page.input_value("#text") == "a letter I'm writing" and len(pc.of("ask")) == 9
+
+
+def test_words_for_the_memory_go_in_the_box_first(phone):
+    pc = PC()
+    pc.can, pc.pages = ["jobs", "ask", "private"], everything(time.time() + 100)
+    page = phone(pc)
+    ready(page)
+    page.click("#menu")
+    page.evaluate("go('Memory')")
+    page.click('[aria-label="Fix: Likes tea"]')
+    assert page.input_value("#text") == "fix memory 3: Likes tea" and not pc.of("ask")
+    page.click("#menu")
+    page.fill("#find", "forget")
+    page.click("#hits button")
+    page.click('[aria-label="Forget: Likes tea"]')
+    assert page.input_value("#text") == "forget Likes tea" and not pc.of("ask")
+
+
+def test_a_page_is_asked_for_again_and_keeps_your_place(phone):
+    pc = PC()
+    pc.pages = everything(time.time() + 100)
+    page = phone(pc)
+    ready(page)
+    page.click("#menu")
+    page.evaluate("go('Skills'); look(true)")
+    page.wait_for_selector("#page .link button")
+    page.evaluate("window.first = document.querySelector('#page .link button'); first.focus()")
+    page.evaluate("sheets.get('Skills').at -= 10e3")
+    until(page, lambda: len(pc.of("page")) == 2)
+    page.wait_for_timeout(200)
+    assert page.evaluate("document.activeElement === first")  # nothing changed, so nothing was replaced
+    pc.pages["Skills"].append(row("All skills", "Something new"))
+    page.evaluate("sheets.get('Skills').at -= 10e3")
+    until(page, lambda: "Something new" in page.inner_text("#page"))
+    assert page.evaluate("document.activeElement.textContent.startsWith('Spotify')")
+    pc.ws.close()
+    until(page, lambda: page.evaluate("sheets.size") == 0 or pc.lines == 2)
+
+
+# ---- talking (PH3) ----
+
+MIC = """window.tracks = [];
+if (navigator.mediaDevices) navigator.mediaDevices.getUserMedia = async () => {  // a pretend microphone: a tone as loud as you say
+  if (window.nomic) throw new DOMException('no', nomic);
+  const c = new AudioContext(), tone = c.createOscillator(), to = c.createMediaStreamDestination(); window.gain = c.createGain();
+  tone.frequency.value = 440; gain.gain.value = window.talking || 0; tone.connect(gain).connect(to); tone.start(); await c.resume();
+  tracks.push(...to.stream.getTracks()); return to.stream;
+};
+window.say_it = on => { window.talking = on; if (window.gain) gain.gain.value = on; };"""
+
+
+def with_mic(phone, pc):
+    page = phone(pc)
+    page.context.add_init_script(MIC)
+    page.reload()
+    ready(page)
+    if not page.evaluate("talks"):
+        assert page.is_hidden("#talk") and page.is_hidden("#call") and page.is_visible("#send")
+        pytest.skip("Playwright's browser can't record here")
+    return page
+
+
+def heard_by(pc):
+    """The last thing you said: its first message, its last one, and the sound."""
+    parts = [m for m in pc.of("voice") if m["id"] == pc.of("voice")[-1]["id"]]
+    assert [m["i"] for m in parts] == list(range(len(parts))) and [m["last"] for m in parts] == [False] * (len(parts) - 1) + [True]
+    raw = b"".join(base64.urlsafe_b64decode(m["data"] + "==") for m in parts)
+    return parts[-1], struct.unpack(f"<{len(raw) // 2}h", raw)
+
+
+def tone(seconds, rate=24000):
+    return b64(struct.pack(f"<{int(seconds * rate)}h", *(int(8000 * math.sin(n / 20)) for n in range(int(seconds * rate)))))
+
+
+def hold(page, seconds):
+    box = page.locator("#talk").bounding_box()
+    page.mouse.move(box["x"] + 20, box["y"] + 20)
+    page.mouse.down()
+    until(page, lambda: page.evaluate("turn?.part") == "listening")
+    page.wait_for_timeout(seconds * 1000)
+    page.mouse.up()
+
+
+def test_hold_talk_and_hear_him(phone):
+    pc = PC()
+    page = with_mic(phone, pc)
+    page.evaluate("say_it(.3)")
+    hold(page, 1.2)
+    until(page, lambda: pc.of("voice"))
+    last, heard = heard_by(pc)
+    assert last["sound"] is True and abs(last["at"] - time.time() - 100) < 5
+    seconds = len(heard) / 16000
+    crossings = sum(a < 0 <= b for a, b in zip(heard, heard[1:], strict=False))
+    assert .5 < seconds < 2.5 and abs(crossings / seconds - 440) < 60 and max(heard) > 5000  # the tone, at 16,000 a second
+    assert page.evaluate("tracks.every(t => t.readyState === 'ended')")  # the microphone is off again
+    assert page.get_attribute("body", "data-mode") == "chat"
+    pc.say("said", id=last["id"], who="you", text="open Spotify", job="")
+    until(page, lambda: "open Spotify" in page.inner_text("#log .you"))
+    pc.say("said", id=last["id"], who="toby", text="Opening Spotify.", job="")
+    pc.say("voice", id="something older", rate=24000, data=tone(.2), last=True)
+    pc.say("voice", id=last["id"], rate=24000, data=tone(.4), last=False)
+    pc.say("voice", id=last["id"], rate=24000, data=tone(.4), last=True)
+    until(page, lambda: page.evaluate("turn?.part") == "talking")
+    assert "Touch to stop me" in page.inner_text("#me") and page.evaluate("turn.playing.size") <= 2
+    until(page, lambda: page.evaluate("turn") is None)
+    assert not pc.of("stop") and page.locator("#log > li.you").count() == 1 and page.locator("#log .dots").count() == 0
+
+
+def test_hands_free_until_you_close_it(phone):
+    pc = PC()
+    page = with_mic(phone, pc)
+    page.click("#call")
+    until(page, lambda: page.evaluate("turn?.part") == "listening")
+    page.wait_for_timeout(1000)
+    assert not pc.of("voice")  # silence isn't sent
+    page.evaluate("say_it(.3)")
+    page.wait_for_timeout(900)
+    page.evaluate("say_it(0)")
+    until(page, lambda: pc.of("voice"))  # it notices that you are done
+    last, heard = heard_by(pc)
+    assert 1.5 < len(heard) / 16000 < 4
+    pc.say("said", id=last["id"], who="you", text="how is my pc?", job="")
+    pc.say("said", id=last["id"], who="toby", text="Your PC is fine.", job="")
+    pc.say("voice", id=last["id"], rate=22050, data=tone(5, 22050), last=False)
+    until(page, lambda: page.evaluate("turn?.part") == "talking" and page.evaluate("sound.state") == "running")
+    page.mouse.click(200, 400)  # you touch the screen: he is silent, and listens again
+    until(page, lambda: pc.of("stop"))
+    assert pc.of("stop") == [{"t": "stop", "voice": True}]
+    until(page, lambda: page.evaluate("turn?.part") == "listening")
+    pc.say("voice", id=last["id"], rate=22050, data=tone(1, 22050), last=True)  # it was on its way
+    page.wait_for_timeout(200)
+    assert page.evaluate("turn.part") == "listening" and page.evaluate("turn.playing.size") == 0
+    page.click("#cancel")
+    assert page.evaluate("turn") is None and page.evaluate("tracks.every(t => t.readyState === 'ended')")
+    assert len(pc.of("voice")) == 1 and page.get_attribute("body", "data-mode") == "chat"
+
+
+def test_what_can_go_wrong_when_you_talk(phone):
+    pc = PC()
+    page = with_mic(phone, pc)
+    page.evaluate("window.nomic = 'NotAllowedError'")
+    page.click("#call")
+    until(page, lambda: "may not use the microphone" in page.inner_text("#log"))
+    page.evaluate("window.nomic = ''; say_it(.3)")
+    hold(page, .38)
+    until(page, lambda: "Hold it while you talk" in page.inner_text("#me"))
+    assert not pc.of("voice")
+    page.evaluate("let n = 0; window.words = setInterval(() => say_it(n++ % 3 ? .3 : .01), 150)")  # an even tone would be the room, not you
+    page.click("#talk")  # a tap: hands-free
+    until(page, lambda: page.evaluate("turn?.part") == "listening" and page.evaluate("turn.hands"))
+    until(page, lambda: len(pc.of("voice")) >= 1, 12)  # the first part goes while you still talk
+    assert pc.of("voice")[0]["last"] is False
+    pc.ws.close()
+    until(page, lambda: "The line broke while you talked" in page.inner_text("#log"))
+    ready(page)
+    assert page.evaluate("turn") is None and page.evaluate("tracks.every(t => t.readyState === 'ended')")
+    page.evaluate("clearInterval(words); say_it(.3)")
+    hold(page, .8)
+    until(page, lambda: pc.of("voice")[-1]["last"])
+    last, _ = heard_by(pc)
+    pc.say("error", id=last["id"], text="I didn't catch that. Try again?")
+    until(page, lambda: "I didn't catch that" in page.inner_text("#log"))
+    assert page.locator("#log .dots").count() == 0 and page.evaluate("turn") is None
+    page.evaluate("say_it(0)")
+    page.click("#call")
+    until(page, lambda: page.evaluate("turn?.part") == "listening")
+    pc.say("state", busy=False, locked=False, now=time.time() + 100, can=["jobs"])  # you took it away at the PC
+    until(page, lambda: page.is_disabled("#talk") and page.is_disabled("#call"))
+    assert page.evaluate("turn") is None and page.evaluate("tracks.every(t => t.readyState === 'ended')")
+
+
+def choose(page, name, data):
+    page.set_input_files("input[type=file]", {"name": name, "mimeType": "application/octet-stream", "buffer": data})
+
+
+def came_over(pc, file):
+    parts = [m for m in pc.of("part") if m["id"] == file and m["data"]]
+    start = max(i for i, m in enumerate(parts) if m["i"] == 0)  # after a broken line it starts again
+    assert [m["i"] for m in parts[start:]] == list(range(len(parts) - start))
+    return b"".join(base64.urlsafe_b64decode(m["data"] + "==") for m in parts[start:])
+
+
+def send_file(pc, name, data, i=0, ask="a1"):
+    pc.say("file", id=f"his-{i}", ask=ask, name=name, size=len(data))
+    for n, at in enumerate(range(0, len(data), 50_000)):
+        pc.say("part", id=f"his-{i}", i=n, data=b64(data[at:at + 50_000]))
+
+
+def test_send_a_photo_to_the_pc(phone):
+    pc = PC()
+    pc.can = ["files"]  # this one may do nothing else
+    page = phone(pc)
+    ready(page)
+    page.click("#plus")
+    assert page.locator("#more button:enabled").all_inner_texts() == ["Send a photo or file"]
+    with page.expect_file_chooser() as chooser:
+        page.click("#more button:enabled")
+    data = os.urandom(300_001)
+    chooser.value.set_files({"name": "beach.jpg", "mimeType": "image/jpeg", "buffer": data})
+    until(page, lambda: pc.of("file"))
+    file = pc.of("file")[0]["id"]
+    assert pc.of("file") == [{"t": "file", "id": file, "name": "beach.jpg", "size": 300_001}]
+    until(page, lambda: "Look at your PC" in page.inner_text("#log"))
+    assert not pc.of("part") and page.evaluate("choose.disabled")  # not before your yes there
+    pc.say("file", id=file, ready=True)
+    pc.say("file", id=file, ready=True)
+    until(page, lambda: pc.of("part") and len(came_over(pc, file)) == len(data))
+    assert came_over(pc, file) == data and len(pc.of("part")) == 3
+    pc.say("file", id=file, saved="beach (2).jpg")
+    until(page, lambda: "Saved on your PC as beach (2).jpg" in page.inner_text("#log"))
+    assert page.locator("#log .doing").count() == 0 and page.evaluate("!choose.disabled && !sending")
+    choose(page, "nothing.txt", b"")
+    choose(page, "film.mp4", bytes(25_000_001))
+    until(page, lambda: "film.mp4 is over 25 MB" in page.inner_text("#log"))
+    assert "nothing.txt is empty" in page.inner_text("#log") and len(pc.of("file")) == 1
+
+
+def test_a_file_when_the_line_breaks_and_when_you_stop_it(phone):
+    pc = PC()
+    pc.can = ["jobs", "ask", "files"]
+    page = phone(pc)
+    ready(page)
+    choose(page, "a.pdf", b"first " * 50_000)
+    until(page, lambda: pc.of("file"))
+    first = pc.of("file")[0]
+    pc.say("file", id=first["id"], ready=True)
+    until(page, lambda: pc.of("part"))
+    pc.ws.close()
+    until(page, lambda: len(pc.of("file")) == 2)
+    assert pc.of("file")[1] == first  # the same id, so it can't be there twice
+    pc.say("file", id=first["id"], ready=True)
+    until(page, lambda: came_over(pc, first["id"]) == b"first " * 50_000)
+    pc.say("file", id=first["id"], saved="a.pdf")
+    until(page, lambda: "Saved on your PC as a.pdf" in page.inner_text("#log"))
+
+    choose(page, "b.exe", b"no")
+    until(page, lambda: len(pc.of("file")) == 3)
+    for _ in range(2):
+        pc.say("error", id=pc.of("file")[2]["id"], text="I don't take .exe files from a phone.")
+    until(page, lambda: "I don't take .exe" in page.inner_text("#log"))
+
+    choose(page, "c.pdf", b"stop me")
+    until(page, lambda: len(pc.of("file")) == 4)
+    page.click("#log .doing button")
+    until(page, lambda: pc.of("part")[-1] == {"t": "part", "id": pc.of("file")[3]["id"], "i": 0, "data": ""})
+    pc.say("error", id=pc.of("file")[3]["id"], text="That file got mixed up on the way.")
+    pc.say("file", id=pc.of("file")[3]["id"], ready=True)
+    page.wait_for_timeout(300)
+    text = page.inner_text("#log")
+    assert "Stopped sending it." in text and "mixed up" not in text and text.count("I don't take .exe") == 1
+    pc.say("file", id=pc.of("file")[3]["id"], saved="c.pdf")
+    until(page, lambda: "Too late to stop it. Saved on your PC as c.pdf" in page.inner_text("#log"))
+    assert pc.of("part")[-1]["data"] == "" and page.locator("#log .doing").count() == 0
+
+    choose(page, "d.pdf", b"not any more")
+    until(page, lambda: len(pc.of("file")) == 5)
+    pc.say("state", busy=False, locked=False, now=time.time() + 100, can=["jobs", "ask"])  # you took it away at the PC
+    until(page, lambda: "This phone may not send files" in page.inner_text("#log"))
+    assert page.evaluate("choose.disabled && !$('plus').disabled")
+
+
+def test_a_file_from_the_pc_opens_in_the_chat(phone):
+    pc = PC()
+    pc.can = ["jobs", "ask", "files"]
+    page = phone(pc)
+    page.evaluate("""window.given = []; navigator.canShare = () => true; navigator.share = async d => { given.push([d.files[0].name, await d.files[0].text()]); };
+        const real = matchMedia; window.matchMedia = q => q === '(pointer:coarse)' ? {matches: true} : real(q)""")
+    ready(page)
+    ask(page, "send me my notes")
+    until(page, lambda: pc.of("ask"))
+    notes = ("<b>Milk</b> and eggs\n" * 6000).encode()
+    send_file(pc, "notes.txt", notes, ask=pc.of("ask")[0]["id"])
+    until(page, lambda: page.locator("#log .doc").count() == 1)
+    until(page, lambda: pc.of("file") == [{"t": "file", "id": "his-0", "got": True}])
+    assert "Milk" not in page.inner_text("#log")  # only when you press it
+    page.click(".doc button")
+    until(page, lambda: "<b>Milk</b>" in page.inner_text(".doc pre"))
+    assert page.locator(".doc b").count() == 1 and "Save it to read all of it" in page.text_content(".doc pre")
+    page.click(".doc .save")
+    until(page, lambda: page.evaluate("given.length") == 1)
+    assert page.evaluate("given[0]") == ["notes.txt", notes.decode()]
+    page.click(".doc button")
+    assert page.is_hidden(".doc pre")
+
+    send_file(pc, "logo.png", (PAGE / "icon-180.png").read_bytes(), 1)
+    until(page, lambda: page.locator(".doc").count() == 2)
+    page.locator(".doc").nth(1).locator("button").first.click()
+    until(page, lambda: page.evaluate("document.querySelector('.doc img').naturalWidth") == 180)
+
+    page.evaluate("navigator.share = async () => { throw new TypeError('no'); }; 0")
+    send_file(pc, "report.docx", b"PK report", 2)
+    until(page, lambda: page.locator(".doc").count() == 3)
+    with page.expect_download() as download:
+        page.locator(".doc").nth(2).locator("button").click()
+    assert download.value.suggested_filename == "report.docx" and Path(download.value.path()).read_bytes() == b"PK report"
+
+
+def test_a_file_from_the_pc_that_does_not_come_whole(phone):
+    pc = PC()
+    pc.can = ["jobs", "ask", "files"]
+    page = phone(pc)
+    ready(page)
+    pc.say("file", id="x1", ask="", name="mixed.pdf", size=6)
+    pc.say("part", id="x1", i=1, data=b64(b"abc"))
+    until(page, lambda: "got mixed up" in page.inner_text("#log"))
+    pc.say("file", id="x2", ask="", name="long.pdf", size=2)
+    pc.say("part", id="x2", i=0, data=b64(b"abc"))
+    pc.say("file", id="x3", ask="", name="stopped.pdf", size=6)
+    pc.say("part", id="x3", i=0, data=b64(b"abc"))
+    pc.say("error", id="x3", text="That file didn't come through. Ask again.")
+    until(page, lambda: "didn't come through" in page.inner_text("#log"))
+    pc.say("file", id="x4", ask="", name="huge.pdf", size=25_000_001)
+    pc.say("file", id="x5", ask="", name="half.pdf", size=6)
+    until(page, lambda: "Getting half.pdf" in page.inner_text("#log"))
+    pc.ws.close()
+    until(page, lambda: "The line broke, so that file is not here" in page.inner_text("#log"))
+    assert not pc.of("file") and page.locator(".doc").count() == 0 and "huge" not in page.inner_text("#log")
+
+
+BELL = """window.permits = 0; window.sub = null; window.answer = 'granted'; window.Notification = {permission: 'default', requestPermission: async () => { permits++; return Notification.permission = answer; }};
+window.PushManager = function () {};  // a pretend push service: nothing goes to a real one, and nothing comes up on this PC
+const manager = {getSubscription: async () => sub, subscribe: async how => (sub ??= {options: {applicationServerKey: how.applicationServerKey.buffer}, unsubscribe: async () => { sub = null; },
+  toJSON: () => ({endpoint: 'https://web.push.apple.com/made-up', keys: {p256dh: 'cA', auth: 'YQ'}})})};
+if (navigator.serviceWorker) for (const [name, get] of [['ready', async () => ({pushManager: manager})], ['getRegistration', () => async () => ({pushManager: manager})]])
+  Object.defineProperty(navigator.serviceWorker, name, {get});"""
+ON = {"t": "push", "endpoint": "https://web.push.apple.com/made-up", "p256dh": "cA", "auth": "YQ"}
+
+
+def test_notifications_only_when_you_switch_them_on(phone):
+    pc, pushed, key = PC(), lambda: pc.of("push"), b64(b"\4" + bytes(64))
+    page = phone(pc)
+    page.context.add_init_script(BELL)
+    page.reload()
+    ready(page)
+    page.click("#menu")
+    row = page.locator("#page li", has_text="Notifications").first
+    assert "You can allow them at the PC" in row.inner_text() and not pushed()
+    pc.say("state", busy=False, locked=False, now=time.time() + 100, can=["jobs", "ask", "push"])
+    until(page, lambda: pushed() == [{"t": "push"}])
+    pc.say("push", key=key, on=False)
+    until(page, lambda: row.locator("input:not([aria-disabled])").count() == 1)
+    assert not row.locator("input").is_checked() and page.evaluate("permits") == 0  # it never asks by itself
+    page.evaluate("answer = 'default'")
+    row.locator("input").click()
+    until(page, lambda: "Your phone said no" in page.inner_text("#toast"))
+    until(page, lambda: not row.locator("input").is_checked())
+    page.evaluate("answer = 'granted'")
+    row.locator("input").click()
+    until(page, lambda: pushed()[1:] == [ON])
+    assert row.locator("input[aria-disabled=true]").count() and "One moment" in row.inner_text()
+    pc.say("push", key=key, on=True)
+    until(page, lambda: row.locator("input:not([aria-disabled])").count() == 1 and row.locator("input").is_checked())
+    row.locator("input").click()
+    until(page, lambda: pushed()[2:] == [{"t": "push", "on": False}])
+    pc.say("push", key=key, on=False)
+    until(page, lambda: row.locator("input:not([aria-disabled])").count() == 1 and not row.locator("input").is_checked())
+    assert page.evaluate("sub") is None
+
+    row.locator("input").click()
+    until(page, lambda: len(pushed()) == 4)
+    pc.say("error", id="push", text="I don't know that push service, so notifications stay off.")
+    until(page, lambda: "stay off" in page.inner_text("#toast") and page.evaluate("sub") is None)
+    assert "push service" not in page.inner_text("#log") and not row.locator("input").is_checked()
+
+
+def test_notifications_after_a_new_start(phone):
+    pc, pushed = PC(), lambda: pc.of("push")
+    pc.can = ["jobs", "push"]
+    page = phone(pc)
+    page.context.add_init_script(BELL + "Notification.permission = 'granted';")
+    page.reload()
+    until(page, pushed)
+    pc.got.clear()
+    page.evaluate("sub = {options: {applicationServerKey: new Uint8Array(3).buffer}, unsubscribe: async () => { sub = null; }}; 0")
+    pc.say("push", key=b64(b"\4" + bytes(64)), on=True)
+    until(page, lambda: pushed() == [ON])  # the one for another PC is gone, and he has the address of today
+    pc.say("push", key=b64(b"\4" + bytes(64)), on=True)
+    page.wait_for_timeout(200)
+    assert len(pushed()) == 1
+    pc.say("state", busy=False, locked=False, now=time.time() + 100, can=["jobs"])  # you took it away at the PC
+    until(page, lambda: page.evaluate("sub") is None)
+    page.evaluate("Notification.permission = 'denied'")  # you blocked them in the phone's settings
+    pc.say("state", busy=False, locked=False, now=time.time() + 100, can=["jobs", "push"])
+    until(page, lambda: len(pushed()) == 2)
+    pc.say("push", key=b64(b"\4" + bytes(64)), on=True)
+    until(page, lambda: pushed()[2:] == [{"t": "push", "on": False}])
+    page.click("#menu")
+    assert "Your phone blocks them" in page.inner_text("#page")
