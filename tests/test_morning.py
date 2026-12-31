@@ -3,7 +3,9 @@
 import datetime as dt
 
 import pytest
-from toby import config, morning, private, reminders, tools
+from test_overlay import hud_ov, ov, stub_window_manager, wait_until  # noqa: F401  (ov, hud_ov: fixtures)
+
+from toby import buddy, config, morning, private, reminders, tools
 from toby.connectors import calendar, gmail, google, oauth
 
 WEATHER = {"daily": {"temperature_2m_min": [17.6], "temperature_2m_max": [29.2], "precipitation_probability_max": [70], "weather_code": [61]}}
@@ -148,3 +150,21 @@ def test_good_morning_in_the_evening_is_just_a_greeting(mine, at, assistant):
 
 def test_nothing_connected(assistant, at):
     assert assistant.handle("brief me")[0].startswith("Nothing special today.")
+
+
+def test_it_comes_by_itself_once(hud_ov, monkeypatch):  # noqa: F811
+    shown = []
+    buddy.start(shown.append, hud_ov.cfg)
+    monkeypatch.setattr(morning, "due", lambda cfg, left=[1]: bool(left and left.pop()))
+    monkeypatch.setattr(morning, "lines", lambda cfg: "Today: 9:00 AM Standup.")
+    hud_ov._pump_buddy()
+    assert wait_until(hud_ov, lambda: shown)
+    hud_ov._pump_buddy()
+    assert [m.text for m in shown] == ["Good morning.\nToday: 9:00 AM Standup."]
+
+
+def test_settings(hud_ov):  # noqa: F811
+    hud_ov._show_settings("Morning")
+    hud_ov._set_morning(morning.DEFAULT)
+    hud_ov._show_settings("Morning")
+    assert config.load()["morning"] == "08:00"
