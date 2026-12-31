@@ -29,7 +29,7 @@ function dial() {
 }
 function over(how) {
   line = null; can = null; fresh = null; sheets.clear();
-  broke(); filesBroke();
+  broke(); filesBroke(); pushBroke();
   if (how === 'lost') { saw(); if (Date.now() - since > 10e3) tries = 0; }
   for (const c of cards.values()) c.li.querySelectorAll('button').forEach(b => { b.disabled = true; });
   noes = how === 'refused' ? noes + 1 : 0; refused = noes > 1;  // twice: once can be bad luck, when strangers crowd the door
@@ -105,11 +105,11 @@ const HEARS = {
     if (a.text) { calm_down(); if (!asked && !waiting()) mood('done', 'Done', 3); }
   },
   page: came,
-  voice, file: fileSaid, part: partCame,
+  voice, file: fileSaid, part: partCame, push: pushSaid,
   error(m) {
     const id = str(m.id), a = asks.get(id), text = str(m.text) || "That didn't work.";
     if (Object.hasOwn(PAGES, id)) return void sheets.set(id, {problem: text, at: Date.now()});
-    if (fileFailed(id, text)) return;
+    if (fileFailed(id, text) || pushFailed(id, text)) return;
     a?.li?.remove(); if (a) a.li = null;
     failed(id);
     if (body.classList.contains('open')) toast(text);
@@ -181,7 +181,7 @@ function allowed(could) {
   const ask = can.includes('ask'), t = $('text');
   t.disabled = $('talk').disabled = $('call').disabled = !ask; t.placeholder = ask ? 'Ask Toby' : 'This phone can only look';
   for (const b of $('more').children) b.disabled = !ask;
-  filesAllowed(); $('plus').disabled = !ask && !may('files');
+  filesAllowed(); pushAllowed(could); $('plus').disabled = !ask && !may('files');
   if (!ask) for (const q of [...cards.keys()]) gone(q);
   if (!ask && turn) quit();  // the microphone goes off
   if (!ask && could?.includes('ask') !== false) say('toby', 'You can see my jobs here, but not ask for things. You can allow that on the PC: in Settings, under Phone.');
@@ -190,6 +190,8 @@ function allowed(could) {
 }
 
 async function forget() {
+  if (may('push')) line?.send({t: 'push', on: false});
+  bellOff().catch(() => {});
   const old = line; pc = null; line = null; refused = false; noes = 0; clearTimeout(again); old?.hangUp(); clearTimeout(again);
   for (const c of cards.values()) c.li.remove();
   await store('readwrite', s => s.clear()).catch(() => {});

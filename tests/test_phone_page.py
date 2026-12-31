@@ -864,3 +864,74 @@ def test_a_file_from_the_pc_that_does_not_come_whole(phone):
     pc.ws.close()
     until(page, lambda: "The line broke, so that file is not here" in page.inner_text("#log"))
     assert not pc.of("file") and page.locator(".doc").count() == 0 and "huge" not in page.inner_text("#log")
+
+
+BELL = """window.permits = 0; window.sub = null; window.answer = 'granted'; window.Notification = {permission: 'default', requestPermission: async () => { permits++; return Notification.permission = answer; }};
+window.PushManager = function () {};  // a pretend push service: nothing goes to a real one, and nothing comes up on this PC
+const manager = {getSubscription: async () => sub, subscribe: async how => (sub ??= {options: {applicationServerKey: how.applicationServerKey.buffer}, unsubscribe: async () => { sub = null; },
+  toJSON: () => ({endpoint: 'https://web.push.apple.com/made-up', keys: {p256dh: 'cA', auth: 'YQ'}})})};
+if (navigator.serviceWorker) for (const [name, get] of [['ready', async () => ({pushManager: manager})], ['getRegistration', () => async () => ({pushManager: manager})]])
+  Object.defineProperty(navigator.serviceWorker, name, {get});"""
+ON = {"t": "push", "endpoint": "https://web.push.apple.com/made-up", "p256dh": "cA", "auth": "YQ"}
+
+
+def test_notifications_only_when_you_switch_them_on(phone):
+    pc, pushed, key = PC(), lambda: pc.of("push"), b64(b"\4" + bytes(64))
+    page = phone(pc)
+    page.context.add_init_script(BELL)
+    page.reload()
+    ready(page)
+    page.click("#menu")
+    row = page.locator("#page li", has_text="Notifications").first
+    assert "You can allow them at the PC" in row.inner_text() and not pushed()
+    pc.say("state", busy=False, locked=False, now=time.time() + 100, can=["jobs", "ask", "push"])
+    until(page, lambda: pushed() == [{"t": "push"}])
+    pc.say("push", key=key, on=False)
+    until(page, lambda: row.locator("input:not([aria-disabled])").count() == 1)
+    assert not row.locator("input").is_checked() and page.evaluate("permits") == 0  # it never asks by itself
+    page.evaluate("answer = 'default'")
+    row.locator("input").click()
+    until(page, lambda: "Your phone said no" in page.inner_text("#toast"))
+    until(page, lambda: not row.locator("input").is_checked())
+    page.evaluate("answer = 'granted'")
+    row.locator("input").click()
+    until(page, lambda: pushed()[1:] == [ON])
+    assert row.locator("input[aria-disabled=true]").count() and "One moment" in row.inner_text()
+    pc.say("push", key=key, on=True)
+    until(page, lambda: row.locator("input:not([aria-disabled])").count() == 1 and row.locator("input").is_checked())
+    row.locator("input").click()
+    until(page, lambda: pushed()[2:] == [{"t": "push", "on": False}])
+    pc.say("push", key=key, on=False)
+    until(page, lambda: row.locator("input:not([aria-disabled])").count() == 1 and not row.locator("input").is_checked())
+    assert page.evaluate("sub") is None
+
+    row.locator("input").click()
+    until(page, lambda: len(pushed()) == 4)
+    pc.say("error", id="push", text="I don't know that push service, so notifications stay off.")
+    until(page, lambda: "stay off" in page.inner_text("#toast") and page.evaluate("sub") is None)
+    assert "push service" not in page.inner_text("#log") and not row.locator("input").is_checked()
+
+
+def test_notifications_after_a_new_start(phone):
+    pc, pushed = PC(), lambda: pc.of("push")
+    pc.can = ["jobs", "push"]
+    page = phone(pc)
+    page.context.add_init_script(BELL + "Notification.permission = 'granted';")
+    page.reload()
+    until(page, pushed)
+    pc.got.clear()
+    page.evaluate("sub = {options: {applicationServerKey: new Uint8Array(3).buffer}, unsubscribe: async () => { sub = null; }}; 0")
+    pc.say("push", key=b64(b"\4" + bytes(64)), on=True)
+    until(page, lambda: pushed() == [ON])  # the one for another PC is gone, and he has the address of today
+    pc.say("push", key=b64(b"\4" + bytes(64)), on=True)
+    page.wait_for_timeout(200)
+    assert len(pushed()) == 1
+    pc.say("state", busy=False, locked=False, now=time.time() + 100, can=["jobs"])  # you took it away at the PC
+    until(page, lambda: page.evaluate("sub") is None)
+    page.evaluate("Notification.permission = 'denied'")  # you blocked them in the phone's settings
+    pc.say("state", busy=False, locked=False, now=time.time() + 100, can=["jobs", "push"])
+    until(page, lambda: len(pushed()) == 2)
+    pc.say("push", key=b64(b"\4" + bytes(64)), on=True)
+    until(page, lambda: pushed()[2:] == [{"t": "push", "on": False}])
+    page.click("#menu")
+    assert "Your phone blocks them" in page.inner_text("#page")
