@@ -32,14 +32,8 @@ const allowed = (id, level) => DATA.modes[id] || (level === 'sensitive' ? 'Ask' 
 const left = ms => { const s = Math.max(0, Math.round(ms / 1000)), h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60; return h ? `${h} h ${m} min` : `${m}:${String(s % 60).padStart(2, '0')}`; };
 const clock = ms => new Date(ms).toLocaleTimeString([], {hour: 'numeric', minute: '2-digit'});
 
-// ---- the pieces a page is made of ----
+// ---- the pieces only these pages have ----
 let ticks = [];  // what counts down or moves on the open page, once a second
-const group = (title, ...rows) => { const s = el('section'), ul = el('ul', 'group'); if (title) s.append(el('h2', '', title)); ul.append(...rows.length ? rows : [item('Nothing here')]); s.append(ul); return s; };
-function item(title, sub, ...controls) {
-  const li = el('li'), mid = el('div'); mid.append(el('b', '', title)); if (sub) mid.append(el('span', '', sub));
-  li.append(mid, ...controls); return li;
-}
-const act = (label, does, about = '') => { const b = el('button', 'act', label); b.type = 'button'; if (about) b.ariaLabel = `${label}: ${about}`; b.onclick = does; return b; };
 function link(title, sub, does) { const li = el('li', 'link'), b = el('button'); b.type = 'button'; b.append(el('b', '', title), el('span', '', sub)); b.onclick = does; li.append(b, icon('next')); return li; }
 function flip(on, label, does) { const c = el('input', 'switch'); c.type = 'checkbox'; c.role = 'switch'; c.checked = on; c.ariaLabel = label; c.onchange = () => does(c.checked); return c; }
 function pick(about, options, now, does, off = []) {
@@ -51,12 +45,6 @@ function meter(name, percent, value, note) {
   const d = el('div', 'meter' + (percent >= 85 ? ' high' : '')), top = el('p'), bar = el('pre', '', '#'.repeat(Math.round(percent / 100 * 16)).padEnd(16, '.'));
   bar.ariaHidden = 'true'; top.append(el('b', '', name), el('span', '', value)); d.append(top, bar); if (note) d.append(el('span', 'small', note));
   return d;
-}
-const note = text => el('p', 'note', text);
-let toastEnds = 0;
-function toast(text, undo) {
-  $('toast').replaceChildren(el('span', '', text)); if (undo) $('toast').append(act('Undo', () => { undo(); $('toast').hidden = true; redraw(); }));
-  $('toast').hidden = false; clearTimeout(toastEnds); toastEnds = setTimeout(() => { $('toast').hidden = true; }, 5000);
 }
 /** Takes one thing out of a list, with Undo. */
 function drop(list, thing, text) { const i = list.indexOf(thing); list.splice(i, 1); toast(text, () => list.splice(i, 0, thing)); redraw(); }
