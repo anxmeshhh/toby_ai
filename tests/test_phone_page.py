@@ -32,7 +32,7 @@ def node():
 def test_the_lock_makes_and_opens_the_same_bytes_as_the_pc(node):
     assert node.returncode == 0, node.stderr
     digits = json.loads(node.stdout)["digits"]
-    assert digits == EXAMPLE.get("check", "5921")
+    assert digits == EXAMPLE["check"]
 
 
 def test_only_its_own_files_and_text_stays_text():
@@ -132,9 +132,13 @@ class Site(http.server.SimpleHTTPRequestHandler):
         self.seen.append(self.requestline + str(self.headers))
 
 
+class Server(http.server.ThreadingHTTPServer):
+    request_queue_size = 100  # the page and its offline copy load at the same time
+
+
 @pytest.fixture(scope="module")
 def site():
-    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), functools.partial(Site, directory=str(PAGE)))
+    server = Server(("127.0.0.1", 0), functools.partial(Site, directory=str(PAGE)))
     threading.Thread(target=server.serve_forever, daemon=True).start()
     yield f"http://127.0.0.1:{server.server_port}/"
     server.shutdown()
@@ -241,7 +245,7 @@ def test_connect_with_the_code_and_the_same_four_digits(phone):
     ready(page)
 
 
-@pytest.mark.parametrize("mode, words", [("used", "This code was used already"), ("shut", "I don't let anyone in right now"), ("away", "I can't reach your PC")])
+@pytest.mark.parametrize("mode, words", [("used", "This code was used already"), ("shut", "I'm in private mode"), ("away", "I can't reach your PC")])
 def test_a_code_that_does_not_work(phone, mode, words):
     pc = PC(mode)
     page = phone(pc, "#c=" + code(), known=False)
@@ -339,15 +343,16 @@ def test_a_broken_line_comes_back_and_nothing_goes_out_twice(phone):
     assert "something else" in page.inner_text("#busy")
 
 
-@pytest.mark.parametrize("mode, title, more", [("away", "Your PC is off", "private mode"), ("shut", "I don't let anyone in right now", "wrong keys"),
+@pytest.mark.parametrize("mode, title, more", [("away", "Your PC is off", "private mode"), ("shut", "I'm in private mode", "at the PC"),
                                               ("removed", "Your PC no longer knows this phone", "show a new code")])
 def test_why_it_cannot_connect(phone, mode, title, more):
     pc = PC(mode)
     page = phone(pc)
     until(page, lambda: page.is_visible("#stop"))
     assert page.inner_text("#stopTitle") == title and more in page.inner_text("#stopText")
-    page.wait_for_timeout(1500)
-    assert ((page.evaluate("tries") if mode == "away" else pc.lines) == 1) == (mode == "removed")  # every try with an old key counts as a wrong one at the PC
+    page.wait_for_timeout(3000)
+    many = (page.evaluate("tries") if mode == "away" else pc.lines) > 2
+    assert many != (mode == "removed")  # every try with an old key counts as a wrong one at the PC
     if mode == "removed":
         page.click("#forget")
         page.wait_for_selector("#link")

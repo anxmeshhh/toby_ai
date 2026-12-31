@@ -1,6 +1,6 @@
 // Toby on your PC, behind the page. What both sides say to each other is in docs/learn/phone.md.
 let pc = null, line = null, can = null;  // {door, id, key}; the connection; what this phone may do
-let ahead = 0, seen = 0, since = 0, tries = 0, again = 0, refused = false, fresh = null;  // ahead: the PC's clock minus ours, in seconds. fresh: what came since we connected
+let ahead = 0, seen = 0, since = 0, tries = 0, again = 0, noes = 0, refused = false, fresh = null;  // ahead: the PC's clock minus ours, in seconds. fresh: what came since we connected
 let shown = '';
 const asks = new Map(), cards = new Map();  // what you asked: {text, li, job, answer}; his open questions: {li, title, said, born}
 const clock = ms => new Date(ms).toLocaleTimeString([], {hour: 'numeric', minute: '2-digit'});
@@ -32,16 +32,16 @@ function over(how) {
   line = null; can = null; fresh = null;
   if (how === 'lost') { saw(); if (Date.now() - since > 10e3) tries = 0; }
   for (const c of cards.values()) c.li.querySelectorAll('button').forEach(b => { b.disabled = true; });
-  refused = how === 'refused';
-  if (how === 'lost' && !tries) mood('thinking', 'Connecting again'); else off(navigator.onLine ? how : 'offline');
-  if (refused) return;  // not again by itself: the PC counts every try as a wrong key
+  noes = how === 'refused' ? noes + 1 : 0; refused = noes > 1;  // twice: once can be bad luck, when strangers crowd the door
+  if (how === 'lost' && !tries || noes === 1) mood('thinking', 'Connecting again'); else off(navigator.onLine ? how : 'offline');
+  if (refused) return;  // no more by itself: the PC counts each one as a wrong key
   again = setTimeout(dial, tries ? Math.min(30, 2 ** tries) * 1000 * (.8 + Math.random() * .4) : 300);
   tries++;
 }
 const WHY = {
   offline: ['worried', 'No internet', 'This phone has no internet', () => 'My jobs go on at the PC. I connect again as soon as I can.'],
   away: ['sleeping', 'Your PC is off', 'Your PC is off', () => `Or it's asleep, or I'm closed or in private mode there. I come back by myself.${seen ? ` Last seen: ${day(seen)}.` : ''}`],
-  shut: ['sleeping', "Doesn't let anyone in", "I don't let anyone in right now", () => "I'm in private mode, or too many wrong keys were tried. That can take 10 minutes. I try again by myself."],
+  shut: ['sleeping', 'In private mode', "I'm in private mode", () => 'Then nobody gets in from outside. You can only end that at the PC. I try again by myself.'],
   refused: ['worried', 'Not allowed in', 'Your PC no longer knows this phone', () => 'It was removed there. To come back, show a new code on the PC: in Settings, under Phone.'],
   lost: ['worried', 'Not connected', 'The line breaks again and again', () => 'I keep trying. Your jobs go on at the PC.'],
 };
@@ -56,7 +56,7 @@ function off(how) {
 function doubt() {
   for (const a of asks.values()) if (a.li && !a.job) { a.li.className = 'toby bad'; a.li.textContent = "The line broke. I don't know if this arrived, so look at my jobs before you ask again."; }
 }
-$('retry').onclick = () => { refused = false; tries = 0; mood('thinking', 'Looking for your PC'); dial(); };
+$('retry').onclick = () => { refused = false; noes = noes && 1; tries = 0; mood('thinking', 'Looking for your PC'); dial(); };
 const awake = () => { if (document.hidden) return; if (line) line.check(); else { tries = 0; dial(); } };
 document.addEventListener('visibilitychange', awake); addEventListener('online', awake); addEventListener('offline', () => line?.check());
 
@@ -176,7 +176,7 @@ function redraw() {
 }
 function go() { redraw(); $('side').scrollTop = 0; }
 async function forget() {
-  const old = line; pc = null; line = null; refused = false; clearTimeout(again); old?.hangUp(); clearTimeout(again);
+  const old = line; pc = null; line = null; refused = false; noes = 0; clearTimeout(again); old?.hangUp(); clearTimeout(again);
   for (const c of cards.values()) c.li.remove();
   await store('readwrite', s => s.clear()).catch(() => {});
   cards.clear(); asks.clear(); asked = null; jobs = []; seen = 0; lists(); $('log').replaceChildren(); $('text').value = ''; typed();
@@ -244,7 +244,7 @@ async function pair() {
     over(how) {
       if (answered) return;
       answered = true;
-      no(how === 'away' ? "I can't reach your PC. Is it on, with Phone switched on in Toby's Settings? Then show a new code." : how === 'shut' ? "I don't let anyone in right now. Try again in 10 minutes, with a new code."
+      no(how === 'away' ? "I can't reach your PC. Is it on, with Phone switched on in Toby's Settings? Then show a new code." : how === 'shut' ? "I'm in private mode, so nobody gets in. End that at the PC, and show a new code."
         : how === 'lost' || Date.now() - asking > 5e3 ? 'The line broke before you said yes. Show a new code on the PC.' : "This code was used already, or it's too old. Show a new one at the PC, and if it wasn't you who used it, say No there.");
     },
   });
