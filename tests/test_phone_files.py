@@ -1,12 +1,13 @@
-"""Files from the phone: a pretend phone over 127.0.0.1, and temporary folders."""
+"""Files between the phone and the PC: a pretend phone over 127.0.0.1, and temporary folders."""
 
 import os
+import threading
 
 import pytest
 from test_door import Phone, ask, bar, gate, heard, let_in, wait  # noqa: F401  (fixtures and helpers)
 from test_overlay import ov, stub_window_manager, wait_until  # noqa: F401
 
-from toby import buddy, door, lock, phone_files, phones, tools
+from toby import buddy, core, door, lock, phone_files, phones, private, tasks, tools
 
 PDF = b"%PDF-1.7 made up"
 
@@ -179,3 +180,117 @@ def test_the_question_on_the_bar(ov, monkeypatch):  # noqa: F811
     assert "“iPhone” wants to send you report.pdf (2.0 MB). May it?" in texts(ov)
     press["Yes"]()
     assert said == [True] and not ov.phone_question
+
+
+# ---- PC to phone ---------------------------------------------------------------------------------
+
+@pytest.fixture
+def mine(bar, folders, monkeypatch):  # noqa: F811
+    """The bar with a phone that may get files, the real assistant, and a resume. .answers: what you say to each question."""
+    (folders / "Documents" / "Sam_Resume_2030.pdf").write_bytes(PDF * 100_000)
+    phones.allow(bar.phone.who, "files", True)
+    bar.asked, bar.yes = [], True
+    monkeypatch.setattr(bar, "confirm", lambda question: (bar.asked.append(question), bar.yes)[1])
+    monkeypatch.setattr(bar.assistant, "events", bar)
+    monkeypatch.setattr(bar.assistant, "_handle", lambda text: core.Assistant._handle(bar.assistant, text))
+    return bar
+
+
+def get(b, **last):
+    """The phone takes a file. Returns (file message, its bytes)."""
+    got = []
+
+    def take():
+        head = b.phone.until("file")
+        data = b""
+        while len(data) < head["size"]:
+            part = b.phone.until("part", id=head["id"])
+            data += door.base64.urlsafe_b64decode(part["data"] + "==")
+        b.phone.send(t="file", id=head["id"], got=True)
+        got.append((head, data))
+    threading.Thread(target=take, daemon=True).start()
+    assert wait_until(b, lambda: got, 10)
+    return got[0]
+
+
+def test_send_me_my_resume(mine):
+    ask(mine.phone, "send me my resume")
+    head, data = get(mine)
+    assert head["name"] == "Sam_Resume_2030.pdf" and head["size"] == len(data) == len(PDF) * 100_000 and head["ask"] == "a1" and data[:8] == PDF[:8]
+    said = heard(mine, "said", id="a1")["text"]
+    assert said == "Sent Sam_Resume_2030.pdf (1.6 MB) to your phone."
+    assert len(mine.asked) == 1 and "Sam_Resume_2030.pdf (1.6 MB) to your phone “iPhone”" in mine.asked[0]
+
+
+def test_a_no_sends_nothing(mine):
+    mine.yes = False
+    assert mine.ask("send me my resume")["text"] == "Okay, I won't."
+
+
+def test_it_says_so_when_the_phone_never_had_all_of_it(mine, monkeypatch):
+    monkeypatch.setattr(door, "ARRIVE", 0.2)
+    ask(mine.phone, "send me my resume")
+    assert "probably doesn't" in heard(mine, "said", id="a1", seconds=10)["text"]
+
+
+@pytest.fixture
+def on_phone(monkeypatch, folders, gate, let_in):  # noqa: F811
+    """A task from a phone that may get files, on this thread."""
+    phone = let_in("jobs", "ask", "files")
+    task = tasks.Task(1, "send me the photo of the garden", afar=True)
+    monkeypatch.setattr(tasks._local, "task", task, raising=False)
+    gate.theirs[1] = phone.who, "a1"
+    task.phone = phone.who
+    return task
+
+
+def test_never_a_file_you_did_not_name(on_phone, folders):
+    file = folders / "Documents" / "passwords.txt"
+    file.write_text("x")
+    os.utime(file, (1, 1))
+    with pytest.raises(tools.ToolError, match="didn't name passwords.txt"):
+        phone_files._prepare({"file": "passwords"})
+    on_phone.text = "send me passwords.txt"
+    assert phone_files._prepare({"file": "passwords"})["to"] == "iPhone"
+    on_phone.text = "write a report on black holes and send it to me"
+    made = folders / "Documents" / "Space.docx"
+    made.write_text("x")
+    os.utime(made, (on_phone.created + 5, on_phone.created + 5))
+    assert phone_files._prepare({"file": "Space"})["file"] == str(made.resolve())  # just made for it
+
+
+def test_only_to_the_phone_that_asks_and_only_if_it_may(on_phone, folders):
+    (folders / "Documents" / "garden.jpg").write_text("x")
+    assert phone_files._prepare({"file": "garden"})["size"] == "1 KB"
+    phones.allow(on_phone.phone, "files", False)
+    with pytest.raises(tools.ToolError, match="may not get files"):
+        phone_files._prepare({"file": "garden"})
+    on_phone.afar = False
+    with pytest.raises(tools.ToolError, match="ask me there"):
+        phone_files._prepare({"file": "garden"})
+
+
+def test_it_always_asks_and_never_in_private_mode(on_phone, folders, cfg):
+    with pytest.raises(ValueError):
+        tools.set_permission("send_to_phone", "auto", cfg)
+    assert tools.needs_ok("send_to_phone", {"file": "x"}, cfg)
+    private.go()
+    assert private.refuses("send_to_phone", {"file": "x"})
+
+
+def test_a_file_that_changed_after_your_yes_stays_here(on_phone, folders):
+    file = folders / "Documents" / "garden.jpg"
+    file.write_text("x")
+    a = phone_files._prepare({"file": "garden"})
+    file.write_text("another")
+    with pytest.raises(tools.ToolError, match="was changed after"):
+        phone_files.send_to_phone(**a)
+
+
+@pytest.mark.parametrize("words, file", [("send me my resume", "resume"), ("send me the sam resume 2030", "sam resume 2030"), ("send my resume to my phone", "resume"),
+                                         ("send me a summary of my resume", ""), ("send me the news", ""), ("send me my resume on whatsapp", ""),
+                                         ("send my resume to alex", ""), ("send me a joke", "")])
+def test_which_words_need_no_ai(folders, words, file):
+    (folders / "Documents" / "Sam_Resume_2030.pdf").write_bytes(PDF)
+    (folders / "Documents" / "newsletter.pdf").write_bytes(PDF)
+    assert phone_files.understand(words) == file

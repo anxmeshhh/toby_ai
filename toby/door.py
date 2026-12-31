@@ -43,6 +43,7 @@ INVITE_SECONDS = 300  # a QR code works that long, and once
 ASK_SECONDS = 120  # for your yes at the PC
 LONGEST_TALK = 60  # seconds
 PART = 600_000  # bytes of sound or of a file in one frame
+ARRIVE = 60  # seconds for the phone to say that it has the file
 LATE = "That came too late, so I did nothing. Send it again if you still want it."
 
 
@@ -122,6 +123,7 @@ class Door:
         self.theirs: dict[int, tuple[str, str]] = {}  # task: (the phone that asked, the id it gave that)
         self.questions: dict[str, tuple[dict, str, str, dict]] = {}  # what the phones' own jobs ask now: (the bar's question, _card())
         self.took: OrderedDict[tuple[str, str], str] = OrderedDict()  # (phone, id) of the files it sent: the name each has here
+        self.arrived: dict[str, threading.Event] = {}  # files on their way to a phone
         self.said: dict[str, deque] = {}  # phone: Toby's last answers, for when it comes back
 
     # ---- open and closed -------------------------------------------------------------
@@ -133,7 +135,7 @@ class Door:
                 server = serve(self._come_in, "127.0.0.1", 0, max_size=BIGGEST, compression=None, close_timeout=2,
                                open_timeout=GREET_SECONDS, server_header=None)
                 threading.Thread(target=server.serve_forever, daemon=True, name="toby-door").start()
-                self.server = server
+                self.server, phone_files.door = server, self
             port = self.server.socket.getsockname()[1]
             self.hushed = quiet()
             if not self.hushed:
@@ -143,7 +145,7 @@ class Door:
     def close(self) -> None:
         with self.turning:
             with self.lock:
-                server, self.server = self.server, None
+                server, self.server, phone_files.door = self.server, None, None
                 self._hang_up(list(self.lines))
             self.road.close()
             if server:
@@ -554,11 +556,15 @@ class Door:
                 if line.phone == phone and phones.may(phone, "ask"):
                     line.send("said", **what)
 
-    # ---- files from there (phone_files.py) -------------------------------------------------------------
+    # ---- files, from there and to there (phone_files.py) ----------------------------------------------
 
     def _file(self, line: Line, message: dict) -> None:
-        """It wants to send one."""
+        """It wants to send one, or it has the one I sent."""
         file, name, size = (message.get(k) for k in ("id", "name", "size"))
+        if message.get("got") is True:
+            if arrived := self.arrived.get(_short(file)):
+                arrived.set()
+            return
         if not (_is_id(file) and isinstance(name, str) and type(size) is int):
             line.send("error", id=_short(file), text="I couldn't read that.")
             return
@@ -641,6 +647,48 @@ class Door:
             self.took.popitem(last=False)
         self._note(line, "sent a file")
         line.send("file", id=file["id"], saved=saved.name)
+
+    def asker(self, task) -> str:
+        """The phone that asked for this. "" if none did."""
+        end = time.monotonic() + 2  # the bar says so right after it started the task
+        while task.afar and task.id not in self.theirs and time.monotonic() < end:
+            time.sleep(0.05)
+        return self.theirs.get(task.id, ("", ""))[0]
+
+    def give(self, task, name: str, data: bytes) -> str:
+        """A file for the phone that asked, on the task's own thread. Returns why it didn't get there, or "" when the phone has all of it."""
+        phone, ask = self.theirs.get(task.id, ("", ""))
+        with self.lock:
+            line = next((x for x in reversed(self.lines) if x.phone == phone and not x.gone), None)
+        if not line or not phones.may(phone, "files"):
+            return "that phone isn't connected now, so I sent nothing. The user can ask again when the page is open there"
+        file = secrets.token_hex(8)
+        arrived = self.arrived[file] = threading.Event()
+
+        def over() -> bool:
+            return arrived.is_set() or task.cancelled.is_set() or line.gone or self.refuses_line(phone) or not phones.may(phone, "files")
+
+        try:
+            line.send("file", id=file, ask=ask, name=name, size=len(data))
+            for i, at in enumerate(range(0, len(data), PART)):
+                while line.out.qsize() > 2 and not over():  # so that answers and STOP don't wait behind all of it
+                    time.sleep(0.05)
+                if over():
+                    break
+                line.send("part", id=file, i=i, data=lock.to_text(data[at:at + PART]))
+            end = time.monotonic() + ARRIVE
+            while not over() and time.monotonic() < end:
+                arrived.wait(0.1)
+                if line.out.qsize():
+                    end = time.monotonic() + ARRIVE
+        finally:
+            del self.arrived[file]
+        if arrived.is_set():
+            self.did(phone, "got a file")
+            return ""
+        line.send("error", id=file, text="That file didn't come through. Ask again.")
+        return "it was stopped halfway, so the phone doesn't have it" if task.cancelled.is_set() else \
+            "the phone didn't say that it has all of the file, so it probably doesn't. The user can ask again when the page is open there"
 
     # ---- Toby asks you -------------------------------------------------------------------------
 

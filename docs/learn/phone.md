@@ -28,7 +28,7 @@ Everything is in `/settings`, under **Phone**. It's off until you press it.
 
 ## What a phone may do
 
-Each phone has its own switches: **see jobs**, **ask for things**, **send files**, **see log and memory**.
+Each phone has its own switches: **see jobs**, **ask for things**, **send and get files**, **see log and memory**.
 A new phone only sees jobs, unless you pick more. Log and memory are off for every phone until you switch them on in
 `/settings`: they aren't offered while it connects. **Remove** ends its line at once, and its key opens nothing any more.
 
@@ -103,7 +103,7 @@ Every message is `{"t": kind, …}`. A kind that isn't here is answered with `er
 | `answer` | `q`, `yes`: true or false | ask |
 | `voice` | one part of what you say: `id`: a new one per request, like for `ask`; `i`: 0, 1, 2, …; `data`: the sound; `last`: true or false; and with the last part `at`: when you let go, in the PC's time, and `sound` as in `ask` | ask |
 | `page` | `name`: which one | jobs; private for `Log` and `Memory` |
-| `file` | to send one: `id`: a new one per file, `name`, `size` in bytes | files |
+| `file` | to send one: `id`: a new one per file, `name`, `size` in bytes. When you have one of his: its `id` and `got`: true | files |
 | `part` | a piece of the file you send: `id`, `i`: 0, 1, 2, …, `data` | files |
 | `do` | `what`: `permission`, with `skill` and `to`: `ask` or `off`; or `what`: `mute` | ask |
 
@@ -119,7 +119,8 @@ Every message is `{"t": kind, …}`. A kind that isn't here is answered with `er
 | `paired` | `id`, `key`: for kind `phone` from now on. Then the line closes |
 | `voice` | his voice, a sentence at a time: `id`: of the `ask` or `voice` it answers, `data`: the sound, `rate`: how many numbers a second, `last` |
 | `page` | `name`, `rows`: see below |
-| `file` | about yours: `id`, and `ready`: true, now send the parts, or `saved`: the name it has on the PC |
+| `file` | about yours: `id`, and `ready`: true, now send the parts, or `saved`: the name it has on the PC. His: `id`, `ask`: the request it answers, `name`, `size` |
+| `part` | a piece of his file: `id`, `i`: 0, 1, 2, …, `data` |
 | `error` | `id`: of the `ask`, `voice` or `file`, the name of the `page`, or `""`; `text`: for you to read |
 | `pong` | `now` |
 
@@ -170,6 +171,15 @@ What the page has to do:
   marks each one like a download, so Word opens it without its macros. Toby never opens one by himself.
 - When the line breaks, send `file` again with the same `id`: `saved` comes at once if it was there already, else start
   again from part 0.
+
+### Files from the PC
+
+- "Send me my resume" and "write a report on black holes and send it to me". A file with that word in its name needs no AI.
+- He asks each time, with the name and the size, on the phone and at the PC. It goes only to the phone that asked.
+- He only takes a file that you name in that very request, or one he just made for it. Otherwise he asks for the name.
+- First `file`, then the parts. When you have `size` bytes, send `file` with `got`: true. Only then does he say "Sent". An
+  `error` with that `id` means: throw away what came.
+- Show it in the chat, under the request `ask`. Open it only when it's pressed.
 
 ### The pages
 

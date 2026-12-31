@@ -495,7 +495,7 @@ def test_the_code_and_the_question_on_the_bar(ov, monkeypatch):  # noqa: F811
     monkeypatch.setattr(overlay, "Chip", lambda parent, label, command, **how: press.update({label: command}) or chip(parent, label, command, **how))
     ov._on_phone_new("iPhone", "0471", said.append)
     assert not picture.winfo_exists() and "“iPhone” wants to connect to Toby. Does it show 0471?" in texts(ov)
-    assert list(press) == ["No", "Only see jobs", "Also ask for things", "Also send files"]
+    assert list(press) == ["No", "Only see jobs", "Also ask for things", "Also send and get files"]
     press["Only see jobs"]()
     assert said == [["jobs"]] and not ov.phone_question
     monkeypatch.setattr(shield, "on", lambda cfg: True)

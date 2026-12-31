@@ -1337,7 +1337,7 @@ class Overlay:
         self._line("If your phone shows another number, or none, press No: then it's somebody else's. If it's the same: what may it do?", DIM, size=10)
         self._line("You can change this later in /settings, under Phone.", DIM, size=9)
         self._phone_buttons(answer, ("No", None), ("Only see jobs", ["jobs"]), ("Also ask for things", ["jobs", "ask"]),
-                            ("Also send files", ["jobs", "ask", "files"]))
+                            ("Also send and get files", ["jobs", "ask", "files"]))
         self.speak("A phone wants to connect.")
 
     def _on_phone_file(self, phone: str, name: str, size: str, answer) -> None:

@@ -1,6 +1,7 @@
-"""Files from your phone. door.py brings them over; here is what may come in.
+"""Files between your phone and this PC. door.py brings them over; here is what may come in and go out.
 
     phone → PC   into Downloads\\From your phone, with a safe name. Nothing opens it by itself, and what can run is refused
+    PC → phone   "send me my resume": only a file you named in that very request, or one he just made for it. He always asks
 """
 
 from __future__ import annotations
@@ -10,7 +11,7 @@ import re
 import unicodedata
 from pathlib import Path
 
-from . import buddy, tools, ways
+from . import buddy, filework, memory, phones, tasks, tools, ways
 from .tools import ToolError
 
 log = logging.getLogger("toby.phone")
@@ -18,6 +19,9 @@ BIGGEST = 25_000_000  # bytes, both ways
 FOLDER = "From your phone"
 LONGEST_NAME = 100
 _RESERVED = re.compile(r"(?:con|prn|aux|nul|com\d|lpt\d)(?:\..*)?", re.I)  # Windows has other plans with these
+# "send me my resume": the rest, like "send me a summary of …", is for the AI
+ASK = re.compile(r"(?:please )?send (?:me (?:my |the )?(?P<a>[^,;]+?)(?: file)?(?: (?:on|to) (?:my|this) phone)?|(?:my |the )?(?P<b>[^,;]+?)(?: file)? to (?:my|this) phone)(?: please)?")
+door = None  # door.Door, while it's open
 
 
 def size(n: int) -> str:
@@ -68,3 +72,60 @@ def save(name: str, data: bytes, phone: str) -> Path:
         pass  # a disk that can't keep that
     buddy.record(f"saving {path.name} from {phone}", ways.file(path, None), allowed="you")
     return path
+
+
+# ---- PC to phone ---------------------------------------------------------------------------------
+
+def _yours(path: Path, task: tasks.Task) -> bool:
+    """Whether you named this file in this request, or it was made in it. Else it would be a guess of the AI."""
+    asked = " ".join([task.text, *(c["note"] for c in task.changes)])
+    named = memory.telling(path.stem.replace("_", " ")) & memory.telling(asked.replace("_", " "))
+    # shortcut: "made in it" goes by the time, so a file something else saved meanwhile counts too; the question still names it
+    return bool(named) or path.stem.lower() in asked.lower() or path.stat().st_mtime >= task.created
+
+
+def _prepare(a: dict) -> dict:
+    """Finds the file and the phone before asking, so you approve the real ones."""
+    task = tasks.current()
+    phone = door.asker(task) if door and task and task.afar else ""
+    if not phone:
+        raise ToolError("a file goes only to the phone you ask on, so ask me there")
+    if not phones.may(phone, "files"):
+        raise ToolError("this phone may not get files. The user can allow it at the PC, in /settings under Phone")
+    path = filework.find(a["file"])
+    if not _yours(path, task):
+        raise ToolError(f"the user didn't name {path.name} in this request. Don't guess: ask which file they want, by its name")
+    now = path.stat()
+    if not 0 < now.st_size <= BIGGEST:
+        raise ToolError(f"{path.name} is {'over 25 MB, too big for the phone' if now.st_size else 'empty'}")
+    return {"file": str(path), "size": size(now.st_size), "to": phones.known()[phone]["name"], "stamp": (now.st_size, now.st_mtime_ns)}
+
+
+@tools.tool("Send a file from this PC to the phone the user is asking from ('send me my resume', 'send it to me'), when they don't "
+            "name an app like WhatsApp. Only a file they named, or one you just made for them. Finds it itself, and asks the user.",
+            {"file": {"type": "string", "description": "File name or full path"}}, ["file"],
+            describe=lambda a: f"sending the file {Path(a.get('file', '')).name}{' (' + a['size'] + ')' if a.get('size') else ''} "
+                               f"to your phone{' “' + a['to'] + '”' if a.get('to') else ''}",
+            risk="sensitive", prepare=_prepare)
+def send_to_phone(file: str, size: str = "", to: str = "", stamp: tuple[int, int] | None = None) -> str:
+    path, task = Path(file), tasks.current()
+    try:
+        data, now = path.read_bytes(), path.stat()
+    except OSError:
+        raise ToolError(f"I can't read {path.name} any more, so I sent nothing") from None
+    if stamp and (now.st_size, now.st_mtime_ns) != stamp:
+        raise ToolError(f"{path.name} was changed after the user said yes to it, so I sent nothing. Call this again to ask about the new one")
+    if not door or not task:
+        raise ToolError("the phone isn't connected any more, so I sent nothing")
+    problem = door.give(task, path.name, data)
+    if problem:
+        raise ToolError(problem)
+    return f"Sent {path.name} ({size}) to your phone."
+
+
+def understand(t: str) -> str:
+    """The file in "send me my resume" (normalized text), if one has all of these words in its name. Else "": the AI's turn."""
+    m = ASK.fullmatch(t)
+    words = set(re.findall(r"\w+", m["a"] or m["b"])) if m else set()
+    found = tools.find_files(max(words, key=len)).splitlines() if words else []
+    return (m["a"] or m["b"]) if any(words <= set(re.findall(r"[^\W_]+", Path(p).name.lower())) for p in found) else ""
