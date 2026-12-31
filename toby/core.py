@@ -673,13 +673,14 @@ class Assistant:
         return None
 
     def _blocked(self, name: str, args: dict, approved: bool = False, foreign: bool = False, what: str = "",
-                 unproven: bool = False) -> str | None:
+                 unproven: bool = False, taken: str = "") -> str | None:
         """Why this step may not run (turned off, steered away, or you said no), or None. Asks if it has to.
         approved: you already said yes to exactly this, in a plan. (Or earlier in this task: details.repeat(), or once and
         for good: details.for_good().)
         foreign: it may come from text the AI read (trust.py), so no setting makes it run by itself.
         what: the question's words for it, if not the step's own.
-        unproven: the brain on this PC wants to send or delete something."""
+        unproven: the brain on this PC wants to send or delete something.
+        taken: where the content comes from, if he carries it from another app (carry.py)."""
         if self._off(name) or private.refuses(name, args):
             return self._off(name) or f"error: {private.refuses(name, args)}"
         task, same = tasks.current(), None if what else details.repeat(name, args)
@@ -688,7 +689,7 @@ class Assistant:
         if not approved and (foreign or unproven or tools.needs_ok(name, args, self.cfg) and not details.covered(task, name, args)):
             if task:
                 task.asking = (name, args)
-            warning = ((trust.ASKING if foreign else "") + (UNPROVEN if unproven else "") + (" I can't undo this." if plans.final(name, args) else "")
+            warning = (taken + (trust.ASKING if foreign else "") + (UNPROVEN if unproven else "") + (" I can't undo this." if plans.final(name, args) else "")
                        + (" I'll ask only this once." if for_good else ""))
             with limits.your_turn(task):
                 allowed = self.events.confirm(f"Toby wants to: {what or tools.TOOLS[name]['describe'](args)}.{warning} "
@@ -831,6 +832,7 @@ class Assistant:
 
     def _perform(self, name: str, spec: dict, args: dict, task: tasks.Task | None, approved: bool) -> str:
         foreign = unproven = False
+        carried = carry.within(args)
         if getattr(self._did, "by_ai", False):
             unproven = self.brain.planned_here() and (name == "message_contact" or args.get("press_enter") or args.get("action") in DELETES)
             said, convo = getattr(self._did, "said", ""), self.brain.reads_from()
@@ -865,7 +867,7 @@ class Assistant:
             state = spec["state"](args) if spec.get("state") else None
         except (OSError, tools.ToolError):
             state = None  # the step itself says what is wrong
-        blocked = self._blocked(name, args, approved, foreign, unproven=unproven)
+        blocked = self._blocked(name, args, approved, foreign, unproven=unproven, taken=carry.whence(carried))
         if blocked:
             if blocked.startswith("error: the user declined"):
                 steps.never_ran(task, desc, steps.SAID_NO)
@@ -873,6 +875,12 @@ class Assistant:
         if state is not None and spec["state"](args) != state:
             steps.never_ran(task, desc, "it changed while I asked")
             return "error: it was changed by someone else while the user was asked, so nothing was done. Tell the user, and ask before trying again."
+
+        try:
+            carry.unchanged(carried)
+        except tools.ToolError as exc:
+            steps.never_ran(task, desc, "it changed while I asked")
+            return f"error: {exc}"
 
         action = self.events.action_start(desc)
         ran = ok = False

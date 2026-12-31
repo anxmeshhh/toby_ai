@@ -240,6 +240,8 @@ def _filled(text: str, key: str, skill: str) -> str:
                             + (f": only {' or '.join(k for k in KINDS if k in takes)}" if takes else ""))
         if not takes & {"text"} and text.strip() != m[0]:
             raise ToolError(f"the {key} must be {m[0]} alone, with nothing around it")
+        if item.stamp and stamp(item.value) != item.stamp:
+            raise ToolError(f"{Path(item.value).name} was changed since you took it. Look for it again first")
         parts += [text[at:m.start()], item]
         at = m.end()
     if not parts:
@@ -248,6 +250,32 @@ def _filled(text: str, key: str, skill: str) -> str:
     taken = Taken("".join(p if isinstance(p, str) else p.text for p in parts))
     taken.parts = tuple(parts)
     return taken
+
+
+TAKEN = " Taken from "
+
+
+def within(args: dict) -> list[Item]:
+    """The items that fill() put into these args."""
+    return [p for v in args.values() if isinstance(v, Taken) for p in v.parts if isinstance(p, Item)]
+
+
+def whence(carried: list[Item]) -> str:
+    """For the question: where it comes from."""
+    return f"{TAKEN}{' and '.join(dict.fromkeys(f'“{i.source}”' for i in carried))}." if carried else ""
+
+
+def unchanged(carried: list[Item]) -> None:
+    """After your yes, right before the step: what you saw is still what goes out, or a ToolError."""
+    with _lock:
+        mine = _held.get(_task(), {})
+        gone = any(mine.get(i.number) is not i for i in carried)
+    if gone:
+        raise ToolError("what the user took isn't held any more, so nothing was done. Read it again if they still want it")
+    for item in carried:
+        if item.stamp and stamp(item.value) != item.stamp:
+            raise ToolError(f"{Path(item.value).name} was changed while the user was asked, so their yes doesn't count and nothing was done. "
+                            "Tell them, and look for it again")
 
 
 # ---- a part of it ---------------------------------------------------------------------------

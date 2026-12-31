@@ -3,8 +3,11 @@
 import re
 
 import pytest
+from test_apps import more_names, phone, preview  # noqa: F401  (fixtures)
+from test_hands import CHAT, asked, desk  # noqa: F401
+from test_uia import show  # noqa: F401
 
-from toby import carry, core, plans, recipes, tasks, tools, winapi
+from toby import carry, core, details, plans, recipes, tasks, tools, winapi
 
 SHOP = "Chrome: Shop page"
 ADDRESS = "12 High Street,\n  Springfield 62704"
@@ -232,3 +235,51 @@ def test_with_something_to_hand_on_the_ai_can_take_a_part(assistant):
     carry.keep("text", "one", "", SHOP)
     assistant.brain._call("m", [{"role": "user", "content": "hi"}], create=create)
     assert "hold_part" not in asked[0] and "hold_part" in asked[1]
+
+
+# ---- XA3.3: the question shows what goes out --------------------------------------------------
+
+TO_MOM = {"to": "mom", "text": "Here: [[item 1]]"}
+
+
+def test_the_question_shows_the_text_where_it_is_from_and_who_gets_it(toby, phone, desk, events):  # noqa: F811
+    carry.keep("text", ADDRESS, "", SHOP)
+    assert toby._ai_step("message_contact", TO_MOM).startswith("Sent to Mom in WhatsApp")
+    assert asked(events)[0].startswith(f"Toby wants to: sending “Here: {ADDRESS}” to “Mom” in WhatsApp. Taken from “{SHOP}”.")
+    assert f"Here: {ADDRESS}" in desk.got[CHAT].replace("<shift+enter>", "\n")
+
+
+def test_a_declined_question_sends_nothing(toby, phone, desk, events):  # noqa: F811
+    carry.keep("text", ADDRESS, "", SHOP)
+    events.allow = False
+    assert "declined" in toby._ai_step("message_contact", TO_MOM)
+    assert "High Street" not in desk.got[CHAT] and len(carry.items()) == 1  # he still has it, for another chat
+
+
+def test_a_file_that_changed_is_not_sent(toby, preview, events):  # noqa: F811
+    carry.keep("file", preview.file, "", "Downloads")
+    args = {"to": "mom", "file": "[[item 1]]"}
+
+    def confirm(question):
+        assert "the file report.pdf (2 KB) to “Mom” in WhatsApp. Taken from “Downloads”." in question
+        preview.file.write_bytes(b"another one")
+        return True
+
+    events.confirm = confirm
+    assert "changed while the user was asked" in toby._ai_step("send_file", args) and not preview.waits and not preview.sent
+    events.confirm = lambda question: pytest.fail("no question about a file that isn't the one he took")
+    assert "was changed since you took it" in toby._ai_step("send_file", args) and not preview.sent
+
+
+def test_a_yes_to_something_that_is_gone_does_not_count(toby, phone, desk, events):  # noqa: F811
+    carry.keep("text", ADDRESS, "", SHOP)
+    events.confirm = lambda question: carry._held.clear() or True
+    assert "isn't held any more" in toby._ai_step("message_contact", TO_MOM) and "High Street" not in desk.got[CHAT]
+
+
+def test_a_small_view_offers_the_details_first(toby):
+    carry.keep("text", "a long story " * 60, "", SHOP)
+    args = carry.fill({"action": "write", "text": "[[item 1]]"}, "clipboard")
+    question = f"Toby wants to: {tools.TOOLS['clipboard']['describe'](args)}.{carry.whence(carry.within(args))} Allow?"
+    entry = {"tool": "clipboard", "args": args, "question": question}
+    assert details.must_read(entry) and ("Text", "a long story " * 60) in details.of(entry)
