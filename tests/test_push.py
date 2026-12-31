@@ -13,7 +13,7 @@ from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 from test_door import gate, let_in, wait  # noqa: F401  (fixtures and helpers)
 
-from toby import phones, private, push
+from toby import door, phones, private, push, tasks, winapi
 from toby.connectors import vault
 
 APPLE = "https://web.push.apple.com/made-up"
@@ -154,6 +154,60 @@ def test_the_phone_switches_it_on_after_you_allowed_it_at_the_pc(gate, let_in): 
     on(phone.who)
     gate.allow(phone.who, "push", False)  # you, at the PC
     assert not vault.get(f"push:{phone.who}")
+
+
+# ---- when --------------------------------------------------------------------------------------------
+
+@pytest.fixture
+def told(gate, monkeypatch):  # noqa: F811
+    """[(phone, kind)] of what goes out. You are at the PC."""
+    out = []
+    monkeypatch.setattr(push, "tell", lambda phone, kind: out.append((phone, kind)))
+    monkeypatch.setattr(winapi, "idle_seconds", lambda: 1)
+    monkeypatch.setattr(door, "_locked", lambda: False)
+    return out
+
+
+def done(n=1, took=5, **more):
+    return tasks.Task(n, "open notes", status="done", reply="Done.", started=time.time() - took, **more)
+
+
+def test_a_job_from_the_phone(gate, let_in, told):  # noqa: F811
+    phone = let_in("jobs", "ask")
+    phone.until("pong")
+    gate.theirs = {n: (phone.who, "a1") for n in range(1, 9)}
+    gate.finished(done())  # short, and the page is open
+    assert not told
+    gate.finished(done(took=30))  # maybe the phone is in your pocket by now
+    phone.ws.close()
+    assert wait(lambda: not gate.here(phone.who))
+    gate.finished(done())
+    assert told == [(phone.who, "done")] * 2
+    for no in (done(secret="x"), done(private=True), tasks.Task(1, "x", status="cancelled")):
+        gate.finished(no)
+    gate.close()
+    gate.finished(done())
+    assert len(told) == 2
+
+
+def test_a_job_from_the_pc_only_when_you_left_it(gate, told, monkeypatch):  # noqa: F811
+    sees, _ = phones.add("iPhone", ["jobs"])
+    phones.add("iPad", ["ask"])
+    gate.finished(done(took=30))
+    monkeypatch.setattr(winapi, "idle_seconds", lambda: 500)
+    gate.finished(done())
+    gate.finished(done(took=30, work=print))  # a rule: nobody waits for it
+    assert not told
+    gate.finished(done(took=30))
+    assert told == [(sees, "done")]
+
+
+def test_nothing_off_the_record(gate, told, monkeypatch):  # noqa: F811
+    who, _ = phones.add("iPhone", ["jobs", "ask"])
+    gate.theirs = {1: (who, "a1")}
+    monkeypatch.setattr(door, "quiet", lambda: True)
+    gate.finished(done())
+    assert not told
 
 
 def test_the_key_of_this_pc_is_made_once(monkeypatch):

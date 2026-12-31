@@ -44,6 +44,8 @@ ASK_SECONDS = 120  # for your yes at the PC
 LONGEST_TALK = 60  # seconds
 PART = 600_000  # bytes of sound or of a file in one frame
 ARRIVE = 60  # seconds for the phone to say that it has the file
+LONG_JOB = 20  # seconds: a phone that is here gets a notification only for a longer one
+AWAY = 120  # seconds without a key at the PC: then your phones hear of a long job you started here
 LATE = "That came too late, so I did nothing. Send it again if you still want it."
 
 
@@ -518,6 +520,7 @@ class Door:
         asker = self.theirs.get(task.id)
         if asker:
             self.answer(*asker, task.reply or ("Cancelled." if task.status == "cancelled" else ""), f"{self.run}-{task.id}")
+        self._notify_done(task, asker[0] if asker else "")
         return asker
 
     def answer(self, phone: str, ask: str, text: str, job: str = "") -> None:
@@ -557,6 +560,19 @@ class Door:
                     line.send("said", **what)
 
     # ---- while the page is closed (push.py) --------------------------------------------------------
+
+    def _notify_done(self, task, phone: str) -> None:
+        """phone: the one that asked. For a job from the PC, all that may see jobs, when you left it."""
+        if self.refuses() or task.status == "cancelled" or task.secret or task.private or task.work:
+            return
+        long = time.time() - (task.started or task.created) >= LONG_JOB
+        if phone:
+            if long or not self.here(phone):
+                push.tell(phone, "done")
+        elif long and (_locked() or winapi.idle_seconds() >= AWAY):
+            for phone in phones.known():
+                if phones.may(phone, "jobs"):
+                    push.tell(phone, "done")
 
     def _push(self, line: Line, message: dict) -> None:
         """Without more: what the page needs to switch them on. With where they go: on. on: false: off."""
