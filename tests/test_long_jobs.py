@@ -88,7 +88,7 @@ def test_he_says_what_is_left_of_the_plan(toby, monkeypatch):
 
 
 def test_old_results_get_short_and_the_newest_stays_whole():
-    long = "x" * 5000
+    long = "first" + "x" * 5000 + "last"
     convo = [{"role": "user", "content": "do it"}]
     for n in range(5):
         convo += [{"role": "assistant", "content": "", "tool_calls": [
@@ -98,7 +98,7 @@ def test_old_results_get_short_and_the_newest_stays_whole():
     sent = brain._fit(convo)
     assert json.dumps(convo) == before  # the conversation itself keeps everything
     assert sent[-1]["content"] == long and json.loads(sent[-2]["tool_calls"][0]["function"]["arguments"])["text"] == long
-    assert sent[2]["content"].startswith("x" * 300 + " …") and sent[0] == convo[0]
+    assert "first" in sent[2]["content"] and "last" in sent[2]["content"] and len(sent[2]["content"]) < 500 and sent[0] == convo[0]
     first = json.loads(sent[1]["tool_calls"][0]["function"]["arguments"])
     assert first["window"] == "notes" and len(first["text"]) < 400
     assert brain._fit(convo[:3]) == convo[:3]  # there's room for that

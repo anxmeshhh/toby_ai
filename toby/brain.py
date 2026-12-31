@@ -107,23 +107,27 @@ class GroqAway(BrainError):
 
 def _fit(messages: list[dict]) -> list[dict]:
     """The same messages, with the oldest results and texts of a long job made short until it fits in ROOM. Without this, each
-    round would send everything again, and Groq's limit for a minute would end the job."""
+    round would send everything again, and Groq's limit for a minute would end the job. (second.py does this for the brain on this PC.)"""
     def size(m: dict) -> int:
         return len(m.get("content") or "") + sum(len(c["function"]["arguments"]) for c in m.get("tool_calls", ()))
 
-    left = sum(map(size, messages)) - ROOM
+    left = sum(size(m) for m in messages if m["role"] != "system") - ROOM
     newest = max((i for i, m in enumerate(messages) if m.get("tool_calls")), default=0)  # what the AI is about to use stays whole
     out = []
     for i, m in enumerate(messages):
         if left > 0 and i < newest and size(m) > SHORT and (m["role"] == "tool" or m.get("tool_calls")):
             before = size(m)
             if m["role"] == "tool":
-                m = {**m, "content": m["content"][:SHORT] + " … (shortened: call the tool again if you need the rest)"}
+                m = {**m, "content": f"{_middle_out(m['content'])} (shortened: call the tool again if you need the rest)"}
             else:
                 m = {**m, "tool_calls": [{**c, "function": {**c["function"], "arguments": _short(c["function"]["arguments"])}} for c in m["tool_calls"]]}
             left -= before - size(m)
         out.append(m)
     return out
+
+
+def _middle_out(text: str) -> str:
+    return f"{text[:SHORT * 2 // 3]} …(cut)… {text[-SHORT // 3:]}"
 
 
 def _short(arguments: str) -> str:
@@ -133,7 +137,7 @@ def _short(arguments: str) -> str:
         return arguments
     if not isinstance(args, dict):
         return arguments
-    return json.dumps({k: f"{v[:SHORT]} … (shortened)" if isinstance(v, str) and len(v) > SHORT else v for k, v in args.items()}, ensure_ascii=False)
+    return json.dumps({k: _middle_out(v) if isinstance(v, str) and len(v) > SHORT else v for k, v in args.items()}, ensure_ascii=False)
 
 
 class Brain:
@@ -268,8 +272,8 @@ class Brain:
         users = [i for i, m in enumerate(convo) if m["role"] == "user" and not m.get("heard")]
         start = users[-KEEP_TURNS] if len(users) > KEEP_TURNS else 0
         full_from = users[-FULL_TURNS] if len(users) >= FULL_TURNS else 0
-        return _fit([{k: v for k, v in m.items() if k not in ("others", "heard")} for i, m in enumerate(convo[start:], start)  # Groq refuses those
-                     if i >= full_from or not (m["role"] == "tool" or m.get("tool_calls"))])
+        return [{k: v for k, v in m.items() if k not in ("others", "heard")} for i, m in enumerate(convo[start:], start)  # Groq refuses those
+                if i >= full_from or not (m["role"] == "tool" or m.get("tool_calls"))]
 
     def current_model(self) -> str:
         model = self.backup_model if self.backup_model and time.time() < self.backup_until else self.model
@@ -451,6 +455,7 @@ class Brain:
         """One request to Groq, with the backup model, waiting and error messages."""
         if not self.client:
             raise GroqAway("I don't have a brain connected yet. Run toby setup and add a Groq API key.")
+        messages = _fit(messages)
         model = only or first or self.current_model()
         tried, waits, waited, broken, dropped = {model}, {}, False, 0, False
         while True:
