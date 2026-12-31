@@ -31,6 +31,7 @@ from . import (
     config,
     details,
     driving,
+    get_ready,
     hinglish,
     history,
     learn,
@@ -454,6 +455,9 @@ class Assistant:
         wanted = wrap.understand(t)
         if wanted:
             return self._wrap(*wanted)
+        ready = get_ready.understand(t)
+        if ready:
+            return self._get_ready(text, *ready)
         setup = setups.understand(t)
         if setup:
             result = self.run_tool("window_setup", setup)
@@ -588,6 +592,20 @@ class Assistant:
         if kind == "lock":
             return self._said(self.run_tool("power", {"action": "lock"}), "Locked.")
         return self._said(self.run_tool("media_keys", {"action": what[0]}), what[1])
+
+    def _get_ready(self, text: str, what: str, args: dict) -> str:
+        """"Get everything ready for the meeting" (get_ready.py)."""
+        if what == "teach":
+            return get_ready.teach(**args)
+        if private.quiet():
+            return private.NO
+        try:
+            reply = (get_ready.join if what == "join" else get_ready.run)(**args, cfg=self.cfg, run_tool=self.run_tool)
+        except tools.ToolError as exc:  # which one?
+            reply = f"{str(exc)[:1].upper()}{str(exc)[1:]}"
+            self._note_question(reply)
+        self.brain.heard(("user", text), ("assistant", reply), others=True)  # an invitation is written by others
+        return reply
 
     def _project_of(self, day: dt.date, called: str) -> str | None:
         """"The project from yesterday": opened when there was one, a question when there were more."""
