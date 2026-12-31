@@ -11,6 +11,7 @@ import csv
 import html
 import io
 import re
+import string
 import subprocess
 import tempfile
 import zipfile
@@ -28,6 +29,34 @@ _NEVER = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\ud800-\udfff\ufffe\uffff]")  #
 
 NAVY, BLUE, WHITE = "14304F", "2E75B6", "FFFFFF"
 SLIDE_LINES, LINE = 9, 75  # what fits on one slide; and the letters on one of its lines
+
+
+# What he carries from another app (carry.py) isn't written with signs: "# 7" in it is a number, not a heading. While the file is
+# made, its signs are moved to a place in Unicode that nobody uses, and _unsigned() moves them back.
+_FAR = 0x10F000
+_EMPTY = chr(_FAR)  # a line or a cell with nothing in it, which would be left out
+_UP = {ord(c): _FAR + ord(c) for c in string.punctuation} | {ord("•"): _FAR + 0x80}
+_DOWN = {far: near for near, far in _UP.items()} | {_FAR: None} | {_FAR + n: n for n in range(0x20, 0x7F)}
+
+
+def as_it_is(text: str) -> str:
+    """The text for make() and holds(), with the parts he carries safe from being read as signs."""
+    def kept(words: str) -> str:
+        words = (_EMPTY if words.startswith("\t") else "") + words.rstrip()  # in Excel a tab in front is an empty first cell
+        indent = len(words) - len(words.lstrip(" "))
+        first = "".join(chr(_FAR + ord(c)) if 0x20 <= ord(c) < 0x7F else c for c in words[:indent + 1])  # "slide 2: x" is no heading either
+        return (first + words[indent + 1:]).translate(_UP) or _EMPTY
+
+    out = ""
+    for part in getattr(text, "parts", (text,)):
+        if isinstance(part, str):
+            out += part
+        elif part.kind == "table":
+            rows = "\n".join("| " + " | ".join(kept(" ".join(c.split())) for c in row) + " |" for row in part.value)
+            out = f"{out}\n{rows}\n" if out.strip(" \n") else f"{rows}\n"
+        else:
+            out += "\n".join(map(kept, part.value.splitlines()))
+    return out
 
 
 def pieces(text: str) -> list[tuple[str, object]]:
@@ -53,11 +82,15 @@ _SIGNS = re.compile(r"`(.+?)`|(?<![\w*])\*([^\s*](?:[^*]*[^\s*])?)\*(?![\w*])") 
 
 
 def _unsigned(words: str) -> str:
-    return _SIGNS.sub(lambda m: m[1] or m[2], words)
+    return _SIGNS.sub(lambda m: m[1] or m[2], words).translate(_DOWN)
+
+
+def _not_bold(words: str) -> str:
+    return _BOLD.sub(r"\1", words)
 
 
 def _plain(words: str) -> str:
-    return _unsigned(_BOLD.sub(r"\1", words))
+    return _unsigned(_not_bold(words))
 
 
 def _fill(paragraph, words: str) -> None:
@@ -85,7 +118,7 @@ def _titled(text: str) -> list[tuple[str, object]]:
     found = pieces(text)
     if len(found) < 2 or not {k for k, _ in found}.isdisjoint({"title", "head"}):
         return found
-    short = [kind == "text" and len(what) <= LINE for kind, what in found]
+    short = [kind == "text" and len(what) <= LINE and _FAR > ord(what[0]) for kind, what in found]
     heads = [n for n, (_, what) in enumerate(found[:-1]) if n and short[n] and not short[n + 1] and what[-1] not in ".,:;!?"]
     if len(heads) > 1:
         for n in heads:
@@ -127,7 +160,7 @@ def _word(name: str, text: str, old: bytes | None) -> bytes:
             table = doc.add_table(len(rows), max(map(len, rows)), style="Table Grid" if "Table Grid" in styles else None)
             for r, cells in enumerate(rows):
                 for c, words in enumerate(cells):
-                    _fill(table.cell(r, c).paragraphs[0], f"**{_plain(words)}**" if r == 0 and words else words)
+                    _fill(table.cell(r, c).paragraphs[0], f"**{_not_bold(words)}**" if r == 0 and words else words)
             doc.add_paragraph()
             rows = []
         if kind == "title":
@@ -383,7 +416,7 @@ def _rows(text: str) -> list[list[str]]:
     lines = [line for line in lines if line and not _NOTHING.fullmatch(line) and not line.startswith("#")]
     if any(line.startswith("|") for line in lines):
         return [[_plain(c.strip()) for c in line.strip("|").split("|")] for line in lines]
-    return [[c.strip() for c in row] for row in csv.reader(lines, delimiter="\t" if any("\t" in x for x in lines) else ",",
+    return [[c.strip().translate(_DOWN) for c in row] for row in csv.reader(lines, delimiter="\t" if any("\t" in x for x in lines) else ",",
                                                            skipinitialspace=True)]
 
 

@@ -1666,6 +1666,7 @@ def _write_office(path: Path, action: str, text: str) -> str:
 def desktop_doc(action: str, name: str, text: str) -> str:
     path = _doc_path(name, real=True)
     if path.suffix.lower() in office.KINDS:
+        text = office.as_it_is(text)
         if action == "create" and path.exists():
             raise ToolError(f"{path.name} already exists; use append, or replace to overwrite it")
         if action != "create" and not path.exists():

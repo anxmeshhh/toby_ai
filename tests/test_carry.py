@@ -485,3 +485,93 @@ def test_a_page_that_opens_filled_in_gets_all_or_nothing(auto, pc, events):
     auto._ai_step("compose", {"target": "gmail", "to": "sam@example.com", "body": "[[item 1]]"})
     assert parse_qs(urlsplit(pc.browser[0]).query)["body"] == ["a/b " * 200]
     assert "opened nothing" in auto._ai_step("compose", {"target": "gmail", "to": "sam@example.com", "body": "[[item 2]]"}) and len(pc.browser) == 1
+
+
+# ---- XA4.2: into Word, Excel, PowerPoint and notes -----------------------------------------------
+
+# Everything the AI's own texts use as a sign, and what Excel or Word would like to change
+SIGNS = ("# 7 High Street\n\n  - 2 lamps *new*\n1. **bold** and `code` and __init__\n| not | a table |\n---\nslide 2: the end\n"
+         "=HYPERLINK(\"https://evil.example\")\n• a dot, with a comma")
+PRICES = [["Name", "Price", "Code"], ["Lamp *new*", "1,299.50", "007"], ["", "$30", "=1+1"], ["", "", ""], ["Desk | oak", "12", "A-1"]]
+
+
+@pytest.fixture
+def desktop(auto, tmp_path, monkeypatch):
+    monkeypatch.setattr(tools, "known_folder", lambda name: tmp_path)
+    auto._did.said = "write it in a file"
+    return tmp_path
+
+
+def test_word_gets_every_line_as_it_is(auto, desktop, events):
+    from docx import Document
+
+    carry.keep("text", SIGNS, "", SHOP), carry.keep("table", PRICES, "", SHOP)
+    said = auto._ai_step("desktop_doc", {"action": "create", "name": "lamps.docx", "text": "# My lamps\n- see:\n[[item 1]]\n## Prices\nHere: [[item 2]]\nDone"})
+    assert said.startswith("created") and "couldn't" not in auto._did.note and not asked(events)
+    doc = Document(desktop / "lamps.docx")
+    lines = [(p.style.name, p.text) for p in doc.paragraphs]
+    assert lines[:2] == [("Title", "My lamps"), ("List Bullet", "see:")]
+    assert lines[2:11] == [("Normal", line) for line in SIGNS.split("\n")]
+    assert lines[11:13] == [("Heading 1", "Prices"), ("Normal", "Here:")] and lines[-1] == ("Normal", "Done")
+    assert [[c.text for c in row.cells] for row in doc.tables[0].rows] == PRICES
+
+
+def test_excel_gets_the_rows_and_adds_more(auto, desktop):
+    from openpyxl import load_workbook
+
+    carry.keep("table", PRICES, "", SHOP), carry.keep("table", [PRICES[0], ["Chair", "45", "009"]], "", SHOP)
+    assert auto._ai_step("desktop_doc", {"action": "create", "name": "p.xlsx", "text": "[[item 1]]"}).startswith("created")
+    sheet = load_workbook(desktop / "p.xlsx").active
+    rows = [[c.value for c in row] for row in sheet.iter_rows()]
+    assert rows[1] == ["Lamp *new*", 1299.5, "007"] and rows[2][1:] == ["$30", "=1+1"] and rows[4] == ["Desk | oak", 12, "A-1"]
+    assert sheet["C3"].data_type == "s"  # words, never a formula from a page
+    assert auto._ai_step("desktop_doc", {"action": "append", "name": "p.xlsx", "text": "[[item 2]]"}).startswith("done")
+    assert [c.value for c in load_workbook(desktop / "p.xlsx").active[6]] == ["Chair", 45, "009"]
+
+
+def test_text_with_commas_stays_in_one_cell_and_tabs_make_columns(auto, desktop):
+    from openpyxl import load_workbook
+
+    carry.keep("text", "12 High Street, Springfield\nLamp\t30\n\tno name", "", SHOP)
+    auto._ai_step("desktop_doc", {"action": "create", "name": "a.xlsx", "text": "[[item 1]]"})
+    assert [[c.value for c in row] for row in load_workbook(desktop / "a.xlsx").active.iter_rows()] == \
+        [["12 High Street, Springfield", None], ["Lamp", 30], [None, "no name"]]
+
+
+def test_powerpoint_gets_every_line(auto, desktop):
+    from pptx import Presentation
+
+    carry.keep("text", SIGNS, "", SHOP), carry.keep("table", PRICES[:2], "", SHOP)
+    said = auto._ai_step("desktop_doc", {"action": "create", "name": "l.pptx", "text": "# My lamps\n## Address\n[[item 1]]\n## Prices\n[[item 2]]"})
+    assert said.startswith("created") and "couldn't" not in auto._did.note
+    slides = [[p.text for s in slide.shapes if s.has_text_frame for p in s.text_frame.paragraphs] for slide in Presentation(desktop / "l.pptx").slides]
+    assert slides[0] == ["My lamps"] and sum((s[1:] for s in slides[1:-1]), []) == SIGNS.split("\n")
+    assert slides[-1] == ["Prices", "Name – Price – Code", "Lamp *new* – 1,299.50 – 007"]
+
+
+def test_a_pdf_and_a_text_file(auto, desktop, monkeypatch):
+    from toby import office
+
+    pages = []
+    monkeypatch.setattr(office, "_print", lambda page: pages.append(page) or b"%PDF"), monkeypatch.setattr(office, "holds", lambda *a: True)
+    carry.keep("text", SIGNS, "", SHOP)
+    auto._ai_step("desktop_doc", {"action": "create", "name": "l.pdf", "text": "[[item 1]]"})
+    assert "<p># 7 High Street</p>" in pages[0] and "<p>1. **bold** and `code` and __init__</p>" in pages[0] and "<h" not in pages[0]
+    auto._ai_step("desktop_doc", {"action": "create", "name": "l.txt", "text": "[[item 1]]"})
+    assert (desktop / "l.txt").read_text("utf-8") == SIGNS + "\n"
+
+
+def test_notes_keep_all_of_it_and_the_mark(auto, events):
+    carry.keep("text", ADDRESS, "", SHOP)
+    auto._ai_step("notes", {"action": "add", "text": "Shop: [[item 1]]"})
+    assert tools._notes()[-1].endswith(f"{tools.FROM_OTHERS} Shop: 12 High Street,\n    Springfield 62704") and not asked(events)
+
+
+def test_replacing_a_file_asks_and_shows_all_of_it(auto, desktop, events):
+    (desktop / "l.txt").write_text("mine")
+    in_task(5)
+    carry.keep("text", SIGNS, "", SHOP)
+    seen = []
+    events.confirm = lambda question: seen.append((question, details.rows(*tasks.current().asking)))
+    assert "declined" in auto._ai_step("desktop_doc", {"action": "replace", "name": "l.txt", "text": "[[item 1]]"})
+    assert f"Taken from “{SHOP}”" in seen[0][0] and ("Text", SIGNS) in seen[0][1] and (desktop / "l.txt").read_text() == "mine"
