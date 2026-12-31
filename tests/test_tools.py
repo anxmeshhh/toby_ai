@@ -600,3 +600,12 @@ def test_a_result_never_says_more_than_what_was_done(pc):
 def test_the_first_steps_guide_has_an_example_for_every_skill():
     guide = (Path(__file__).parents[1] / "docs/learn/first-steps.md").read_text("utf-8")
     assert not [name for name in tools.TOOLS if f"\n| {name.replace('_', ' ')} | " not in guide]
+
+
+def test_each_job_in_a_sentence_gets_its_skill(monkeypatch):
+    def closest(requests, offered):  # as one text it's close to neither, each part is close to its own
+        own = {"read out the battery status": "system_status", "convert photo.png to jpg": "convert_file"}.get(requests[0])
+        return sorted(offered, key=lambda n: (n != own, n in ("system_status", "convert_file")))
+
+    monkeypatch.setattr(tools, "_closest", closest)
+    assert {"system_status", "convert_file"} <= set(sent("read out the battery status, then convert photo.png to jpg"))

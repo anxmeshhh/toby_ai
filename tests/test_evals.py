@@ -176,7 +176,13 @@ def test_when_groq_is_down_the_score_stays(cfg, bench, capsys):
 def test_the_last_requests_of_today_are_for_the_user(cfg, bench, capsys):
     evals.config.note_left(cfg["model"], evals.FOR_YOU - 1, 100)
     evals.run(cfg)
-    assert not bench.names and "those are for you" in " ".join(capsys.readouterr().out.split())
+    assert not bench.names and "is for you" in " ".join(capsys.readouterr().out.split())
+
+
+def test_half_of_todays_tokens_are_for_the_user(cfg, bench):
+    evals.config.add_usage(tokens=cfg["daily_token_budget"] * 0.6)
+    evals.run(cfg)
+    assert not bench.names
 
 
 def test_the_whole_sentence_is_not_the_songs_name(cfg):
