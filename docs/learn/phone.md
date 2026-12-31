@@ -153,6 +153,9 @@ here too. These words need no AI:
 | Next, back | `next track`, `previous song` |
 | Volume | `make it louder`, `make it quieter`, `mute the sound`, `volume 40` |
 | Song | `what's playing?` |
+| Lock the PC | `lock my pc`. `state` then says `locked: true` |
+| How is it? | `how is my pc?`: battery, processor, memory and disk |
+| What is he doing? | `what are you doing?` |
 
 ## Good to know
 

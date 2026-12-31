@@ -1044,6 +1044,18 @@ def test_whats_playing_from_the_phone(button, monkeypatch):
     assert "Starboy" in button("what's playing?")
 
 
+def test_lock_and_look_from_the_phone(bar, button, pc, monkeypatch):
+    assert button("lock my pc") == "Locked." and pc.locked == 1
+    monkeypatch.setattr(winapi, "locked", lambda: True)
+    bar.door.look()
+    assert heard(bar, "state", locked=True)
+    monkeypatch.setattr(tools, "system_summary", lambda: "battery 82% · CPU 18%")
+    assert bar.ask("how is my pc?", "a2")["text"] == "Battery 82%, CPU 18%."
+    here = bar.runner.submit("write a letter", work=lambda text: (tasks.current().cancelled.wait(5), ("", True))[1])
+    assert "write a letter" in bar.ask("what are you doing?", "a3")["text"]
+    here.cancelled.set()
+
+
 # ---- what never goes from the phone --------------------------------------------------------
 
 @pytest.fixture
