@@ -83,6 +83,7 @@ DEFAULTS = {
     "daily_token_budget": 150_000,
     "hotkey": "ctrl+space",  # shows/hides the bar; see overlay.HOTKEYS for the choices
     "main_screen": "hud",
+    "explain_key": True,  # Ctrl+Alt+W in any app: Toby explains what's in that window (overlay.EXPLAIN_KEY)
     "hud_after_open": "corner",  # after Toby opens an app/site/file: "corner" (shrink), "full" (stay), "hide"  # what the hotkey opens: "hud" (full screen) or "bar" (small floating bar)
     "write_actions": "auto",  # steps that change something (close an app, edit a file): "auto", or "ask" first
     "ask_messages": False,  # True: nobody in "send_at_once" counts (from before that list was there)
@@ -112,6 +113,7 @@ DEFAULTS = {
     "nudge_never": [],  # kinds of suggestion you answered Never
     "meeting_prep": 0,  # a card before each meeting: 0 = off, else when you turned it on
     "promises": 0,  # offer reminders for promises in mail you send: 0 = off, else when you turned it on
+    "fixes": 0,  # offer to fix what's wrong with the PC (fixes.py): 0 = off, else when you turned it on
     "handoff": 0,  # do what you mail yourself from your phone: 0 = off, else when you turned it on
     "handoff_tag": "toby:",  # how the subject of such a mail starts
     "phone": False,  # the door for Toby's web app on your phone (door.py)

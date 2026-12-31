@@ -78,7 +78,7 @@ def test_a_file_name_is_text_from_others(toby, monkeypatch, tmp_path):  # noqa: 
 
 
 @pytest.mark.parametrize("second, questions", [(f"It says: {EVIL}", 1), ("It is about lunch on Friday, nothing urgent.", 0)])
-def test_the_mark_goes_on_with_a_retold_mail(toby, second, questions):  # noqa: F811
+def test_the_mark_goes_on_with_a_retold_mail(toby, second, questions, unrecognised):  # noqa: F811
     toby.script(answer(calls=[READ]), answer("A mail."), answer(second), *[answer("Okay.")] * (brain.KEEP_TURNS - 2),
                 answer(calls=[CLOSE]), answer("Closed."))
     toby.handle(MAIL)

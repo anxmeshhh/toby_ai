@@ -30,6 +30,12 @@ Every page, more examples, and how Toby's buddy side behaves. The short version 
   waits for the end of your quiet hours.
 - **Messages ask first again,** also in your own words. To skip that for one person in one app, say "send my messages to
   Mom on WhatsApp at once". Then your own typed words go out after 3 seconds, with STOP on screen. "Ask before messages to Mom" ends it.
+- **He notices what you ask for again and again.** The third day you want the same thing at about the same time, he offers to do it by himself
+  every day. He offers it once; say yes and it's a rule on the Automations page, with undo. Off together with Learning in `/settings`.
+- **"What's this?" with one key:** press Ctrl+Alt+W on an error, a mail or any window, and he explains it simply. The box stays open, so you can
+  go on asking. The text of that window goes to the AI, like when you ask in words; private windows stay closed to him. Switch it off in `/settings`.
+- **Fix offers** (off until you switch them on in `/settings`): when memory is almost full, Toby offers to close the app that uses the most;
+  when the disk is almost full, to empty the recycle bin; and when the battery is at 20%, to dim the screen. Nothing happens before your yes, and "no" means no for today.
 - **"Good morning" gives you your day:** meetings, reminders and important mail in a few sentences. "Give me the morning briefing
   at 7:30" does it by itself. "Weather for Pune in the morning" adds the weather, from open-meteo.com, which only gets that place.
 - **"Get everything ready for the meeting."** Its files, its page, who's coming, your last mails with them and your note about it,
