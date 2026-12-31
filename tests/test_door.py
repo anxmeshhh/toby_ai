@@ -735,6 +735,16 @@ def test_private_while_he_listens_and_nothing_of_it_counts(gate, let_in, monkeyp
     assert heard.wait(5) and wait(lambda: not gate.hearing) and not wait(lambda: asks(gate) or gate.said, 0.2)
 
 
+def test_your_voice_goes_the_same_way_as_at_the_pc(bar, monkeypatch):
+    how = []
+    monkeypatch.setattr(ears, "transcribe", lambda cfg, wav: (how.append((cfg is bar.cfg, ears.wav_seconds(wav))), "open notes")[1])
+    monkeypatch.setattr(bar.assistant, "_handle", lambda text: (how.append((text, tasks.current().spoken, tasks.current().afar)), ("Done.", True))[1])
+    talk(bar.phone, SECOND)
+    assert heard(bar, "said", id="v1", who="toby")["text"] == "Done."
+    assert how == [(True, 1.0), ("open notes", True, True)]  # said and from afar: "send at once" counts for neither
+    assert "“open notes”" in texts(bar)
+
+
 # ---- questions -----------------------------------------------------------------------------
 
 @pytest.fixture
