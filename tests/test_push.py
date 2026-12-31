@@ -202,6 +202,23 @@ def test_a_job_from_the_pc_only_when_you_left_it(gate, told, monkeypatch):  # no
     assert told == [(sees, "done")]
 
 
+def test_a_question_once_when_nobody_sees_it(gate, let_in, told):  # noqa: F811
+    phone = let_in("jobs", "ask")
+    phone.until("pong")
+    task = tasks.Task(1, "x")
+    entry = {"asked": time.time(), "question": "Allow?", "tool": "message_contact", "args": {}, "of": task, "shown": True}
+    gate.theirs, gate.waiting = {1: (phone.who, "a1")}, lambda: [entry]
+    gate.look()
+    assert phone.until("question") and not told  # it's on the phone's screen
+    entry["asked"] -= door.UNSEEN
+    gate.look()
+    gate.look()
+    assert told == [(phone.who, "yes")]
+    gate.waiting = lambda: []
+    gate.look()
+    assert not gate.pushed
+
+
 def test_nothing_off_the_record(gate, told, monkeypatch):  # noqa: F811
     who, _ = phones.add("iPhone", ["jobs", "ask"])
     gate.theirs = {1: (who, "a1")}

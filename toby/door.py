@@ -44,7 +44,7 @@ ASK_SECONDS = 120  # for your yes at the PC
 LONGEST_TALK = 60  # seconds
 PART = 600_000  # bytes of sound or of a file in one frame
 ARRIVE = 60  # seconds for the phone to say that it has the file
-LONG_JOB = 20  # seconds: a phone that is here gets a notification only for a longer one
+LONG_JOB, UNSEEN = 20, 20  # seconds: a phone that is here gets a notification only for a longer job, or a question that waits longer
 AWAY = 120  # seconds without a key at the PC: then your phones hear of a long job you started here
 LATE = "That came too late, so I did nothing. Send it again if you still want it."
 
@@ -124,6 +124,7 @@ class Door:
         self.hearing: set[str] = set()  # phones whose words are being understood now
         self.theirs: dict[int, tuple[str, str]] = {}  # task: (the phone that asked, the id it gave that)
         self.questions: dict[str, tuple[dict, str, str, dict]] = {}  # what the phones' own jobs ask now: (the bar's question, _card())
+        self.pushed: set[str] = set()  # questions that a notification went out for
         self.took: OrderedDict[tuple[str, str], str] = OrderedDict()  # (phone, id) of the files it sent: the name each has here
         self.arrived: dict[str, threading.Event] = {}  # files on their way to a phone
         self.said: dict[str, deque] = {}  # phone: Toby's last answers, for when it comes back
@@ -574,6 +575,13 @@ class Door:
                 if phones.may(phone, "jobs"):
                     push.tell(phone, "done")
 
+    def _notify_questions(self) -> None:
+        self.pushed &= set(self.questions)
+        for q, (entry, phone, *_) in self.questions.items():
+            if q not in self.pushed and not self.refuses() and (not self.here(phone) or time.time() - entry["asked"] >= UNSEEN):
+                self.pushed.add(q)
+                push.tell(phone, "yes")
+
     def _push(self, line: Line, message: dict) -> None:
         """Without more: what the page needs to switch them on. With where they go: on. on: false: off."""
         try:
@@ -736,6 +744,7 @@ class Door:
             self.tell("ask", "question_gone", q=q)
         for _, phone, t, what in new.values():
             self._to(phone, t, **what)
+        self._notify_questions()
 
     def _to(self, phone: str, t: str, **what) -> None:
         with self.lock:
