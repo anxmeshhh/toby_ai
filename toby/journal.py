@@ -59,6 +59,8 @@ def _connect() -> sqlite3.Connection:
         db.execute("PRAGMA journal_mode=WAL")
         db.execute("PRAGMA secure_delete=ON")  # what is cleaned up is really gone
         db.executescript(TABLES)
+        if "afar" not in [c[1] for c in db.execute("PRAGMA table_info(task)")]:
+            db.execute("ALTER TABLE task ADD COLUMN afar INTEGER DEFAULT 0")  # it came from your phone
     except BaseException:
         db.close()
         raise
@@ -136,9 +138,9 @@ def begin(task) -> None:
         return
     text = clean(task.text)
     task.saved = _try(lambda db: db.execute(
-        "INSERT INTO task (key, run, text, whole, rule, status, at) VALUES (?, ?, ?, ?, ?, ?, ?) "
+        "INSERT INTO task (key, run, text, whole, rule, status, at, afar) VALUES (?, ?, ?, ?, ?, ?, ?, ?) "
         "ON CONFLICT (key) DO UPDATE SET run = excluded.run, status = excluded.status, tries = tries + 1",
-        (task.key, RUN, text, text == task.text, bool(task.work), "cancelled" if task.cancelled.is_set() else "running", time.time())) and True, False)
+        (task.key, RUN, text, text == task.text, bool(task.work), "cancelled" if task.cancelled.is_set() else "running", time.time(), task.afar)) and True, False)
     if task.changes:  # you were quicker
         changed(task)
 
@@ -153,7 +155,7 @@ def changed(task) -> None:
     """You changed what it should do."""
     if task.saved and not private.quiet():
         notes = json.dumps([{"kind": c["kind"], "note": clean(c["note"])} for c in task.changes], ensure_ascii=False)
-        _try(lambda db: db.execute("UPDATE task SET changes = ? WHERE key = ?", (notes, task.key)))
+        _try(lambda db: db.execute("UPDATE task SET changes = ?, afar = ? WHERE key = ?", (notes, task.afar, task.key)))
 
 
 def closing() -> None:

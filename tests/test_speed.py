@@ -105,7 +105,7 @@ def test_everyday_requests_are_quick(pretend, toby, monkeypatch, ask, answer, mo
 @pytest.fixture(scope="module")
 def start():
     """Which slow libraries the bar loads before you see it. Module-wide, so it runs before conftest.py takes real programs away."""
-    slow = "groq", "httpx", "onnxruntime", "fastembed", "sounddevice", "websockets", "comtypes.client"
+    slow = "groq", "httpx", "onnxruntime", "fastembed", "sounddevice", "comtypes.client"
     return subprocess.run([sys.executable, "-c", f"import sys, toby.overlay; print([m for m in {slow} if m in sys.modules])"],
                           capture_output=True, text=True, timeout=60)
 

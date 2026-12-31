@@ -8,6 +8,7 @@ so the worker thread creates the engine and the rest of Toby only puts text on a
 
 from __future__ import annotations
 
+import collections
 import logging
 import queue
 import re
@@ -20,6 +21,8 @@ SVSF_ASYNC = 1
 SVSF_PURGE = 2
 QUIET_START, QUIET_END = "22:00", "07:00"
 SVSF_IS_NOT_XML = 16  # read "<" and ">" literally instead of as SAPI markup
+SAFT_22K_16BIT_MONO = 22
+LONGEST_AFAR = 2000  # characters of an answer that are said on your phone, about two minutes; all of it is on its screen
 
 
 def speakable(text: str) -> str:
@@ -65,7 +68,8 @@ def late(cfg: dict) -> bool:
 class Sapi:
     """The Windows engine. Every engine has the same few parts: `label`, `voices`, `say()`
     (returns when it's ready for the next sentence, or as soon as going() is False),
-    `playing()` (still busy after say() returned?) and `cut()` (silence now, from any thread).
+    `playing()` (still busy after say() returned?), `cut()` (silence now, from any thread) and `sound()`: one sentence as
+    (16-bit numbers for one channel, how many a second) instead of aloud, or None.
     One with a voice for special moments (orpheus.py) also has `reply()` for a whole reply in it, where False means
     that nothing was said, and `backup`, the engine that says the rest."""
 
@@ -93,11 +97,23 @@ class Sapi:
                 self.sp.Speak("", SVSF_ASYNC | SVSF_PURGE)
                 break
 
+    def sound(self, text: str, rate: int, going) -> tuple[bytes, int] | None:
+        import comtypes.client
+
+        memory, silent = (comtypes.client.CreateObject(name) for name in ("SAPI.SpMemoryStream", "SAPI.SpVoice"))
+        memory.Format.Type = SAFT_22K_16BIT_MONO
+        silent.AudioOutputStream, silent.Voice, silent.Rate = memory, self.sp.Voice, max(-10, min(10, rate))
+        silent.Speak(text, SVSF_IS_NOT_XML)
+        return bytes(memory.GetData()), 22_050
+
     def playing(self) -> bool:
         return False
 
     def cut(self) -> None:
         pass  # say() notices by itself
+
+
+AFAR = object()  # in the queue: one sentence for your phone
 
 
 class Voice:
@@ -114,7 +130,8 @@ class Voice:
         self._queue: queue.Queue[tuple[int, list[str], int, int, bool] | None] = queue.Queue()
         self._turn = 0  # stop() moves this on; anything from an earlier turn is dropped
         self._left = 0  # replies of this turn that aren't done yet
-        self._lock = threading.Lock()  # guards the two above
+        self._afar: collections.deque = collections.deque()  # sentences for your phone: (text, is it the last one, going, give)
+        self._lock = threading.Lock()  # guards the three above
         self._ready = threading.Event()
         threading.Thread(target=self._worker, daemon=True, name="toby-voice").start()
         self._ready.wait(8 if engine is Sapi else 90)  # a model takes a moment to load from a slow disk
@@ -128,6 +145,19 @@ class Voice:
             with self._lock:
                 self._left += 1
                 self._queue.put((self._turn, pieces, slower, volume, moment))
+
+    def make(self, text: str, going, give) -> None:
+        """For your phone: nothing is heard here. give(sound, rate, last), on the speech thread, for each sentence while going().
+        What he says here gets its turn after each of them."""
+        pieces = sentences(text[:LONGEST_AFAR]) if self.enabled and self.ok else []
+        if len(text) > LONGEST_AFAR and len(pieces) > 1:  # the last one is cut in the middle
+            pieces.pop()
+        with self._lock:
+            if pieces and not self._afar:
+                self._queue.put(AFAR)
+            self._afar.extend((piece, i == len(pieces), going, give) for i, piece in enumerate(pieces, 1))
+        if not pieces:
+            give(b"", 0, True)
 
     def stop(self) -> None:
         """Cut off whatever is being said now, and drop anything queued."""
@@ -173,6 +203,9 @@ class Voice:
             self._ready.set()
 
         while (item := self._queue.get()) is not None:
+            if item is AFAR:
+                self._make_one()
+                continue
             turn, pieces, slower, volume, moment = item
             try:
                 self._say(pieces, int(self._rate) - slower, volume, moment, lambda turn=turn: turn == self._turn)
@@ -181,6 +214,24 @@ class Voice:
             with self._lock:
                 if turn == self._turn:
                     self._left -= 1
+        for _, last, going, give in self._afar:  # this voice goes; another one says the next answer
+            if last and going():
+                give(b"", 0, True)
+
+    def _make_one(self) -> None:
+        with self._lock:
+            text, last, going, give = self._afar.popleft()
+            if self._afar:
+                self._queue.put(AFAR)
+        if not going():
+            return
+        engine, made = getattr(self._engine, "backup", self._engine), None
+        try:
+            made = engine.sound(text, int(self._rate), going)
+        except Exception:
+            log.exception("the voice %s made no sound for the phone", engine.label)
+        if made or last:
+            give(*(made or (b"", 0)), last)
 
     def _say(self, pieces: list[str], rate: int, volume: int, moment: bool, going) -> None:
         """One reply in one voice. When that voice fails on a sentence, the Windows voice says it, and the rest too."""

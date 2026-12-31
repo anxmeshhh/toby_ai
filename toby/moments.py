@@ -15,7 +15,7 @@ import datetime as dt
 import re
 import time
 
-from . import chat, winapi, wrap
+from . import chat, tasks, winapi, wrap
 
 HOUR = 60  # minutes, when you don't say how long
 LONGEST = 24 * 60
@@ -75,6 +75,8 @@ def understand(t: str, cfg: dict) -> str | None:
     """What to say, after changing cfg (the caller saves it); None if it isn't about this. t: normalized."""
     t = t.replace("’", "'")
     if TALK.fullmatch(t):
+        if tasks.from_afar():
+            return "You can only end that at the PC."
         midnight = dt.datetime.combine(dt.date.today() + dt.timedelta(days=1), dt.time())
         cfg["quiet_by_hand"] = ["talk", midnight.timestamp()]
         return "Okay, I'll talk again."
@@ -84,6 +86,8 @@ def understand(t: str, cfg: dict) -> str | None:
     until = _until(m)
     if until is None:
         return "Until when? Say it like \"don't disturb me until 5\"."
+    if tasks.from_afar() and by_hand(cfg) == "quiet":  # from your phone only longer: he may get quieter, never louder
+        until = max(until, cfg["quiet_by_hand"][1])
     cfg["quiet_by_hand"] = ["quiet", until]
     clock = f"{dt.datetime.fromtimestamp(until):%I:%M %p}".lstrip("0")
     return f"Okay, I'm quiet until {clock}. Timers and reminders still show, without a sound. \"You can talk again\" ends it."

@@ -95,3 +95,14 @@ def test_the_switch(hud_ov, pc):  # noqa: F811
     assert config.load()["sounds"] is False
     hud_ov._toggle_sounds()
     assert config.load()["sounds"] is True and pc.sounds == ["done", "done"]  # play() itself says no while they're off
+
+
+def test_a_job_from_your_phone_makes_no_sound_in_the_room(hud_ov, pc):  # noqa: F811
+    hud_ov.quiet_reply = True
+    hud_ov.sound("done")
+    hud_ov.quiet_reply, hud_ov.phone_ask = False, ("phone", "1")
+    hud_ov.sound("wrong")
+    assert pc.sounds == []
+    hud_ov.phone_ask = None
+    hud_ov.sound("done")
+    assert pc.sounds == ["done"]

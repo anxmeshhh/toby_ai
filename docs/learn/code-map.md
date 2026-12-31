@@ -19,6 +19,7 @@ Which file does what, and where your data is.
 | `toby/setups.py`, `toby/recipes.py`, `toby/wrap.py`, `toby/rewind.py` | saved window setups, learned jobs, end-of-day wrap, Rewind |
 | `toby/automations.py`, `toby/focus.py`, `toby/coding.py` | "whenever X, do Y", focus sessions, Claude Code |
 | `toby/meetings.py`, `toby/promises.py`, `toby/handoff.py`, `toby/reminders.py`, `toby/timers.py` | meeting prep, promise catcher, phone handoff, saved reminders and timers, timers by words |
+| `toby/door.py`, `toby/lock.py`, `toby/phones.py`, `toby/phone_pages.py`, `toby/ngrok.py` | Toby on your phone: the door, the encryption, which phones may do what, the way there ([how it works](phone.md)) |
 | `toby/minutes.py` | meeting notes: speech to text on this PC, then a summary and a to-do list |
 | `toby/things.py` | what "it" and "the previous version" are, per job; "what am I working on?" |
 | `toby/sources.py` | "how do you know that?", everything about one person or project, and the memory as a file |
@@ -70,4 +71,5 @@ committed: `config.json` (settings, API key), `about-you.md` (what Toby knows ab
 `vectors/` (search index), `usage.json` and `usage_history.json` (tokens per day and model),
 `decisions.json` (your Allow/Deny answers), `actions.json` (what Toby did), `buddy.json`
 (today's suggestions), `chat.json` (when Toby last started a chat), `voice/` (voice models), `setups.json`, `recipes.json`, `corrections.json` ("no, I meant …"), `automations.json`, `work.json` (work mode), `rewind/` (encrypted), `tasks.json` (past jobs), `journal.db` (unfinished jobs, and files from before a change, encrypted), `living.json` (living summaries),
+`phones.json` and `phone_log.json` (your phones, and when they did something), `ngrok/`,
 `notes.md`, `toby.log`.
