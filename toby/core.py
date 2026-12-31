@@ -44,6 +44,7 @@ from . import (
     living,
     manner,
     memory,
+    morning,
     plans,
     polite,
     private,
@@ -461,6 +462,9 @@ class Assistant:
         wanted = wrap.understand(t)
         if wanted:
             return self._wrap(*wanted)
+        brief = morning.understand(t)
+        if brief:
+            return self._morning(t, *brief)
         ready = get_ready.understand(t)
         if ready:
             return self._get_ready(text, *ready)
@@ -598,6 +602,22 @@ class Assistant:
         if kind == "lock":
             return self._said(self.run_tool("power", {"action": "lock"}), "Locked.")
         return self._said(self.run_tool("media_keys", {"action": what[0]}), what[1])
+
+    def _brief(self, text: str) -> str:
+        said = morning.lines(self.cfg)
+        if said:
+            self.brain.heard(("user", text), ("assistant", said), others=True)  # subjects and invitations are written by others
+        return said
+
+    def _morning(self, text: str, what: str, arg: str) -> str:
+        if what == "now":
+            return private.NO if private.quiet() else self._brief(text) or (
+                "Nothing special today. I can tell you more when Google Calendar and Gmail are connected.")
+        if what == "ask":
+            return "What time? Say it like \"give me the morning briefing at 7:30\"."
+        said = morning.set_place(self.cfg, arg.title()) if what == "place" else morning.set_time(self.cfg, arg)
+        config.save(self.cfg)
+        return said
 
     def _get_ready(self, text: str, what: str, args: dict) -> str:
         """"Get everything ready for the meeting" (get_ready.py)."""
@@ -746,7 +766,8 @@ class Assistant:
             news = leaving.before_you_go(getattr(self.events, "runner", None))
             return f"Good night{', ' + name if name else ''}.{' ' + news if news else ''}"
         if re.fullmatch(r"good (morning|afternoon|evening)( toby)?", t):
-            return greeting(self.cfg).replace("Toby is online.", "What can I do for you?")
+            brief = self._brief(t) if t.startswith("good morning") and 4 <= dt.datetime.now().hour < 12 else ""
+            return greeting(self.cfg).replace("Toby is online.", brief or "What can I do for you?")
         if re.fullmatch(r"(thanks|thank you|thx|ty|cheers)( so much| a lot)?( toby)?", t):
             return "Anytime."
         if re.fullmatch(r"how are you( doing)?( today)?( toby)?", t):

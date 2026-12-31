@@ -5,6 +5,8 @@ Every page, more examples, and how Toby's buddy side behaves. The short version 
 
 ## What's new
 
+- **"Good morning" gives you your day:** meetings, reminders and important mail in a few sentences. "Give me the morning briefing
+  at 7:30" does it by itself. "Weather for Pune in the morning" adds the weather, from open-meteo.com, which only gets that place.
 - **"Get everything ready for the meeting."** Its files, its page, who's coming, your last mails with them and your note about it,
   and the music stops. Also "for class" and "for work", by name ("the budget review meeting") and in Hinglish ("meeting ke liye sab
   ready karo"). Make it yours: "for meetings also open notion", "for meetings leave the music on". "Join the meeting" opens only
