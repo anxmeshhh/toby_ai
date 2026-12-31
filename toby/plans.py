@@ -15,7 +15,7 @@ import itertools
 import json
 from dataclasses import dataclass, field
 
-from . import buddy, tools
+from . import buddy, carry, tools
 
 MOST = 10  # steps; a longer list can't really be read before saying yes
 _ids = itertools.count(1)
@@ -87,8 +87,9 @@ def build(raw: list, cfg: dict) -> Plan:
         if not isinstance(args, dict):
             raise tools.ToolError(f"step {n}: args must be an object")
         args, problems = tools.check_args(name, tools.clean_args(name, args))
-        later = [p.removesuffix(" is required") for p in problems if p.endswith(" is required")]
-        if len(later) < len(problems):
+        carried = [k for k, v in args.items() if carry.marked(v)]  # you'll see what it is when he asks
+        later = [p.removesuffix(" is required") for p in problems if p.endswith(" is required")] + carried
+        if len(later) - len(carried) < len(problems):
             raise tools.ToolError(f"step {n}: {'; '.join(p for p in problems if not p.endswith(' is required'))}")
         args = {k: v for k, v in args.items() if k not in later}
         try:

@@ -1,6 +1,5 @@
 """Reading a window you name (XA1). A pretend desktop and pretend pages: no real window is read or touched."""
 
-import sys
 from types import SimpleNamespace as NS
 
 import pytest
@@ -8,8 +7,7 @@ from test_browser import WEB
 from test_hands import NOTES, TERM, asked, desk, toby  # noqa: F401  (fixtures)
 from test_uia import NAMES, Element, Items, show  # noqa: F401  (show: a fixture)
 
-import toby as package
-from toby import claims, reading, tools, trust, uia, winapi
+from toby import carry, claims, reading, tools, trust, uia, winapi
 from toby.tools import ToolError
 
 REAL_PRIVATE = uia.private  # conftest turns it off for every test
@@ -102,21 +100,9 @@ def test_another_task_that_uses_that_window_waits(chrome):
 LONG = f"{SHOP}\n" + "Lamps and chairs. " * 600 + "\nThe delivery costs 4 euros."
 
 
-@pytest.fixture
-def carry(monkeypatch):
-    """A pretend carry.py. carry.kept: what was handed to it."""
-    kept = []
-
-    def keep(kind, value, label, source):
-        if "password" in str(value):
-            raise ToolError("there's something like a password in it")
-        kept.append((kind, value, label, source))
-        return len(kept)
-
-    fake = NS(kept=kept, keep=keep, line=lambda n: f"[[item {n}]] {kept[n - 1][0]}")
-    monkeypatch.setitem(sys.modules, "toby.carry", fake)
-    monkeypatch.setattr(package, "carry", fake, raising=False)
-    return fake
+def held():
+    """What Toby holds now for a later step."""
+    return [(i.kind, i.value, i.label, i.source) for i in carry.items()]
 
 
 def test_what_is_scrolled_away_is_read_too(toby, desk, chrome):  # noqa: F811
@@ -136,13 +122,12 @@ def test_a_long_page_says_how_much_more_there_is(toby, desk, chrome, monkeypatch
     assert "delivery: 4 euros" in toby.run_tool("read_window", {"window": "chrome", "find": "delivery"})
 
 
-def test_all_of_it_can_be_handed_on(toby, desk, chrome, carry):  # noqa: F811
+def test_all_of_it_can_be_handed_on(toby, desk, chrome):  # noqa: F811
     chrome.whole = LONG
-    assert toby.run_tool("read_window", {"window": "chrome"}).endswith("\n[[item 1]] text")
-    assert carry.kept == [("text", LONG, "", "Google Chrome: Shop")]
+    toby.run_tool("read_window", {"window": "chrome"})
+    assert held() == [("text", LONG, "all of the text", "Google Chrome: Shop")]
     chrome.whole = f"{SHOP}, password: rosebud"
-    said = toby.run_tool("read_window", {"window": "chrome"})
-    assert SHOP in said and "[[item" not in said and len(carry.kept) == 1  # read, but not picked up
+    assert SHOP in toby.run_tool("read_window", {"window": "chrome"}) and len(held()) == 1  # read, but not picked up
 
 
 def test_the_ai_gets_all_that_was_read(toby):  # noqa: F811
@@ -252,23 +237,24 @@ def inside(chrome, monkeypatch):
     return i
 
 
-def test_tables_keep_their_rows(toby, desk, inside, carry):  # noqa: F811
+def test_tables_keep_their_rows(toby, desk, inside):  # noqa: F811
     said = toby.run_tool("read_window", {"window": "chrome", "what": "tables"})
-    assert "Table 1 “Price list”, 2 rows x 2:\nLamp | 9\nChair | 40\n[[item 1]] table" in said
-    assert "Table 2, 900 rows x 2, only the first 2 read:\nMon | 9-5" in said and desk.front == NOTES
-    assert carry.kept[0] == ("table", [["Lamp", "9"], ["Chair", "40"]], "Price list", "Google Chrome: Shop")
+    assert "Table 1 “Price list”, 2 rows x 2:\nLamp | 9\nChair | 40\nTable 2" in said
+    assert "\nTable 2, 900 rows x 2, only the first 2 read:\nMon | 9-5" in said and desk.front == NOTES
+    assert held() == [("table", (("Lamp", "9"), ("Chair", "40")), "Price list", "Google Chrome: Shop"),
+                      ("table", (("Mon", "9-5"), ("Sun", "closed")), "table 2, the first 2 rows", "Google Chrome: Shop")]
     said = toby.run_tool("read_window", {"window": "chrome", "what": "tables", "find": "chair"})
     assert "Chair | 40" in said and "Mon" not in said
     assert "no table about “boats”" in toby.run_tool("read_window", {"window": "chrome", "what": "tables", "find": "boats"})
 
 
-def test_links_come_with_their_address(toby, desk, inside, carry):  # noqa: F811
+def test_links_come_with_their_address(toby, desk, inside):  # noqa: F811
     said = toby.run_tool("read_window", {"window": "chrome", "what": "links"})
-    assert "Lamps: https://shop.example/lamps\n[[item 1]] link\nChairs: https://shop.example/chairs" in said
+    assert "Lamps: https://shop.example/lamps\nChairs: https://shop.example/chairs" in said and [i[1] for i in held()] == [u for _, u in LINKS]
     inside.links = [(f"Offer {n}", f"https://shop.example/{n}") for n in range(60)] + [("Long", "https://x.example/" + "a" * 200)]
     said = toby.run_tool("read_window", {"window": "chrome", "what": "links", "part": 3})
     assert "Offer 50" in said and "Offer 49" not in said and "part 3 of 3, 61 links" in said and "Long: (long: use find)" in said
-    assert len(carry.kept) == 2 and "only 3 parts" in toby.run_tool("read_window", {"window": "chrome", "what": "links", "part": 4})
+    assert len(held()) == 2 and "only 3 parts" in toby.run_tool("read_window", {"window": "chrome", "what": "links", "part": 4})
     inside.links = []
     assert "I see no link in Google Chrome" in toby.run_tool("read_window", {"window": "chrome", "what": "links"})
 

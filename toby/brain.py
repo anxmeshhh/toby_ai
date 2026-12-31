@@ -37,7 +37,7 @@ from types import SimpleNamespace
 
 import groq
 
-from . import config, limits, manner, private, second, tasks, timing, tools, trust
+from . import carry, config, limits, manner, private, second, tasks, timing, tools, trust
 
 log = logging.getLogger("toby.brain")
 
@@ -481,6 +481,8 @@ class Brain:
         if offer_tools:  # read every time: Permissions apply right away
             request = next((m["content"] for m in reversed(messages) if m["role"] == "user"), "")
             called = json.dumps([m["tool_calls"] for m in messages if m.get("tool_calls")])
+            if carry.items():  # with something to hand on, he may need a part of it
+                named += '"hold_part"'
             offered = tools.relevant(self.cfg, request, called + named, earlier)
         if offered:
             kwargs.update(tools=offered, tool_choice="auto")

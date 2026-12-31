@@ -48,7 +48,7 @@ NO_MIC = f"{SORRY}: the microphone stays off. You can type."
 HERE: dict[str, set[str] | None] = {
     "open_app": None, "close_app": None, "window_control": None, "read_window": None, "open_path": None, "find_files": None,
     "clipboard": None, "system_status": None, "media_keys": None, "power": None, "set_timer": None, "pc_setting": None,
-    "focus": None, "plan": None, "desktop_doc": None, "convert_file": None, "tidy_folder": None, "ask_file": None,
+    "focus": None, "plan": None, "desktop_doc": None, "convert_file": None, "tidy_folder": None, "ask_file": None, "hold_part": None,
     "search_knowledge": None, "window_setup": {"restore", "list"}, "memory": {"list", "forget"}, "notes": {"read", "find"},
     "clips": {"find", "copy", "clear", "copy_snippet", "list_snippets", "delete_snippet"}, "watch": {"list", "stop"},
     "automation": {"list", "pause", "delete"}, "living_doc": {"list", "pause", "stop"}}

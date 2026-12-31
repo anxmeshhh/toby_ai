@@ -1539,6 +1539,8 @@ def find_files(name: str, folder: str = "") -> str:
                 break
     if not hits:
         return f"no files matching '{name}'"
+    if len(hits) == 1 and os.path.isfile(hits[0]):  # with more of them, which one is not for Toby to guess
+        carry.offer("picture" if Path(hits[0]).suffix.lower() in filework.PICTURES else "file", hits[0], "", Path(hits[0]).parent.name)
     return "\n".join(hits[:15])
 
 
@@ -1690,6 +1692,7 @@ def clipboard(action: str, text: str = "") -> str:
     copied = winapi.get_clipboard()
     if not copied.strip():
         raise ToolError("there is no text on the clipboard")
+    carry.offer("text", copied, "what the user copied", "the clipboard")
     if len(copied) > CLIPBOARD_CHARS:
         return copied[:CLIPBOARD_CHARS] + f"\n(only the first {CLIPBOARD_CHARS} of {len(copied)} characters)"
     return copied
@@ -2250,6 +2253,7 @@ TOOLS.update(connectors.tools())
 from . import (  # noqa: E402, F401  (each adds its own tool)
     apps,
     automations,
+    carry,
     clips,
     filework,
     focus,

@@ -23,7 +23,7 @@ import re
 import threading
 import time
 
-from . import buddy, config, polite, private, tasks, tools, verify
+from . import buddy, carry, config, polite, private, tasks, tools, verify
 
 RECIPES_FILE = config.HOME / "recipes.json"
 FIXES_FILE = config.HOME / "corrections.json"  # {key: {"text", "said": your correction, "did": what was right then}}
@@ -92,7 +92,8 @@ def _steps(text: str, trace: list[tuple[str, dict, str]], reply: str = "") -> li
                 return None  # what it found was the answer itself
             seen += "\n" + result.lower()
             continue
-        if name not in ACTS or tools.risk_of(name, args) == "sensitive" or args.get("action") in LOOKS:
+        # what he carried is gone by the next time
+        if name not in ACTS or tools.risk_of(name, args) == "sensitive" or args.get("action") in LOOKS or carry.marked(args):
             return None
         if name == "set_timer" and float(args.get("minutes", 0)) not in map(float, MINUTES.findall(text)):
             return None  # "at 8 pm" is another number of minutes tomorrow

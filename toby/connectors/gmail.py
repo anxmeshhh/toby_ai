@@ -13,11 +13,12 @@ from email.utils import getaddresses
 from html.parser import HTMLParser
 from urllib.parse import quote
 
-from .. import config, tools, verify
+from .. import carry, config, tools, verify
 from . import Connector, google, oauth, spec
 
 READ = "https://www.googleapis.com/auth/gmail.readonly"
 WRITE = "https://www.googleapis.com/auth/gmail.compose"
+NO_TEXT = "(no text)"
 API = "https://gmail.googleapis.com/gmail/v1/users/me/"
 
 
@@ -100,13 +101,15 @@ def _body(payload: dict, links: bool = False) -> str:
             if not links:  # tracking links would crowd out the words
                 text = re.sub(r"https?://\S{80,}", "(long link)", text)
             return re.sub(r"\s*\n\s*", "\n", re.sub(r"[^\S\n]+", " ", text)).strip()
-    return "(no text)"
+    return NO_TEXT
 
 
 def gmail_read(id: str) -> str:
     m = google.api("gmail", "GET", f"{API}messages/{quote(id, safe='')}", {"format": "full"})
     h, payload = _headers(m), m.get("payload", {})
     files = [p["filename"] for p in _parts(payload) if p.get("filename")]
+    if (text := _body(payload, links=True)) != NO_TEXT:
+        carry.offer("text", text, h.get("subject", ""), f"a mail from {h.get('from', '')}")
     return (f"From: {h.get('from', '')}\nTo: {h.get('to', '')}\nDate: {h.get('date', '')}\n"
             f"Subject: {h.get('subject', '')}\n" + (f"Attachments: {', '.join(files)}\n" if files else "")
             + "\n" + _body(payload))

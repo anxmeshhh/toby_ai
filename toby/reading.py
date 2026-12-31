@@ -10,7 +10,7 @@ from __future__ import annotations
 import contextlib
 import re
 
-from . import browser, clips, config, driving, filework, rewind, setups, timing, tools, uia, winapi
+from . import browser, carry, clips, config, driving, filework, rewind, setups, timing, tools, uia, winapi
 from .tools import ToolError
 
 NOTHING = "read nothing"
@@ -115,18 +115,6 @@ def title(win: winapi.Window) -> str:
     return win.title.removesuffix(tools._app_name(win)).rstrip(" -–—|")
 
 
-def kept(kind: str, value, label: str, win: winapi.Window) -> str:
-    """Hold it for a later step of this job (carry.py). Returns the line about it for the AI, or ""."""
-    try:
-        from . import carry
-    except ImportError:  # shortcut: carry.py comes with XA3; without it the AI passes on the words it read
-        return ""
-    try:
-        return "\n" + carry.line(carry.keep(kind, value, label, f"{tools._app_name(win)}: {title(win)}"))
-    except ToolError:  # a password or a card number in it, or too long: then it's only read, not handed on
-        return ""
-
-
 def _part(whole: str, part: int, find: str) -> str:
     """The piece of a long text they mean, with a line that says what it is."""
     most = tools.WINDOW_CHARS
@@ -147,7 +135,8 @@ def _tables(win: winapi.Window, find: str) -> str:
         more = f", only the first {len(t.rows)} read" if t.all_rows > len(t.rows) else ""
         rows = "\n".join(" | ".join(row) for row in t.rows)
         out.append(f"Table {n}{f' “{t.name[:60]}”' * bool(t.name)}, {t.all_rows} rows x {len(t.rows[0])}{more}:\n"
-                   f"{rows[:room]}{'…' * (len(rows) > room)}{kept('table', t.rows, t.name, win)}")
+                   f"{rows[:room]}{'…' * (len(rows) > room)}")
+        carry.offer("table", t.rows, (t.name or f"table {n}") + f", the first {len(t.rows)} rows" * bool(more), carry.window(win))
         room = max(0, room - len(rows))
     return "\n".join([*out, f"(and {len(found) - FEW} more tables: use find)"] if len(found) > FEW else out)
 
@@ -157,7 +146,9 @@ def _links(win: winapi.Window, find: str, part: int) -> str:
     if not found:
         raise ToolError(f"I see no link{f' about “{find}”' * bool(find)} in {tools._app_name(win)}")
     if len(found) <= FEW:
-        return "\n".join(f"{name}: {url}{kept('link', url, name, win)}" for name, url in found)
+        for name, url in found:
+            carry.offer("link", url, name, carry.window(win))
+        return "\n".join(f"{name}: {url}" for name, url in found)
     parts, page = -(-len(found) // LINKS), max(part, 1)
     if page > parts:
         raise ToolError(f"it has only {parts} part{'s' * (parts > 1)}")
@@ -193,8 +184,10 @@ def read_window(window: str = "", what: str = "text", find: str = "", part: int 
             return f"Window: {win.title}\n{_tables(win, find) if what == 'tables' else _links(win, find, part)}"
         text = "" if hidden else uia.read(win.hwnd)  # hidden: it would be the browser's own buttons
         whole = "" if hidden or terminal else uia.whole(win.hwnd)  # a terminal's news is what you see
-    if not text and not whole and yours and not terminal:  # the app doesn't share its text
+    picked = not text and not whole and yours and not terminal
+    if picked:  # the app doesn't share its text
         text = tools.copy_selection(win)
+    seen = text
     if not text.strip() and not whole:
         if hidden:
             raise ToolError(f"I can't see the page in {app}. A page that's covered or minimized is asleep: "
@@ -206,7 +199,8 @@ def read_window(window: str = "", what: str = "text", find: str = "", part: int 
         text = f"(only what they selected: the browser doesn't share the page itself)\n{text}"
     if len(whole) < len(text):  # some apps share only what's in view
         whole = ""
-    most, held = tools.WINDOW_CHARS, kept("text", whole, "", win) if whole else ""
+    most = tools.WINDOW_CHARS
+    carry.offer("text", whole or seen, "all of the text" if whole else "what they selected" if picked else "the text in the window", carry.window(win))
     if len(whole) > most and (find or part > 0):
         text = _part(whole, part, find)
     elif len(whole) > most:
@@ -216,4 +210,4 @@ def read_window(window: str = "", what: str = "text", find: str = "", part: int 
         text = whole
     elif len(text) > most:  # the news is at the end of a terminal, and at the start of anything else
         text = "…" + text[-most:] if terminal else text[:most] + "…"
-    return f"Window: {win.title}\n{text}{held}"
+    return f"Window: {win.title}\n{text}"
