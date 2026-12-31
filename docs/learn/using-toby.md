@@ -5,6 +5,9 @@ Every page, more examples, and how Toby's buddy side behaves. The short version 
 
 ## What's new
 
+- **"How do you know that?"** He shows the line, your own words, the day, and how sure he is. "Tell me everything about Sam" puts facts,
+  reminders, projects, notes and earlier jobs together. "Forget Sam" also clears the earlier conversations about Sam, and "export your
+  memory" saves it all as a file you can read.
 - **Your routines are yours to change.** "What does export the report do", "try it without doing it" (with its name), "remove step 2 from
   export the report", "delete the routine export the report". A routine gets everything ready and stops before Send, Submit or Pay.
 - **A fuller evening review:** what got done and was checked, what you decided, what is open, and what comes tomorrow.

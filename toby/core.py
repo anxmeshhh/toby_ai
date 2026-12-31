@@ -56,6 +56,7 @@ from . import (
     routines,
     setups,
     showme,
+    sources,
     steps,
     survive,
     tasks,
@@ -163,6 +164,7 @@ class Assistant:
         self._half: dict | None = None  # the job that stopped halfway, for "do the rest"
         self._when = ("", "", 0.0)  # a reminder in Hindi that still needs its time, what Toby asked about it, and when
         self._fixable = ("", "", 0.0)  # what you can correct: your last request, what you corrected so far, and when
+        self._last = ("", "")  # your last request that needed the AI, and the answer: what "how do you know that?" is about
         self._did = threading.local()  # .steps, .answer: what the AI did and said for this thread's request, to learn from; .note: about the last one;
         # .done: what worked, in words
         tools.rewrite_text = self.brain.rewrite
@@ -255,6 +257,7 @@ class Assistant:
         if not left and not asked_back and not self.brain.helped_here():
             recipes.learn(text, self._did.steps, self._did.answer)
         chat.answered(text, reply)
+        self._last = text, reply
         with timing.part("remembering"):
             memory.remember_chat(text, reply, others=trust.has_read(self.brain.reads_from()))
         if any(name == "claude_prompt" for name, *_ in self._did.steps):
@@ -503,6 +506,9 @@ class Assistant:
         recall = self.memory_intent(text) if not chat.talking() or MEMORY_IN_CHAT.search(t) else None
         if recall:
             return recall
+        known = sources.understand(t, self._last)
+        if known:
+            return self._said(self._blocked("memory", {"action": "list"}) or "", known)
         wanted = wrap.understand(t)
         if wanted:
             return self._wrap(*wanted)
@@ -813,11 +819,14 @@ class Assistant:
             if blocked:
                 return self._said(blocked)
             have = memory.facts()
-            gone, topics = memory.forget(about), chat.forget(about)
-            if gone:
-                buddy.record(f"forgetting {'; '.join(gone)}", partial(memory.put_back, [f for f in have if f["fact"] in gone]),
-                             tool="memory")
-            return f"Forgotten: {'; '.join(gone + topics)}." if gone or topics else f"I don't have anything about {about}."
+            gone, topics, talks = memory.forget(about), chat.forget(about), sources.forget_too(about)
+            if gone or talks:
+                back = partial(memory.put_back, [f for f in have if f["fact"] in gone])
+                buddy.record(f"forgetting {'; '.join(gone) or 'earlier conversations'}", back if not talks else
+                             lambda: (back(), sources.bring_back(talks)), tool="memory")
+            too = f"{len(talks)} earlier conversation{'s' * (len(talks) != 1)} about it" if talks else ""
+            left = "; ".join([*gone, *topics, *([too] if too else [])])
+            return f"Forgotten: {left}." if left else f"I don't have anything about {about}."
         if re.fullmatch(r"what do you (know|remember) about me|what do you remember|show (your |my )?memory", t.lower()):
             blocked = self._blocked("memory", {"action": "list"})
             if blocked:

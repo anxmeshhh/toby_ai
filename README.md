@@ -259,7 +259,7 @@ TOBY
     │
     ├── Phase CX  KNOWS THE CONTEXT
     │   ├── ⬜ CX1 Knows what you mean by "it" and "the previous version"              #294
-    │   ├── ⬜ CX2 A memory you can check                                              #295
+    │   ├── 👀 CX2 A memory you can check                                              #295
     │   ├── 👀 CX3 "Continue where I left off"                                         #296
     │   ├── 👀 CX4 Knows when to be quiet                                              #297
     │   └── 👀 CX5 The day's review, and routines you can change                       #298
