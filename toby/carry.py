@@ -32,6 +32,7 @@ TAKES = {
     **{name: {"subject": WORDS, "body": WORDS, "file": FILES} for name in ("gmail_send", "gmail_draft")},
     **{name: {"file": FILES} for name in ("send_file", "put_file", "ask_file", "convert_file")},
     "open_path": {"path": FILES}, "open_web": {"url": {"link"}},
+    "web_page": {"text": WORDS, "target": {"link"}},
 }
 LASTS = 30 * 60  # seconds an item can be used: after that the page may say something else
 GO_ON = 10 * 60  # seconds after the task that you can still say "send it to Alex too"

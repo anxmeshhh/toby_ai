@@ -41,7 +41,8 @@ Which file does what, and where your data is.
 | `toby/driving.py`, `toby/uia.py`, `toby/buttons.py` | whose turn it is on the keyboard, STOP; reading and pressing an app's buttons; which buttons ask first |
 | `toby/apps/`, `toby/showme.py` | messengers by name, one song in Spotify and ready-made recipes; show me once |
 | `toby/trust.py` | whose idea a step was: your own words, or text from others |
-| `toby/browser.py` | goes to a site's tab if it's open already |
+| `toby/browser.py` | goes to a site's tab if it's open already, shows another tab for a moment |
+| `toby/reading.py`, `toby/webpage.py` | reads a window, page or tab you name; a job with several steps on a web page |
 | `toby/chat.py` | casual chat: when Toby starts one and what he says, remarks, easy outs, off the record, "why did you say that?" |
 | `toby/web.py`, `toby/tidy.py`, `toby/pc_settings.py`, `toby/filework.py`, `toby/looking.py` | web answers, tidy a folder, PC settings, jobs on whole files, one window's picture |
 | `toby/private.py`, `toby/shield.py` | private mode and the one gate for everything that leaves the PC; covering private things on the screen |
