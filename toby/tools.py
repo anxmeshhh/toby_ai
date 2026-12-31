@@ -2055,15 +2055,16 @@ def _timer_desc(a: dict) -> str:
        "label": _str("What it's for; else which one: 'tea', 'rent reminder' or 'all'"),
        "action": _str("Default: set", enum=["set", "add", "change", "cancel", "list", "snooze"])},
       describe=_timer_desc, risk="read")
-def set_timer(minutes: float = 0, label: str = "", action: str = "set") -> str:
+def set_timer(minutes: float = 0, label: str = "", action: str = "set", at: float = 0) -> str:
+    """at: the moment itself, for a time of day (hinglish.py); then it's a reminder, never a countdown."""
     minutes = float(minutes)
     if action != "set":
         return _change_timers(action, minutes, label)
     label = label or "timer"
     if not 0 < minutes <= 366 * 24 * 60:
         raise ToolError("a timer needs minutes: more than 0, and at most a year")
-    if minutes > 24 * 60:  # another day: no countdown on the screen
-        at = dt.datetime.now() + dt.timedelta(minutes=minutes)
+    if at or minutes > 24 * 60:  # another day: no countdown on the screen
+        at = dt.datetime.fromtimestamp(at) if at else dt.datetime.now() + dt.timedelta(minutes=minutes)
         buddy.can_undo(reminders.put({"at": at.timestamp(), "text": label}))
         return f"reminder '{label}' set for {at:%A %d %B}, {reminders.clock(at.timestamp())}; it's saved, so a restart is fine"
     buddy.can_undo(reminders.timer(label, minutes * 60))

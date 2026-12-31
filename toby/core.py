@@ -31,16 +31,19 @@ from . import (
     config,
     details,
     driving,
+    hinglish,
     history,
     learn,
     leaving,
     limits,
     living,
+    manner,
     memory,
     plans,
     polite,
     private,
     recipes,
+    reminders,
     rewind,
     setups,
     showme,
@@ -136,6 +139,7 @@ class Assistant:
         self.brain.preview = self.preview
         self.last_request = ""
         self._asked = NO_QUESTION  # Toby's last question or offer while it's open, when, and the task that asked it
+        self._when = ("", "", 0.0)  # a reminder in Hindi that still needs its time, what Toby asked about it, and when
         self._fixable = ("", "", 0.0)  # what you can correct: your last request, what you corrected so far, and when
         self._did = threading.local()  # .steps, .answer: what the AI did and said for this thread's request, to learn from; .note: about the last one;
         # .done: what worked, in words
@@ -305,6 +309,8 @@ class Assistant:
         task, asks = tasks.current(), bool(memory.ASKS.search(reply.replace("’", "'")))
         if asks:
             self._asked = (reply, time.time(), task)
+            if reply != self._when[1]:  # "8 PM" is about this newer question now
+                self._when = ("", "", 0.0)
         elif self._asked[2] is task:
             self._asked = NO_QUESTION
         return asks
@@ -430,6 +436,14 @@ class Assistant:
         if steps:
             return steps
         chat.said_something_else()
+        how = manner.understand(t)
+        if how:
+            self.cfg[how[0]] = how[1]
+            config.save(self.cfg)
+            return manner.CHOICES[how[0]][how[1]][1]
+        hindi = self._hindi(text)
+        if hindi:
+            return hindi
         rewound = rewind.handle(t, self.cfg)  # first: "forget rewind" isn't about a remembered fact
         if rewound:
             return rewound
@@ -530,6 +544,66 @@ class Assistant:
         if tools.known_folder(target):
             return self._said(self.run_tool("open_path", {"path": target}), f"Opening {target}.")
         return self._open(target) if tools.way_to(target, SURE) else self.meaning_intent(t)
+
+    def _hindi(self, text: str) -> str | None:
+        """Hindi and Hinglish (hinglish.py): the steps one after the other. None if it's something else, or nothing worked: then the AI tries."""
+        before, _, when = self._when
+        steps = hinglish.answered(before, text) if before and time.time() - when < ANSWER_WITHIN else None
+        about = f"{text} {before}" if steps else text  # with your answer in front, a second question knows it too
+        steps = steps or hinglish.understand(text)
+        if not steps or any(kind == "open" and not tools.way_to(what[0], SURE) for kind, *what in steps):
+            return None
+        said = []
+        for step in steps:
+            reply = self._hindi_step(step, about)
+            if not reply:
+                return f"{' '.join(said)} The rest didn't work." if said else None  # not the AI: it would do the first part again
+            said.append(reply)
+        return " ".join(said)
+
+    def _hindi_step(self, step: tuple, text: str) -> str | None:
+        kind, *what = step
+        if kind == "ask":
+            self._when = (text, what[0], time.time())
+            self._note_question(what[0])
+            self.brain.heard(("user", text), ("assistant", what[0]))  # for an answer that only the AI understands
+            return what[0]
+        if kind == "remind":
+            at, label = what
+            self._when = ("", "", 0.0)
+            result = self.run_tool("set_timer", {"minutes": (at - dt.datetime.now()).total_seconds() / 60, "label": label, "at": at.timestamp()})
+            day = {0: "today", 1: "tomorrow"}.get((at.date() - dt.date.today()).days, f"on {at:%A} {at.day} {at:%B}")
+            return self._said(result, f"Okay, I'll remind you {day} at {reminders.clock(at.timestamp())}: {label}.")
+        if kind == "timer":
+            result = self.run_tool("set_timer", {"minutes": what[0], "label": what[1]})
+            return self._said(result, f"Timer set for {what[0]:g} minute{'' if what[0] == 1 else 's'}.")
+        if kind == "project":
+            return self._project_of(dt.date.today() + dt.timedelta(days=what[0]), {0: "today", -1: "yesterday"}.get(what[0], "the day before yesterday"))
+        if kind == "open":
+            return self._open(what[0])
+        if kind == "music":
+            return self._music(*what)
+        if kind == "volume":
+            return self._said(self.run_tool("media_keys", {"action": "set_volume", "level": what[0]}), f"Volume set to about {what[0]}%.")
+        if kind == "lock":
+            return self._said(self.run_tool("power", {"action": "lock"}), "Locked.")
+        return self._said(self.run_tool("media_keys", {"action": what[0]}), what[1])
+
+    def _project_of(self, day: dt.date, called: str) -> str | None:
+        """"The project from yesterday": opened when there was one, a question when there were more."""
+        found = work.on_day(day)
+        if not found:
+            asks = f"I can't see any project you worked on {called}. Which one should I open?"
+            self._note_question(asks)
+            return asks
+        if len(found) > 1:
+            names = [f.name for f in found[:4]]
+            asks = f"You worked on {len(found)} projects {called}. Which one: {', '.join(names[:-1])} or {names[-1]}?"
+            self._note_question(asks)
+            self.brain.heard(("user", f"open the project I worked on {called}"), ("assistant", asks))
+            return asks
+        result = self.run_tool("vscode_open", {"target": str(found[0])})
+        return self._said(result, f"Opening {found[0].name}, your project from {called}.") or f"I couldn't open {found[0].name}: {result.removeprefix('error: ')}."
 
     def _open(self, name: str) -> str | None:
         """The app, or its website if it isn't on this PC (tools.way_to)."""
