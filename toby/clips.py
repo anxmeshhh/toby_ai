@@ -16,7 +16,7 @@ import re
 import threading
 import time
 
-from . import buddy, config, private, rewind, semantic, tools, winapi
+from . import buddy, config, private, rewind, semantic, tools, uia, winapi
 from .tools import ToolError
 
 log = logging.getLogger("toby.clips")
@@ -105,7 +105,7 @@ def look(cfg: dict) -> None:
     front = winapi.window(winapi.front())
     if secret or not text.strip() or len(text) > LONGEST or not (front and front.exe) or looks_secret(text):
         return
-    if _private(front.exe, front.title, cfg) or (owner and _private(owner, "", cfg)):
+    if _private(front.exe, front.title, cfg) or (owner and _private(owner, "", cfg)) or uia.private(front.hwnd, front.exe):
         return
     with _lock:
         if not cfg.get("clipboard_history"):  # turned off, and wiped, meanwhile

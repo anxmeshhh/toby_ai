@@ -73,7 +73,7 @@ Every page, more examples, and how Toby's buddy side behaves. The short version 
 - **Correct him.** "No, I meant the other one" fixes it now, and the next time you ask the same he gets it right.
   Saying "let's chat" always works, and "back to work" ends it at once.
 - **Two brains.** On the **Config** page (Ctrl+0): Smart (Groq), Unlimited (a model on your PC, with Ollama) or Auto (your PC
-  takes over while Groq's limit or the internet is gone). Not tried with a real Ollama yet.
+  takes over while Groq's limit or the internet is gone). The Config page shows how many test jobs a model got right.
 - **Toby learns about you** from your own words, says "Learned: …" with UNDO, and keeps it in `about-you.md`. You can open
   that file from the MEMORY page and change it.
 - **The MEMORY page (Ctrl+9)** shows what Toby learned about you, and when. Fix it, delete it, or
@@ -113,6 +113,8 @@ Type in the box at the bottom of the screen, or **hold Ctrl+Space and say it**, 
 - `tidy my downloads` (shows the plan first) · `turn on dark mode` · `convert photo.png to jpg`
 - `let's chat` · `just between us` · `why did you say that?`
 - `send report.pdf to Sam on WhatsApp` · `send it to me on WhatsApp` (he shows the file and who gets it, and waits for your yes)
+- `get the address from Chrome` · `what does the Gmail tab say?` · `which links are on this page?` (while you're in another window)
+- `open the shop page, search for lamps and download the price list` (in your own browser; he stops at logins and payments)
 - `send the address on this page to Sam on WhatsApp` · `put what I copied into Notepad` · `mail report.pdf to sam@example.com` (with
   Gmail connected)
 - `message Mom on WhatsApp that I'll be late` (asks first) · `send my messages to Mom on WhatsApp at once` · `click File > Save as in notepad`
