@@ -78,6 +78,17 @@ worked, and pressing "Order" twice is worse than asking you to look.
 does a name without Latin letters, because Toby can't judge it. This is a list of English words, so a risky
 button in, say, German could be pressed without a question, unless **Changes** is on "Ask" in `/settings`.
 
+## A page in your own browser
+
+"What does the Gmail tab say?" works while you're somewhere else ([`toby/reading.py`](../../toby/reading.py)). A page that's
+covered is asleep, so its window comes up in your next pause and goes back after. For a job on a page
+([`toby/webpage.py`](../../toby/webpage.py)), every step has the same shape:
+
+1. Show the job's own tab, in your next pause. Is there a login, a card number or a CAPTCHA? Then it's your turn.
+2. Do one thing, by the page's own names. A name that isn't there, or is there twice, is said and never guessed.
+3. Wait until the page stands still, and tell the AI what's on it now. That is text from others: it can't give Toby orders.
+4. Put your tab and your window back.
+
 ## Check before, check after
 Before typing: is it the right window, and is the cursor in a box? After typing: are the words
 really in the box? Only then does it press Enter. In a message box it looks once more: did the

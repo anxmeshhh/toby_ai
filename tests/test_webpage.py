@@ -5,7 +5,7 @@ from types import SimpleNamespace as NS
 import pytest
 from test_hands import NOTES, asked, desk, toby  # noqa: F401  (fixtures)
 from test_reading import Part
-from test_uia import NAMES, Items
+from test_uia import NAMES, REAL_NEEDS_YOU, Items
 
 from toby import carry, claims, private, reading, tasks, tools, trust, uia, webpage, winapi
 from toby.tools import ToolError
@@ -335,6 +335,14 @@ def test_a_job_goes_on_in_the_tab_a_click_opened(toby, desk, chrome):  # noqa: F
     assert chrome.tabs == {1: NEWS, 2: SHOP, 3: NEWS}
 
 
+def test_your_own_tab_is_not_read_when_the_jobs_tab_closes(toby, desk, chrome):  # noqa: F811
+    toby.cfg["write_actions"] = "auto"
+    chrome.sites[SHOP].buttons = {"Done": lambda: (chrome.tabs.pop(2), chrome.go(NS(id=(1,))))}
+    do(toby, "open", "shop.example")
+    said = do(toby, "click", "done")
+    assert "Clicked “Done”. But then another tab was showing" in said and "rains" not in said and chrome.on == 1
+
+
 def test_a_click_that_changes_nothing_says_so(toby, desk, chrome):  # noqa: F811
     do(toby, "open", "shop.example")
     assert "(nothing changed that I can see)" in do(toby, "click", "buy")
@@ -423,6 +431,69 @@ def test_a_download_asks_first_when_it_is_more_than_that(toby, chrome, downloads
     chrome.page.buttons["Buy and download"] = lambda: None
     events.allow = False
     assert "declined" in do(toby, "download", "buy and download") and "downloading “Buy and download” on “Shop”" in asked(events)[0]
+
+
+# ---- what only you do: logins, payments, "are you a robot" (XA2.5) --------------------------------
+
+@pytest.fixture
+def turns(chrome, monkeypatch):
+    """What Toby gave to you, with the page and window in front at that moment. turns.do: what you do before you say "go on"."""
+    t = NS(asked=[], do=lambda: None)
+
+    def your_turn(why, done):
+        t.asked.append((why, chrome.page.title, chrome.desk.front))
+        t.do()
+
+    monkeypatch.setattr(webpage.driving, "your_turn", your_turn)
+    return t
+
+
+@pytest.mark.parametrize("why", ["it asks for your password", "it asks for your card or bank details", "it wants to know that you're human",
+                                 "it asks for a code that only you have"])
+def test_a_page_for_you_is_given_to_you_and_he_goes_on_after_it(toby, desk, chrome, turns, why):  # noqa: F811
+    chrome.sites["https://shop.example/you"] = Site("For you", "Welcome", needs=why)
+    chrome.sites[SHOP].links = {"My orders": "https://shop.example/you"}
+    do(toby, "open", "shop.example")
+    turns.do = lambda: chrome.show(LAMPS)  # you signed in, and the site went on to another page
+    said = do(toby, "click", "my orders")
+    assert turns.asked == [(f"Google Chrome: {why}", "For you", WEB)]
+    assert "On the web page: Lamps" in said and "Welcome" not in said and desk.front == NOTES
+
+
+def test_he_does_nothing_on_it_before_you_did(toby, desk, chrome, turns, monkeypatch):  # noqa: F811
+    do(toby, "open", "shop.example")
+    chrome.page.needs = "it asks for your password"
+    turns.do = lambda: chrome.show(LAMPS)
+    assert "isn't there any more" in do(toby, "click", "buy") or "I see no button" in do(toby, "click", "buy")
+    assert not chrome.log and len(turns.asked) == 1
+
+    def stopped(why, done):
+        raise ToolError(f"you stopped me; I {done}")
+
+    chrome.sites[LAMPS].needs = "it asks for your password"
+    monkeypatch.setattr(webpage.driving, "your_turn", stopped)
+    assert "you stopped me; I opened nothing" in do(toby, "open", NEWS) and not chrome.log
+
+
+def test_you_come_back_on_another_tab(toby, desk, chrome, turns):  # noqa: F811
+    chrome.sites[SHOP].needs = "it asks for your password"
+    turns.do = lambda: chrome.go(NS(id=(1,)))
+    said = do(toby, "open", "shop.example")
+    assert "another tab is showing now, so I stopped there" in said and "rains" not in said
+
+
+def test_still_there_after_go_on_is_asked_once(toby, desk, chrome, turns):  # noqa: F811
+    chrome.sites[SHOP].needs = "it wants to know that you're human"
+    assert "On the web page: Shop" in do(toby, "open", "shop.example") and len(turns.asked) == 1
+
+
+@pytest.mark.parametrize("name, yours", [("Card number", True), ("Name on card", True), ("CVC", True), ("IBAN", True), ("UPI ID", True),
+                                         ("Security code", True), ("Search", False), ("Gift card message", False), ("Discard", False)])
+def test_a_box_for_a_card_makes_a_page_yours(page, monkeypatch, name, yours):
+    monkeypatch.setattr(NAMES, "UIA_EditControlTypeId", "Edit")
+    monkeypatch.setattr(uia, "_read", lambda *a: "")
+    page(part("Edit", name))
+    assert REAL_NEEDS_YOU(1) == ("it asks for your card or bank details" if yours else "")
 
 
 # ---- what's on the page, for the uia part (XA2.2, XA2.3) -----------------------------------------

@@ -84,6 +84,8 @@ Type in the box at the bottom of the screen, or **hold Ctrl+Space and say it**, 
 - `let's chat` · `just between us` · `why did you say that?`
 - `send report.pdf to Sam on WhatsApp` · `send it to me on WhatsApp` (he shows the file and who gets it, and waits for your yes)
 - `message Mom on WhatsApp that I'll be late` (3 seconds to press STOP) · `click File > Save as in notepad`
+- `get the address from Chrome` · `what does the Gmail tab say?` · `which links are on this page?` (while you're in another window)
+- `open the shop page, search for lamps and download the price list` (in your own browser; he stops at logins and payments)
 - `keep a doc updated with my Downloads folder` · `do the report one again`
 - `find me a flight, give up after 10 minutes` · `also CC Sam` · `pause everything`
 - `turn on rewind`, later `what PDF did I have open yesterday at 4?` · `wipe rewind`

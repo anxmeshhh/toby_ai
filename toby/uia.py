@@ -299,9 +299,11 @@ def needs_you(hwnd: int) -> str:
         names, auto = _automation()
         if _find(names, auto, hwnd, names.UIA_IsPasswordPropertyId, True):
             return "it asks for your password"
+        boxes = [(e.CurrentName or "").strip() for e in _find(names, auto, hwnd, names.UIA_ControlTypePropertyId, names.UIA_EditControlTypeId)]
+        if any(map(CARD.search, boxes)):
+            return "it asks for your card or bank details"
         text = _read(names, auto, hwnd)
-        asks_who = bool(SIGN_IN.search(text)) and any(WHO.match((e.CurrentName or "").strip()) for e in _find(
-            names, auto, hwnd, names.UIA_ControlTypePropertyId, names.UIA_EditControlTypeId))
+        asks_who = bool(SIGN_IN.search(text)) and any(map(WHO.match, boxes))
     except Exception:
         log.info("couldn't look for a login in window %s", hwnd, exc_info=True)
         return ""

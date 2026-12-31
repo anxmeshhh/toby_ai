@@ -119,6 +119,9 @@ def _yours_first(page: Page, done: str) -> winapi.Window:
             return win
         asked.add(why)
         driving.your_turn(f"{tools._app_name(win)}: {why}", done)
+        tab = uia.chosen(uia.tabs(page.win.hwnd))
+        if tab and tab.id != page.tab:
+            raise ToolError(f"another tab is showing now, so I {done}")
 
 
 def _look(page: Page, before: tuple | None, known: set[tuple], did: str, loads: bool = True) -> str:
@@ -127,6 +130,8 @@ def _look(page: Page, before: tuple | None, known: set[tuple], did: str, loads: 
     tab = uia.chosen(uia.tabs(page.win.hwnd))
     if tab and known and tab.id not in known:
         page = page._replace(tab=tab.id, ours=True)
+    elif tab and tab.id != page.tab:  # it closed, or you went to another one: what's on yours is none of the AI's business
+        raise ToolError(f"{did} But then another tab was showing, so I can't say what came of it. Don't do it again; ask the user to look")
     _remember(page)
     win = _yours_first(page, f"stopped there. {did}")
     text = " ".join((uia.whole(win.hwnd) or uia.read(win.hwnd)).split()) if uia.shares_page(win.hwnd) else ""

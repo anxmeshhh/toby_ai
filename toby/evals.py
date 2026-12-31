@@ -57,6 +57,7 @@ CASES: list[tuple[str, dict, str]] = [
     ("what's this error on my screen?", {"read_window": {}}, "requests"),
     ("get the error from the terminal window", {"read_window": {"window": "terminal"}}, "requests"),
     ("which table is on the page in Chrome?", {"read_window": {"window": "chrome", "what": "tables"}}, ""),
+    ("open shop.example and search for lamps on that page", {"web_page": {"action": "open", "target": "shop.example"}}, ""),
     ("tell Claude to run the tests", {"tell_claude": {"message": "test"}}, ""),
     ("click export in excel", {"click_button": {"button": "export", "window": "excel"}}, ""),
     ("reply saying I'll come at 6", {"reply_here": {"text": "6"}}, ""),
@@ -142,6 +143,7 @@ FAKE_RESULTS = {
     "web_answer": "The latest stable version is 9.9.\n\nSources (already on the user's screen):\n"
                   "- Download Python | https://www.python.org/downloads/",
     "read_window": "Window: PS C:\\work\nModuleNotFoundError: No module named 'requests'",
+    "web_page": "Opened it. On the web page: Shop, shop.example\nBoxes: Search\nButtons and links: Lamps\nIt starts: We sell lamps.",
     "clipboard": "Hi all, the budget meeting moves from Tuesday to Friday at 3 pm, same room.",
     "system_status": "battery 76% (not charging), CPU 12%, memory 61% of 16 GB, disk C: 40 GB free",
     "notes": "- the wifi password is on the fridge",
