@@ -36,7 +36,7 @@ SETTINGS = {
     "Private mode": "off record nothing sent kept microphone incognito", "Presenting": "share screen hide projector discord",
     "Show me once": "record clicks teach", "Show me first": "outline before cursor pointer", "Watch me type": "slow letter by letter", "From phone": "handoff mail note", "Promises": "reminder",
     "Meeting prep": "calendar card", "Hotkey": "keyboard shortcut ctrl space", "Brain": "model ai groq", "Daily tokens": "budget limit usage",
-    "Groq key": "api password"}
+    "Groq key": "api password", "Updates": "new version install github"}
 ROWS = 8
 
 

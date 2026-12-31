@@ -112,6 +112,8 @@ DEFAULTS = {
     "meeting_prep": 0,  # a card before each meeting: 0 = off, else when you turned it on
     "promises": 0,  # offer reminders for promises in mail you send: 0 = off, else when you turned it on
     "handoff": 0,  # do what you mail yourself from your phone: 0 = off, else when you turned it on
+    "updates": 0,  # look for a new Toby once a day: 0 = off, else when you turned it on (updates.py)
+    "update_told": "",  # the newest version he told you about
     "handoff_tag": "toby:",  # how the subject of such a mail starts
     "screen_shield": True,  # cover private things on the HUD, and stay silent, while you share your screen
     "presenting": False,  # your own switch: private things are covered and Toby is silent, until you end it (shield.py)

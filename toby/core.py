@@ -66,6 +66,7 @@ from . import (
     timing,
     tools,
     trust,
+    updates,
     verify,
     work,
     wrap,
@@ -518,6 +519,8 @@ class Assistant:
         wanted = wrap.understand(t)
         if wanted:
             return self._wrap(*wanted)
+        if updates.ASK.fullmatch(t):
+            return updates.run(self.cfg, self.events.confirm)
         notes = meeting_notes.understand(t)
         if notes:
             return self._minutes(notes)
