@@ -762,6 +762,20 @@ def arrange(hwnd: int, state: str, rect: list[int]) -> None:
     put_back(hwnd, where)
 
 
+def link_target(link) -> str:
+    """Where a shortcut points to; "" if it can't be read."""
+    import comtypes
+    from comtypes.client import CreateObject
+
+    comtypes.CoInitialize()
+    try:
+        return str(CreateObject("WScript.Shell", dynamic=True).CreateShortcut(str(link)).TargetPath)
+    except (OSError, comtypes.COMError):
+        return ""
+    finally:
+        comtypes.CoUninitialize()
+
+
 def explorer_folders() -> dict[int, list[str]]:
     """{window: the folder of each of its tabs} for the open File Explorer windows."""
     import comtypes

@@ -47,6 +47,7 @@ from . import (
     details,
     driving,
     focus,
+    minutes,
     private,
     shield,
     showme,
@@ -1396,6 +1397,9 @@ class Hud:
         rec = showme.recording()
         if rec:
             return f"Recording steps: {showme.progress(rec)}", [("STOP", showme.stop)]
+        notes = minutes.current()
+        if notes:
+            return f"Taking notes, microphone on: {minutes.progress(notes)}", [("STOP", minutes.stop)]
         if shield.on(self.cfg):
             return shield.words(self.cfg)[0], [("SHOW ANYWAY", lambda: shield.show_anyway(self.cfg))]
         nudge = buddy.current() if self.ov else None

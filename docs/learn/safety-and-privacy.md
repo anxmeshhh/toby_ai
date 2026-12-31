@@ -61,6 +61,12 @@ What Toby saves, what it sends, and what it can't do. The short version is in th
 - The action log stays on your PC too (`actions.json`, the last 1,000 actions). To pick a
   good moment, Toby checks window names and how long ago you last used the keyboard or mouse,
   never what you type; none of that is saved or sent.
+- Meeting notes start only when you ask. The sound becomes text on this PC, is never saved and never leaves it. The text goes to the AI once,
+  for the summary. Tell the others that you take notes: in many places you have to.
+- The names of files Toby just handled go to the AI with your next requests, for two hours. The name of the file you have open only goes with
+  **Context** on in `/settings`.
+- Only after you said "continue where I left off" once does Toby keep which apps, folders and files are open. That stays on this PC, without
+  page names, private windows or the apps you left out of Rewind. **Left off** in `/settings` turns it off and deletes it.
 - Only if you turn on **Rewind** does Toby save which app and window you were in. That stays on
   your PC, encrypted, for 7 days, and `wipe rewind` erases it.
 - Only if you turn on **clipboard history** does Toby keep what you copy: on your PC, encrypted, for
