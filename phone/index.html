@@ -2,10 +2,12 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>Toby web app mockup</title>
-<meta name="claude:search" content="A clickable mockup of Toby's web app: a PC assistant used from a phone, tablet or laptop. One calm chat with round bubbles, a small beetle logo with his status at the top, a list of running jobs, voice with a sound wave drawn in letters, and a card that asks before anything is sent. All data is made up and nothing is connected. Light and dark.">
+<title>Toby</title>
+<!-- Only what is here may run, and it may only talk to your PC, through ngrok. vercel.json says the same, and a bit more. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; font-src data:; manifest-src 'self'; worker-src 'self'; connect-src 'self' wss://*.ngrok-free.app wss://*.ngrok-free.dev wss://*.ngrok.app wss://*.ngrok.dev wss://*.ngrok.io; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content">
-<!-- PH0 (#257): a drawing you can click, not the product. It reaches no PC, uses no microphone, and all data is made up. -->
+<meta name="referrer" content="no-referrer">
+<script src="code.js"></script>
 <link rel="stylesheet" href="fonts.css">
 <link rel="stylesheet" href="app.css">
 </head>
@@ -73,8 +75,6 @@
 <script src="beetle.js"></script>
 <script src="app.js"></script>
 <script src="ask.js"></script>
-<script src="voice.js"></script>
-<script src="pages.js"></script>
-<script src="scenes.js"></script>
+<script src="boot.js"></script>
 </body>
 </html>
