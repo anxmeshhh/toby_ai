@@ -597,10 +597,13 @@ def test_a_request_that_waited_too_long_or_whose_phone_is_gone_does_nothing(bar)
 
 
 def test_a_job_you_change_from_the_phone_counts_as_one_from_there(bar):
-    here = bar.runner.submit("write a letter", work=lambda text: (time.sleep(0.5), ("ok", True))[1])
+    going, end = threading.Event(), threading.Event()
+    here = bar.runner.submit("write a letter", work=lambda text: (going.set(), end.wait(5), ("ok", True))[2])
+    assert going.wait(5)
     here.work = None  # so it can be changed
     bar._on_phone_ask(bar.phone.who, "a1", "task 1: make it short", time.time())
     assert here.changes and here.afar
+    end.set()
 
 
 def test_stop_on_the_phone_ends_a_job_at_once(bar):

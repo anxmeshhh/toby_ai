@@ -63,6 +63,8 @@ What Toby saves, what it sends, and what it can't do. The short version is in th
 - The action log stays on your PC too (`actions.json`, the last 1,000 actions). To pick a
   good moment, Toby checks window names and how long ago you last used the keyboard or mouse,
   never what you type; none of that is saved or sent.
+- Only after you said "continue where I left off" once does Toby keep which apps, folders and files are open. That stays on this PC, without
+  page names, private windows or the apps you left out of Rewind. **Left off** in `/settings` turns it off and deletes it.
 - Only if you turn on **Rewind** does Toby save which app and window you were in. That stays on
   your PC, encrypted, for 7 days, and `wipe rewind` erases it.
 - Only if you turn on **clipboard history** does Toby keep what you copy: on your PC, encrypted, for
@@ -71,6 +73,8 @@ What Toby saves, what it sends, and what it can't do. The short version is in th
   question, up to 5 matching copies, or a picture of one window after your yes.
 - Only if you turn on the **promise catcher** do mails you wrote that sound like a promise go to
   Groq, to read the promise and its date.
+- The **morning briefing** reads your calendar, reminders and important mail without the AI. The weather comes from
+  open-meteo.com, which gets only the place you named, to about a kilometre.
 - A **living summary** sends what's in its folder, page or mail search to Groq, every 3 hours unless
   you choose otherwise. There are none until you ask for one.
 - Only if you turn on **Show me once**, and only between SHOW ME and STOP, does Toby note the names of
@@ -78,6 +82,12 @@ What Toby saves, what it sends, and what it can't do. The short version is in th
 - Notes and drafts stay on your PC, in `notes.md`, as plain text. The AI sees them only when it reads your notes for a request.
 - Jobs you asked for are kept on your PC (`tasks.json`, the last 200) so you can run one again: your
   request, not the answer.
+- What Toby is in the middle of is kept in `journal.db` on your PC, so he can go on after a crash: your request and its
+  steps, not what he found or answered. Private mode and off the record are never in it, nor is a request with something that looks like a
+  password or a card number, but that check is a guess. It's gone when the job is done. A mail or message that may or may
+  not have gone out is remembered for 7 days, so it isn't sent twice.
+- For "undo that", `journal.db` also keeps files as they were before Toby changed them, encrypted, for 30 days and 200 MB
+  at most. Choose another number of days with `undo_days` in `config.json`; 0 keeps none.
 - Text found in tool results (web pages, files) is passed to the AI as data, never as
   instructions.
 
@@ -107,5 +117,9 @@ What Toby saves, what it sends, and what it can't do. The short version is in th
   play. Toby can't see what other music apps play.
 - Toby can't read a web page that is covered or minimized. It says so, and what helps.
 - A sign-in page in another language is only noticed once it shows a password box.
-- Undo works until Toby stops. Sent mail, closed apps and PowerShell commands can't be undone;
-  for sending mail and PowerShell, Toby says so before you approve.
+- Sent mail, closed apps and PowerShell commands can't be undone. When Toby asks before such a step, he says so.
+- Undo works after a restart for files, notes, PC settings, memories, setups, rules and calendar events. For windows,
+  typed text, the clipboard, timers and files over 25 MB it works until Toby stops.
+- After a crash Toby can't look into a chat app to see whether a message went out. He tells you and asks.
+- Two of Toby's tasks don't share a window, a file or an account at the same moment. He doesn't know what you, or other
+  programs, are doing with them.

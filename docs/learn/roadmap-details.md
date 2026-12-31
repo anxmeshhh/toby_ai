@@ -450,7 +450,7 @@ Then, one issue each:
 
 ## Phase 8: Proactive Toby
 - [x] Alerts in the HUD: battery low, an app hogging memory, disk almost full, offline
-- [ ] Offer to act on them ("Chrome uses 4 GB, close it?"): now DL2
+- [ ] Offer to act on them ("Chrome uses 4 GB, close it?"): now DL2: now DL2
 
 The morning briefing and timers are now in [Phase DL](#phase-dl-daily-life); work mode is IM3, and talking to
 Toby from your phone is Phase PH.
@@ -600,59 +600,59 @@ When Groq's free limit is reached, or the internet is gone, a model on this PC g
 
 Toby is honest about what he did, asks at the right moment, and loses nothing. This comes before anything that lets him do more by himself.
 
-- [ ] TR1: He checks files properly (#286)
-  - [ ] TR1.1 An append is only confirmed when the file grew by exactly that text
-  - [ ] TR1.2 Replacing a file is only confirmed when all of it is the new text
-  - [ ] TR1.3 Word, Excel, PowerPoint and PDF files are checked in their own way
-  - [ ] TR1.4 A file that changed meanwhile is not overwritten
-  - [ ] TR1.5 Notes and living summaries use the same check
-- [ ] TR2: Honest results everywhere (#287)
-  - [ ] TR2.1 Six outcomes: checked, not checked, check failed, didn't work, partly done, cancelled
-  - [ ] TR2.2 A failed check is never shown or spoken as a success
-  - [ ] TR2.3 The same outcome on the bar, the big screen, in the log, the summaries and the day's review
-  - [ ] TR2.4 Old saved tasks still open
-- [ ] TR3: Reminders and timers never get lost (#288)
-  - [ ] TR3.1 Every reminder has its own number, so deleting one leaves its twin
-  - [ ] TR3.2 A reminder is only gone once you have seen it
-  - [ ] TR3.3 Short timers survive a restart, sleep and a changed clock
-  - [ ] TR3.4 Snooze, edit, cancel and undo work on the right one
-  - [ ] TR3.5 Tested with a crash right before and right after the notification
-- [ ] TR4: "Toby, go private" (#289)
-  - [ ] TR4.1 By voice, by text and with a switch that is always there
-  - [ ] TR4.2 The microphone, watching, copying, learning, small talk and all requests to the cloud stop at once
-  - [ ] TR4.3 The screen, notifications and voice show nothing private
-  - [ ] TR4.4 It stays on after a restart until you switch it off at the PC
-  - [ ] TR4.5 A sign that shows when he listens; listening after a question only if you switch that on
-  - [ ] TR4.6 A presentation switch by hand, and honest words about what he can't notice
-- [ ] TR5: One set of rules for every way in (#290)
-  - [ ] TR5.1 Voice, text, keys, rules, learned routines and both brains go through the same decision, also right before it happens
-  - [ ] TR5.2 Messages ask first; you can switch on "send at once" for one person in one app
-  - [ ] TR5.3 An OK counts for exactly what you saw, and not after a change or a restart
-  - [ ] TR5.4 Risky buttons in other languages ask too
-  - [ ] TR5.5 STOP and Esc stop typing, retries and open questions at once
-- [ ] TR6: Tasks survive a crash (#291)
-  - [ ] TR6.1 What a task wants, did and still needs is saved, without secrets
-  - [ ] TR6.2 After a restart he looks at what is really done, goes on with safe steps and asks about the rest
-  - [ ] TR6.3 A message or mail is never sent twice
-  - [ ] TR6.4 A short "this is where we were"
-- [ ] TR7: Undo that lasts (#292)
-  - [ ] TR7.1 Undo works after a restart
-  - [ ] TR7.2 A file you changed since is never overwritten: you get a copy next to it
-  - [ ] TR7.3 He says beforehand what can't be undone
-  - [ ] TR7.4 Old copies are cleaned up
-- [ ] TR8: Several tasks without getting in each other's way (#293)
-  - [ ] TR8.1 Two tasks never use the same window, file or account at the same time
-  - [ ] TR8.2 Tries again only what is safe to repeat, with a limit
-  - [ ] TR8.3 Another way when one fails, within what you allowed
-  - [ ] TR8.4 Three tasks at once, with pause, change, stop and a crash, tested
+- [x] TR1: He checks files properly (#286)
+  - [x] TR1.1 An append is only confirmed when the file grew by exactly that text
+  - [x] TR1.2 Replacing a file is only confirmed when all of it is the new text
+  - [x] TR1.3 Word, Excel, PowerPoint and PDF files are checked in their own way
+  - [x] TR1.4 A file that changed meanwhile is not overwritten
+  - [x] TR1.5 Notes and living summaries use the same check
+- [x] TR2: Honest results everywhere (#287)
+  - [x] TR2.1 Six outcomes: checked, not checked, check failed, didn't work, partly done, cancelled
+  - [x] TR2.2 A failed check is never shown or spoken as a success
+  - [x] TR2.3 The same outcome on the bar, the big screen, in the log, the summaries and the day's review
+  - [x] TR2.4 Old saved tasks still open
+- [x] TR3: Reminders and timers never get lost (#288)
+  - [x] TR3.1 Every reminder has its own number, so deleting one leaves its twin
+  - [x] TR3.2 A reminder is only gone once you have seen it
+  - [x] TR3.3 Short timers survive a restart, sleep and a changed clock
+  - [x] TR3.4 Snooze, edit, cancel and undo work on the right one
+  - [x] TR3.5 Tested with a crash right before and right after the notification
+- [x] TR4: "Toby, go private" (#289)
+  - [x] TR4.1 By voice, by text and with a switch that is always there
+  - [x] TR4.2 The microphone, watching, copying, learning, small talk and all requests to the cloud stop at once
+  - [x] TR4.3 The screen, notifications and voice show nothing private
+  - [x] TR4.4 It stays on after a restart until you switch it off at the PC
+  - [x] TR4.5 A sign that shows when he listens; listening after a question only if you switch that on
+  - [x] TR4.6 A presentation switch by hand, and honest words about what he can't notice
+- [x] TR5: One set of rules for every way in (#290)
+  - [x] TR5.1 Voice, text, keys, rules, learned routines and both brains go through the same decision, also right before it happens
+  - [x] TR5.2 Messages ask first; you can switch on "send at once" for one person in one app
+  - [x] TR5.3 An OK counts for exactly what you saw, and not after a change or a restart
+  - [x] TR5.4 Risky buttons in other languages ask too
+  - [x] TR5.5 STOP and Esc stop typing, retries and open questions at once
+- [x] TR6: Tasks survive a crash (#291)
+  - [x] TR6.1 What a task wants, did and still needs is saved, without secrets
+  - [x] TR6.2 After a restart he looks at what is really done, goes on with safe steps and asks about the rest
+  - [x] TR6.3 A message or mail is never sent twice
+  - [x] TR6.4 A short "this is where we were"
+- [x] TR7: Undo that lasts (#292)
+  - [x] TR7.1 Undo works after a restart
+  - [x] TR7.2 A file you changed since is never overwritten: you get a copy next to it
+  - [x] TR7.3 He says beforehand what can't be undone
+  - [x] TR7.4 Old copies are cleaned up
+- [x] TR8: Several tasks without getting in each other's way (#293)
+  - [x] TR8.1 Two tasks never use the same window, file or account at the same time
+  - [x] TR8.2 Tries again only what is safe to repeat, with a limit
+  - [x] TR8.3 Another way when one fails, within what you allowed
+  - [x] TR8.4 Three tasks at once, with pause, change, stop and a crash, tested
 
 ## Phase XA: Any app, any job
 
 You say it once, in your own words. Toby works out which apps he needs, carries things from one to the next, and asks before he sends.
 
 - [ ] XA1: Reads any app you name (#264)
-  - [ ] XA1.1 Read a window you name, not only the one you're in
-  - [ ] XA1.2 The whole page or document, not just the part you see
+  - [x] XA1.1 Read a window you name, not only the one you're in
+  - [x] XA1.2 The whole page or document, not just the part you see
   - [ ] XA1.3 Knows which browser tab you mean
   - [ ] XA1.4 Tables and links come along, not only the words
   - [ ] XA1.5 Private windows and password managers stay closed to him
@@ -678,12 +678,12 @@ You say it once, in your own words. Toby works out which apps he needs, carries 
   - [ ] XA5.2 A check after each step, and another way when one fails
   - [ ] XA5.3 Goes on where he stopped after a limit or a break, and does nothing twice
   - [ ] XA5.4 He tells you what's done and what's left
-- [ ] XA6: "Get everything ready for the meeting" (#269)
-  - [ ] XA6.1 Finds the meeting: the next one, or the one you name
-  - [ ] XA6.2 Opens the link, the files and the notes that belong to it
-  - [ ] XA6.3 Who is coming, and what you last talked about
-  - [ ] XA6.4 Puts distractions away
-  - [ ] XA6.5 The same for class and for work, and he learns your own
+- [x] XA6: "Get everything ready for the meeting" (#269)
+  - [x] XA6.1 Finds the meeting: the next one, or the one you name
+  - [x] XA6.2 Opens the link, the files and the notes that belong to it
+  - [x] XA6.3 Who is coming, and what you last talked about
+  - [x] XA6.4 Puts distractions away
+  - [x] XA6.5 The same for class and for work, and he learns your own
 - [ ] XA7: Just talking, also during a job (#270)
   - [ ] XA7.1 Tells a chat from a job by himself
   - [ ] XA7.2 Chats while a job goes on
@@ -721,33 +721,33 @@ What you are working on, what you mean, and when to be quiet.
 
 English, Hindi and Hinglish, and a character you can set.
 
-- [ ] HI1: English, Hindi and Hinglish (#299)
-  - [ ] HI1.1 "Kal subah 8 baje meeting ke liye remind kar dena"
-  - [ ] HI1.2 "Volume kam kar aur Spotify chala"
-  - [ ] HI1.3 "Kal wala project khol de"
-  - [ ] HI1.4 Dates and times in your time zone, and a question when he isn't sure
-  - [ ] HI1.5 Honest about what works only in English without internet
-- [ ] HI2: His character, set by you (#300)
-  - [ ] HI2.1 Short or long, formal or relaxed, humour, and how often he speaks up
-  - [ ] HI2.2 It never changes what he may do
+- [x] HI1: English, Hindi and Hinglish (#299)
+  - [x] HI1.1 "Kal subah 8 baje meeting ke liye remind kar dena"
+  - [x] HI1.2 "Volume kam kar aur Spotify chala"
+  - [x] HI1.3 "Kal wala project khol de"
+  - [x] HI1.4 Dates and times in your time zone, and a question when he isn't sure
+  - [x] HI1.5 Honest about what works only in English without internet
+- [x] HI2: His character, set by you (#300)
+  - [x] HI2.1 Short or long, formal or relaxed, humour, and how often he speaks up
+  - [x] HI2.2 It never changes what he may do
 
 ## Phase PH: Toby on your phone
 
 The phone is only for talking to Toby; all the work happens on the PC. Vercel shows the page, ngrok is the road to the PC, and a lock of our own keeps both of them out.
 
 - [ ] PH1: Connect the phone to Toby once, with a QR code (#259)
-  - [ ] PH1.1 A small door in Toby for the web app, off until you switch it on
-  - [ ] PH1.2 Toby starts and stops ngrok himself
-  - [ ] PH1.3 Our own lock: only the phone and the PC can read what is sent
-  - [ ] PH1.4 A QR code in Config; you say yes on the PC
-  - [ ] PH1.5 "Remove this phone"
+  - [x] PH1.1 A small door in Toby for the web app, off until you switch it on
+  - [x] PH1.2 Toby starts and stops ngrok himself
+  - [x] PH1.3 Our own lock: only the phone and the PC can read what is sent
+  - [x] PH1.4 A QR code in Config; you say yes on the PC
+  - [x] PH1.5 "Remove this phone"
   - [ ] PH1.6 The web app on Vercel; it goes live only when the owner publishes it
-- [ ] PH2: Chat with Toby from the phone (#260)
-  - [ ] PH2.1 Type and get answers, from the same Toby with the same memory
-  - [ ] PH2.2 All his tasks side by side, live
-  - [ ] PH2.3 A STOP button
-  - [ ] PH2.4 His questions as a card: Send or Don't send
-  - [ ] PH2.5 It reconnects by itself, and an old message never runs late
+- [x] PH2: Chat with Toby from the phone (#260)
+  - [x] PH2.1 Type and get answers, from the same Toby with the same memory
+  - [x] PH2.2 All his tasks side by side, live
+  - [x] PH2.3 A STOP button
+  - [x] PH2.4 His questions as a card: Send or Don't send
+  - [x] PH2.5 It reconnects by itself, and an old message never runs late
 - [ ] PH3: Talk to Toby from the phone (#272)
   - [ ] PH3.1 Hold or tap the microphone and speak
   - [ ] PH3.2 The PC turns it into text
@@ -777,16 +777,16 @@ connected can talk to him. He never unlocks the PC and never shows its screen.
 
 Small things he does for you every day.
 
-- [ ] DL1: Timers that survive a restart (#275)
-  - [ ] DL1.1 Timers are saved
-  - [ ] DL1.2 A timer that ended while Toby was off is told when he starts
+- [x] DL1: Timers that survive a restart (#275)
+  - [x] DL1.1 Timers are saved
+  - [x] DL1.2 A timer that ended while Toby was off is told when he starts
 - [ ] DL2: Offers to fix things on the PC (#276)
   - [ ] DL2.1 "Chrome uses 4 GB, close it?"
   - [ ] DL2.2 A full disk, and a battery that runs low
   - [ ] DL2.3 One offer, and "no" means no for today
-- [ ] DL3: Morning briefing (#277)
-  - [ ] DL3.1 Meetings, important mail and the weather, short
-  - [ ] DL3.2 By itself in the morning, or when you ask
+- [x] DL3: Morning briefing (#277)
+  - [x] DL3.1 Meetings, important mail and the weather, short
+  - [x] DL3.2 By itself in the morning, or when you ask
 - [ ] DL4: Spots repeated work (#278)
   - [ ] DL4.1 Notices what you ask for again and again
   - [ ] DL4.2 Offers to do it by himself, once

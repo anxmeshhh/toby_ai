@@ -12,6 +12,7 @@ import os
 import stat
 import time
 from collections import Counter, defaultdict
+from functools import partial
 from pathlib import Path
 
 from . import buddy, tasks, tools, verify
@@ -153,7 +154,7 @@ def _undo(done: list[tuple[Path, Path]], made: list[Path]) -> None:
             stuck += 1
     for folder in made:
         try:
-            folder.rmdir()  # only if it's empty
+            Path(folder).rmdir()  # only if it's empty
         except OSError:
             pass
     if stuck:
@@ -166,7 +167,7 @@ def _undo(done: list[tuple[Path, Path]], made: list[Path]) -> None:
 def tidy_folder(folder: str = "downloads", by: str = "type", moves: list | None = None) -> str:
     done, made, failed = [], [], 0
     task = tasks.current()
-    buddy.can_undo(lambda: _undo(done, made))  # set first: a stop halfway can be undone too
+    buddy.can_undo(partial(_undo, done, made))  # set first: a stop halfway can be undone too
     for old, new in moves or []:
         if task and task.cancelled.is_set():
             break
@@ -183,4 +184,4 @@ def tidy_folder(folder: str = "downloads", by: str = "type", moves: list | None 
         raise ToolError("none of the files could be moved; they may be open in an app")
     return (f"moved {len(done)} file{'s' * (len(done) != 1)}" + (f"; {failed} could not be moved (open in an app?)" if failed else "")
             + (f". The exact copies are in '{REVIEW}'" if any(new.parent.name == REVIEW for _, new in done) else "")
-            + ". 'Undo that' puts them back while Toby keeps running")
+            + ". 'Undo that' puts them back")

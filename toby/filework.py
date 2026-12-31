@@ -7,11 +7,10 @@ date they were taken is in tidy.py. Only your own folders, never the rest of the
 
 from __future__ import annotations
 
-import os
 import re
 from pathlib import Path
 
-from . import buddy, knowledge, semantic, tidy, tools, verify
+from . import buddy, knowledge, semantic, tidy, tools, verify, ways
 from .tools import ToolError
 
 READABLE = {*knowledge.TEXT_SUFFIXES, ".json", ".log"}
@@ -142,15 +141,7 @@ def convert_file(file: str, to: str, path: Path | None = None, target: Path | No
         if isinstance(exc, OSError) and exc.errno:  # a full disk, not a bad picture
             raise
         raise ToolError(f"I couldn't read {path.name} as a picture; it may be damaged or too large") from None
-    made = os.stat(target)
-
-    def back():
-        now = target.stat()
-        if (now.st_mtime_ns, now.st_size) != (made.st_mtime_ns, made.st_size):
-            raise ToolError(f"{target.name} has changed since, so I left it alone")
-        target.unlink()
-
-    buddy.can_undo(back)
+    buddy.can_undo(ways.file(target, None))
     verify.later(lambda: target.stat().st_size > 0)
     cut = f", from the first {PDF_PAGES} pages" if to == "txt" and _pages(path) > PDF_PAGES else ""
     frame = ". Only the first frame of a moving picture is kept" if path.suffix.lower() == ".gif" else ""

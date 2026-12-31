@@ -25,6 +25,7 @@ Everything lives in %USERPROFILE%\\.toby (outside the repo, so your API key is n
   setups.json  the window setups you saved ("study mode")
   private      only there while Toby is private (private.py)
   buddy.json   suggestions made today, and the ones you answered Not now
+  journal.db   what Toby is in the middle of, for after a crash; and for "undo that" the versions of files from before, encrypted
   handoff.json ids of the notes from your phone that are done
   phones.json, phone_log.json  the phones you let in, and when they did something (door.py)
   reminders.json, promises.json  reminders you said yes to, and promises Toby may still offer one for
@@ -97,10 +98,16 @@ DEFAULTS = {
     "chat_quiet_to": "08:00",
     "learn": True,  # learn about you by himself, from your own words and what you often do (learn.py)
     "day_chat": False,  # after the day wrap, ask how it went and what's first tomorrow (chat.py)
+    "quiet_in_calls": True,  # nothing aloud while another app has the microphone, or during a meeting in your calendar (moments.py)
+    "quiet_by_hand": [],  # ["quiet" or "talk", until when]: what you said yourself
+    "left_off": False,  # keep which windows are open, for "continue where I left off" (leftoff.py)
+    "morning": "",  # when to give the morning briefing by itself, like "08:00"; "" = only when you ask (morning.py)
+    "weather_place": [],  # [name, latitude, longitude] for its weather; [] = no weather
     "day_wrap": "",  # when to give the end-of-day wrap, like "18:00"; "" = off
     "rewind": False,  # remember which windows you were in, encrypted, for 7 days (rewind.py)
     "rewind_pages": False,  # also page names from browsers whose private windows can't be told apart
     "rewind_exclude": [],  # apps Rewind leaves out, besides password managers
+    "undo_days": 30,  # how long "undo that" keeps the versions from before (ways.py); 0 = only until Toby stops
     "nudge_never": [],  # kinds of suggestion you answered Never
     "meeting_prep": 0,  # a card before each meeting: 0 = off, else when you turned it on
     "promises": 0,  # offer reminders for promises in mail you send: 0 = off, else when you turned it on

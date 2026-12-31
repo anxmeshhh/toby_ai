@@ -5,8 +5,30 @@ Every page, more examples, and how Toby's buddy side behaves. The short version 
 
 ## What's new
 
+- **"How do you know that?"** He shows the line, your own words, the day, and how sure he is. "Tell me everything about Sam" puts facts,
+  reminders, projects, notes and earlier jobs together. "Forget Sam" also clears the earlier conversations about Sam, and "export your
+  memory" saves it all as a file you can read.
+- **Your routines are yours to change.** "What does export the report do", "try it without doing it" (with its name), "remove step 2 from
+  export the report", "delete the routine export the report". A routine gets everything ready and stops before Send, Submit or Pay.
+- **A fuller evening review:** what got done and was checked, what you decided, what is open, and what comes tomorrow.
+- **"Continue where I left off."** Apps, folders, files, browser tabs and music come back, also after a restart. What is open already
+  isn't opened twice, and no command runs again. The first time you say it, Toby starts to remember; before that he keeps nothing.
+- **Long jobs get finished.** Up to 24 rounds of steps for one job, and he waits up to a minute and a half for Groq instead of leaving it half done.
+  If he has to stop, he says what is done and what is left. "Do the rest" goes on from there, also later that day, and never
+  sends the same thing twice.
+- **Talk while he works.** A chat never waits behind long jobs. "And a table at the end" changes the job you just asked for, "also open
+  Spotify" is a new one, "are you done yet?" tells you how far he is, and "never mind" stops it.
+- **He knows when to be quiet.** In a call nothing is said aloud, and in a full-screen game or film you only hear timers and
+  answers to what you said yourself. "Don't disturb me until 5" and "you can talk again" always win. What he wants to suggest
+  waits for the end of your quiet hours.
 - **Messages ask first again,** also in your own words. To skip that for one person in one app, say "send my messages to
   Mom on WhatsApp at once". Then your own typed words go out after 3 seconds, with STOP on screen. "Ask before messages to Mom" ends it.
+- **"Good morning" gives you your day:** meetings, reminders and important mail in a few sentences. "Give me the morning briefing
+  at 7:30" does it by itself. "Weather for Pune in the morning" adds the weather, from open-meteo.com, which only gets that place.
+- **"Get everything ready for the meeting."** Its files, its page, who's coming, your last mails with them and your note about it,
+  and the music stops. Also "for class" and "for work", by name ("the budget review meeting") and in Hinglish ("meeting ke liye sab
+  ready karo"). Make it yours: "for meetings also open notion", "for meetings leave the music on". "Join the meeting" opens only
+  its page. He opens links of Meet, Zoom, Teams, Webex and Whereby, and tells you when an invitation has another one.
 - **Hindi and Hinglish, in the same second.** "Volume kam kar aur Spotify chala", "kal subah 8 baje meeting ke liye remind kar
   dena", "kal wala project khol de", also in देवनागरी. If a time could mean two things ("kal 8 baje"), he asks and you just say
   "subah". Anything else in Hindi goes to the AI, as before.

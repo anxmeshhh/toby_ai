@@ -77,6 +77,19 @@ KEEP_TOPICS, TOPIC_REST, TOPIC_OLD = 5, 4 * 3600, 14 * 86400  # how many, and wh
 START = re.compile(r"(?:let'?s|can we|i want to|wanna) (?:just )?(?:chat|talk)(?: a bit| for a bit)?|(?:chat|talk) (?:with|to) me"
                    r"|i'?m (?:so )?bored")
 
+# Just talk, no job: it doesn't wait in line behind long jobs (tasks.py)
+TALK = re.compile(r"(?:(?:oh|well|ok|okay|hey|toby|and),? )*(?:(?:ha)+h?|lol|nice|cool|wow|great|awesome|thanks|thank you|good (?:job|work|one)|well done|guess what"
+                  r"|i'?m|i am|i feel|i felt|i had|i was|you'?re|you are|that'?s|that was|it'?s been|today was|how are you|how was your|how do you feel"
+                  r"|what do you think|do you (?:like|think|ever|feel)|tell me (?:a joke|something (?:funny|nice|interesting)|about yourself))\b.*")
+JOB = re.compile(r"\b(?:open|close|play|send|make|write|find|remind|set|message|mail|search|create|start|turn|type|put|show)\b")
+
+
+def is_talk(text: str) -> bool:
+    """Whether this is only talk: a chat is open, or it sounds like one and asks for nothing."""
+    t = " ".join(text.lower().replace("’", "'").split()).rstrip(" .!?")
+    return bool(talking()) or bool(TALK.fullmatch(t)) and not JOB.search(t)
+
+
 _BYE = (r"not (?:now|today)|(?:maybe )?(?:later|another time)|no,? (?:thanks|thank you)|(?:i'?m )?(?:busy|in a meeting|off|done)"
         r"|(?:i'?m )?(?:having|getting|off to|going to|time for) (?:my )?(?:lunch|dinner|breakfast|a break|bed)|lunch(?: time)?"
         r"|(?:i (?:have|need|got) to |i'?ve got to |gotta |got to |let me )?(?:get |go )?back to work|(?:i (?:have|need) to |i'?ve got to |gotta |got to )(?:go|work|run)"

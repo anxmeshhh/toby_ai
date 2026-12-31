@@ -7,7 +7,7 @@ import time
 import pytest
 from test_hands import CHAT, asked, desk  # noqa: F401  (desk: a fixture)
 
-from toby import automations, details, private, recipes, tasks, tools
+from toby import automations, claims, details, journal, private, recipes, survive, tasks, tools
 
 READ_A_MAIL = [{"role": "user", "content": "x"},
                {"role": "assistant", "content": "", "tool_calls": [{"function": {"name": "gmail_read", "arguments": "{}"}}]},
@@ -180,6 +180,91 @@ def test_no_yes_outlives_a_restart_or_going_private(over, monkeypatch, assistant
     assert not details.covered(task, *CLOSE)
     assistant.run_tool(*CLOSE)
     assert len(asked(events)) == 1
+
+
+def crashed(monkeypatch, task):
+    """Toby was killed and started again. Returns what he knows about that task."""
+    monkeypatch.setattr(journal, "RUN", "the next start")
+    monkeypatch.setattr(details, "_run", "another start")
+    monkeypatch.setattr(survive.psutil, "boot_time", lambda: 0.0)
+    (back,) = survive.come_back()
+    return back
+
+
+def test_a_yes_from_before_a_crash_does_not_go_on_with_the_task(assistant, events, did, task, monkeypatch):
+    assistant.cfg["write_actions"] = "ask"
+    journal.begin(task)
+    assistant.run_tool("plan", {"steps": [{"tool": n, "args": a} for n, a in (CLOSE, RUN)]})
+    details.ok_rest(task, "close_app")
+    assistant.run_tool(*CLOSE)
+    assert did == [CLOSE] and len(asked(events)) == 1  # the plan's: your yes covers both
+    back = crashed(monkeypatch, task)
+    did.clear(), events.log.clear()
+    new = tasks.Task(task.id, back.text, status="running", started=1.0, back=back)
+    new.allowed, new.plan = task.allowed, task.plan  # even if someone had kept them
+    monkeypatch.setattr(tasks._local, "task", new)
+    events.allow = False
+    assistant.brain.ask = lambda text: "\n".join(assistant._ai_step(*step) for step in (CLOSE, RUN))
+    back.ask = False
+    assistant.handle(back.text)
+    assert len(asked(events)) == 2 and not did
+
+
+@pytest.mark.parametrize("yes", ["plan", "rest", "setting"])
+def test_no_yes_skips_the_warning_that_it_was_done_already(assistant, events, did, task, monkeypatch, yes):
+    monkeypatch.setattr(journal, "twin", lambda *a: ("I may have done this already: closing Spotify.", False))
+    if yes == "plan":
+        assistant.cfg["write_actions"] = "ask"
+        assistant.run_tool("plan", {"steps": [{"tool": n, "args": a} for n, a in (CLOSE, RUN)]})
+        events.log.clear()
+    elif yes == "rest":
+        details.ok_rest(task, "close_app")
+    else:
+        assistant.cfg["write_actions"] = "auto"
+        tools.set_permission("close_app", "auto", assistant.cfg)
+    events.allow = False
+    assert "declined" in assistant.run_tool(*CLOSE)
+    assert "I may have done this already" in asked(events)[0] and not did
+
+
+def test_a_yes_that_ends_while_it_waits_for_its_turn_is_asked_again(assistant, events, did, task, monkeypatch):
+    assistant.cfg["write_actions"] = "ask"
+    assistant.run_tool("plan", {"steps": [{"tool": n, "args": a} for n, a in (CLOSE, RUN)]})
+    wait, events.allow = claims.of, False
+
+    def of(name, args):  # another task had the window, and you went private meanwhile
+        details.end_all()
+        return wait(name, args)
+
+    monkeypatch.setattr(claims, "of", of)
+    assert "declined" in assistant.run_tool(*CLOSE)
+    assert len(asked(events)) == 2 and not did
+
+
+def test_going_private_while_he_asks_ends_it(assistant, events, task, gmail, monkeypatch):
+    monkeypatch.setitem(tools.TOOLS["gmail_send"], "fn", lambda to, subject, body: pytest.fail("sent"))
+    events.confirm = lambda question: events.log.append(("confirm", question)) or private.go() or True
+    assert private.SORRY in assistant.run_tool("gmail_send", dict(MAIL))
+    assert len(asked(events)) == 1  # a yes that ended is asked again, but not for what private mode never does
+
+
+@pytest.mark.parametrize("how", ["declined", "off", "off after the question"])
+def test_what_the_policy_refuses_is_never_unsure_after_a_crash(assistant, events, did, task, monkeypatch, how):
+    journal.begin(task)
+    if how == "off after the question":
+        off, looks = assistant._off, []
+        monkeypatch.setattr(assistant, "_off", lambda name: looks.append(name) or (off(name) if len(looks) < 4 else "error: You turned off run command in Permissions."))
+
+    def confirm(question):
+        if how == "off":
+            tools.set_permission("run_command", "off", assistant.cfg)
+        return how != "declined"
+
+    events.confirm = confirm
+    assert assistant.run_tool(*RUN).startswith("error") and not did
+    assert [r[0] for r in journal._do(lambda db: db.execute("SELECT state FROM step").fetchall())] == ["refused"]
+    back = crashed(monkeypatch, task)
+    assert len(back.refused) == 1 and not back.unsure
 
 
 @pytest.mark.parametrize("change", ["old", "another account"])

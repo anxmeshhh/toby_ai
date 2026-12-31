@@ -55,6 +55,7 @@ from toby import (  # noqa: E402  (must come after TOBY_HOME and the keyring are
     cursor,
     driving,
     focus,
+    journal,
     kokoro,
     learn,
     leaving,
@@ -88,6 +89,7 @@ FAKE_APPS = [
 @pytest.fixture(autouse=True)
 def clean_home():
     """Every test starts with an empty settings folder."""
+    journal.close()  # Windows doesn't delete a file that's open
     shutil.rmtree(_HOME, ignore_errors=True)
     os.makedirs(_HOME, exist_ok=True)
     config.damaged.clear()
@@ -156,6 +158,7 @@ def pc(monkeypatch):
     monkeypatch.setattr(winapi, "place", lambda hwnd: None)
     monkeypatch.setattr(cursor.Cursors, "show", lambda self, private: None)  # the bar's clock never puts one on the screen
     monkeypatch.setattr(winapi, "mic_in_use", lambda: False)
+    monkeypatch.setattr("toby.buddy._late", lambda: False)  # the tests also run at night
     monkeypatch.setattr(driving, "show_first", False)  # the bar turns it on; no test waits for an outline
     monkeypatch.setattr(driving, "watch_typing", False)  # same
     monkeypatch.setattr(tools, "_launched", float("-inf"))  # no app was opened just now
