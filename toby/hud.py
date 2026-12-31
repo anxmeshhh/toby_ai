@@ -404,7 +404,8 @@ class Hud:
         self.ask_lines: tuple = (None, 0, [])  # (question, width, its details in lines)
         self.activity: deque[tuple[float, str, str, str, str]] = deque(maxlen=40)  # (when, tag, text, color, link)
         self.task_seen: dict[int, str] = {}
-        self.bound: dict[str, object] = {"core": self.roll_call}  # everything you can click: tag → what it does
+        self.bound: set[str] = set()
+        self.presses: dict[str, object] = {"core": self.roll_call}  # everything you can click: tag → what it does
         self.picked, self.picked_for = "", []  # the one Tab brought you to, and the questions there were then
         self.phase = 0.0
         self.still = False  # Windows' animation effects are off: every frame looks like the one before, unless something happened
@@ -1095,13 +1096,14 @@ class Hud:
                  MINT if not quiet else AMBER)
 
     def _clickable(self, tag: str, action) -> None:
-        self.bound[tag] = action
+        self.presses[tag] = action
         self.c.tag_bind(tag, "<Button-1>", lambda e: action())
         self.c.tag_bind(tag, "<Enter>", lambda e: self.c.configure(cursor="hand2"))
         self.c.tag_bind(tag, "<Leave>", lambda e: self.c.configure(cursor=""))
 
     def _bind_once(self, tag: str, action) -> None:
         if tag not in self.bound:
+            self.bound.add(tag)
             self._clickable(tag, action)
 
     def _place_of(self, tag: str) -> tuple | None:
@@ -1114,7 +1116,7 @@ class Hud:
 
     def _tab(self, by: int) -> str:
         """Tab: from the Ask Toby box to everything you can click, left to right and down, and back to the box."""
-        places = {tag: box for tag in self.bound if (box := self._place_of(tag))}
+        places = {tag: box for tag in self.presses if (box := self._place_of(tag))}
         tags = ["", *sorted(places, key=lambda tag: (places[tag][1] // 12, places[tag][0]))]  # 12: one line, give or take
         at = tags.index(self.picked) if self.picked in tags else 0
         self.picked, self.picked_for = tags[(at + by) % len(tags)], self._asking()
@@ -1129,8 +1131,8 @@ class Hud:
         """Enter or Space on the one with the ring. It never reaches the window: there, Enter would say yes to a question."""
         fresh = not self.ov or self.ov.fresh_enter(ev)
         same, self.picked_for = self.picked_for == self._asking(), self._asking()  # else it may be another question's button by now
-        if fresh and same and self.picked in self.bound and self._place_of(self.picked):
-            self.bound[self.picked]()
+        if fresh and same and self.picked in self.presses and self._place_of(self.picked):
+            self.presses[self.picked]()
         return "break"
 
     def _you_are_here(self) -> None:

@@ -114,7 +114,7 @@ def walk(h) -> list[str]:
 
 def test_tab_reaches_all_you_can_click_and_comes_back(screen):
     h = screen
-    on_screen = {tag for tag in h.bound if tag == "core" or h.c.bbox(tag)}
+    on_screen = {tag for tag in h.presses if tag == "core" or h.c.bbox(tag)}
     seen = walk(h)
     assert len(seen) == len(set(seen)) and set(seen) == on_screen and "core" in seen and len(seen) > 12
     assert h.entry.focus_lastfor() is h.entry
