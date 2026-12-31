@@ -94,6 +94,8 @@ DEFAULTS = {
     "chat_quiet_to": "08:00",
     "learn": True,  # learn about you by himself, from your own words and what you often do (learn.py)
     "day_chat": False,  # after the day wrap, ask how it went and what's first tomorrow (chat.py)
+    "morning": "",  # when to give the morning briefing by itself, like "08:00"; "" = only when you ask (morning.py)
+    "weather_place": [],  # [name, latitude, longitude] for its weather; [] = no weather
     "day_wrap": "",  # when to give the end-of-day wrap, like "18:00"; "" = off
     "rewind": False,  # remember which windows you were in, encrypted, for 7 days (rewind.py)
     "rewind_pages": False,  # also page names from browsers whose private windows can't be told apart
