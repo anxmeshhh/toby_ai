@@ -28,6 +28,8 @@ Every page, more examples, and how Toby's buddy side behaves. The short version 
 - **He knows when to be quiet.** In a call nothing is said aloud, and in a full-screen game or film you only hear timers and
   answers to what you said yourself. "Don't disturb me until 5" and "you can talk again" always win. What he wants to suggest
   waits for the end of your quiet hours.
+- **Small sounds** tell you that he heard you, needs your OK, or finished a long job that he doesn't read aloud. Off in calls, in
+  full-screen films and games, in private mode and when he's muted. The switch is **Sounds** in `/settings`.
 - **Messages ask first again,** also in your own words. To skip that for one person in one app, say "send my messages to
   Mom on WhatsApp at once". Then your own typed words go out after 3 seconds, with STOP on screen. "Ask before messages to Mom" ends it.
 - **"Good morning" gives you your day:** meetings, reminders and important mail in a few sentences. "Give me the morning briefing

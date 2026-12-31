@@ -29,6 +29,7 @@ SETTINGS = {
     "How he talks": "short long answers formal relaxed jokes humour tone personality",
     "Context": "file name in front ai knows it",
     "Left off": "continue windows session open yesterday restore",
+    "Sounds": "beep tone ding chime notification quiet",
     "In calls": "quiet meeting microphone disturb talk",
     "Morning": "briefing day weather calendar",
     "Starts talking": "chat first sometimes often chatty small talk", "No chats": "quiet hours", "Day wrap": "evening summary", "Rewind": "history record windows",

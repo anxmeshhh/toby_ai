@@ -97,6 +97,7 @@ DEFAULTS = {
     "chat_quiet_to": "08:00",
     "learn": True,  # learn about you by himself, from your own words and what you often do (learn.py)
     "day_chat": False,  # after the day wrap, ask how it went and what's first tomorrow (chat.py)
+    "sounds": True,  # small sounds: he heard you, needs your OK, a long job is ready (sounds.py)
     "quiet_in_calls": True,  # nothing aloud while another app has the microphone, or during a meeting in your calendar (moments.py)
     "quiet_by_hand": [],  # ["quiet" or "talk", until when]: what you said yourself
     "context": False,  # the AI may know the name of the file in front (things.py)

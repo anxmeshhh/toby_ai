@@ -75,6 +75,7 @@ from . import (
     semantic,
     shield,
     showme,
+    sounds,
     survive,
     tasks,
     theme,
@@ -701,14 +702,14 @@ class Overlay:
             self._submit(command)
         self._focus()
 
-    def _say(self, text: str, color: str = FG, speak: bool = True, sorry: bool = False, moment: bool = False, called: bool = False) -> None:
-        """Type a reply out letter by letter and speak it."""
+    def _say(self, text: str, color: str = FG, speak: bool = True, sorry: bool = False, moment: bool = False, called: bool = False) -> bool:
+        """Type a reply out letter by letter and speak it. Returns whether he says it aloud."""
         self._feed_open()
         lbl = self._line("", color=color, size=12)
         self.typing = {"label": lbl, "text": text, "i": 0, "step": max(1, len(text) // 70)}
-        if speak:
-            self.speak(text, sorry=sorry, moment=moment, called=called)
+        aloud = speak and self.speak(text, sorry=sorry, moment=moment, called=called)
         self._type_step()
+        return aloud
 
     def _type_step(self) -> None:
         t = self.typing
@@ -1045,6 +1046,11 @@ class Overlay:
                 value(r, cfg.get(key, ""))
                 button(r, "+", lambda k=key: self._move_quiet(k, 30))
                 value(r, "to" if key == "chat_quiet_from" else "Toby won't start one then", FAINT)
+
+        r = row("Sounds")
+        on = cfg.get("sounds", True)
+        button(r, "On" if on else "Off", self._toggle_sounds, OK if on else DIM)
+        value(r, "small ones: heard you, need your OK, job done; never in calls or films", FAINT)
 
         r = row("In calls")
         on = cfg.get("quiet_in_calls", True)
@@ -1421,6 +1427,11 @@ class Overlay:
     def _set_left_off(self, on: bool) -> None:
         leftoff.switch(self.cfg, on)
         self._save_settings()
+
+    def _toggle_sounds(self) -> None:
+        self.cfg["sounds"] = not self.cfg.get("sounds", True)
+        self._save_settings()
+        self.sound("done")  # so you hear what they are like
 
     def _toggle_calls(self) -> None:
         self.cfg["quiet_in_calls"] = not self.cfg.get("quiet_in_calls", True)
@@ -1998,6 +2009,7 @@ class Overlay:
         self.confirm_question = question  # shown by the HUD's Approve/Deny
         self._set_bug("idle")
         self._status("Waiting for your OK", WARN)
+        self.sound("ask")
         self.speak("I need your go-ahead for that.")
         self._resize()
         if keys:
@@ -2077,7 +2089,9 @@ class Overlay:
                 self._status(READY_SUBTITLE)
                 self._set_bug("idle")
             return
-        self._on_reply(task.secret or buddy.finished(task), task.ok, self._is_moment(task), called=task.spoken)
+        aloud = self._on_reply(task.secret or buddy.finished(task), task.ok, self._is_moment(task), called=task.spoken)
+        if not aloud and time.time() - task.started - task.waited >= buddy.LONG_TASK:
+            self.sound("done" if task.ok else "wrong")
         task.secret = ""
         self._offer_tip(task)
         self._buddy_break()
@@ -2122,13 +2136,13 @@ class Overlay:
                 and not config.usage_today().get("audio_seconds"):
             buddy.tip("voice", f"By the way, you can hold {self.hotkey_label} and just talk to me.")
 
-    def _on_reply(self, reply: str, ok: bool, moment: bool = False, called: bool = False) -> None:
+    def _on_reply(self, reply: str, ok: bool, moment: bool = False, called: bool = False) -> bool:
         still = len(self.runner.active())
         self.busy = bool(still)
         self.thinking_since = None
         self._status(READY_SUBTITLE if not still else f"Still working on {still} more…")
         self._set_bug("talking")
-        self._say(reply, color=FG if ok else WARN, sorry=not ok, moment=moment, called=called)
+        aloud = self._say(reply, color=FG if ok else WARN, sorry=not ok, moment=moment, called=called)
         talk_time = min(4.0, 0.6 + len(reply) / 45)
         if not ok:
             self.root.after(int(talk_time * 1000), lambda: self._set_bug("error", 1.6))
@@ -2140,6 +2154,7 @@ class Overlay:
             self._set_bug("talking", talk_time)
         self.activity += 1
         self._schedule_collapse()
+        return aloud
 
     def _on_notify(self, msg: str, timer: buddy.Message | None = None) -> None:
         timer = timer or buddy.Message(msg, "timer", True)
@@ -2154,7 +2169,8 @@ class Overlay:
         self.told = time.monotonic()
         self._feed_open()
         self._line(msg, FG, icon="◆", icon_color=WARN, size=12)
-        self.speak(msg, called=True)
+        if not self.speak(msg, called=True):
+            self.sound("ring")
         self._set_bug("happy", 2.0)
         self.activity += 1
         self._schedule_collapse()
@@ -2540,6 +2556,7 @@ class Overlay:
                        else "Too short. Click the mic, talk, then click it again.", DIM, icon="!", icon_color=WARN)
             self._schedule_collapse()
             return
+        self.sound("heard")
         self.busy = True
         self.thinking_since = time.time()
         self._set_bug("thinking")
@@ -2612,11 +2629,11 @@ class Overlay:
 
     # ================================================================ voice ===========
 
-    def speak(self, text: str, sorry: bool = False, moment: bool = False, called: bool = False) -> None:
+    def speak(self, text: str, sorry: bool = False, moment: bool = False, called: bool = False) -> bool:
         """`sorry`: something went wrong, so say it gently. `moment`: worth the online voice, and nothing private in it.
-        `called`: you wait for it with your ears, see moments.silent()."""
+        `called`: you wait for it with your ears, see moments.silent(). Returns whether he says it."""
         if self.recorder.recording or self.dictating:  # never talk over you; the text is on screen
-            return
+            return False
         if self.voice and not self.muted and not shield.silent(self.cfg) and not moments.silent(self.cfg, called):
             quiet = late(self.cfg)
             self.voice.say(gentle(text) if sorry else text, slower=sorry + 2 * quiet, volume=60 if quiet else 100,
@@ -2624,6 +2641,13 @@ class Overlay:
             waiting, self.answer_due = self.answer_due, self.cfg["listen_after"] and text.rstrip(" \"'”’").endswith("?")
             if self.answer_due and not waiting:
                 self._question_asked()
+            return True
+        return False
+
+    def sound(self, name: str) -> None:
+        """A small sound (sounds.py), if he may make one now."""
+        if not (self.muted or self.recorder.recording or self.dictating):
+            sounds.play(name, self.cfg)
 
     def hush(self) -> bool:
         """Stop talking at once (any thread). True if Toby was talking."""

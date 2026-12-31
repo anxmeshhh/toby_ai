@@ -66,6 +66,7 @@ from toby import (  # noqa: E402  (must come after TOBY_HOME and the keyring are
     second,
     setups,
     shield,
+    sounds,
     tasks,
     tools,
     turn,
@@ -158,6 +159,8 @@ def pc(monkeypatch):
     monkeypatch.setattr(winapi, "place", lambda hwnd: None)
     monkeypatch.setattr(cursor.Cursors, "show", lambda self, private: None)  # the bar's clock never puts one on the screen
     monkeypatch.setattr(winapi, "mic_in_use", lambda: False)
+    log.sounds = []
+    monkeypatch.setattr(sounds, "play", lambda name, cfg: log.sounds.append(name))  # never a real one
     monkeypatch.setattr("toby.buddy._late", lambda: False)  # the tests also run at night
     monkeypatch.setattr(driving, "show_first", False)  # the bar turns it on; no test waits for an outline
     monkeypatch.setattr(driving, "watch_typing", False)  # same
