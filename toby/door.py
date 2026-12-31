@@ -633,6 +633,8 @@ class Door:
         what, skill, to = (_short(message.get(k)) for k in ("what", "skill", "to"))
         if what == "permission":
             self.post("phone_permission", line.phone, skill, to)
+        elif what == "mute":
+            self.post("phone_mute", line.phone)
         else:
             line.send("error", id="", text="I can't do that from the phone.")
 

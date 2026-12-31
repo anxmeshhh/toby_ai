@@ -1,5 +1,6 @@
 """The nine pages on the phone: real data, nothing private without your yes, and never a key."""
 
+import datetime as dt
 import json
 import time
 from types import SimpleNamespace
@@ -12,6 +13,7 @@ from toby import (
     buddy,
     coding,
     config,
+    connectors,
     living,
     memory,
     overlay,
@@ -23,6 +25,7 @@ from toby import (
     tasks,
     tools,
 )
+from toby.connectors import vault
 
 
 @pytest.fixture
@@ -143,6 +146,58 @@ def test_a_phone_that_only_sees_changes_nothing(gate, let_in):  # noqa: F811
     phone = let_in("jobs", "private")
     phone.send(t="do", what="permission", skill="open_app", to="off")
     assert "may not" in phone.until("error")["text"] and not gate.posted
+
+
+# ---- usage, connections, voice and brain -------------------------------------------------------
+
+def test_the_usage_page(page, monkeypatch, cfg):
+    monkeypatch.setattr(config, "usage_today", lambda: {"tokens": 9000, "calls": 3, "audio_seconds": 90.0, "models": {
+        "openai/gpt-oss-120b": {"in": 8000, "out": 1000, "calls": 3, "left": 78, "limit": 100}}})
+    yesterday = (dt.date.today() - dt.timedelta(days=1)).isoformat()
+    monkeypatch.setattr(config, "usage_history", lambda: {yesterday: {"tokens": 500}, "2001-01-01": {"tokens": 1}})
+    rows = page("Usage")
+    days = under(rows, "Tokens a day")
+    assert len(days) == 14 and [d["used"] for d in days[-3:]] == [0, 500, 9000] and days[-2]["text"] == yesterday
+    assert [(r["used"], r["most"]) for r in under(rows, "Limits")] == [(9000, cfg["daily_token_budget"]), (9000, 200_000), (1.5, 30)]
+    model = under(rows, "By model, today")[0]
+    assert model["text"] == "gpt-oss-120b" and "78 of 100 requests left" in model["note"]
+
+
+def test_the_connections_page_never_says_which_account(page, monkeypatch):
+    connector = connectors.every()[0]
+    scope = next(iter(connector.scopes))
+    vault.put(connector.name, json.dumps({"scopes": [scope], "email": "sam@example.com", "refresh_token": "made-up-token"}))
+    monkeypatch.setattr(connectors, "granted", lambda name: [scope] if name == connector.name else [])
+    phones.add("iPhone", ["jobs"])
+    rows = page("Connections")
+    mine = under(rows, connector.label)
+    assert mine[0]["text"] == "Connected" and mine[1]["on"] and [r["text"] for r in under(rows, "Phones")] == ["iPhone"]
+    assert under(rows, connectors.every()[1].label)[0]["text"] == "Not connected"
+    said = json.dumps(rows)
+    assert "example.com" not in said and "made-up" not in said and "sam" not in said
+
+
+def test_the_voice_and_brain_page(page, cfg):
+    cfg.update(voice=True, voice_rate=2)
+    rows = {r["text"]: r for r in page("Voice and brain")}
+    assert rows["Who thinks"]["now"] == cfg["brain"] and rows["Speed"]["note"] == "+2" and rows["Aloud at the PC"]["on"]
+    assert not {r["text"]: r for r in page("Voice and brain", muted=True)}["Aloud at the PC"]["on"]
+
+
+def test_the_phone_can_mute_him_and_only_the_pc_ends_it(bar):  # noqa: F811
+    for _ in range(2):
+        bar.phone.send(t="do", what="mute")
+        rows = heard(bar, "page", name="Voice and brain")["rows"]
+        assert bar.muted and next(r for r in rows if r["text"] == "Aloud at the PC")["on"] is False
+    assert [d["what"] for d in phones.did()].count("muted him at the PC") == 1
+    bar._toggle_mute()
+    assert not bar.door.muted
+
+
+def test_every_page_is_there(page):
+    for name in ("Jobs", "Schedule", "Permissions", "Memory", "Log", "Skills", "Usage", "Connections", "Voice and brain"):
+        assert isinstance(page(name), list)
+    assert len(phone_pages.PAGES) == 9
 
 
 # ---- what is never on a page, and who sees them --------------------------------------------------

@@ -94,7 +94,7 @@ Every message is `{"t": kind, …}`. A kind that isn't here is answered with `er
 | `answer` | `q`, `yes`: true or false | ask |
 | `voice` | one part of what you say: `id`: a new one per request, like for `ask`; `i`: 0, 1, 2, …; `data`: the sound; `last`: true or false; and with the last part `at`: when you let go, in the PC's time, and `sound` as in `ask` | ask |
 | `page` | `name`: which one | jobs; private for `Log` and `Memory` |
-| `do` | `what`: `permission`, with `skill` and `to`: `ask` or `off` | ask |
+| `do` | `what`: `permission`, with `skill` and `to`: `ask` or `off`; or `what`: `mute` | ask |
 
 **The PC**
 
@@ -165,11 +165,16 @@ time. Show a row you don't know as text and note. Headings without rows don't co
 | `Log` | Today, What he did, Your last answers | `when`, `how`: done, not confirmed, didn't work or undone |
 
 | `Skills` | Try one, Jobs he learned, Your window setups, All skills | |
+| `Usage` | Tokens a day (14 days, the last one is today, `text` is the date), Limits, By model, today | `used`, `most` |
+| `Connections` | one per account: whether it's connected, then what he may do there; Phones | `on`; `last` |
+| `Voice and brain` | Brain, How he speaks | `now`; `on` for "Aloud at the PC" |
 
 ### Changing something from the phone
 
 - **Stricter works at once, looser only at the PC.** `do` with `permission` sets a skill to one of its `can`. The page
   comes again with what is true now. Anything looser gets an `error`, and nothing changes.
+- `do` with `mute` ends his voice at the PC. It comes back only there. His voice on the phone stays as it is.
+- Accounts, voices, the brain and the budget change only at the PC.
 - **Memory** changes with words: `forget …`, `fix memory 3: …`. **Skills** too: put the words of "Try one" into the box, or
   say `bring back the … setup`.
 - `go private` and `don't disturb me` are words as well. The phone can't end private mode: its line is closed from then on.

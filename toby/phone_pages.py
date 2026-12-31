@@ -1,4 +1,4 @@
-"""The pages of the phone, from the same places as the HUD's. Only to read: a page changes nothing.
+"""The nine pages of the phone, from the same places as the HUD's. Only to read: a page changes nothing.
 
     rows("Schedule", …) -> [{"in": "Timers and reminders", "text": "Tea", "note": "", "ends": …, "total": …}, …]
 
@@ -9,6 +9,7 @@ Never on a page: keys, mail addresses, answers and results (they can quote a fil
 
 from __future__ import annotations
 
+import datetime as dt
 import re
 import time
 
@@ -17,9 +18,12 @@ from . import (
     buddy,
     coding,
     config,
+    connectors,
     hud_pages,
+    kokoro,
     living,
     memory,
+    phones,
     recipes,
     reminders,
     setups,
@@ -115,4 +119,42 @@ def _skills(cfg, done, muted) -> list[dict]:
     return out + [_row("All skills", _name(n), hud_pages.describe(tools.TOOLS[n]), skill=n) for n in tools.names(cfg)]
 
 
-PAGES = {"Jobs": _jobs, "Schedule": _schedule, "Permissions": _permissions, "Memory": _memory, "Log": _log, "Skills": _skills}
+def _usage(cfg, done, muted) -> list[dict]:
+    """used and most, so the page can draw them."""
+    today, now = dt.date.today(), config.usage_today()
+    known = {**config.usage_history(), today.isoformat(): now}
+    days = [(today - dt.timedelta(days=n)).isoformat() for n in range(13, -1, -1)]
+    out = [_row("Tokens a day", day, used=int(known.get(day, {}).get("tokens", 0))) for day in days]
+    budget, minutes = int(cfg["daily_token_budget"]), cfg.get("daily_audio_minutes", 30)
+    out += [_row("Limits", "Toby's budget", "tokens, starts again at midnight", used=now["tokens"], most=budget),
+            _row("Limits", "Groq's free tier", "tokens a day", used=now["tokens"], most=hud_pages.GROQ_FREE_DAILY),
+            _row("Limits", "Voice", "minutes", used=round(now.get("audio_seconds", 0) / 60, 1), most=minutes)]
+    for name, m in now.get("models", {}).items():
+        left = "" if m.get("left") is None else f", {m['left']} of {m['limit']} requests left"
+        out.append(_row("By model, today", hud_pages.short_model(name),
+                        f"{hud_pages.k(m.get('in', 0))} tokens in, {hud_pages.k(m.get('out', 0))} out{left}"))
+    return out
+
+
+def _connections(cfg, done, muted) -> list[dict]:
+    """Never which address or phone number an account has."""
+    out = []
+    for c in connectors.every():
+        given = connectors.granted(c.name)
+        out.append(_row(c.label, "Connected" if given else "Not connected", on=bool(given)))
+        out += [_row(c.label, words[:1].upper() + words[1:], on=scope in given) for scope, words in c.scopes.items()]
+    return out + [_row("Phones", p["name"], last=p["last"]) for p in phones.known().values()]
+
+
+def _voice(cfg, done, muted) -> list[dict]:
+    speaks, brain = "How he speaks", "Brain"
+    return [_row(brain, "Who thinks", hud_pages.BRAINS[cfg["brain"]], now=cfg["brain"]), _row(brain, "At Groq", hud_pages.short_model(cfg["model"])),
+            _row(speaks, "Aloud at the PC", "off" if not cfg["voice"] else "muted" if muted else "on", on=bool(cfg["voice"]) and not muted),
+            _row(speaks, "Voice", kokoro.label(cfg) or "Windows"), _row(speaks, "Speed", f"{cfg['voice_rate']:+d}"),
+            _row(speaks, "Quieter from", cfg.get("quiet_hours") or "never"),
+            _row(speaks, "Starts talking himself", cfg["starts_talking"]),
+            _row(speaks, "Understands speech", "on this PC" if cfg.get("stt_offline") else "at Groq")]
+
+
+PAGES = {"Jobs": _jobs, "Schedule": _schedule, "Permissions": _permissions, "Memory": _memory, "Log": _log, "Skills": _skills,
+         "Usage": _usage, "Connections": _connections, "Voice and brain": _voice}

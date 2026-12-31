@@ -2443,6 +2443,17 @@ class Overlay:
             self.door.did(phone, f"set {skill.replace('_', ' ')} to {to}")
         self.door.page(phone, "Permissions")
 
+    def _on_phone_mute(self, phone: str) -> None:
+        """No voice at the PC. It comes back only here."""
+        if self.quitting or self.door.refuses_line(phone) or not phones.may(phone, "ask"):
+            return
+        if not self.muted:
+            self.muted = True
+            self._feed_open()  # not cleared: a question may be on it
+            self._after_mute()
+            self.door.did(phone, "muted him at the PC")
+        self.door.page(phone, "Voice and brain")
+
     def _undo(self, action_id: str = "") -> None:
         """Undo that change, or the last one, on a worker thread: it may need the network."""
         inbox, action_id, asker = self.inbox, action_id or buddy.last_change(), self.phone_ask
