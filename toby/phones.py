@@ -76,7 +76,7 @@ def key(phone: str) -> bytes | None:
 
 def clean(name: object) -> str:
     """A phone says its own name, so it's only a short line of plain characters."""
-    return " ".join("".join(c if c.isprintable() else " " for c in str(name)[:200]).split())[:40] or "Phone"
+    return " ".join("".join(c if c.isprintable() and c not in '“”"' else " " for c in str(name)[:200]).split())[:40] or "Phone"
 
 
 def add(name: str, allowed: list[str]) -> tuple[str, bytes]:

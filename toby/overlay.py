@@ -1286,7 +1286,7 @@ class Overlay:
             if picture:
                 self.door.uninvite()
 
-    def _on_phone_new(self, name: str, answer) -> None:
+    def _on_phone_new(self, name: str, check: str, answer) -> None:
         """A phone scanned the code. Only a button here lets it in."""
         self._drop_code()
         if self.quitting:
@@ -1294,7 +1294,8 @@ class Overlay:
             return
         self._come_by()
         self._feed_open()
-        self._line(f"“{name}” wants to connect to Toby. Is that your phone? What may it do?", FG, icon="?", icon_color=WARN)
+        self._line(f"“{name}” wants to connect to Toby. Does it show {check}?", FG, icon="?", icon_color=WARN)
+        self._line("If your phone shows another number, or none, press No: then it's somebody else's. If it's the same: what may it do?", DIM, size=10)
         self._line("You can change this later in /settings, under Phone. Files come with a later update.", DIM, size=9)
         row = tk.Frame(self.feed, bg=BG)
         row.pack(fill="x", anchor="w", padx=(self._s(22), 0), pady=(self._s(2), self._s(4)))

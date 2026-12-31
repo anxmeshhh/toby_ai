@@ -38,6 +38,12 @@ def derive(key: bytes, phone_n: bytes, pc_n: bytes, info: bytes) -> bytes:
     return HKDF(algorithm=SHA256(), length=SIZE, salt=phone_n + pc_n, info=info).derive(key)
 
 
+def check(key: bytes, phone_n: bytes, pc_n: bytes) -> str:
+    """Four digits that only this phone and this PC show, so you see that the phone that asks is the one in your hand."""
+    raw = HKDF(algorithm=SHA256(), length=4, salt=phone_n + pc_n, info=b"toby check").derive(key)
+    return f"{int.from_bytes(raw, 'big') % 10000:04d}"
+
+
 class Lock:
     """One side of one connection. Frames must be sealed and opened in the order they travel."""
 

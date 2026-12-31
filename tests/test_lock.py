@@ -29,6 +29,12 @@ def test_the_keys_of_the_example():
     assert lock.derive(KEY, PHONE_N, PC_N, lock.FROM_PC).hex() == EXAMPLE["pc_to_phone_key"]
 
 
+def test_the_check_number_of_the_example_has_always_four_digits():
+    assert lock.check(KEY, PHONE_N, PC_N) == EXAMPLE["check"]
+    many = [lock.check(KEY, PHONE_N, n.to_bytes(32, "big")) for n in range(200)]
+    assert all(len(c) == 4 and c.isdecimal() for c in many) and any(c[0] == "0" for c in many) and len(set(many)) > 150
+
+
 def test_a_frame_opens_once_in_its_place_and_on_the_other_side_only():
     phone, pc = pair()
     first, second = phone.seal(b"1"), phone.seal(b"2")

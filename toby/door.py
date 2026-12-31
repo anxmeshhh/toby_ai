@@ -53,6 +53,7 @@ class Line:
     def __init__(self, ws, key: lock.Lock, phone: str):
         self.ws, self.key, self.phone, self.gone = ws, key, phone, False
         self.first: dict = {}  # the message it showed its key with
+        self.check = ""  # the digits a new phone shows
         self.out: queue.Queue = queue.Queue(maxsize=500)
         self.times: deque = deque(maxlen=A_MINUTE)
 
@@ -209,6 +210,7 @@ class Door:
         ws.send(json.dumps({"v": 1, "n": lock.to_text(pc_n)}))
         key = self._key(kind, who) or secrets.token_bytes(lock.SIZE)  # a stranger gets the same answers, and nothing opens
         line = Line(ws, lock.Lock(key, phone_n, pc_n), who)
+        line.check = lock.check(key, phone_n, pc_n)
         try:
             first = line.key.open(self._first(ws, bytes))
             line.first = json.loads(first)
@@ -267,7 +269,7 @@ class Door:
                 said.append(allowed)
                 done.set()
 
-        self.post("phone_new", name, answer)
+        self.post("phone_new", name, line.check, answer)
         end = time.monotonic() + ASK_SECONDS
         try:
             while not done.is_set() and time.monotonic() < end and not self.refuses():

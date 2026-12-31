@@ -22,7 +22,8 @@ Everything is in `/settings`, under **Phone**. It's off until you press it.
 1. **ngrok:** press **Get it**. It comes from ngrok's own site, and Toby keeps it only if Windows says that ngrok signed it.
 2. **ngrok key:** make a free account at ngrok, copy the key, paste it there. It goes to Windows Credential Manager.
 3. **Web app:** the address where you published the page.
-4. **New phone:** press **Show the code**, scan it with your phone, and say on the PC what that phone may do.
+4. **New phone:** press **Show the code**, scan it with your phone, look whether both show the
+   same 4 digits, and say on the PC what that phone may do.
 
 ## What a phone may do
 
@@ -61,6 +62,9 @@ Every connection starts with two open frames of text, and everything after that 
 - A frame is AES-256-GCM of JSON in UTF-8. The nonce is the number of the frame in that direction, from 0, as 12 bytes,
   big-endian. It isn't sent. A frame that was changed, repeated, left out or comes from an older connection doesn't open, and
   then the line closes.
+- **The check number:** while a new phone waits for your yes, both sides show the same 4 digits. If somebody else scanned
+  your code first, the numbers differ, and you press No. It's HKDF-SHA256 of the QR code's key, salt = phone's `n` + PC's `n`,
+  info `toby check`, 4 bytes, read as a big-endian number, modulo 10000, with zeros in front.
 - While the PC asks you about a new phone (at most 2 minutes), that phone sends nothing: a second frame ends it.
 - Bytes in JSON are base64url without `=`.
 - `tests/phone_example.json` has one made-up connection with all keys and frames. Both sides are tested with it.

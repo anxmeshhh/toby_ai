@@ -23,7 +23,9 @@ class Phone:
         self.ws = connect(f"ws://127.0.0.1:{port}", proxy=None, compression=None, max_size=None)
         n = secrets.token_bytes(32)
         self.ws.send(json.dumps({"v": 1, "id": who, "kind": kind, "n": lock.to_text(n)}))
-        self.lock = lock.Lock(key, n, lock.from_text(json.loads(self.ws.recv(5))["n"]), at_pc=False)
+        self.lock_n = lock.from_text(json.loads(self.ws.recv(5))["n"])
+        self.lock = lock.Lock(key, n, self.lock_n, at_pc=False)
+        self.check = lock.check(key, n, self.lock_n)
         self.send(**(first or {"t": "ping"}))
 
     def send(self, **message):
@@ -378,6 +380,7 @@ def test_the_key_is_only_in_the_credential_manager(let_in, caplog):
 
 def test_a_name_is_one_short_plain_line():
     assert phones.clean("  My\n\x1b[31m\u202e phone " + "x" * 99) == "My [31m phone " + "x" * 26
+    assert phones.clean("x” wants in. Does it show “1") == "x wants in. Does it show 1"
     assert phones.clean("") == phones.clean("\n") == "Phone"
 
 
@@ -410,8 +413,8 @@ def asked(gate):
 
 def test_a_new_phone_comes_in_with_your_yes_and_gets_a_key_of_its_own(gate, scan):
     phone = scan()
-    _, name, answer = asked(gate)
-    assert name == "iPhone" and not phones.known()
+    _, name, check, answer = asked(gate)
+    assert name == "iPhone" and check == phone.check and not phones.known()
     answer(["jobs"])
     paired = phone.read()
     assert paired["t"] == "paired" and phone.closed()
@@ -422,7 +425,7 @@ def test_a_new_phone_comes_in_with_your_yes_and_gets_a_key_of_its_own(gate, scan
 
 def test_your_no_stays_a_no(gate, scan):
     phone = scan()
-    answer = asked(gate)[2]
+    answer = asked(gate)[-1]
     answer(None)
     answer(["jobs", "ask"])
     assert phone.read()["t"] == "error" and phone.closed() and not phones.known()
@@ -436,14 +439,14 @@ def test_a_code_works_once_and_for_five_minutes(gate, scan):
     link = gate.invite("https://toby.example/")
     first = scan(link=link)
     assert scan(link=link).closed()
-    asked(gate)[2](None)
+    asked(gate)[-1](None)
     assert first.closed()
 
 
 def test_no_answer_is_a_no_and_a_late_yes_does_nothing(gate, scan, monkeypatch):
     monkeypatch.setattr(door, "ASK_SECONDS", 0.2)
     phone = scan()
-    answer = asked(gate)[2]
+    answer = asked(gate)[-1]
     assert phone.read()["t"] == "error"
     answer(["jobs"])
     assert phone.closed() and not phones.known() and gate.posted[-1] == ("phone_gone", answer)
@@ -451,7 +454,7 @@ def test_no_answer_is_a_no_and_a_late_yes_does_nothing(gate, scan, monkeypatch):
 
 def test_a_phone_that_leaves_takes_its_question_along(gate, scan):
     phone = scan()
-    answer = asked(gate)[2]
+    answer = asked(gate)[-1]
     phone.ws.close()
     assert wait(lambda: ("phone_gone", answer) in gate.posted) and not phones.known()
 
@@ -466,8 +469,8 @@ def test_the_code_and_the_question_on_the_bar(ov, monkeypatch):  # noqa: F811
     said, press = [], {}
     chip = overlay.Chip
     monkeypatch.setattr(overlay, "Chip", lambda parent, label, command, **how: press.update({label: command}) or chip(parent, label, command, **how))
-    ov._on_phone_new("iPhone", said.append)
-    assert not picture.winfo_exists() and "“iPhone” wants to connect" in texts(ov)
+    ov._on_phone_new("iPhone", "0471", said.append)
+    assert not picture.winfo_exists() and "“iPhone” wants to connect to Toby. Does it show 0471?" in texts(ov)
     assert list(press) == ["No", "Only see jobs", "Also ask for things", "Also get files"]
     press["Only see jobs"]()
     assert said == [["jobs"]] and not ov.phone_question
