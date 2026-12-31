@@ -29,23 +29,7 @@ const BRAINS = {Smart: 'Groq thinks. The smartest, with a free limit for each da
 const LEVELS = [['read', 'Looks things up, harmless'], ['write', 'Changes things'], ['sensitive', 'Sensitive, never on its own']];
 const words = id => big(id.replaceAll('_', ' ').replace('vscode', 'VS Code')), skills = level => DATA.ask[level].split(' ');
 const allowed = (id, level) => DATA.modes[id] || (level === 'sensitive' ? 'Ask' : 'Auto');
-const left = ms => { const s = Math.max(0, Math.round(ms / 1000)), h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60; return h ? `${h} h ${m} min` : `${m}:${String(s % 60).padStart(2, '0')}`; };
-const clock = ms => new Date(ms).toLocaleTimeString([], {hour: 'numeric', minute: '2-digit'});
 
-// ---- the pieces only these pages have ----
-let ticks = [];  // what counts down or moves on the open page, once a second
-function link(title, sub, does) { const li = el('li', 'link'), b = el('button'); b.type = 'button'; b.append(el('b', '', title), el('span', '', sub)); b.onclick = does; li.append(b, icon('next')); return li; }
-function flip(on, label, does) { const c = el('input', 'switch'); c.type = 'checkbox'; c.role = 'switch'; c.checked = on; c.ariaLabel = label; c.onchange = () => does(c.checked); return c; }
-function pick(about, options, now, does, off = []) {
-  const g = el('div', 'pick'); g.role = 'group'; g.ariaLabel = about;
-  for (const o of options) { const b = el('button', '', o); b.type = 'button'; b.ariaPressed = String(o === now); b.disabled = off.includes(o); b.onclick = () => does(o); g.append(b); }
-  return g;
-}
-function meter(name, percent, value, note) {
-  const d = el('div', 'meter' + (percent >= 85 ? ' high' : '')), top = el('p'), bar = el('pre', '', '#'.repeat(Math.round(percent / 100 * 16)).padEnd(16, '.'));
-  bar.ariaHidden = 'true'; top.append(el('b', '', name), el('span', '', value)); d.append(top, bar); if (note) d.append(el('span', 'small', note));
-  return d;
-}
 /** Takes one thing out of a list, with Undo. */
 function drop(list, thing, text) { const i = list.indexOf(thing); list.splice(i, 1); toast(text, () => list.splice(i, 0, thing)); redraw(); }
 /** The phone alone can only make him more careful. Anything looser needs your yes on the PC: a lost phone can't open doors. */
@@ -102,7 +86,7 @@ const PAGES = {
   ]],
   Usage: [() => `${DATA.tokens.at(-1)}K of 150K tokens today`, 'tokens limits groq budget models month pace', () => {
     const sum = DATA.tokens.reduce((a, b) => a + b), week = DATA.tokens.slice(-7).reduce((a, b) => a + b), today = DATA.tokens.at(-1);
-    return [stats([['Today', today + 'K'], ['7 days', week + 'K'], ['14 days', sum + 'K']]), chart(DATA.tokens),
+    return [stats([['Today', today + 'K'], ['7 days', week + 'K'], ['14 days', sum + 'K']]), chart(DATA.tokens.map(n => n * 1000)),
       group('Limits', ...[['Toby budget', Math.round(today / 1.5), 'Starts again at midnight'], ['Groq free tier', Math.round(today / 2), '200K tokens a day'], ['Voice', 21, '6.4 of 30 minutes'], ['Memory', 2, '5 of 300 facts']].map(m => { const li = el('li'); li.append(meter(m[0], m[1], m[1] + '%', m[2])); return li; })),
       group('By model, today', ...DATA.models.map(m => item(m[0], `${m[1]}. ${m[2]}`))), note('Past the daily budget, simple commands still work.')];
   }],
@@ -119,23 +103,8 @@ const PAGES = {
     group('Color', wide(pick('Color', Object.keys(COLORS), DATA.color, paint))),
   ]],
 };
-function wide(control, text) { const li = el('li', 'wide'); if (text) li.append(el('span', '', text)); li.append(control); return li; }
-function stats(list) { const d = el('div', 'stats'); for (const [k, v] of list) { const p = el('p'); p.append(el('span', '', k), el('b', '', v)); d.append(p); } return d; }
-/** Tokens a day. One color, because it's one thing; tap a day to read it. */
-function chart(days) {
-  const f = el('figure'), says = el('figcaption'), bars = el('div', 'bars'), top = Math.max(...days);
-  const day = i => { const d = new Date(); d.setDate(d.getDate() - (days.length - 1 - i)); return i === days.length - 1 ? 'Today' : d.toLocaleDateString([], {weekday: 'short', day: 'numeric', month: 'short'}); };
-  const show = i => { says.replaceChildren(el('span', '', `Tokens, ${day(i)}`), el('b', '', days[i] + 'K')); [...bars.children].forEach((b, n) => { b.ariaPressed = String(n === i); }); };
-  days.forEach((n, i) => { const b = el('button'), bar = el('i'); b.type = 'button'; b.ariaLabel = `${day(i)}: ${n}K tokens`; bar.style.height = n / top * 100 + '%'; b.append(bar); b.onclick = b.onpointerenter = b.onfocus = () => show(i); bars.append(b); });
-  const ends = el('p'); ends.append(el('span', '', day(0)), el('span', '', 'Today'));
-  f.append(says, bars, ends); show(days.length - 1); return f;
-}
 function paint(name) { DATA.color = name; const [light, dark] = COLORS[name]; document.documentElement.style.setProperty('--go', `light-dark(${light},${dark})`); redraw(); }
-/** Puts words in the chat box, for you to finish. */
-function write(text) { panel(false); $('text').value = text; typed(); $('text').focus(); }
-
-// ---- the first page, and going between them ----
-let shown = '';
+// ---- the first page ----
 function home() {
   const s = DATA.song, focus = DATA.focus > Date.now();
   const song = item(s.name, `${s.by}. ${s.on ? 'Playing' : 'Paused'} on your PC`, round('back', 'Previous song', () => toast('Previous song')), round(s.on ? 'pause' : 'play', s.on ? 'Pause' : 'Play', () => { s.on = !s.on; redraw(); }), round('next', 'Next song', () => toast('Next song')));
@@ -148,29 +117,6 @@ function home() {
     group('Modes', f, item('Work mode', DATA.work ? 'Working on my-app' : 'Opens your project and remembers the goal', flip(!!DATA.work, 'Work mode', on => { DATA.work = on ? 'my-app' : ''; redraw(); }))),
     group('More', ...Object.entries(PAGES).map(([name, [about]]) => link(name, about(), () => go(name))))];
 }
-function redraw() {
-  const was = document.activeElement, at = $('page').contains(was) ? [...$('page').querySelectorAll('button,input')].indexOf(was) : -1, label = was?.ariaLabel || was?.textContent, top = $('side').scrollTop;
-  ticks = [];
-  $('page').replaceChildren(...(shown ? PAGES[shown][2]() : home()));
-  $('side').scrollTop = top;
-  if (at < 0) return;
-  const now = [...$('page').querySelectorAll('button,input')]; (now.find(b => (b.ariaLabel || b.textContent) === label) || now[Math.min(at, now.length - 1)])?.focus({preventScroll: true});
-}
-function go(name) {
-  shown = name; $('find').value = ''; $('hits').hidden = true; $('page').hidden = false;
-  $('title').textContent = name || 'Toby'; $('back').hidden = !name; $('home').hidden = $('screens').hidden = !!name;
-  redraw(); $('side').scrollTop = 0; (name ? $('back') : $('shut')).focus({preventScroll: true});
-}
-$('back').onclick = () => go('');
-$('find').oninput = () => {
-  const q = $('find').value.trim().toLowerCase(), hits = Object.entries(PAGES).filter(([name, [, find]]) => (name + ' ' + find).toLowerCase().includes(q));
-  $('hits').hidden = !q; $('page').hidden = $('screens').hidden = !!q;
-  $('hits').replaceChildren(...hits.length ? hits.map(([name, [about]]) => link(name, about(), () => go(name))) : [item('Nothing found', 'Ask me in the chat instead')]);
-};
-setInterval(() => {
-  if (!body.classList.contains('open')) return;
-  ticks.forEach(t => t());
-}, 1000);
 setInterval(() => {
   for (const t of DATA.timers.filter(t => t.ends <= Date.now())) { DATA.timers.splice(DATA.timers.indexOf(t), 1); say('toby', `${t.reminder ? 'Reminder' : 'Time is up'}: ${t.name}.`); if (body.classList.contains('open')) redraw(); }
 }, 1000);

@@ -2,24 +2,9 @@
 // A drawing: what you "say" comes from HEARD, and the wave follows a made-up voice.
 const HEARD = ['what are you doing?', 'play starboy by the weeknd', "message Sam I'm on my way"];
 const HOLD = 350;  // milliseconds: shorter is a tap
-let turn = null, next = 0, level = 0;
+let turn = null, next = 0;
 const loud = () => Math.abs(Math.sin(performance.now() / 170) * Math.sin(performance.now() / 410)) * .8 + .2;
 
-// The wave, drawn with letters: the newest sound is at the right.
-const past = Array(120).fill(0);
-setInterval(() => {
-  const c = $('wave'), w = c.clientWidth, h = c.clientHeight;
-  if (c.hidden || !w) return;
-  past.push(level); past.shift();
-  const dpr = Math.min(devicePixelRatio || 1, 3), ch = 7, line = 7, cols = Math.min(past.length, Math.floor(w / ch)), rows = Math.floor(h / line), g = c.getContext('2d');
-  c.width = w * dpr; c.height = h * dpr; g.scale(dpr, dpr); g.fillStyle = getComputedStyle(c).color; g.font = '10px "JetBrains Mono", monospace'; g.textAlign = 'center'; g.textBaseline = 'middle';
-  for (let x = 0; x < cols; x++) for (let y = 0; y < rows; y++) {
-    const far = Math.abs(y - (rows - 1) / 2) / (rows / 2), sound = past[past.length - cols + x], left = sound - far;
-    if (left > 0 || far < .2) { g.globalAlpha = .35 + .65 * x / cols; g.fillText(left > .5 ? '#' : left > .25 ? '+' : left > 0 ? ':' : '.', (x + .5) * ch + (w - cols * ch) / 2, (y + .5) * line + (h - rows * line) / 2); }
-  }
-}, 70);
-
-function button(name, label) { $('talk').replaceChildren(icon(name)); $('talk').ariaLabel = label; }
 function end() { clearInterval(turn?.timer); clearTimeout(turn?.wait); if (turn?.part === 'listening') turn.li?.remove(); turn = null; level = 0; button('mic', 'Talk: hold, or tap for hands-free'); }
 function quit() { end(); if (body.dataset.mode === 'voice') mode('chat'); rest(); }
 

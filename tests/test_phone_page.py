@@ -65,7 +65,7 @@ class PC:
 
     def __init__(self, mode="on"):
         self.mode, self.got, self.lines, self.can = mode, [], 0, ["jobs", "ask"]
-        self.jobs, self.questions, self.said, self.ws, self.digits = [], [], [], None, ""
+        self.jobs, self.questions, self.said, self.ws, self.digits, self.pages = [], [], [], None, "", {}
 
     def come_in(self, ws):
         self.lines += 1
@@ -92,6 +92,11 @@ class PC:
                 for t, what in [("job", j) for j in self.jobs] + [("said", s) for s in self.said] + [("question", q) for q in self.questions]:
                     self.say(t, **what)
             self.say("pong", now=time.time() + 100)
+        elif message["t"] == "page":
+            if message["name"] in self.pages:
+                self.say("page", name=message["name"], rows=self.pages[message["name"]])
+            else:
+                self.say("error", id=message["name"], text="This phone may not see log and memory. You can allow it at the PC, in /settings under Phone.")
 
     def greet(self, hello):
         from cryptography.hazmat.primitives.ciphers.aead import AESGCM
@@ -432,3 +437,129 @@ def test_the_made_up_one_still_works(phone):
     ask(page, "message Sam I'm on my way")
     page.wait_for_selector(".card")
     assert "made-up data" in page.text_content("#screens") and not pc.lines
+
+
+# ---- the quick buttons and the pages (PH4) ----
+
+def row(where, text, note="", **more):
+    return {"in": where, "text": text, "note": note, **more}
+
+
+def everything(now):
+    """All nine pages, with rows as phone_pages.py on the PC makes them. now: in the PC's time."""
+    return {
+        "Jobs": [row("Watching", "the download to finish", since=now - 60), row("Kept up to date", "Trip plan", "the page example.com", last=0, on=True),
+                 row("Automatic", "Every day at 9, tidy Downloads", on=False), row("Claude Code", "dark-mode", "finished, 2 commits")],
+        "Schedule": [row("Timers and reminders", "Tea", ends=now + 252, total=600), row("Timers and reminders", "call Sam", ends=now + 5700, total=0),
+                     row("Done since he started", "open notes", "done", when=now - 300)],
+        "Permissions": [row("Looks things up, harmless", "Open app", skill="open_app", now="auto", can=["ask", "off"]),
+                        row("Sensitive, never on its own", "Power", skill="power", now="ask", can=["off"])],
+        "Memory": [row("Basics", "Likes tea", "2030-01-01", number=3), row("Earlier chats", "read my notes", "2030-01-02")],
+        "Log": [row("Today", "Today I did 2 things for you."), row("What he did", "opening Spotify", "No need to ask", when=now - 60, how="undone")],
+        "Skills": [row("Try one", "Spotify", "play lofi on Spotify"), row("Your window setups", "study", "Chrome and Notepad"), row("All skills", "Set timer", "sets a timer", skill="set_timer")],
+        "Usage": [row("Tokens a day", f"2030-01-{n:02}", used=n * 1000) for n in range(1, 15)] + [row("Limits", "Toby's budget", "tokens", used=14000, most=140000), row("Limits", "Voice", "minutes", used=3, most=0)],
+        "Connections": [row("Gmail", "Connected", on=True), row("Gmail", "Read your mail", on=True), row("Phones", "iPhone", last=now)],
+        "Voice and brain": [row("Brain", "Who thinks", "Groq thinks.", now="Auto"), row("How he speaks", "Aloud at the PC", "on", on=True), row("Something new", "<b>x</b>", "a note")],
+    }
+
+
+def test_the_nine_pages_show_what_the_pc_says(phone):
+    pc = PC()
+    pc.can, pc.pages = ["jobs", "ask", "private"], everything(time.time() + 100)
+    page = phone(pc)
+    ready(page)
+    seen = {}
+    for name in pc.pages:
+        page.click("#menu") if not page.evaluate("document.body.classList.contains('open')") else page.click("#back")
+        page.click(f"#page .link button:has(b:text-is('{name}'))")
+        until(page, lambda n=name: page.evaluate("n => !!sheets.get(n)?.rows", n))
+        seen[name] = page.inner_text("#page")
+        assert page.evaluate("$('side').scrollWidth - $('side').clientWidth") <= 0
+    assert [m["name"] for m in pc.of("page")] == list(pc.pages)  # only the open one, once
+    assert "the download to finish" in seen["Jobs"] and "Not yet" in seen["Jobs"] and "Paused" in seen["Jobs"]
+    assert "4:1" in seen["Schedule"] and "Reminds you at" in seen["Schedule"] and "1 h 34 min" in seen["Schedule"]
+    assert "Likes tea" in seen["Memory"] and "Undone" in seen["Log"] and "14K" in seen["Usage"] and "105K" in seen["Usage"] and "10%" in seen["Usage"]
+    assert "Allowed" in seen["Connections"] and "<b>x</b>" in seen["Voice and brain"]
+
+
+def test_only_stricter_from_the_phone(phone):
+    pc = PC()
+    pc.pages = everything(time.time() + 100)
+    del pc.pages["Memory"]
+    page = phone(pc)
+    ready(page)
+    page.click("#menu")
+    page.evaluate("go('Permissions')")
+    page.wait_for_selector(".skill")
+    can = page.evaluate("[...document.querySelectorAll('.skill')].map(s => [...s.querySelectorAll('button')].filter(b => !b.disabled).map(b => b.textContent))")
+    assert can == [["Ask", "Auto", "Off"], ["Ask", "Off"]]
+    page.click(".skill button:text-is('Auto')")  # it's that already
+    pc.pages["Permissions"][0].update(now="ask", can=["off"])
+    page.click(".skill button:text-is('Ask')")
+    until(page, lambda: pc.of("do"))
+    assert pc.of("do") == [{"t": "do", "what": "permission", "skill": "open_app", "to": "ask"}]
+    pc.say("page", name="Permissions", rows=pc.pages["Permissions"])
+    until(page, lambda: page.is_disabled(".skill button:text-is('Auto')"))
+    page.evaluate("go('Memory')")
+    until(page, lambda: "may not see log and memory" in page.inner_text("#page"))
+    assert "may not see" not in page.inner_text("#log")
+    page.evaluate("go('Voice and brain')")
+    page.click("#page button:text-is('Mute')")
+    until(page, lambda: pc.of("do")[1:] == [{"t": "do", "what": "mute"}])
+
+
+def test_the_quick_buttons_only_send_words(phone):
+    pc = PC()
+    page = phone(pc)
+    ready(page)
+    page.fill("#text", "a letter I'm writing")
+    page.click("#menu")
+    for name in ("Previous song", "Pause the music", "Play", "Next song", "Quieter", "Louder", "Mute: the sound", "Ask: how is my PC", "Lock: my PC"):
+        page.locator(f'#page button[aria-label="{name}"], #page button:text-is("{name}")').first.click()
+    until(page, lambda: len(pc.of("ask")) == 9)
+    assert [m["text"] for m in pc.of("ask")] == ["previous song", "pause the music", "play", "next track", "make it quieter", "make it louder", "mute the sound",
+                                                 "how is my pc?", "lock my pc"]
+    pc.say("said", id=pc.of("ask")[-1]["id"], who="toby", text="Your PC is locked.", job="")
+    until(page, lambda: "Your PC is locked." in page.inner_text("#toast"))
+    pc.say("question", q="q1", title="Send it?", text="hi", to="Sam")
+    page.click("text=Tap to see it in the chat")
+    page.wait_for_selector(".card .two")
+    page.evaluate("line = null; quick('play')")
+    assert page.input_value("#text") == "a letter I'm writing" and len(pc.of("ask")) == 9
+
+
+def test_words_for_the_memory_go_in_the_box_first(phone):
+    pc = PC()
+    pc.can, pc.pages = ["jobs", "ask", "private"], everything(time.time() + 100)
+    page = phone(pc)
+    ready(page)
+    page.click("#menu")
+    page.evaluate("go('Memory')")
+    page.click('[aria-label="Fix: Likes tea"]')
+    assert page.input_value("#text") == "fix memory 3: Likes tea" and not pc.of("ask")
+    page.click("#menu")
+    page.fill("#find", "forget")
+    page.click("#hits button")
+    page.click('[aria-label="Forget: Likes tea"]')
+    assert page.input_value("#text") == "forget Likes tea" and not pc.of("ask")
+
+
+def test_a_page_is_asked_for_again_and_keeps_your_place(phone):
+    pc = PC()
+    pc.pages = everything(time.time() + 100)
+    page = phone(pc)
+    ready(page)
+    page.click("#menu")
+    page.evaluate("go('Skills'); look(true)")
+    page.wait_for_selector("#page .link button")
+    page.evaluate("window.first = document.querySelector('#page .link button'); first.focus()")
+    page.evaluate("sheets.get('Skills').at -= 10e3")
+    until(page, lambda: len(pc.of("page")) == 2)
+    page.wait_for_timeout(200)
+    assert page.evaluate("document.activeElement === first")  # nothing changed, so nothing was replaced
+    pc.pages["Skills"].append(row("All skills", "Something new"))
+    page.evaluate("sheets.get('Skills').at -= 10e3")
+    until(page, lambda: "Something new" in page.inner_text("#page"))
+    assert page.evaluate("document.activeElement.textContent.startsWith('Spotify')")
+    pc.ws.close()
+    until(page, lambda: page.evaluate("sheets.size") == 0 or pc.lines == 2)

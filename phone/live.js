@@ -1,9 +1,8 @@
 // Toby on your PC, behind the page. What both sides say to each other is in docs/learn/phone.md.
 let pc = null, line = null, can = null;  // {door, id, key}; the connection; what this phone may do
 let ahead = 0, seen = 0, since = 0, tries = 0, again = 0, noes = 0, refused = false, fresh = null;  // ahead: the PC's clock minus ours, in seconds. fresh: what came since we connected
-let shown = '';
+const may = what => !!can?.includes(what);
 const asks = new Map(), cards = new Map();  // what you asked: {text, li, job, answer}; his open questions: {li, title, said, born}
-const clock = ms => new Date(ms).toLocaleTimeString([], {hour: 'numeric', minute: '2-digit'});
 const day = ms => new Date(ms).toDateString() === new Date().toDateString() ? clock(ms) : new Date(ms).toLocaleString([], {day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit'});
 const str = value => typeof value === 'string' ? value : '';
 
@@ -29,7 +28,7 @@ function dial() {
   line = connect(pc, 'phone', {t: 'ping'}, {got: heard, over});
 }
 function over(how) {
-  line = null; can = null; fresh = null;
+  line = null; can = null; fresh = null; sheets.clear();
   if (how === 'lost') { saw(); if (Date.now() - since > 10e3) tries = 0; }
   for (const c of cards.values()) c.li.querySelectorAll('button').forEach(b => { b.disabled = true; });
   noes = how === 'refused' ? noes + 1 : 0; refused = noes > 1;  // twice: once can be bad luck, when strangers crowd the door
@@ -92,11 +91,20 @@ const HEARS = {
     const id = str(m.id), text = str(m.text), a = asks.get(id) || {text: '', li: null};
     if (!asks.has(id)) { if (!$('log').querySelector('.when')) put(el('li', 'when', 'Before you opened this page')); asks.set(id, a); }
     a.li?.remove(); a.li = null;
+    if (a.quick && body.classList.contains('open')) toast(text);
     if (a.answer) { a.answer.textContent = text; return; }
     a.answer = say('toby', text);
     if (a.text) { calm_down(); if (!asked && !waiting()) mood('done', 'Done', 3); }
   },
-  error(m) { const a = asks.get(str(m.id)); a?.li?.remove(); if (a) a.li = null; say('toby', str(m.text) || "That didn't work.", true); calm_down(); },
+  page: came,
+  error(m) {
+    const id = str(m.id), a = asks.get(id), text = str(m.text) || "That didn't work.";
+    if (Object.hasOwn(PAGES, id)) return void sheets.set(id, {problem: text, at: Date.now()});
+    a?.li?.remove(); if (a) a.li = null;
+    if (body.classList.contains('open')) toast(text);
+    if (id || !shown) say('toby', text, true);
+    calm_down();
+  },
   question(m) {
     const q = str(m.q), old = cards.get(q)?.li, facts = {}, text = str(m.text), to = str(m.to);
     if (!q) return;
@@ -131,14 +139,15 @@ function lists() { LIST.busy.replaceChildren(); LIST.past.replaceChildren(); LIS
 function request(text) {
   const long = text.length > 4000, id = crypto.randomUUID();
   if (long || !can?.includes('ask') || !line?.send({t: 'ask', id, text, at: Date.now() / 1000 + ahead})) {
-    $('text').value = text; typed();
+    if (!$('text').value) { $('text').value = text; typed(); }
     say('toby', long ? "That's too long: 4,000 characters at most. I sent nothing." : "We're not connected, so I sent nothing. Your words are still in the box.", true); down();
-    return;
+    return '';
   }
   say('you', text); fixable(text);
   const dots = put(el('li', 'dots', '...')); dots.setAttribute('role', 'img'); dots.ariaLabel = 'Toby is thinking'; down();
   asks.set(id, {text, li: dots, job: ''});
   if (!asked) mood('thinking', 'Thinking');
+  return id;
 }
 function pressedStop(j) {
   if (j.stopping || !line?.send({t: 'stop', job: j.id})) return;
@@ -161,25 +170,15 @@ function allowed(could) {
   t.disabled = $('plus').disabled = !ask; t.placeholder = ask ? 'Ask Toby' : 'This phone can only look';
   if (!ask) for (const q of [...cards.keys()]) gone(q);
   if (!ask && could?.includes('ask') !== false) say('toby', 'You can see my jobs here, but not ask for things. You can allow that on the PC: in Settings, under Phone.');
-  if (!can.includes('jobs')) { jobs = []; lists(); }
+  if (!can.includes('jobs')) { jobs = []; lists(); if (shown && body.classList.contains('open')) go(''); }
+  sheets.clear(); look(true);
 }
 
-// ---- the panel ----
-const MAY = {jobs: 'See my jobs', ask: 'Ask for things and answer my questions', files: 'Get files'};
-function redraw() {
-  const may = Object.entries(MAY).filter(([k]) => can?.includes(k)).map(([, words]) => words);
-  const at = document.activeElement?.id === 'bye';
-  const bye = act('Forget', () => { if (confirm("Forget this PC? This phone's key is deleted. To come back, you need a new code from the PC.")) forget(); }, 'this PC'); bye.id = 'bye';
-  $('page').replaceChildren(LIST.box, group('This phone', item(can ? 'Connected' : 'Not connected', can ? `Since ${clock(since)}` : seen ? `Your PC was last seen: ${day(seen)}` : ''),
-    ...may.length ? [item('It may', may.join('. '))] : [], item('Your PC', 'Only this phone and your PC can read what we say', bye)));
-  if (at) $('bye').focus({preventScroll: true});
-}
-function go() { redraw(); $('side').scrollTop = 0; }
 async function forget() {
   const old = line; pc = null; line = null; refused = false; noes = 0; clearTimeout(again); old?.hangUp(); clearTimeout(again);
   for (const c of cards.values()) c.li.remove();
   await store('readwrite', s => s.clear()).catch(() => {});
-  cards.clear(); asks.clear(); asked = null; jobs = []; seen = 0; lists(); $('log').replaceChildren(); $('text').value = ''; typed();
+  cards.clear(); asks.clear(); sheets.clear(); asked = null; jobs = []; seen = 0; lists(); $('log').replaceChildren(); $('text').value = ''; typed();
   $('stop').hidden = true; if (body.classList.contains('open')) panel(false);
   first();
 }
