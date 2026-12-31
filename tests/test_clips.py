@@ -75,7 +75,7 @@ def test_off_until_turned_on_and_turning_it_off_wipes(board, cfg):
         clips.clips("find")
 
 
-def test_private_things_are_never_kept(board, cfg):
+def test_private_things_are_never_kept(board, cfg, monkeypatch):
     board.private = True
     board.copy("marked private by the app")
     board.private, board.owner = False, "KeePassXC.exe"
@@ -84,6 +84,9 @@ def test_private_things_are_never_kept(board, cfg):
     for exe, title in (("Bitwarden.exe", "Bitwarden"), ("chrome.exe", "Bank - Google Chrome (Incognito)"), ("", "Admin")):
         board.front = winapi.Window(6, title, exe)
         board.copy(f"from {title}")
+    monkeypatch.setattr(clips.uia, "private", lambda hwnd, exe: hwnd == 7)  # its title doesn't say so
+    board.front = winapi.Window(7, "Bank - Google Chrome", "chrome.exe")
+    board.copy("from a private window")
     board.front = None
     board.copy("from nowhere")
     assert kept() == []

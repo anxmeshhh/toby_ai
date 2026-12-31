@@ -195,7 +195,8 @@ SAYS = {
     "send_to_phone": ("send me my resume", "send the report to my phone", "send it to me"),
     "message_contact": ("msg alex hello", "tell mom I'm on my way", "let dad know that I reached", "wish my friend good luck",
                         "send the address from this page to mom", "get the price from chrome and send it on whatsapp"),
-    "read_window": ("the table from this page", "the date on this page", "the text of the mail I have open", "send the address from this page to mom", "get the price from chrome and send it on whatsapp"),
+    "read_window": ("the table from this page", "the date on this page", "the text of the mail I have open", "send the address from this page to mom", "get the price from chrome and send it on whatsapp",
+                    "what does the page in edge say", "read me what's in word"),
     "put_file": ("paste the photo into telegram", "put that picture into paint"),
     "send_file": ("send my resume to alex on whatsapp", "send it to me on whatsapp", "share the photo with mom"),
     "convert_file": ("make it a pdf", "turn my resume into a pdf"),
@@ -203,6 +204,7 @@ SAYS = {
     "open_path": ("find my marksheet and open it",),
     "find_files": ("where is my marksheet", "where did I save that file", "find my latest resume", "open report.docx"),
     "open_web": ("open instagram", "open amazon", "open netflix"),
+    "web_page": ("open the shop page and search for lamps", "fill in the form on that page", "download the invoice from that site"),
     "web_answer": ("cricket match score", "who won the game", "gold price today", "what is the newest version of node"),
     "media_keys": ("volume 20", "unmute the sound"),
     "notes": ("write down that the fees are due", "jot down what I say", "note the address", "copy the phone number into my notes"),
@@ -1273,39 +1275,7 @@ def rewrite_selection(how: str, win: winapi.Window | None = None) -> str:
     return f"Rewrote it in {_app_name(win)}. Say \"undo that\" to get the old text back."
 
 
-WINDOW_CHARS = 4000
-
-
-@tool("Read the text in the window the user is in, for 'what's this error?', 'fix this', 'what does this say?'. "
-      "Explain it simply and name the fix; change something only if they asked for that.",
-      describe=lambda a: f"reading the text in “{shown_as(a['win']) if a.get('win') else 'the window you are in'}”",
-      risk="read", prepare=lambda a: {**a, "win": current_window()})
-def read_window(win: winapi.Window | None = None) -> str:
-    from . import clips, setups
-
-    win = win or current_window()
-    if clips._private(win.exe, win.title, config.load()):
-        raise ToolError("that window is private, so I don't read it")
-    hidden = win.exe.lower() in setups.BROWSERS and not uia.shares_page(win.hwnd)
-    text = "" if hidden else uia.read(win.hwnd)  # hidden: it would be the browser's own buttons
-    if not text and not is_terminal(win):  # the app doesn't share its text
-        text = copy_selection(win)
-    whole = text
-    if hidden:
-        if not text.strip():
-            raise ToolError(f"I can't see the page in {_app_name(win)}. A page that's covered or minimized is asleep: "
-                            "bring it to the front, or select the part you mean, and ask me again")
-        text = f"(only what they selected: the browser doesn't share the page itself)\n{text}"
-    if not text.strip():
-        raise ToolError(f"I can't read the text in {_app_name(win)}. Select the part you mean and ask me again"
-                        if not is_terminal(win) else "I can't read the text in that terminal")
-    carry.offer("text", whole, "what they selected" if hidden else "the text in the window" if len(whole) < uia.MAX_CHARS
-                else "the first part of the text in the window", carry.window(win))
-    if len(text) > WINDOW_CHARS:  # the news is at the end of a terminal, and at the start of anything else
-        text = "…" + text[-WINDOW_CHARS:] if is_terminal(win) else text[:WINDOW_CHARS] + "…"
-    return f"Window: {win.title}\n{text}"
-
-
+WINDOW_CHARS = 4000  # of a window, for the AI (reading.py)
 PAGE = "msedgewebview2.exe"  # shows the web page inside an app
 
 # What sends a message in each app, and what its window title calls it. Fix it here when an app changes.
@@ -2342,7 +2312,9 @@ from . import (  # noqa: E402, F401  (each adds its own tool)
     pc_settings,
     phone_files,
     plans,
+    reading,
     tidy,
     watching,
     web,
+    webpage,
 )

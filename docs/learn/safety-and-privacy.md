@@ -56,8 +56,13 @@ What Toby saves, what it sends, and what it can't do. The short version is in th
 - **Learning:** at most 4 times a day, some of your own recent requests go to Groq (or to the brain on your PC) once more,
   to find what is worth remembering. It is saved in `about-you.md`, with UNDO. Health, money, beliefs and other people's
   private things need your yes; passwords and card or ID numbers are never saved. **Learning** in `/settings` turns it off.
-- **Password managers and private windows** are not read. Chrome doesn't show in its title that a window is private, so
-  Toby can't tell those from normal ones.
+- **Password managers and private windows** are not read, and he takes no picture of them. That includes the password pages
+  of the browser, of an extension and of a password manager's website. Chrome doesn't say in its title that a window is
+  private, so he looks for its Incognito button. If he can't tell, it counts as private. In a browser that isn't in English
+  he may miss it.
+- **On a web page** he works in a tab of his own, in your own browser. Following a link and searching need no question. Paying,
+  posting, deleting, sending a form and every name he can't judge always ask, with what and on which page. Cards, bank
+  details, passwords, codes and "are you a robot" are yours: he stops there and waits until you say "go on".
 - **The brain on your PC** (Ollama) only talks to Ollama on this PC. It asks before it sends or deletes anything. Web answers
   and looking at a window still go to Groq.
 - **Claude Code:** opening it doesn't ask, sending it a prompt does. Toby reads its answer in the terminal, sends a part of it

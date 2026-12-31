@@ -401,6 +401,7 @@ WHY = {"automation": "This runs by itself from now on. You can pause or delete i
        "tell_claude": "Claude Code can change files and run commands. Read the whole message.",
        "reply_here": "A sent message can't be taken back. Check who it goes to and every word.",
        "click_button": "I press this button and no other. What it does is up to the app, so check its name.",
+       "web_page": "I do exactly this on that page and nothing else. What the site does with it can't be taken back.",
        "message_contact": "A sent message can't be taken back. Check the name and every word.",
        "send_file": "A sent file can't be taken back. Check who gets it, and that it's the right file.",
        "send_to_phone": "It goes to your own phone, encrypted on the way. Check that it's the right file.",
@@ -1682,6 +1683,8 @@ def _brain(h, box) -> None:
             h.c.create_line(left, y, left, y + high * 0.9, fill=theme.ACCENT, width=2, tags="live")
         end, name = right - rem * 0.4, m["name"]
         about = f"{m['size'] / 1e9:.1f} GB · " + ("fits this PC" if m["fits"] else "too big for this PC")
+        if name in second.SCORES:
+            about += " · {} of {} test jobs right".format(*second.SCORES[name])
         coming, asking = second.getting.get("name") == name, m["here"] and h.removing == name
         if coming:
             buttons, about = [("STOP", second.stop)], f"getting it, {second.getting.get('percent', 0)}%"
