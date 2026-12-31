@@ -26,11 +26,10 @@ ALONE = {"open_app", "open_web", "open_path", "vscode_open", "play_song", "pc_se
 
 def look(did: list[tuple[str, dict, str]], cfg: dict) -> None:
     """A request of yours just went well. did: its steps, as (skill, args, what it says in the log)."""
-    task = tasks.current()
-    if not cfg.get("learn") or private.quiet() or task and (task.afar or task.back):
+    did, task = [d for d in did if d[0] not in recipes.LOOKUPS], tasks.current()
+    if not did or not cfg.get("learn") or private.quiet() or task and (task.afar or task.back or task.secret):
         return
-    did = [d for d in did if d[0] not in recipes.LOOKUPS]
-    if not did or not all(name in ALONE and (name != "media_keys" or args.get("action") == "set_volume")
+    if not all(name in ALONE and (name != "media_keys" or args.get("action") == "set_volume")
                           and not tools.needs_ok(name, args, cfg) for name, args, _ in did):
         return
     key = "habit " + hashlib.sha1("\n".join(what for *_, what in did).encode()).hexdigest()  # words of yours aren't kept twice
