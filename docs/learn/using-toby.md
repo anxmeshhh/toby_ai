@@ -31,8 +31,10 @@ Every page, more examples, and how Toby's buddy side behaves. The short version 
   (hold **Ctrl+Alt+D**) and clipboard history ("Copied text" in `/settings`).
 - **Toby starts a chat himself**, at quiet moments: up to 10 times a day. **Starts talking** in `/settings` and on the
   CONFIG page makes it less, or turns it off.
-- **Just answer.** After Toby asked something aloud, the mic opens for 6 seconds and the screen says so. Say nothing, and it
-  closes again. **After a question** in `/settings` turns it off.
+- **Just answer.** Turn on **After a question** in `/settings`, and the mic opens for 6 seconds after Toby asked something
+  aloud. The screen says so. Say nothing, and it closes again.
+- **Go private.** Say it, or click **Go private**: no mic, nothing leaves this PC, nothing is kept, until you end it at the PC.
+  **I'm presenting** covers private things while others see your screen.
 - **Correct him.** "No, I meant the other one" fixes it now, and the next time you ask the same he gets it right.
   Saying "let's chat" always works, and "back to work" ends it at once.
 - **Two brains.** On the **Config** page (Ctrl+0): Smart (Groq), Unlimited (a model on your PC, with Ollama) or Auto (your PC

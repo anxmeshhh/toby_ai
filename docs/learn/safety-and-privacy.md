@@ -30,8 +30,16 @@ What Toby saves, what it sends, and what it can't do. The short version is in th
 - System processes (explorer, csrss, ...) are never closed.
 - The daily AI token budget (150K, under Groq's free 200K/day) is enforced. Past it,
   local commands still work.
-- The mic is only on while you hold a talk key, after you click the mic until you've finished, or for 6 seconds
-  after Toby asked something aloud (**After a question** in `/settings` turns that off).
+- **Private mode.** Say or type "go private", type `/private`, or click **Go private** in the bar or the control room.
+  The mic is off, nothing leaves this PC, and nothing is learned, logged or remembered. What the PC can do by itself still
+  works (apps, volume, timers), and so does a brain on this PC. What was being sent is cut off, and Toby says so: what was
+  sent already may have arrived. It stays on after a restart, and only you can end it, at the PC. Rules, watched pages
+  and reminders wait until then. Your browser, Claude Code and other programs go on as they were.
+- **Presenting.** "I'm presenting", `/present` or the beetle's right-click menu covers private things and keeps Toby silent
+  until you end it. Use it for what he can't notice: Discord, a projector, a camera. Your other windows aren't covered.
+- The mic is only on while you hold a talk key, or after you click the mic until you've finished. **After a question** in
+  `/settings` also opens it for 6 seconds after Toby asked something aloud; that is off until you turn it on. While it is
+  open, the bar and the control room say "Mic on".
   Only if you turn on **"Hey Jarvis"** does it stay open; that listening happens on your PC. Audio
   is never saved to disk; there is a daily voice limit (30 min).
 - What you say goes to Groq to be turned into text, unless you turn on offline speech-to-text.
@@ -81,7 +89,7 @@ What Toby saves, what it sends, and what it can't do. The short version is in th
 - Rewind keeps only the app for Chrome and Edge, not the page, unless you turn on page names.
 - Screen sharing is noticed for Teams, Zoom (not yet checked live) and Chrome, Edge or Brave,
   with English window names. **Sharing your screen in Discord is not noticed**, so Toby may
-  still show private things there. While you share, the shield covers the control room, but
+  still show private things there, unless you turn on **Presenting**. While you share, the shield covers the control room, but
   not the small question bar: what you ask there can still be seen.
 - An app that doesn't share its buttons and boxes with Windows can't be clicked or checked. Typing
   there still works.

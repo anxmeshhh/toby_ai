@@ -17,7 +17,7 @@ import re
 import threading
 from pathlib import Path
 
-from . import steps
+from . import private, steps
 
 log = logging.getLogger("toby.verify")
 _step = threading.local()
@@ -69,7 +69,7 @@ def outcome(step: list) -> str:
     if step[1] is None:
         return ""
     if step[1] is False and checked is not False:
-        return CANCELLED if steps.why(step) == steps.SAID_NO or steps.why(step).startswith(_YOU_DID) else FAILED
+        return CANCELLED if steps.refused(step) or steps.why(step).startswith(_YOU_DID) else FAILED
     return {True: VERIFIED, False: CHECK_FAILED}.get(checked, UNVERIFIED)
 
 
@@ -136,6 +136,8 @@ def guard(reply: str, steps: list[tuple[str, dict, str]], unseen: bool) -> str:
         return f"{reply} {words}" if OPEN_ABOUT_IT.search(reply) else words  # without a doubt in it, the answer claims that it worked
     if OPEN_ABOUT_IT.search(reply):
         return reply
+    if steps[-1][2].startswith(f"error: {private.SORRY}"):
+        return f"{reply} {steps[-1][2].removeprefix('error: ')}"
     if steps[-1][2].startswith("error"):
         return f"{reply} But the last step didn't work."
     seen = any(result.startswith(("Playing ", "That's ")) for _, _, result in steps)  # read from Spotify's title

@@ -31,7 +31,6 @@ import hashlib
 import math
 import threading
 import time
-import webbrowser
 
 from . import (
     automations,
@@ -1667,7 +1666,7 @@ def _brain(h, box) -> None:
     if models is None:
         y = lines(h, left, y, "They need Ollama, a free program, and I don't see it running. Is it on this PC already? "
                   "Then start it from the Start menu.", size, H.DIM, right - left) + rem * 1.6
-        button(h, left + rem * 9, y, "GET OLLAMA", lambda: webbrowser.open(second.DOWNLOAD), width=rem * 9, height=rem * 1.9,
+        button(h, left + rem * 9, y, "GET OLLAMA", lambda: h.open_link(second.DOWNLOAD), width=rem * 9, height=rem * 1.9,
                tag="brain_ollama")
     elif not models:
         h._text(left, y, "Looking for Ollama…", size, H.DIM)

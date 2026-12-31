@@ -29,7 +29,7 @@ import time
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
-from . import buddy, chat, coding, config, focus, polite, tasks, tools, winapi
+from . import buddy, chat, coding, config, focus, polite, private, tasks, tools, winapi
 from .apps import spotify
 from .tools import ToolError
 
@@ -75,6 +75,8 @@ def _all() -> dict[str, list]:
 
 
 def _save(s: Session) -> None:
+    if private.quiet():
+        return
     data = _all()
     before = [x for x in data.get(s.folder, []) if x.get("started") != s.started]
     config.write_file(WORK_FILE, json.dumps({**data, s.folder: [*before, asdict(s)][-KEEP:]}, indent=1, ensure_ascii=False))

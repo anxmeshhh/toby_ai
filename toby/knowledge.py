@@ -21,7 +21,7 @@ import time
 import zipfile
 from pathlib import Path
 
-from . import semantic
+from . import private, semantic
 
 log = logging.getLogger("toby.knowledge")
 
@@ -150,7 +150,7 @@ def search(query: str, where: str = "documents", k: int = 5) -> list[tuple[float
 
 def refresh_in_background() -> None:
     """At startup: bring both indexes up to date, quietly (incremental, so usually fast)."""
-    if not semantic.available():
+    if not semantic.available() or private.on():
         return
     for name in ("project", "documents"):
         try:

@@ -95,7 +95,7 @@ def test_a_covered_question_cannot_be_approved_blind(private, share, monkeypatch
 
 def test_show_anyway_lasts_for_this_sharing_only(cfg, share):
     share(True)
-    shield.show_anyway() if shield.on(cfg) else pytest.fail("shield should be on")
+    shield.show_anyway(cfg) if shield.on(cfg) else pytest.fail("shield should be on")
     assert not shield.on(cfg) and shield.silent(cfg)  # visible again, still not aloud
     share(False)
     assert not shield.silent(cfg)
