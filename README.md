@@ -258,7 +258,7 @@ TOBY
     │   └── ⬜ XA8 Proof: 20 real jobs across apps                                     #271
     │
     ├── Phase CX  KNOWS THE CONTEXT
-    │   ├── ⬜ CX1 Knows what you mean by "it" and "the previous version"              #294
+    │   ├── 👀 CX1 Knows what you mean by "it" and "the previous version"              #294
     │   ├── 👀 CX2 A memory you can check                                              #295
     │   ├── 👀 CX3 "Continue where I left off"                                         #296
     │   ├── 👀 CX4 Knows when to be quiet                                              #297
@@ -279,7 +279,7 @@ TOBY
     │   ├── 👀 DL3 Morning briefing: meetings, important mail, weather                 #277
     │   ├── ⬜ DL4 Spots repeated work and offers to do it                             #278
     │   ├── ⬜ DL5 "What's this?" key: explains what's on screen                       #279
-    │   ├── ⬜ DL6 Meeting helper: notes and a to-do list                              #280
+    │   ├── 👀 DL6 Meeting helper: notes and a to-do list                              #280
     │   └── ⬜ DL7 Shield against tricks in web pages and mails                        #281
     │
     ├── Phase 7  MORE PLATFORMS
