@@ -55,6 +55,7 @@ Say each five times. Write down your PC, battery or plugged in, and the slowest 
 
 **Measured without your hands** (pretend skills, real small language model, plugged-in laptop that was busy with other tests, 110 commands):
 from your sentence to the start of the action half of them take 1 ms, 95 of 100 at most 10 ms, and the very first one after a start about 1 s.
+While nothing happens (60 seconds, on a hidden screen, i5-13450HX, plugged in) the small bar uses 0.0% of the processor and the full screen 0.6%.
 Run it yourself: `TOBY_REAL_MODEL=1 python -m pytest tests/test_local_speed.py -s`.
 
 ## 5. New: context, long jobs and meetings

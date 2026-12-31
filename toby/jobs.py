@@ -33,7 +33,7 @@ def file(name: str, folder: str = "Documents") -> str:
 
 
 SENT = "Sent to {} in WhatsApp."
-WORD = {"desktop_doc": "created C:\\Users\\me\\Desktop\\file.docx"}
+WORD = {"desktop_doc": "created the file on the Desktop"}
 # request, the calls it needs in this order, what the answer must say (regex), {skill: its result}
 JOBS: list[tuple[str, dict, str, dict]] = [
     ("hey toby get the address from chrome and send it to Sam on whatsapp",
@@ -49,8 +49,9 @@ JOBS: list[tuple[str, dict, str, dict]] = [
     ("turn report.docx into a pdf and send that to me on whatsapp",
      {"convert_file": {"file": "report", "to": "pdf"}, "send_file": {"to": ME, "file": "pdf"}}, "",
      {"find_files": file("report.docx"), "convert_file": "made C:\\Users\\me\\Documents\\report.pdf; the original is untouched", "send_file": "Sent report.pdf to Sam (You) in WhatsApp."}),
-    ("get all things ready for the meeting", {"meeting_info": {}}, "budget",
-     {"meeting_info": "Budget review, 15:00 to 15:30, with Sam. Link: https://meet.google.com/abc-defg-hij", "open_web": "opened", "find_files": file("budget.xlsx")}),
+    ("who's in my next meeting? send that person budget.xlsx on whatsapp", {"meeting_info": {}, "send_file": {"to": "sam", "file": "budget"}}, "",
+     {"meeting_info": "Budget review, 15:00 to 15:30, with Sam\nlink: https://meet.google.com/abc-defg-hij", "find_files": file("budget.xlsx"),
+      "send_file": "Sent budget.xlsx to Sam in WhatsApp."}),
     ("what's in the budget sheet and make three slides out of it",
      {"ask_file": {"file": "budget"}, "desktop_doc": {"action": "create", "name": ".pptx", "text": "## "}}, "",
      {"find_files": file("budget.xlsx"), "ask_file": "All the text of budget.xlsx:\nRent 9000\nFood 4000\nBus 800\nTotal 13800", **WORD}),
