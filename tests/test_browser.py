@@ -19,6 +19,7 @@ def web(desk, monkeypatch):  # noqa: F811
     w = NS(shared=False)
     monkeypatch.setattr(winapi, "last_window", WEB)
     monkeypatch.setattr(uia, "shares_page", lambda hwnd: w.shared)
+    monkeypatch.setattr(winapi, "minimized", lambda hwnd: False)
     monkeypatch.setattr(uia, "read", lambda hwnd: "Soak the lentils first." if w.shared else "New tab\nReload\nBookmarks")
     return w
 

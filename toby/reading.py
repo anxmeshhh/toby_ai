@@ -1,0 +1,96 @@
+"""Reading a window: the one you're in, or one you name while you're somewhere else.
+
+It reads what the app shares with screen readers, so nothing comes to the front and no key is pressed. A browser's page
+is the exception: a covered or minimized one is asleep. Then showing() brings it up in your next pause, and puts
+everything back after that. An app that shares nothing gets an honest "I can't see into this one".
+"""
+
+from __future__ import annotations
+
+import contextlib
+
+from . import clips, config, driving, setups, timing, tools, uia, winapi
+from .tools import ToolError
+
+NOTHING = "read nothing"
+
+
+def is_browser(win: winapi.Window) -> bool:
+    return win.exe.lower() in setups.BROWSERS
+
+
+def closed(win: winapi.Window) -> bool:
+    """Whether this window stays closed to Toby: a private one, or a password manager's."""
+    return clips._private(win.exe, win.title, config.load())
+
+
+def named(name: str) -> winapi.Window:
+    """The window you named, open to Toby."""
+    win = tools.find_window(name)
+    if not closed(win):
+        return win
+    # another window of the same app can be a normal one
+    other = next((w for w in winapi.windows() if w.exe.lower() == win.exe.lower() and is_browser(w) and not closed(w)), None)
+    if not other or tools.PROCESS_NAMES.get(tools._normal(name), "").lower() != win.exe.lower():
+        raise ToolError("that window is private, so I don't read it")
+    return other
+
+
+@contextlib.contextmanager
+def showing(win: winapi.Window):
+    """Its page is awake inside this block. Only when it's asleep the window comes up, in your pause, and goes back after."""
+    if not is_browser(win) or uia.shares_page(win.hwnd):
+        yield
+        return
+    with driving.hands(f"looking at {tools._app_name(win)}"):
+        driving.wait_for_pause(NOTHING)
+        driving.check(NOTHING)
+        before = winapi.placement(win.hwnd) if winapi.minimized(win.hwnd) else None
+        if not winapi.focus(win.hwnd):
+            raise ToolError(f"Windows wouldn't let me bring {tools._app_name(win)} to the front, so I {NOTHING}")
+        driving.arrive(win.hwnd)
+        try:
+            for _ in timing.looks(2, 0.2):
+                if uia.shares_page(win.hwnd):
+                    break
+            yield
+        finally:
+            if before:
+                winapi.put_back(win.hwnd, before)
+            driving.go_back(win)
+
+
+def _prepare(a: dict) -> dict:
+    return {**a, "win": named(a["window"]) if a.get("window") else tools.current_window()}
+
+
+@tools.tool("Read the text in an open window: the one the user is in ('what's this error?', 'fix this'), or one they name "
+            "('get the address from Chrome'). Explain it simply and name the fix; change something only if they asked for that.",
+            {"window": tools._str("App or title; empty: the window they're in")},
+            describe=lambda a: "reading the text in " + (f"“{tools.shown_as(a['win'])}”" if a.get("win") else
+                                                         a.get("window") or "“the window you are in”"),
+            risk="read", prepare=_prepare)
+def read_window(window: str = "", win: winapi.Window | None = None) -> str:
+    win = win or _prepare({"window": window})["win"]
+    if closed(win):
+        raise ToolError("that window is private, so I don't read it")
+    yours = not window  # only there, a selection is what you mean, and Ctrl+C is fine
+    app, terminal = tools._app_name(win), tools.is_terminal(win)
+    with showing(win):
+        hidden = is_browser(win) and not uia.shares_page(win.hwnd)
+        text = "" if hidden else uia.read(win.hwnd)  # hidden: it would be the browser's own buttons
+    if not text and yours and not terminal:  # the app doesn't share its text
+        text = tools.copy_selection(win)
+    if not text.strip():
+        if hidden:
+            raise ToolError(f"I can't see the page in {app}. A page that's covered or minimized is asleep: "
+                            "bring it to the front, or select the part you mean, and ask me again")
+        raise ToolError("I can't read the text in that terminal" if terminal else
+                        f"I can't read the text in {app}. Select the part you mean and ask me again" if yours else
+                        f"I can't see into {app}: it doesn't share its text. Go to that window, select the part you mean, and ask me again")
+    if hidden:
+        text = f"(only what they selected: the browser doesn't share the page itself)\n{text}"
+    most = tools.WINDOW_CHARS
+    if len(text) > most:  # the news is at the end of a terminal, and at the start of anything else
+        text = "…" + text[-most:] if terminal else text[:most] + "…"
+    return f"Window: {win.title}\n{text}"
