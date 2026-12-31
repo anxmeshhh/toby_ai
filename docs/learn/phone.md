@@ -90,6 +90,7 @@ Every message is `{"t": kind, …}`. A kind that isn't here is answered with `er
 | `ask` | `id`: a new one per request, up to 64 characters; `text`: up to 4,000; `at`: when you pressed Send, in seconds, **in the PC's time** | ask |
 | `stop` | `job` | ask |
 | `answer` | `q`, `yes`: true or false | ask |
+| `voice` | one part of what you say: `id`: a new one per request, like for `ask`; `i`: 0, 1, 2, …; `data`: the sound; `last`: true or false; and with the last part `at`: when you let go, in the PC's time | ask |
 
 **The PC**
 
@@ -97,22 +98,33 @@ Every message is `{"t": kind, …}`. A kind that isn't here is answered with `er
 |---|---|
 | `state` | `busy`, `locked`, `now`: the PC's time in seconds, `can`: what this phone may do (only after connecting and when you change it) |
 | `job` | `id`, `title`, `step`, `status`: queued, running, waiting, paused, done, failed or cancelled |
-| `said` | `id`: the one of the `ask` it answers, `who`, `text`, `job`: its id, or `""` |
+| `said` | `id`: the one of the `ask` or `voice`, `who`: `toby` for his answer, `you` for what he understood when you talked, `text`, `job`: its id, or `""` |
 | `question` | `q`, `title`, `text`: all the details, one per line, `to`: who gets it, or `""` |
 | `question_gone` | `q`: answered, here or there, or not needed any more |
 | `paired` | `id`, `key`: for kind `phone` from now on. Then the line closes |
 | `error` | `id`: of the `ask`, or `""`; `text`: for you to read |
 | `pong` | `now` |
 
-`page`, `do`, `file`, `part`, `voice` and `push` come with later tasks.
+`page`, `do`, `file`, `part` and `push` come with later tasks.
 
 What the page has to do:
 
 - Work out the PC's time from `now`, and use that for `at`. The PC does nothing that is older than a minute, or from before
   Toby started. So a phone without a connection says so, and never sends an old message by itself.
-- Take the newest `said` per `id`: after a reconnect the last 20 come again.
+- Take the newest `said` per `id` and `who`: after a reconnect the last 20 come again.
 - A job's id starts with a part that is new each time Toby starts. When that part changes, forget the older jobs.
 - After a reconnect, take away the questions that didn't come again.
+
+### When you talk
+
+- The sound is 16-bit numbers, little-endian, one channel, 16,000 a second, without a header. At most 60 seconds, in parts of
+  at most 600,000 bytes (about 18 seconds). A part every few seconds, sent while you still talk, is quickest.
+- The PC understands it like what you say into its own microphone: at Groq, or on the PC if you chose that in `/settings`. The
+  sound is never saved, on the phone neither.
+- First `said` with `who: "you"` shows what was understood. Then it runs like an `ask` that you *said*: a "send at once" that
+  you allowed for typing at the PC never counts for it.
+- One after the other: what comes while the PC still listens to the one before gets an `error`. When the line breaks while you
+  talk, start again from part 0 on the next line.
 
 ## Good to know
 

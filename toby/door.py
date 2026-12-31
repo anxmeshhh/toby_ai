@@ -22,7 +22,7 @@ from collections import OrderedDict, deque
 from websockets.exceptions import ConnectionClosed
 from websockets.sync.server import serve
 
-from . import chat, details, lock, ngrok, phones, private, tools, winapi
+from . import chat, details, ears, lock, ngrok, phones, private, tools, winapi
 
 log = logging.getLogger("toby.phone")
 logging.getLogger("websockets").setLevel(logging.CRITICAL)  # its log quotes what strangers send
@@ -41,6 +41,8 @@ KEPT = 20  # answers for a phone that is away
 A_MINUTE = 60  # messages from one phone
 INVITE_SECONDS = 300  # a QR code works that long, and once
 ASK_SECONDS = 120  # for your yes at the PC
+LONGEST_TALK = 60  # seconds
+LATE = "That came too late, so I did nothing. Send it again if you still want it."
 
 
 class Wrong(Exception):
@@ -54,6 +56,7 @@ class Line:
         self.ws, self.key, self.phone, self.gone = ws, key, phone, False
         self.first: dict = {}  # the message it showed its key with
         self.check = ""  # the digits a new phone shows
+        self.talk: tuple[str, int, bytearray | None] = "", 0, None  # (id, parts so far, the sound) while you talk; None: it was refused
         self.out: queue.Queue = queue.Queue(maxsize=500)
         self.times: deque = deque(maxlen=A_MINUTE)
 
@@ -91,10 +94,10 @@ class Line:
 
 class Door:
     """post(*message): puts it in the bar's inbox. tasks(): the jobs, oldest first. cancel(job's number): False if it's over.
-    waiting(): the bar's questions that nobody answered yet."""
+    waiting(): the bar's questions that nobody answered yet. hear(wav): what was said in it, or an EarsError."""
 
-    def __init__(self, post, tasks=lambda: [], cancel=lambda number: False, waiting=lambda: []):
-        self.post, self.tasks, self.cancel, self.waiting = post, tasks, cancel, waiting
+    def __init__(self, post, tasks=lambda: [], cancel=lambda number: False, waiting=lambda: [], hear=lambda wav: ""):
+        self.post, self.tasks, self.cancel, self.waiting, self.hear = post, tasks, cancel, waiting, hear
         self.lock = threading.RLock()  # the bar's thread takes it too, so never do anything slow while you have it
         self.turning = threading.Lock()  # opening or closing, one after the other
         self.lines: list[Line] = []
@@ -110,6 +113,7 @@ class Door:
         self.told: dict[str, dict] = {}  # the same, by job
         self.since = time.time()  # what was sent before Toby started isn't done now
         self.heard: OrderedDict[tuple[str, str], None] = OrderedDict()  # (phone, id) of what they asked: each runs once
+        self.hearing: set[str] = set()  # phones whose words are being understood now
         self.theirs: dict[int, tuple[str, str]] = {}  # task: (the phone that asked, the id it gave that)
         self.questions: dict[str, tuple[dict, str, str, dict]] = {}  # what the phones' own jobs ask now: (the bar's question, _card())
         self.said: dict[str, deque] = {}  # phone: Toby's last answers, for when it comes back
@@ -391,25 +395,83 @@ class Door:
     def _ask(self, line: Line, message: dict) -> None:
         """The bar does it like what you type there. at: when you pressed Send, in the PC's time."""
         ask, text, at = message.get("id"), message.get("text"), message.get("at")
-        if not (isinstance(ask, str) and 0 < len(ask) <= 64 and isinstance(text, str) and 0 < len(text.strip()) <= LONGEST_ASK
-                and type(at) in (int, float)):
+        if not (_is_id(ask) and isinstance(text, str) and 0 < len(text.strip()) <= LONGEST_ASK and type(at) in (int, float)):
             line.send("error", id=_short(ask), text="I couldn't read that.")
-            return
+        elif self._is_new(line, ask, at):
+            self._note(line, "asked for something")
+            self.post("phone_ask", line.phone, ask, text.encode("utf-8", "replace").decode().strip(), at)
+
+    def _is_new(self, line: Line, ask: str, at: float) -> bool:
+        """Whether that may run. Sent twice, it runs once, and the answer comes again if there is one."""
         now = time.time()
         with self.lock:
-            if (line.phone, ask) in self.heard:  # sent twice: it runs once, and the answer comes again if there is one
+            if (line.phone, ask) in self.heard:
                 for what in self.said.get(line.phone, ()):
                     if what["id"] == ask:
                         line.send("said", **what)
-                return
+                return False
             if not (now - OLDEST <= at <= now + OLDEST) or at < self.since:
-                line.send("error", id=ask, text="That came too late, so I did nothing. Send it again if you still want it.")
-                return
+                line.send("error", id=ask, text=LATE)
+                return False
             self.heard[line.phone, ask] = None
             if len(self.heard) > 5000:
                 self.heard.popitem(last=False)
-        self._note(line, "asked for something")
-        self.post("phone_ask", line.phone, ask, text.encode("utf-8", "replace").decode().strip(), at)
+        return True
+
+    def _voice(self, line: Line, message: dict) -> None:
+        """You talk there. It comes in parts, and is only ever in memory."""
+        ask, i, last, at = (message.get(k) for k in ("id", "i", "last", "at"))
+        if i == 0:
+            line.talk = _short(ask), 0, bytearray()
+        whose, parts, sound = line.talk
+        if ask == whose and sound is None:  # the rest of one I said no to
+            return
+        line.talk = _short(ask), 0, None
+        try:
+            data = base64.urlsafe_b64decode(message["data"] + "==")
+        except (KeyError, TypeError, ValueError):
+            data = None
+        problem = ""
+        if not _is_id(ask) or ask != whose or type(i) is not int or i != parts or data is None or type(last) is not bool \
+                or last and type(at) not in (int, float):
+            problem = "I couldn't read that."
+        elif len(sound) + len(data) > LONGEST_TALK * ears.RATE * 2:
+            problem = "That's more than a minute. Say it in two parts."
+        elif not last:
+            line.talk = whose, parts + 1, sound + data
+            return
+        elif len(sound := sound + data) < ears.MIN_SECONDS * ears.RATE * 2:
+            problem = "That was too short. Hold the button while you talk."
+        elif line.phone in self.hearing:
+            problem = "I'm still on what you said before. Say that again in a moment."
+        if problem:
+            line.send("error", id=_short(ask), text=problem)
+        elif self._is_new(line, ask, at):
+            self._note(line, "asked for something")
+            self.hearing.add(line.phone)
+            threading.Thread(target=self._understand, args=(line.phone, ask, ears.to_wav(bytes(sound[:len(sound) // 2 * 2])), at), daemon=True,
+                             name="toby-phone-ears").start()
+
+    def _understand(self, phone: str, ask: str, wav: bytes, at: float) -> None:
+        try:
+            text = self.hear(wav)
+            problem = "" if text else "I didn't catch that. Try again?"
+        except ears.EarsError as exc:
+            problem = str(exc)
+        except Exception:
+            log.exception("couldn't understand what was said on a phone")
+            problem = "Something broke while listening. The PC's log says why."
+        finally:
+            self.hearing.discard(phone)
+        if self.refuses_line(phone):
+            return
+        if not problem:
+            self._say(phone, id=ask, who="you", text=text, job="")
+            problem = "" if self.still(phone, at) else LATE
+        if problem:
+            self._to(phone, "error", id=ask, text=problem)
+        else:
+            self.post("phone_ask", phone, ask, text, at, True)
 
     def _stop(self, line: Line, message: dict) -> None:
         """Right here, without waiting for the bar."""
@@ -443,8 +505,10 @@ class Door:
         """Only to the phone that asked. It's kept for when that one is away, until Toby ends."""
         if not text or self.refuses_line(phone):
             return
-        what = {"id": ask, "who": "toby", "text": text if len(text) <= LONGEST_ANSWER else text[:LONGEST_ANSWER] + " … The rest is on the PC.",
-                "job": job}
+        self._say(phone, id=ask, who="toby", job=job,
+                  text=text if len(text) <= LONGEST_ANSWER else text[:LONGEST_ANSWER] + " … The rest is on the PC.")
+
+    def _say(self, phone: str, **what) -> None:
         with self.lock:
             self.said.setdefault(phone, deque(maxlen=KEPT)).append(what)
             for line in self.lines:
@@ -557,7 +621,7 @@ class Door:
 
 
 HEARS = {"ping": ("", Door._ping), "ask": ("ask", Door._ask), "stop": ("ask", Door._stop),
-         "answer": ("ask", Door._decide)}  # {what the phone says: (what it needs, what does it)}
+         "answer": ("ask", Door._decide), "voice": ("ask", Door._voice)}  # {what the phone says: (what it needs, what does it)}
 
 
 AT_PC = {"run_command", "coding_agents", "tell_claude", "open_path"}  # these need your yes at the PC, whoever asked
@@ -578,6 +642,10 @@ def at_pc(entry: dict) -> bool:
 def quiet() -> bool:
     """You're off the record, or in private mode: then nothing comes in from a phone and nothing goes out."""
     return chat.off_record() or private.on()
+
+
+def _is_id(value: object) -> bool:
+    return isinstance(value, str) and 0 < len(value) <= 64
 
 
 def _short(value: object) -> str:

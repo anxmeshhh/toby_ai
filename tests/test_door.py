@@ -20,6 +20,7 @@ from toby import (
     details,
     door,
     driving,
+    ears,
     lock,
     overlay,
     phones,
@@ -629,6 +630,109 @@ def test_stop_at_the_pc_ends_what_the_phone_asked(bar, monkeypatch):
     assert wait_until(bar, bar.runner.active)
     bar.runner.cancel(bar.runner.tasks[-1].id)
     assert heard(bar, "said", id="a1")["job"] and bar.runner.tasks[-1].status == "cancelled"
+
+
+# ---- you talk there ------------------------------------------------------------------------
+
+SECOND = b"\x01\x00" * 16_000
+
+
+def talk(phone, *sounds, id="v1", at=None, **more):
+    """Says it in as many parts."""
+    for i, sound in enumerate(sounds):
+        last = i == len(sounds) - 1
+        phone.send(t="voice", id=id, i=i, last=last, data=lock.to_text(sound), **({"at": at or time.time()} if last else {}), **more)
+
+
+@pytest.fixture
+def ear(gate):
+    """What the door had understood; it hears "open notes"."""
+    got = []
+    gate.hear = lambda wav: (got.append(wav), "open notes")[1]
+    return got
+
+
+def test_what_you_say_comes_in_parts_and_is_asked_like_what_you_type(gate, let_in, ear):
+    phone = let_in("ask")
+    talk(phone, SECOND, SECOND, SECOND[:101])
+    assert phone.until("said") == {"t": "said", "id": "v1", "who": "you", "text": "open notes", "job": ""}
+    assert wait(lambda: asks(gate)) and asks(gate) == [("v1", "open notes")] and gate.posted[0][-1] is True  # spoken
+    assert ears.wav_seconds(ear[0]) == pytest.approx(2.003, abs=0.001)
+    assert phones.did()[-1]["what"] == "asked for something"  # not what
+    talk(phone, SECOND)  # sent again after a break: it runs once
+    assert phone.until("said")["who"] == "you" and len(ear) == 1 and len(asks(gate)) == 1
+
+
+def test_a_minute_is_the_most(gate, let_in, ear):
+    phone, ten = let_in("ask"), SECOND * 10
+    talk(phone, *[ten] * 6)
+    assert phone.until("said")
+    talk(phone, *[ten] * 6, SECOND, SECOND, id="v2")
+    assert "more than a minute" in phone.until("error", id="v2")["text"]
+    phone.send(t="ping")
+    assert phone.read()["t"] == "pong" and len(ear) == 1  # said once, and nothing of it was understood
+
+
+@pytest.mark.parametrize("wrong", [{"i": 1}, {"i": "0"}, {"i": True}, {"data": None}, {"data": "é"}, {"data": "AAAAA"}, {"id": ""}, {"id": 7},
+                                   {"id": "x" * 65}, {"at": None}, {"at": "now"}, {"last": 1}])
+def test_a_broken_part_is_refused(gate, let_in, ear, wrong):
+    phone = let_in("ask")
+    phone.send(**{"t": "voice", "id": "v1", "i": 0, "last": True, "data": lock.to_text(SECOND), "at": time.time(), **wrong})
+    assert "couldn't read" in phone.until("error")["text"] and not ear
+
+
+def test_a_part_that_got_lost_with_the_line_spoils_only_that_one(gate, let_in, ear):
+    phone = let_in("ask")
+    phone.send(t="voice", id="v1", i=0, last=False, data=lock.to_text(SECOND))
+    again = Phone(gate.port, phone.who, phone.key)
+    again.send(t="voice", id="v1", i=1, last=True, data=lock.to_text(SECOND), at=time.time())
+    assert again.until("error", id="v1") and not ear
+    talk(again, SECOND)
+    assert again.until("said")
+
+
+def test_what_is_too_short_too_late_or_not_allowed_is_not_even_listened_to(gate, let_in, ear):
+    phone = let_in("ask")
+    talk(phone, SECOND[:1000])
+    assert "too short" in phone.until("error")["text"]
+    talk(phone, SECOND, id="v2", at=time.time() - 61)
+    assert "too late" in phone.until("error")["text"]
+    talk(let_in("jobs"), SECOND)
+    assert not wait(lambda: ear, 0.3)
+
+
+def test_one_after_the_other(gate, let_in):
+    phone, done = let_in("ask"), threading.Event()
+    gate.hear = lambda wav: (done.wait(5), "open notes")[1]
+    talk(phone, SECOND)
+    talk(phone, SECOND, id="v2")
+    assert "still on what you said" in phone.until("error", id="v2")["text"]
+    done.set()
+    assert phone.until("said", id="v1") and wait(lambda: not gate.hearing)
+    talk(phone, SECOND, id="v2")  # that one was never taken, so it may come again
+    assert phone.until("said", id="v2")
+
+
+@pytest.mark.parametrize("hears, told", [(lambda wav: "", "didn't catch"), (lambda wav: 1 / 0, "Something broke"),
+                                         (lambda wav: (_ for _ in ()).throw(ears.EarsError("That's enough for today.")), "enough for today")])
+def test_what_nobody_understands_is_told_and_nothing_runs(gate, let_in, hears, told):
+    phone, gate.hear = let_in("ask"), hears
+    talk(phone, SECOND)
+    assert told in phone.until("error", id="v1")["text"] and not asks(gate)
+
+
+def test_what_takes_too_long_to_understand_never_runs(gate, let_in, monkeypatch):
+    phone = let_in("ask")
+    gate.hear = lambda wav: (monkeypatch.setattr(door, "OLDEST", -1), "open notes")[1]
+    talk(phone, SECOND)
+    assert phone.until("said")["who"] == "you" and "too late" in phone.until("error")["text"] and not asks(gate)
+
+
+def test_private_while_he_listens_and_nothing_of_it_counts(gate, let_in, monkeypatch):
+    phone, heard = let_in("ask"), threading.Event()
+    gate.hear = lambda wav: (monkeypatch.setattr(door, "quiet", lambda: True), heard.set(), "open notes")[2]
+    talk(phone, SECOND)
+    assert heard.wait(5) and wait(lambda: not gate.hearing) and not wait(lambda: asks(gate) or gate.said, 0.2)
 
 
 # ---- questions -----------------------------------------------------------------------------

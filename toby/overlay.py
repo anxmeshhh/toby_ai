@@ -2394,8 +2394,8 @@ class Overlay:
             self.show(focus=False)
         self._submit(text, afar=True)
 
-    def _on_phone_ask(self, phone: str, ask: str, text: str, at: float) -> None:
-        """You typed it on your phone: the same as typing it here, but what it needs a yes for always asks."""
+    def _on_phone_ask(self, phone: str, ask: str, text: str, at: float, spoken: bool = False) -> None:
+        """You typed or said it on your phone: the same as here, but what it needs a yes for always asks."""
         if self.quitting or not self.door.still(phone, at):
             return
         if not self.visible and not self.hud_open():
@@ -2403,7 +2403,7 @@ class Overlay:
         before = {t.id: len(t.changes) for t in list(self.runner.tasks)}
         self.phone_ask = phone, ask
         try:
-            self._submit(text, afar=True)
+            self._submit(text, spoken, afar=True)
         finally:
             self.phone_ask = None
         now = list(self.runner.tasks)
