@@ -230,6 +230,72 @@ def test_lost_connection_is_only_retryable_when_safe(monkeypatch):
         oauth.fetch("POST", "https://x.test/", safe=False)
 
 
+@pytest.fixture
+def servers(monkeypatch):
+    """Two pretend servers on this PC. .go: where the first one points to; .got: (server, method, path, sign-in) of each request."""
+    from http.server import BaseHTTPRequestHandler, HTTPServer
+
+    class Two:
+        go, got, urls = "", [], []
+
+    two = Two()
+    two.got, two.urls, running = [], [], []
+
+    def handler(n):
+        class Handler(BaseHTTPRequestHandler):
+            def answer(self):
+                self.rfile.read(int(self.headers.get("Content-Length") or 0))
+                two.got.append((n, self.command, self.path, self.headers.get("Authorization")))
+                on = self.path == "/start"
+                self.send_response(302 if on else 200)
+                if on:
+                    self.send_header("Location", two.go)
+                self.send_header("Content-Length", "0" if on else "2")
+                self.end_headers()
+                self.wfile.write(b"" if on else b"{}")
+
+            do_GET = do_POST = answer
+
+            def log_message(self, *_):
+                pass
+
+        return Handler
+
+    for n in (1, 2):
+        server = HTTPServer(("127.0.0.1", 0), handler(n))
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        running.append(server)
+        two.urls.append(f"http://127.0.0.1:{server.server_address[1]}")
+    monkeypatch.setattr(oauth, "urlopen", oauth.build_opener(oauth._Redirects).open)  # the real one: only to this PC
+    yield two
+    for server in running:
+        server.shutdown()
+        server.server_close()
+
+
+def test_a_redirect_to_another_host_doesnt_get_the_sign_in(servers):
+    sign, (one, two) = {"Authorization": "Bearer secret"}, servers.urls
+    servers.go = f"{two}/file"
+    assert oauth.fetch("GET", f"{one}/start", sign) == {}
+    assert servers.got == [(1, "GET", "/start", "Bearer secret"), (2, "GET", "/file", None)]
+    servers.got.clear()
+    servers.go = "/there"  # the same place keeps it
+    assert oauth.fetch("GET", f"{one}/start", sign) == {}
+    assert servers.got[1] == (1, "GET", "/there", "Bearer secret")
+    servers.got.clear()
+    with pytest.raises(tools.ToolError, match="may or may not"):
+        oauth.fetch("POST", f"{one}/start", sign, b"{}", safe=False)
+    assert len(servers.got) == 1
+
+
+def test_a_redirect_never_leaves_encryption():
+    asked = oauth.Request("https://x.test/a", headers={"Authorization": "Bearer secret"})
+    with pytest.raises(tools.ToolError, match="without encryption"):
+        oauth._Redirects().redirect_request(asked, None, 302, "Found", {}, "http://x.test/a")
+    for url, kept in (("https://x.test:443/b", True), ("https://x.test:444/b", False), ("https://y.test/a", False)):
+        assert oauth._Redirects().redirect_request(asked, None, 302, "Found", {}, url).has_header("Authorization") is kept
+
+
 def test_api_renews_a_refused_token_once(vault, monkeypatch):
     sign_in(vault)
     used = []

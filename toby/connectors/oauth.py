@@ -21,7 +21,7 @@ from http.server import BaseHTTPRequestHandler
 from socketserver import TCPServer
 from urllib.error import HTTPError
 from urllib.parse import parse_qs, quote, urlencode, urlsplit
-from urllib.request import Request, urlopen
+from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 from .. import private, tools
 
@@ -39,13 +39,40 @@ class ApiError(tools.ToolError):
         self.status, self.code = status, code
 
 
+class _Redirects(HTTPRedirectHandler):
+    """Going on to where an answer points: Python itself would take the sign-in along to any host."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        old, new = urlsplit(req.full_url), urlsplit(newurl)
+        if not getattr(req, "safe", True):
+            raise _unsure(old.hostname)
+        if old.scheme == "https" and new.scheme != "https":
+            raise tools.ToolError(f"{old.hostname} sent me on to an address without encryption, so I stopped")
+        going = super().redirect_request(req, fp, code, msg, headers, newurl)
+        if going and _place(old) != _place(new):
+            going.remove_header("Authorization")
+        return going
+
+
+def _place(url) -> tuple:
+    return url.scheme, url.hostname, url.port or {"https": 443, "http": 80}.get(url.scheme)
+
+
+def _unsure(host: str | None) -> tools.ToolError:
+    return tools.ToolError(f"lost the connection to {host}, so it may or may not have gone through. Check before trying again")
+
+
+urlopen = build_opener(_Redirects).open
+
+
 def fetch(method: str, url: str, headers: dict | None = None, data: bytes | None = None, safe: bool = True,
           raw: bool = False) -> dict | bytes:
     """The one place connectors use the network. Returns the JSON answer, or with raw the bytes of a file.
     safe: doing it twice is harmless, so a lost connection may be retried."""
+    request = Request(url, data, headers or {}, method=method)
+    request.safe = safe  # for _Redirects
     try:
-        with private.out(f"a request to {urlsplit(url).hostname}"), \
-                urlopen(Request(url, data, headers or {}, method=method), timeout=30) as answer:
+        with private.out(f"a request to {urlsplit(url).hostname}"), urlopen(request, timeout=30) as answer:
             got = answer.read(BIGGEST + 1)
     except private.Private as exc:
         raise tools.ToolError(str(exc)) from None
@@ -55,8 +82,7 @@ def fetch(method: str, url: str, headers: dict | None = None, data: bytes | None
         host = urlsplit(url).hostname
         if safe:
             raise ConnectionError(f"can't reach {host}; check the internet connection") from None
-        raise tools.ToolError(f"lost the connection to {host}, so it may or may not have gone through. "
-                              "Check before trying again") from None
+        raise _unsure(host) from None
     if len(got) > BIGGEST:
         raise tools.ToolError(f"that's over {BIGGEST // 1_000_000} MB, too big for me")
     if raw:
