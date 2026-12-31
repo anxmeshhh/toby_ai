@@ -312,6 +312,7 @@ What each item means: [Roadmap in detail](docs/learn/roadmap-details.md).
 | --- | --- |
 | [Using Toby](docs/learn/using-toby.md) | every page, example and the buddy side |
 | [Safety, privacy and limits](docs/learn/safety-and-privacy.md) | what is saved, what is sent, what Toby can't do |
+| [Try it by hand](docs/learn/hand-test.md) | 23 small checks on your own PC, with nothing at stake |
 | [Code map](docs/learn/code-map.md) | which file does what, and where your data is |
 | [Roadmap in detail](docs/learn/roadmap-details.md) | every phase, step by step |
 | Lessons | [1 Foundation](docs/learn/01-foundation.md) · [2 On screen](docs/learn/02-on-screen.md) · [3 Solid base](docs/learn/03-solid-base.md) · [4 Ears](docs/learn/04-ears.md) · [5 Stronger brain](docs/learn/05-stronger-brain.md) · [6 Memory](docs/learn/06-memory.md) · [7 Search by meaning](docs/learn/07-semantic.md) · [8 The agent](docs/learn/08-toby-the-agent.md) · [9 Buddy](docs/learn/09-buddy-foundation.md) · [10 Voice](docs/learn/10-toby-s-voice.md) · [11 Helpers](docs/learn/11-handy-helpers.md) · [12 Chat](docs/learn/12-toby-starts-the-chat.md) · [13 Watch and steer](docs/learn/13-watch-and-steer.md) · [14 Any app](docs/learn/14-hands-on-any-app.md) · [15 Malnutrition](docs/learn/15-malnutrition.md) |
