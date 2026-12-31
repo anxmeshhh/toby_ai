@@ -4,14 +4,17 @@ from __future__ import annotations
 
 import datetime as dt
 import re
-import webbrowser
 from urllib.parse import quote, urlencode
 
-from .. import tools
+from .. import private, tools
 from . import spec
 
 NAMES = {"gmail": "Gmail", "outlook": "Outlook", "calendar": "Google Calendar", "whatsapp": "WhatsApp",
          "spotify": "Spotify", "maps": "Google Maps"}
+
+
+LONGEST = 8000  # letters of a link: a browser or a site cuts or refuses longer ones, and half a text looks like all of it
+TOO_LONG = "It can go to the clipboard for the user to paste, into a file, or into a Gmail draft if Gmail is connected"
 
 
 def when(text: str) -> dt.datetime:
@@ -71,7 +74,9 @@ def compose(target: str, to: str = "", subject: str = "", body: str = "", cc: st
             link = "https://open.spotify.com/search/" + quote(subject, safe="")
     else:
         raise tools.ToolError(f"can't open {target}")
-    if webbrowser.open(link) is False:
+    if len(link) > LONGEST:
+        raise tools.ToolError(f"that text is too long for a page that opens filled in, so I opened nothing. {TOO_LONG}")
+    if private.browse(link) is False:
         raise tools.ToolError("the browser didn't open the page (the text may be too long)")
     done = f"opened {NAMES[target]}, filled in"
     if target in ("spotify", "maps"):

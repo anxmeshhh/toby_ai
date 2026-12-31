@@ -7,7 +7,7 @@ import pytest
 from test_hands import CHAT, asked, desk, toby  # noqa: F401  (desk, toby: fixtures)
 from test_uia import NAMES, Element, show  # noqa: F401  (show: a fixture)
 
-from toby import apps, driving, tasks, tools, trust, uia, winapi
+from toby import apps, config, driving, tasks, tools, trust, uia, winapi
 
 SEARCH = apps.APPS["WhatsApp"].search
 
@@ -447,9 +447,18 @@ def test_an_app_without_a_website_must_be_installed(desk, pc):  # noqa: F811
 
 @pytest.fixture
 def auto(toby, monkeypatch):  # noqa: F811
-    toby.cfg["write_actions"] = "auto"
+    """You switched "send at once" on for Mom on WhatsApp."""
+    toby.cfg.update(write_actions="auto", send_at_once=[{"app": "WhatsApp", "to": "mom"}])
     monkeypatch.setattr(driving, "LAST_CHANCE", 0.2)
+    monkeypatch.setattr(uia, "above", lambda hwnd, box: ["Mom", "last seen today at 10:32"])
     return toby
+
+
+def test_a_message_asks_first(toby, phone, desk, events):  # noqa: F811
+    """Also in your own words, and also for someone who had Changes and Messages on Auto before the update."""
+    toby.cfg["write_actions"] = "auto"
+    toby.handle("message mom on whatsapp that I'll be late")
+    assert asked(events) == ["Toby wants to: sending “I'll be late” to “Mom” in WhatsApp. I can't undo this. Allow?"]
 
 
 def test_a_message_in_your_own_words_needs_no_question(auto, phone, desk, events):  # noqa: F811
@@ -460,7 +469,8 @@ def test_a_message_in_your_own_words_needs_no_question(auto, phone, desk, events
 
 
 @pytest.mark.parametrize("why", ["two chats", "a draft", "your setting", "your permission", "ask for changes", "someone's text", "a changed job",
-                                 "the brain on this PC"])
+                                 "the brain on this PC", "another person", "another app", "you said it aloud", "from your phone", "do that again",
+                                 "a group's name", "a group's members"])
 def test_anything_unsure_still_asks(auto, phone, desk, events, monkeypatch, why):  # noqa: F811
     events.allow = False
     if why == "two chats":
@@ -474,9 +484,20 @@ def test_anything_unsure_still_asks(auto, phone, desk, events, monkeypatch, why)
         tools.set_permission("message_contact", "ask", auto.cfg)
     if why == "ask for changes":
         auto.cfg["write_actions"] = "ask"
-    if why == "a changed job":
-        task = tasks.Task(1, "x", status="running", changes=[{"note": "no, wait", "kind": "change", "seen": True}])
-        monkeypatch.setattr(tasks._local, "task", task, raising=False)
+    mark = {"a changed job": {"changes": [{"note": "no, wait", "kind": "change", "seen": True}]}, "you said it aloud": {"spoken": True},
+            "from your phone": {"afar": True}}.get(why)
+    if mark:
+        monkeypatch.setattr(tasks._local, "task", tasks.Task(1, "x", status="running", **mark), raising=False)
+    if why == "another person":
+        auto.cfg["send_at_once"] = [{"app": "WhatsApp", "to": "Mom Work"}]
+    if why == "another app":
+        auto.cfg["send_at_once"] = [{"app": "Signal", "to": "Mom"}]
+    if why == "a group's name":
+        monkeypatch.setattr(uia, "above", lambda hwnd, box: ["Mom", "tap here for group info"])
+    if why == "a group's members":
+        monkeypatch.setattr(uia, "above", lambda hwnd, box: ["Mom", "Alex, Sam, You"])
+    if why == "do that again":
+        auto.last_request = "message mom on whatsapp that I'll be late"
     if why == "someone's text":
         monkeypatch.setattr(trust, "not_your_idea", lambda *a: True)
     if why == "the brain on this PC":
@@ -485,8 +506,47 @@ def test_anything_unsure_still_asks(auto, phone, desk, events, monkeypatch, why)
         monkeypatch.setattr(auto.brain, "ask", lambda text: auto._ai_step("message_contact", LATE))
         auto._ask_ai("x", said="tell mom I'll be late")
     else:
-        auto.handle("message mom on whatsapp that I'll be late")
+        auto.handle("do that again" if why == "do that again" else "message mom on whatsapp that I'll be late")
     assert len(asked(events)) == 1 and "<enter>" not in desk.got[CHAT]
+
+
+def test_ask_switched_on_during_the_countdown_counts(auto, phone, desk, events, monkeypatch):  # noqa: F811
+    monkeypatch.setattr(driving, "last_chance", lambda *a: auto.cfg.update(send_at_once=[{"app": "Signal", "to": "Boss"}]))
+    auto.brain.ask = lambda text: "I sent nothing."
+    auto.handle("message mom on whatsapp that I'll be late")
+    assert asked(events) == [] and "<enter>" not in desk.got[CHAT]
+
+
+def test_you_switch_it_on_for_one_person(toby, events):  # noqa: F811
+    toby.cfg.update(write_actions="auto", ask_messages=True, send_at_once=[{"app": "Signal", "to": "Boss"}])
+    events.allow = False
+    assert toby.handle("send my messages to Mom on WhatsApp at once")[0] == "Okay, I won't."
+    assert toby.cfg["ask_messages"] and not tools.may_send_yours(toby.cfg)
+    events.allow = True
+    assert toby.handle("Toby, send my messages to Mom on whatsapp at once.")[0].startswith("Okay.")
+    assert "must be one person, not a group. Allow?" in asked(events)[-1] and len(asked(events)) == 2
+    assert config.load()["send_at_once"] == [{"app": "WhatsApp", "to": "Mom"}]  # Boss was off, and stays off
+    toby.handle("send my messages to Boss on Signal without asking")
+    assert toby.handle("ask before messages to mom")[0] == "Okay, I'll ask before each message to mom."
+    assert config.load()["send_at_once"] == [{"app": "Signal", "to": "Boss"}]
+
+
+def test_only_here_and_never_past_your_other_settings(toby, events, monkeypatch):  # noqa: F811
+    monkeypatch.setattr(tasks._local, "task", tasks.Task(1, "x", afar=True), raising=False)
+    assert "here at the PC" in toby.handle("send my messages to Mom on WhatsApp at once")[0] and not asked(events)
+    monkeypatch.setattr(tasks._local, "task", None, raising=False)
+    toby.cfg["write_actions"] = "ask"
+    assert "I still ask" in toby.handle("send my messages to Mom on WhatsApp at once")[0]
+
+
+@pytest.mark.parametrize("words", ["send messages to Mom", "send at once to Mom on WhatsApp", "message Mom on WhatsApp at once", "send Mom a message"])
+def test_a_message_is_not_the_switch(words):
+    assert apps.asks_at_once(words) is None
+
+
+@pytest.mark.parametrize("saved", [None, "Mom", True, ["Mom"], [{"app": "WhatsApp"}], [{"app": "WhatsApp", "to": ""}], {"app": "WhatsApp", "to": "Mom"}])
+def test_a_list_changed_by_hand_allows_nobody(saved):
+    assert not tools.may_send_yours({"write_actions": "auto", "send_at_once": saved})
 
 
 def test_text_the_ai_wrote_asks(auto, phone, desk, events, monkeypatch):  # noqa: F811
@@ -563,6 +623,12 @@ def test_a_file_is_sent_after_you_ok_who_and_which(preview, toby, phone, desk, e
     assert seen == [("Toby wants to: sending the file report.pdf (2 KB) to “Mom” in WhatsApp. I can't undo this. Allow?", [])]
     assert preview.sent == [("Mom", str(preview.file))] and "looked again and it worked" in toby._did.note
     assert desk.clip == [(8, b"a picture")]  # what you had copied is back
+
+
+def test_a_file_that_changed_after_your_yes_is_not_sent(preview, toby, events):  # noqa: F811
+    events.confirm = lambda question: preview.file.write_bytes(b"%PDF" * 501) or True
+    assert "was changed after the user said yes to it, so I sent nothing" in toby.run_tool("send_file", {"to": "mom", "file": "report"})
+    assert not preview.waits and not preview.sent
 
 
 def test_a_file_needs_your_yes_whatever_is_on_auto(preview, toby, events):  # noqa: F811

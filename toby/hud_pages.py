@@ -31,7 +31,6 @@ import hashlib
 import math
 import threading
 import time
-import webbrowser
 
 from . import (
     automations,
@@ -402,8 +401,10 @@ WHY = {"automation": "This runs by itself from now on. You can pause or delete i
        "tell_claude": "Claude Code can change files and run commands. Read the whole message.",
        "reply_here": "A sent message can't be taken back. Check who it goes to and every word.",
        "click_button": "I press this button and no other. What it does is up to the app, so check its name.",
+       "web_page": "I do exactly this on that page and nothing else. What the site does with it can't be taken back.",
        "message_contact": "A sent message can't be taken back. Check the name and every word.",
        "send_file": "A sent file can't be taken back. Check who gets it, and that it's the right file.",
+       "put_file": "The app gets this file. On a web page or in a chat it may be uploaded at once.",
        "type_into": "I type exactly this, only into that window. Enter usually sends it, and that can't be undone.",
        "desktop_doc": "This replaces all of its text. You can undo it while I'm awake, but check the name first.",
        "power": "This can't be undone from here, so I always ask first.",
@@ -1667,7 +1668,7 @@ def _brain(h, box) -> None:
     if models is None:
         y = lines(h, left, y, "They need Ollama, a free program, and I don't see it running. Is it on this PC already? "
                   "Then start it from the Start menu.", size, H.DIM, right - left) + rem * 1.6
-        button(h, left + rem * 9, y, "GET OLLAMA", lambda: webbrowser.open(second.DOWNLOAD), width=rem * 9, height=rem * 1.9,
+        button(h, left + rem * 9, y, "GET OLLAMA", lambda: h.open_link(second.DOWNLOAD), width=rem * 9, height=rem * 1.9,
                tag="brain_ollama")
     elif not models:
         h._text(left, y, "Looking for Ollama…", size, H.DIM)
@@ -1681,6 +1682,8 @@ def _brain(h, box) -> None:
             h.c.create_line(left, y, left, y + high * 0.9, fill=theme.ACCENT, width=2, tags="live")
         end, name = right - rem * 0.4, m["name"]
         about = f"{m['size'] / 1e9:.1f} GB · " + ("fits this PC" if m["fits"] else "too big for this PC")
+        if name in second.SCORES:
+            about += " · {} of {} test jobs right".format(*second.SCORES[name])
         coming, asking = second.getting.get("name") == name, m["here"] and h.removing == name
         if coming:
             buttons, about = [("STOP", second.stop)], f"getting it, {second.getting.get('percent', 0)}%"

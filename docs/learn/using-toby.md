@@ -5,16 +5,51 @@ Every page, more examples, and how Toby's buddy side behaves. The short version 
 
 ## What's new
 
-- **Fewer questions.** Everyday changes just run, and a message in your own words goes out after 3 seconds, with
-  STOP on screen. What can't be taken back still asks: deleting, paying, posting, mail, shutting down, and a new PowerShell command.
+- **"Take notes in this meeting."** The microphone stays on until "stop the notes", and the bar shows it with a STOP button. Afterwards there is
+  a file in Documents with a summary, what was decided, who does what, and all that was said. English only; with headphones he only hears you.
+- **He knows what "it" is.** "Find my latest resume", "make it a PDF", "open it", "write a mail with it to Sam", "no, use the previous version".
+  Two jobs at once never swap their files. Word documents become PDFs, made by your own Word. "What am I working on?" tells you.
+- **"How do you know that?"** He shows the line, your own words, the day, and how sure he is. "Tell me everything about Sam" puts facts,
+  reminders, projects, notes and earlier jobs together. "Forget Sam" also clears the earlier conversations about Sam, and "export your
+  memory" saves it all as a file you can read.
+- **From one app into another.** "Send the opening hours from this page to Sam on WhatsApp", "put this mail into a Word file",
+  "add lamp.png to my report". What arrives is letter for letter what was there. He shows it, where it's from and who gets
+  it, and waits for your yes. Then "send it to Alex too" works for ten minutes.
+- **Your routines are yours to change.** "What does export the report do", "try it without doing it" (with its name), "remove step 2 from
+  export the report", "delete the routine export the report". A routine gets everything ready and stops before Send, Submit or Pay.
+- **A fuller evening review:** what got done and was checked, what you decided, what is open, and what comes tomorrow.
+- **"Continue where I left off."** Apps, folders, files, browser tabs and music come back, also after a restart. What is open already
+  isn't opened twice, and no command runs again. The first time you say it, Toby starts to remember; before that he keeps nothing.
+- **Long jobs get finished.** Up to 24 rounds of steps for one job, and he waits up to a minute and a half for Groq instead of leaving it half done.
+  If he has to stop, he says what is done and what is left. "Do the rest" goes on from there, also later that day, and never
+  sends the same thing twice.
+- **Talk while he works.** A chat never waits behind long jobs. "And a table at the end" changes the job you just asked for, "also open
+  Spotify" is a new one, "are you done yet?" tells you how far he is, and "never mind" stops it.
+- **He knows when to be quiet.** In a call nothing is said aloud, and in a full-screen game or film you only hear timers and
+  answers to what you said yourself. "Don't disturb me until 5" and "you can talk again" always win. What he wants to suggest
+  waits for the end of your quiet hours.
+- **Messages ask first again,** also in your own words. To skip that for one person in one app, say "send my messages to
+  Mom on WhatsApp at once". Then your own typed words go out after 3 seconds, with STOP on screen. "Ask before messages to Mom" ends it.
+- **"Good morning" gives you your day:** meetings, reminders and important mail in a few sentences. "Give me the morning briefing
+  at 7:30" does it by itself. "Weather for Pune in the morning" adds the weather, from open-meteo.com, which only gets that place.
+- **"Get everything ready for the meeting."** Its files, its page, who's coming, your last mails with them and your note about it,
+  and the music stops. Also "for class" and "for work", by name ("the budget review meeting") and in Hinglish ("meeting ke liye sab
+  ready karo"). Make it yours: "for meetings also open notion", "for meetings leave the music on". "Join the meeting" opens only
+  its page. He opens links of Meet, Zoom, Teams, Webex and Whereby, and tells you when an invitation has another one.
+- **Hindi and Hinglish, in the same second.** "Volume kam kar aur Spotify chala", "kal subah 8 baje meeting ke liye remind kar
+  dena", "kal wala project khol de", also in देवनागरी. If a time could mean two things ("kal 8 baje"), he asks and you just say
+  "subah". Anything else in Hindi goes to the AI, as before.
+- **He talks the way you like.** "Keep it short", "be more formal", "no jokes", or **How he talks** in `/settings`. It never
+  changes what he may do or what he asks first.
+- **Fewer questions.** Everyday changes just run. What can't be taken back still asks: deleting, paying, posting, mail, shutting down, and a new PowerShell command.
   **Updated from an older version?** Toby keeps your old choice, so set **Changes** to "Auto" in `/settings`.
-  **Want the questions back?** Set **Changes** or **Messages** to "Ask" there.
+  **Want the questions back?** Set **Changes** to "Ask" there.
 - **Say a song and it plays.** "Play Starboy" starts right away in Spotify's app, and Toby never asks which one you
   mean. Add the artist, like "play Halo by Beyonce", to get that one. Toby only says "Playing Halo by Beyoncé.", and
   only when Spotify shows it. "What's playing?" works too.
 - **No second YouTube tab.** "Open youtube" goes to the tab that's open already.
 - **Toby works in your other apps.** "Message Mom on WhatsApp that I'll be late" finds the chat,
-  checks that it's the right one, counts down 3 seconds and sends. If two chats fit, it asks. "Click File > Save as in notepad"
+  checks that it's the right one, shows you the message and sends it after your yes. "Click File > Save as in notepad"
   presses the app's own buttons.
 - **You stay in control.** While Toby types or clicks, the bar shows "Toby is driving". **Esc** or STOP
   ends it at once. You can go on working: Toby uses your next short pause, puts you back in your window, and leaves logins to you.
@@ -31,12 +66,14 @@ Every page, more examples, and how Toby's buddy side behaves. The short version 
   (hold **Ctrl+Alt+D**) and clipboard history ("Copied text" in `/settings`).
 - **Toby starts a chat himself**, at quiet moments: up to 10 times a day. **Starts talking** in `/settings` and on the
   CONFIG page makes it less, or turns it off.
-- **Just answer.** After Toby asked something aloud, the mic opens for 6 seconds and the screen says so. Say nothing, and it
-  closes again. **After a question** in `/settings` turns it off.
+- **Just answer.** Turn on **After a question** in `/settings`, and the mic opens for 6 seconds after Toby asked something
+  aloud. The screen says so. Say nothing, and it closes again.
+- **Go private.** Say it, or click **Go private**: no mic, nothing leaves this PC, nothing is kept, until you end it at the PC.
+  **I'm presenting** covers private things while others see your screen.
 - **Correct him.** "No, I meant the other one" fixes it now, and the next time you ask the same he gets it right.
   Saying "let's chat" always works, and "back to work" ends it at once.
 - **Two brains.** On the **Config** page (Ctrl+0): Smart (Groq), Unlimited (a model on your PC, with Ollama) or Auto (your PC
-  takes over while Groq's limit or the internet is gone). Not tried with a real Ollama yet.
+  takes over while Groq's limit or the internet is gone). The Config page shows how many test jobs a model got right.
 - **Toby learns about you** from your own words, says "Learned: …" with UNDO, and keeps it in `about-you.md`. You can open
   that file from the MEMORY page and change it.
 - **The MEMORY page (Ctrl+9)** shows what Toby learned about you, and when. Fix it, delete it, or
@@ -76,7 +113,11 @@ Type in the box at the bottom of the screen, or **hold Ctrl+Space and say it**, 
 - `tidy my downloads` (shows the plan first) · `turn on dark mode` · `convert photo.png to jpg`
 - `let's chat` · `just between us` · `why did you say that?`
 - `send report.pdf to Sam on WhatsApp` · `send it to me on WhatsApp` (he shows the file and who gets it, and waits for your yes)
-- `message Mom on WhatsApp that I'll be late` (3 seconds to press STOP) · `click File > Save as in notepad`
+- `get the address from Chrome` · `what does the Gmail tab say?` · `which links are on this page?` (while you're in another window)
+- `open the shop page, search for lamps and download the price list` (in your own browser; he stops at logins and payments)
+- `send the address on this page to Sam on WhatsApp` · `put what I copied into Notepad` · `mail report.pdf to sam@example.com` (with
+  Gmail connected)
+- `message Mom on WhatsApp that I'll be late` (asks first) · `send my messages to Mom on WhatsApp at once` · `click File > Save as in notepad`
 - `keep a doc updated with my Downloads folder` · `do the report one again`
 - `find me a flight, give up after 10 minutes` · `also CC Sam` · `pause everything`
 - `turn on rewind`, later `what PDF did I have open yesterday at 4?` · `wipe rewind`
@@ -170,3 +211,12 @@ Prefer the small floating bar? `/settings` → Main screen.
 | `/settings` | name, voice, speed, model, token budget, hotkey, main screen, voice input, suggestions per day, chat, and everything that is off until you turn it on |
 | `/hide` or Esc | hide Toby (Ctrl+Space brings it back) |
 | `/quit` | put Toby to sleep |
+
+## Hindi without internet
+
+| | With internet | Without internet |
+|---|---|---|
+| Typing the everyday commands (volume, music, apps, timers, reminders, yesterday's project) | works | works |
+| Typing anything else in Hindi | the AI does it | needs a model on your PC |
+| Speaking Hindi | works, with Groq's ears | doesn't work: the ears on your PC know English only |
+| Toby speaking | answers these commands in English | the same |

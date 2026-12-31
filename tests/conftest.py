@@ -49,15 +49,19 @@ from toby import (  # noqa: E402  (must come after TOBY_HOME and the keyring are
     automations,
     away,
     buddy,
+    carry,
     chat,
     config,
     connectors,
     cursor,
     driving,
     focus,
+    journal,
     kokoro,
     learn,
     leaving,
+    phones,
+    private,
     reminders,
     rewind,
     second,
@@ -86,6 +90,7 @@ FAKE_APPS = [
 @pytest.fixture(autouse=True)
 def clean_home():
     """Every test starts with an empty settings folder."""
+    journal.close()  # Windows doesn't delete a file that's open
     shutil.rmtree(_HOME, ignore_errors=True)
     os.makedirs(_HOME, exist_ok=True)
     config.damaged.clear()
@@ -99,7 +104,7 @@ def pc(monkeypatch):
 
     monkeypatch.setattr(tools, "app_index", lambda refresh=False: FAKE_APPS)
     monkeypatch.setattr(tools, "launch", lambda kind, target: log.launched.append((kind, target)))
-    monkeypatch.setattr(tools.webbrowser, "open", lambda url: log.browser.append(url))
+    monkeypatch.setattr(private.webbrowser, "open", lambda url: log.browser.append(url))
     monkeypatch.setattr(tools.os, "startfile", lambda p: log.opened.append(str(p)))
     monkeypatch.setattr(tools, "_press", lambda vk, times=1: log.keys.append((vk, times)))
 
@@ -140,6 +145,7 @@ def pc(monkeypatch):
     monkeypatch.setattr(uia, "_automation", None)  # and no test can read a real window
     monkeypatch.setattr(uia, "cursor", lambda: None)
     monkeypatch.setattr(uia, "needs_you", lambda hwnd: "")
+    monkeypatch.setattr(uia, "private", lambda hwnd, exe: False)  # when it can't look, it says yes
     monkeypatch.setattr(winapi, "note_front", lambda: None)
     monkeypatch.setattr(winapi, "leave_keyboard", lambda hwnd, on=True: None)
     monkeypatch.setattr(winapi, "last_window", 0)
@@ -154,12 +160,15 @@ def pc(monkeypatch):
     monkeypatch.setattr(winapi, "place", lambda hwnd: None)
     monkeypatch.setattr(cursor.Cursors, "show", lambda self, private: None)  # the bar's clock never puts one on the screen
     monkeypatch.setattr(winapi, "mic_in_use", lambda: False)
+    monkeypatch.setattr("toby.buddy._late", lambda: False)  # the tests also run at night
     monkeypatch.setattr(driving, "show_first", False)  # the bar turns it on; no test waits for an outline
     monkeypatch.setattr(driving, "watch_typing", False)  # same
     monkeypatch.setattr(tools, "_launched", float("-inf"))  # no app was opened just now
     driving.new_step()  # forget which window an earlier test came from
+    private.reset()
     buddy.start(None)
     reminders.reset()
+    phones.reset()
     chat.reset()
     monkeypatch.setattr(chat, "_wants_lines", lambda cfg: False)  # no test asks the real AI for something to say
     learn.reset()
@@ -175,6 +184,7 @@ def pc(monkeypatch):
     monkeypatch.setattr(focus, "_loop", lambda session: None)
     monkeypatch.setattr(buddy, "focus_until", 0.0)
     shield.reset()
+    carry.reset()
     return log
 
 

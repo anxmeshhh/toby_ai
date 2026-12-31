@@ -13,7 +13,7 @@ import re
 import wave
 from pathlib import Path
 
-from . import config
+from . import config, private
 
 log = logging.getLogger("toby.kept")
 
@@ -55,7 +55,7 @@ def get(voice: str, text: str):
 def keep(voice: str, text: str, samples, rate: int) -> None:
     """Keep this line for the next time, if it's one of LINES; anything else is ignored."""
     path = _path(voice, text)
-    if not path:
+    if not path or private.quiet():
         return
     part = path.with_suffix(".part")
     try:

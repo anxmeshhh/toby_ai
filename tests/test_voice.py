@@ -75,6 +75,86 @@ def test_the_first_sentence_starts_while_the_rest_waits(toby_voice, speech):
     assert speech.said == ["First one.", "Second one.", "Third one."]
 
 
+class Memory:
+    """A sound that goes to your phone, not to the loudspeaker."""
+
+    def __init__(self):
+        self.Format = type("Format", (), {"Type": 0})()
+
+    def GetData(self):
+        return (1, 2, 3, 4)
+
+
+@pytest.fixture
+def for_phone(toby_voice, speech, monkeypatch):
+    """Now the Windows engine only makes sounds in memory; .made: which."""
+    import comtypes.client
+
+    class Silent:
+        made, where = [], []
+
+        def Speak(self, text, flags):
+            Silent.made.append(text)
+            Silent.where.append(type(self.AudioOutputStream))
+
+    monkeypatch.setattr(comtypes.client, "CreateObject", lambda name: {"SAPI.SpMemoryStream": Memory, "SAPI.SpVoice": Silent}[name]())
+    return Silent
+
+
+def test_an_answer_for_your_phone_is_made_and_never_played(toby_voice, speech, for_phone):
+    got, done = [], threading.Event()
+    toby_voice.make("First one. Second one.", lambda: True, lambda *sound: (got.append(sound), sound[2] and done.set()))
+    assert done.wait(3) and got == [(b"\1\2\3\4", 22_050, False), (b"\1\2\3\4", 22_050, True)]
+    assert for_phone.made == ["First one.", "Second one."] and set(for_phone.where) == {Memory} and speech.said == []
+
+
+def test_what_he_says_here_only_waits_for_one_sentence_of_the_phones(toby_voice, speech, for_phone):
+    order, first, go = [], threading.Event(), threading.Event()
+    speech.finish.set()
+
+    def give(*sound):
+        order.append("phone")
+        first.set()
+        go.wait(3)
+
+    toby_voice.make("One. Two. Three.", lambda: True, give)
+    assert first.wait(3)
+    toby_voice.stop()  # silence here has nothing to do with your phone
+    toby_voice.say("Here.")
+    speech_said, speech.Speak = speech.Speak, lambda text, flags: (order.append(text), speech_said(text, flags))
+    go.set()
+    end = time.monotonic() + 3
+    while order.count("phone") < 3 and time.monotonic() < end:
+        time.sleep(0.01)
+    assert order == ["phone", "Here.", "phone", "phone"] or order == ["phone", "phone", "Here.", "phone"]
+
+
+def test_a_sound_nobody_waits_for_is_not_made_and_a_broken_voice_ends_it(toby_voice, for_phone, monkeypatch):
+    got, done = [], threading.Event()
+    toby_voice.make("One. Two.", lambda: False, lambda *sound: got.append(sound))
+    monkeypatch.setattr(voice.Sapi, "sound", lambda self, text, rate, going: 1 / 0)
+    toby_voice.make("Three. Four.", lambda: True, lambda *sound: (got.append(sound), done.set()))
+    assert done.wait(3) and got == [(b"", 0, True)] and not for_phone.made
+
+
+def test_a_long_answer_is_said_for_two_minutes_at_most(toby_voice, for_phone):
+    done = threading.Event()
+    toby_voice.make("This is a sentence. " * 500, lambda: True, lambda sound, rate, last: last and done.set())
+    assert done.wait(5) and len(for_phone.made) == 99 and set(for_phone.made) == {"This is a sentence."}
+
+
+def test_a_voice_that_goes_ends_what_it_was_making(toby_voice, for_phone):
+    first, go, ends = threading.Event(), threading.Event(), []
+    toby_voice.make("One. Two. Three.", lambda: True, lambda sound, rate, last: (ends.append(last), first.set(), go.wait(3)))
+    assert first.wait(3)
+    toby_voice.close()
+    go.set()
+    end = time.monotonic() + 3
+    while not ends[-1] and time.monotonic() < end:
+        time.sleep(0.01)
+    assert ends[-1] is True
+
+
 def test_stop_drops_the_sentences_that_were_waiting(toby_voice, speech):
     toby_voice.say("First one. Second one.")
     assert speech.started.wait(3)
@@ -258,14 +338,14 @@ def test_the_list_has_only_real_skills():
 def test_a_task_knows_its_skills(ov, monkeypatch):  # noqa: F811
     task = tasks.Task(1, "x")
     monkeypatch.setattr(tasks._local, "task", task, raising=False)
-    monkeypatch.setattr(ov.assistant, "_perform", lambda *a: "ok")
+    monkeypatch.setattr(ov.assistant, "_perform", lambda *a, **k: "ok")
     ov.assistant.run_tool("system_status", {})
     assert task.skills == {"system_status"}
 
 
 def test_the_bar_says_which_moments(ov, talker, monkeypatch):  # noqa: F811
     said = []
-    monkeypatch.setattr(ov, "speak", lambda text, sorry=False, moment=False: said.append(moment))
+    monkeypatch.setattr(ov, "speak", lambda text, sorry=False, moment=False, called=False: said.append(moment))
     ov._on_reply("Opened Spotify.", True)
     ov._on_reply("Tea, I'd say.", True, True)
     for kind in ("focus", "day chat", "reminder", "watch"):
@@ -314,7 +394,7 @@ def test_problems_are_said_gently_and_nights_are_quiet(ov, talker, monkeypatch, 
 
 def test_a_failed_answer_is_gentle_aloud_but_exact_on_screen(ov, monkeypatch):  # noqa: F811
     told = []
-    monkeypatch.setattr(ov, "speak", lambda text, sorry=False, moment=False: told.append((text, sorry)))
+    monkeypatch.setattr(ov, "speak", lambda text, sorry=False, moment=False, called=False: told.append((text, sorry)))
     ov._on_reply("I can't reach Groq.", False)
     ov._on_reply("Opened Spotify.", True)
     assert told == [("I can't reach Groq.", True), ("Opened Spotify.", False)]

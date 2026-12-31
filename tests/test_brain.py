@@ -3,6 +3,8 @@
 import datetime as dt
 import json
 import re
+import threading
+import time
 from types import SimpleNamespace as NS
 
 import groq
@@ -212,6 +214,17 @@ def test_one_lost_connection_is_tried_again(make):
     assert b.ask("x") == "done"
 
 
+def test_stop_ends_the_wait_for_groq(make, monkeypatch):
+    task = tasks.Task(1, "x", status="running")
+    monkeypatch.setattr(tasks._local, "task", task, raising=False)
+    b = make(*[limited("20")] * 3)
+    threading.Timer(0.05, task.cancelled.set).start()
+    began = time.monotonic()
+    with pytest.raises(brain.BrainError, match="Cancelled"):
+        b.ask("x")
+    assert time.monotonic() - began < 2
+
+
 def test_long_rate_limit_gives_up(make, monkeypatch):
     monkeypatch.setattr(brain.time, "sleep", lambda s: None)
     b = make(*[limited("120")] * 3)
@@ -364,7 +377,7 @@ def test_done_is_only_said_when_a_step_worked(make, skill, result, done):
 
 
 def test_too_many_steps(make):
-    b = make(*[answer(calls=[tool_call("x")]) for _ in range(brain.MAX_STEPS)])
+    b = make(*[answer(calls=[tool_call("x", f'{{"n": {n}}}')]) for n in range(brain.MAX_STEPS)])  # each one is new
     with pytest.raises(brain.BrainError, match="more steps"):
         b.ask("loop forever")
     assert b.history == []

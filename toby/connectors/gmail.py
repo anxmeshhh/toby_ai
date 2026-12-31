@@ -7,17 +7,20 @@ any tool result, and sending always asks you, whatever a mail says.
 from __future__ import annotations
 
 import base64
+import mimetypes
 import re
 from email.message import EmailMessage
 from email.utils import getaddresses
 from html.parser import HTMLParser
+from pathlib import Path
 from urllib.parse import quote
 
-from .. import config, tools, verify
+from .. import carry, config, filework, tools, verify
 from . import Connector, google, oauth, spec
 
 READ = "https://www.googleapis.com/auth/gmail.readonly"
 WRITE = "https://www.googleapis.com/auth/gmail.compose"
+NO_TEXT = "(no text)"
 API = "https://gmail.googleapis.com/gmail/v1/users/me/"
 
 
@@ -100,13 +103,15 @@ def _body(payload: dict, links: bool = False) -> str:
             if not links:  # tracking links would crowd out the words
                 text = re.sub(r"https?://\S{80,}", "(long link)", text)
             return re.sub(r"\s*\n\s*", "\n", re.sub(r"[^\S\n]+", " ", text)).strip()
-    return "(no text)"
+    return NO_TEXT
 
 
 def gmail_read(id: str) -> str:
     m = google.api("gmail", "GET", f"{API}messages/{quote(id, safe='')}", {"format": "full"})
     h, payload = _headers(m), m.get("payload", {})
     files = [p["filename"] for p in _parts(payload) if p.get("filename")]
+    if (text := _body(payload, links=True)) != NO_TEXT:
+        carry.offer("text", text, h.get("subject", ""), f"a mail from {h.get('from', '')}")
     return (f"From: {h.get('from', '')}\nTo: {h.get('to', '')}\nDate: {h.get('date', '')}\n"
             f"Subject: {h.get('subject', '')}\n" + (f"Attachments: {', '.join(files)}\n" if files else "")
             + "\n" + _body(payload))
@@ -124,7 +129,22 @@ def _addresses(*fields: str) -> list[str]:
     return [address for _, address in getaddresses([f for f in fields if f])]
 
 
-def _mail(to: str, subject: str, body: str, cc: str, bcc: str) -> dict:
+BIGGEST = 18_000_000  # bytes: Gmail takes 25 MB, and a file in a mail gets a third longer
+
+
+def _attach(msg: EmailMessage, file: str) -> None:
+    path = Path(file)
+    if not path.is_absolute():  # you say yes to one file, not to a name that may fit several
+        raise tools.ToolError(f"I need the full path of '{file}': look for it with find_files first")
+    path = filework.find(file)
+    if not 0 < path.stat().st_size <= BIGGEST:
+        raise tools.ToolError(f"{path.name} is empty, or over {BIGGEST // 1_000_000} MB and too big for a mail")
+    kind, coded = mimetypes.guess_type(path.name)
+    main, _, sub = (kind if kind and not coded else "application/octet-stream").partition("/")
+    msg.add_attachment(path.read_bytes(), maintype=main, subtype=sub, filename=path.name)
+
+
+def _mail(to: str, subject: str, body: str, cc: str, bcc: str, file: str) -> dict:
     bad = [a for a in _addresses(to, cc, bcc) if not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", a)]
     if bad or not _addresses(to):
         raise tools.ToolError(f"'{to if not bad else bad[0]}' isn't an email address; ask the user for it")
@@ -133,6 +153,8 @@ def _mail(to: str, subject: str, body: str, cc: str, bcc: str) -> dict:
         if value:
             msg[name] = value  # refuses line breaks, so nothing can smuggle in another header
     msg.set_content(body)
+    if file:
+        _attach(msg, file)
     return {"raw": base64.urlsafe_b64encode(msg.as_bytes()).decode()}
 
 
@@ -146,15 +168,15 @@ def _is_there(what: str, label: str) -> bool:
     return label in found.get("message", found).get("labelIds", [])
 
 
-def gmail_draft(to: str, subject: str, body: str, cc: str = "", bcc: str = "") -> str:
-    made = google.api("gmail", "POST", API + "drafts", body={"message": _mail(to, subject, body, cc, bcc)})
+def gmail_draft(to: str, subject: str, body: str, cc: str = "", bcc: str = "", file: str = "") -> str:
+    made = google.api("gmail", "POST", API + "drafts", body={"message": _mail(to, subject, body, cc, bcc, file)})
     if made.get("id"):
         verify.later(lambda: _is_there(f"drafts/{quote(made['id'], safe='')}", "DRAFT"))
     return f"draft to {to} saved in Gmail; it has not been sent"
 
 
-def gmail_send(to: str, subject: str, body: str, cc: str = "", bcc: str = "") -> str:
-    sent = google.api("gmail", "POST", API + "messages/send", body=_mail(to, subject, body, cc, bcc))
+def gmail_send(to: str, subject: str, body: str, cc: str = "", bcc: str = "", file: str = "") -> str:
+    sent = google.api("gmail", "POST", API + "messages/send", body=_mail(to, subject, body, cc, bcc, file))
     if sent.get("id") and "gmail_read" in tools.TOOLS:  # Google only lets Toby look at sent mail if you let it read mail
         verify.later(lambda: _is_there(f"messages/{quote(sent['id'], safe='')}", "SENT"))
     return f"sent to {', '.join(_addresses(to, cc, bcc))}"
@@ -166,13 +188,14 @@ def _describe(verb: str):
         people = _addresses(*(str(a.get(k) or "") for k in ("to", "cc", "bcc")))
         words = " ".join(str(a.get("body", "")).split())
         return (f"{verb} to {', '.join(people) or a.get('to')}, subject \"{' '.join(str(a.get('subject', '')).split())}\""
-                f", saying \"{words[:120]}{'…' if len(words) > 120 else ''}\"")
+                f", saying \"{words[:120]}{'…' if len(words) > 120 else ''}\""
+                + (f", with the file {Path(a['file']).name}" if a.get("file") else ""))
     return line
 
 
 _TEXT = {"type": "string"}
 _MAIL = {"to": {**_TEXT, "description": "Email addresses, comma separated"}, "subject": _TEXT, "body": _TEXT,
-         "cc": _TEXT, "bcc": _TEXT}
+         "cc": _TEXT, "bcc": _TEXT, "file": {**_TEXT, "description": "Full path of a file to attach"}}
 CONNECTOR = Connector(
     "gmail", "Gmail", {READ: "read and search your mail", WRITE: "write drafts, and send mail after asking you"},
     {"gmail_search": spec(

@@ -15,6 +15,7 @@ from __future__ import annotations
 import json
 import re
 import time
+from functools import partial
 from pathlib import Path
 
 from . import buddy, config, tasks, tools, winapi
@@ -48,17 +49,17 @@ def _key(name: str) -> str:
     return re.sub(r" (?:mode|setup)$", "", name)
 
 
+def put(values: dict[str, dict | None]) -> None:
+    now = {**saved(), **values}
+    config.write_file(SETUPS_FILE, json.dumps({k: v for k, v in now.items() if v}, indent=1, ensure_ascii=False))
+
+
 def _change(new: dict[str, dict | None]) -> None:
     """Save (or with None, remove) these setups, and leave a way back."""
     data = saved()
     old = {key: data.get(key) for key in new}
-
-    def put(values):
-        now = {**saved(), **values}
-        config.write_file(SETUPS_FILE, json.dumps({k: v for k, v in now.items() if v}, indent=1, ensure_ascii=False))
-
     put(new)
-    buddy.can_undo(lambda: put(old))
+    buddy.can_undo(partial(put, old))
 
 
 def _find(name: str) -> tuple[str, dict]:
@@ -148,14 +149,16 @@ def _names(windows: list[dict]) -> str:
     return ", ".join(dict.fromkeys(_label(w) for w in windows))
 
 
-def _pair(wanted: list[dict], found: list[dict]) -> list[tuple[dict, dict | None]]:
-    """Each wanted window with the open one it is, if any: same title first, then just the same app."""
+def _pair(wanted: list[dict], found: list[dict], fresh: bool = False) -> list[tuple[dict, dict | None]]:
+    """Each wanted window with the open one it is, if any: same title first, then just the same app. Not when it shows a file
+    (leftoff.py): another file in the same app isn't it, unless the window is fresh."""
     pairs, left = {}, list(found)
     for same_title in (True, False):
         for i, want in enumerate(wanted):
             for have in left if i not in pairs else []:
                 app = want["exe"].lower() == have["exe"].lower() and want["folder"].lower() == have["folder"].lower()
                 loose = want["exe"].lower() != STORE_FRAME or _label(want) == _label(have)
+                loose = loose and (fresh or not want.get("file"))
                 if app and (want["title"] == have["title"] if same_title else loose):
                     pairs[i] = have
                     left.remove(have)
@@ -171,11 +174,16 @@ def _open(window: dict) -> bool:
             if not special and not Path(window["folder"]).is_dir():
                 return False
             tools.os.startfile(("shell:" if special else "") + window["folder"])
+        elif window.get("file"):
+            tools.os.startfile(window["file"])
         elif exe in HOSTS or exe == "explorer.exe":
             return False
         elif path.suffix.lower() == ".exe" and path.is_file() and exe != STORE_FRAME \
                 and "windowsapps" not in str(path).lower():  # Store apps only start by name
-            tools.os.startfile(str(path))
+            if window.get("tabs") and exe != "firefox.exe":  # it brings its own tabs back; Firefox knows this only as a setting
+                tools.os.startfile(str(path), "open", "--restore-last-session")
+            else:
+                tools.os.startfile(str(path))
         else:
             app = tools.find_app(_label(window), min_score=85)
             if not app:
@@ -198,7 +206,10 @@ def _move_back(moves: list) -> None:
 
 
 def restore(name: str) -> str:
-    _, setup = _find(name)
+    return bring_back(_find(name)[1])
+
+
+def bring_back(setup: dict) -> str:
     found = _look()
     known = {w["hwnd"] for w in found}
     placed, stuck, moves = [], [], []
@@ -230,7 +241,7 @@ def restore(name: str) -> str:
         time.sleep(0.5)
         fresh = [w for w in _look() if w["hwnd"] not in known]
         still = []
-        for want, have in _pair(waiting, fresh):
+        for want, have in _pair(waiting, fresh, True):
             if have:
                 known.add(have["hwnd"])
                 place(want, have["hwnd"], False)
@@ -261,6 +272,10 @@ def names() -> str:
 def run(action: str, name: str = "", new_name: str = "") -> str:
     if action == "list":
         return names()
+    if action == "continue":
+        from . import leftoff
+
+        return leftoff.restore()
     if action == "rename":
         return rename(name, new_name)
     return {"save": save, "restore": restore, "delete": delete}[action](name)

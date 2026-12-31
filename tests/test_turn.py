@@ -162,7 +162,7 @@ def asks(ov, talk, ending, monkeypatch):  # noqa: F811
     voice.say = lambda text, **k: setattr(voice, "on", True)
     voice.stop = lambda: setattr(voice, "on", False)
     voice.talking = lambda: voice.on
-    ov.voice, ov.muted = voice, False
+    ov.voice, ov.muted, ov.cfg["listen_after"] = voice, False, True  # you switched that on
     monkeypatch.setattr(overlay, "ECHO", 1)
     monkeypatch.setattr(ov.recorder, "so_far", lambda: b"")
 
@@ -194,15 +194,16 @@ def test_no_answer_closes_the_mic_and_that_is_fine(ov, talk, ending, asks, monke
     assert "Listening" not in ov.subtitle.cget("text") and not ov.history
     talk["text"] = ""  # a cough
     monkeypatch.setattr(ov.recorder, "so_far", lambda: b"")
-    ending["done"] = True
-    assert asks() and wait_until(ov, lambda: not ov.recorder.recording and "Transcribing" not in ov.subtitle.cget("text"))
+    assert asks()
+    ending["done"] = True  # only now: else, on a busy PC, the mic can open and close between two looks
+    assert wait_until(ov, lambda: not ov.recorder.recording and "Transcribing" not in ov.subtitle.cget("text"))
     assert "didn't catch" not in texts(ov)
 
 
 @pytest.mark.parametrize("why", ["no question", "off", "typing", "in a call", "sharing", "allow?", "hushed", "muted"])
 def test_the_mic_stays_closed(ov, talk, asks, monkeypatch, why):  # noqa: F811
     if why == "off":
-        ov._toggle_answer_aloud()
+        ov._toggle_listen_after()
     if why == "typing":
         ov.entry.insert(0, "remind me")
     if why == "in a call":

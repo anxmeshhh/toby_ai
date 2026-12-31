@@ -23,13 +23,15 @@ from types import SimpleNamespace
 
 import psutil
 
-from . import buddy, tasks, winapi
+from . import buddy, private, tasks, winapi
 
 log = logging.getLogger("toby.second")
 
 HOST, PORT = "127.0.0.1", 11434
 # Good at calling skills, small enough for a normal PC. The first one that is here is used, until you pick one.
 SUGGESTED = {"qwen3.5:4b": 3.3e9, "qwen3:4b-instruct": 2.5e9, "granite4.1:3b": 2.1e9, "qwen3.5:9b": 6.6e9}
+# (right, of) the requests of evals.REAL and jobs.JOBS, with pretend apps: 31 December 2026
+SCORES = {"qwen3.5:4b": (24, 43)}
 CONTEXT = 8192  # tokens it reads and writes at once. Ollama's own 4096 would silently cut off Toby's rules or skills
 ANSWER = 2048  # of those, kept free for what it writes: about 1500 words
 PATIENCE = 180  # seconds without a word: it may still be loading, or busy with another task
@@ -173,7 +175,7 @@ def stop() -> None:
 def _get(name: str) -> None:
     files, news = {}, f"I couldn't get {name}. The download stopped halfway, so try again."
     try:
-        with _ollama("POST", "/api/pull", {"model": name}, PATIENCE) as answer:
+        with private.out(f"a download of {name}", stop), _ollama("POST", "/api/pull", {"model": name}, PATIENCE) as answer:
             for part in _parts(answer):
                 if getting.get("stop"):
                     news = ""
@@ -185,7 +187,7 @@ def _get(name: str) -> None:
                     getting["percent"] = min(99, int(sum(d for d, _ in files.values()) * 100 / whole))
                 if part.get("status") == "success":
                     news = f"{name} is here. I can think on this PC now."
-    except Refused as exc:
+    except (Refused, private.Private) as exc:
         news = f"I couldn't get {name}. {exc}"
     look(0)
     with _ending:

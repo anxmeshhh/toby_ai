@@ -31,7 +31,7 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from . import buddy, config, driving, polite, tasks, tools, uia, winapi
+from . import buddy, config, driving, polite, private, tasks, tools, uia, winapi
 from .tools import ToolError
 
 log = logging.getLogger("toby.coding")
@@ -70,9 +70,10 @@ def as_argument(text: str) -> str:
 
 def start_session(folder: Path, message: str = "") -> None:
     """Open a terminal window with Claude Code, working on `message` if there is one."""
-    subprocess.Popen(["powershell", "-NoExit", "-ExecutionPolicy", "Bypass", "-Command",
-                      "claude $env:TOBY_MESSAGE" if message else "claude"], cwd=folder, env={**os.environ, "TOBY_MESSAGE": message},
-                     creationflags=subprocess.CREATE_NEW_CONSOLE)
+    with private.out("a message to Claude Code"):
+        subprocess.Popen(["powershell", "-NoExit", "-ExecutionPolicy", "Bypass", "-Command",
+                          "claude $env:TOBY_MESSAGE" if message else "claude"], cwd=folder, env={**os.environ, "TOBY_MESSAGE": message},
+                         creationflags=subprocess.CREATE_NEW_CONSOLE)
 
 
 def need_claude() -> None:

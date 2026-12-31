@@ -256,15 +256,17 @@ def close(hwnd: int) -> None:
 
 # ---- keyboard -----------------------------------------------------------------------
 
-VK = {"enter": 0x0D, "shift": 0x10, "ctrl": 0x11, "space": 0x20, "end": 0x23, "backspace": 0x08}
+VK = {"enter": 0x0D, "shift": 0x10, "ctrl": 0x11, "space": 0x20, "end": 0x23, "backspace": 0x08, "browser_back": 0xA6}
 KEY_UP, UNICODE = 2, 4
 last_sent = 0.0  # when Toby last pressed a key itself; Windows counts that as input too
+before_keys = lambda: None  # noqa: E731  driving.py puts the last look there: it raises when you stopped Toby
 
 
 def _send(keys: list[tuple[int, int, int]]) -> None:
     """Send (virtual key, character, flags) events to whatever window is in front."""
     global last_sent
     events = (Input * len(keys))(*[Input(1, _InputUnion(ki=KeyInput(*k))) for k in keys])  # 1 = keyboard
+    before_keys()
     sent = user32.SendInput(len(keys), events, ctypes.sizeof(Input))
     last_sent = time.time()
     _check(sent == len(keys))
@@ -758,6 +760,20 @@ def arrange(hwnd: int, state: str, rect: list[int]) -> None:
     where = placement(hwnd)
     where.showCmd, where.rcNormalPosition = STATES[state], wintypes.RECT(*rect)
     put_back(hwnd, where)
+
+
+def link_target(link) -> str:
+    """Where a shortcut points to; "" if it can't be read."""
+    import comtypes
+    from comtypes.client import CreateObject
+
+    comtypes.CoInitialize()
+    try:
+        return str(CreateObject("WScript.Shell", dynamic=True).CreateShortcut(str(link)).TargetPath)
+    except (OSError, comtypes.COMError):
+        return ""
+    finally:
+        comtypes.CoUninitialize()
 
 
 def explorer_folders() -> dict[int, list[str]]:

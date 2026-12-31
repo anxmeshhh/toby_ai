@@ -26,7 +26,9 @@ import time
 import unicodedata
 from urllib.request import urlopen
 
-from . import config, kept
+import psutil
+
+from . import config, kept, private
 
 RATE = 24000
 PAUSE = 0.4  # seconds of quiet after a sentence, at normal speed
@@ -88,13 +90,21 @@ def available() -> bool:
     return not missing()
 
 
+def _stop_pip() -> None:
+    for child in psutil.Process().children(recursive=True):
+        with contextlib.suppress(psutil.Error):
+            if "pip" in child.cmdline():
+                child.kill()
+
+
 def install(needs: dict | None = None) -> None:
     """Get the missing packages, after the user said yes. Raises OSError if that didn't work.
     Only those, not `pip install -e .`: that would replace toby.exe while it's running."""
     try:
-        done = subprocess.run([sys.executable, "-m", "pip", "install", *((needs or NEEDS)[m] for m in missing(needs))],
-                              capture_output=True, text=True, errors="replace", timeout=900,
-                              creationflags=subprocess.CREATE_NO_WINDOW)
+        with private.out("a download of Python packages", _stop_pip):
+            done = subprocess.run([sys.executable, "-m", "pip", "install", *((needs or NEEDS)[m] for m in missing(needs))],
+                                  capture_output=True, text=True, errors="replace", timeout=900,
+                                  creationflags=subprocess.CREATE_NO_WINDOW)
     except subprocess.TimeoutExpired:
         raise OSError("pip took too long") from None
     importlib.invalidate_caches()  # so this running Toby sees them
@@ -136,7 +146,7 @@ def download(progress=lambda percent: None, files: dict | None = None) -> None:
             part, seen = folder() / (name + ".part"), hashlib.sha256()
             part.parent.mkdir(exist_ok=True)
             try:
-                with urlopen(url, timeout=30) as resp, part.open("wb") as out:
+                with private.out("a download"), urlopen(url, timeout=30) as resp, part.open("wb") as out:
                     while block := resp.read(1 << 18):
                         out.write(block)
                         seen.update(block)
@@ -394,11 +404,19 @@ class Natural:
 
     def say(self, text: str, rate: int, volume: int, going) -> None:
         """Makes the sentence while the one before still plays, then starts it and returns."""
-        voice = f"{self.label} {self.voices[0]} {rate}".lower()
         for part in parts(text):
-            known = kept.get(voice, part)
-            audio = known[0] if known else self.make(part, rate) if going() else None
-            if audio is not None and not known:
-                kept.keep(voice, part, audio, RATE)
-            if audio is not None:
+            if (audio := self._get(part, rate, going)) is not None:
                 self.speaker.play(audio, RATE, volume, going)
+
+    def sound(self, text: str, rate: int, going) -> tuple[bytes, int] | None:
+        audio = self._get(text, rate, going)
+        return None if audio is None else ((audio.clip(-1, 1) * 32767).astype("<i2").tobytes(), RATE)
+
+    def _get(self, part: str, rate: int, going):
+        voice = f"{self.label} {self.voices[0]} {rate}".lower()
+        if known := kept.get(voice, part):
+            return known[0]
+        audio = self.make(part, rate) if going() else None
+        if audio is not None:
+            kept.keep(voice, part, audio, RATE)
+        return audio

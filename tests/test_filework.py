@@ -93,3 +93,24 @@ def test_photos_by_the_date_they_were_taken(docs, assistant):
     assert "moved 1 file" in assistant.run_tool("tidy_folder", {"folder": "documents", "by": "photo date"})
     assert sorted(p.name for p in docs.iterdir()) == ["2024-07", "letter.txt", "screenshot.png"]
     assert buddy.undo()[1] and (docs / "beach.jpg").exists()
+
+
+def test_excel_and_powerpoint_are_read(docs):
+    from openpyxl import Workbook
+    from pptx import Presentation
+
+    book = Workbook()
+    for row in (["Cost", "Rupees"], ["Rent", 9000], [None, None], ["Total", "=SUM(B2:B2)"]):
+        book.active.append(row)
+    book.create_sheet("Notes").append(["paid by Sam"])
+    book.create_sheet("Empty")
+    book.save(docs / "budget.xlsx")
+    said = filework.ask_file("budget.xlsx", "how much?")
+    assert "Cost | Rupees\nRent | 9000\nTotal | =SUM(B2:B2)\n\nSheet Notes:\npaid by Sam" in said and "Empty" not in said
+    show = Presentation()
+    show.slides.add_slide(show.slide_layouts[0]).shapes.title.text = "Lamps"
+    show.save(docs / "demo.pptx")
+    assert "Slide 1:\nLamps" in filework.ask_file("demo.pptx", "?")
+    (docs / "broken.xlsx").write_bytes(b"not a sheet")
+    with pytest.raises(tools.ToolError, match="no text"):
+        filework.ask_file("broken.xlsx", "?")

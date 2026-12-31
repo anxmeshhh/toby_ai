@@ -14,7 +14,7 @@ import threading
 import time
 import uuid
 
-from . import buddy, config, winapi
+from . import buddy, config, private, winapi
 
 log = logging.getLogger("toby.reminders")
 FILE = config.HOME / "reminders.json"
@@ -27,6 +27,7 @@ _lock = threading.RLock()  # never call buddy while holding it: buddy calls _sho
 _out: dict[str, buddy.Message] = {}  # given to the bar: waiting for a good moment, or on the screen
 _shown: set[str] = set()  # also those the file couldn't be told about
 _seen: set[str] = set()  # by you, but not yet taken out of the file
+_names: dict[str, str] = {}  # of the timers set in private mode: never in the file, so gone after a restart
 _rang: list[tuple[float, dict]] = []  # (when, item) of what went off, newest last: "snooze" is about these
 
 
@@ -35,7 +36,7 @@ def reset() -> None:
     with _lock:
         for item_id in list(_running):
             _stop(item_id)
-        for known in (_out, _shown, _seen, _rang):
+        for known in (_out, _shown, _seen, _rang, _names):
             known.clear()
 
 
@@ -59,6 +60,11 @@ _running: dict[str, Timer] = {}
 def timers() -> list[Timer]:
     """Those still counting down. Reads no file: the screen asks every second."""
     return [t for t in list(_running.values()) if t.until > time.monotonic()]
+
+
+def secret(item_id: str) -> bool:
+    """Set in private mode: its name stays on this PC's screen."""
+    return item_id in _names
 
 
 def _start(item: dict) -> None:
@@ -94,10 +100,11 @@ def _load() -> list[dict]:
             except OSError:
                 log.warning("couldn't save the reminders with their numbers", exc_info=True)
             return fresh
-        return items
+        return [{**i, "text": _names[i["id"]]} if i["id"] in _names else i for i in items]
 
 
 def _save(items: list[dict]) -> None:
+    items = [{**i, "text": "a timer from private mode"} if i.get("id") in _names else i for i in items]
     config.write_file(FILE, json.dumps(items, ensure_ascii=False))
 
 
@@ -120,6 +127,12 @@ def put(item: dict):
     item = {"id": uuid.uuid4().hex, **item}
     item.pop("shown", None)  # it's still to come now
     with _lock:
+        if private.quiet():
+            if "total" not in item:
+                from .tools import ToolError
+
+                raise ToolError(f"{private.SORRY}: a reminder has to be saved, and I keep nothing now. A timer works.")
+            _names[item["id"]] = item["text"]
         _save([*(i for i in _load() if i["id"] != item["id"]), item])
         _changed(item["id"])
         if "total" in item:
@@ -272,11 +285,11 @@ def _due(item: dict) -> bool:
 
 
 def tick() -> None:
-    """Say the ones that are due."""
+    """Say the ones that are due. In private mode only the timers."""
     with _lock:
         items = settle()
         _keep_time(items)
-        due = [i for i in items if _due(i)]
+        due = [i for i in items if _due(i) and ("total" in i or not private.on())]
         messages = [_message(i) for i in due]
         _out.update((i["id"], m) for i, m in zip(due, messages))
         for i in due:

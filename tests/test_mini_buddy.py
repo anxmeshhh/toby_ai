@@ -253,7 +253,7 @@ def test_nothing_private_beside_the_beetle_while_you_share(mini, monkeypatch):
     assert "SECRET" in " ".join(mini.draw())
     monkeypatch.setattr(shield, "on", lambda cfg: True)
     shown = mini.draw()
-    assert "SECRET" not in " ".join(shown) and {"Private things are hidden.", "1 with a problem"} <= set(shown)
+    assert "SECRET" not in " ".join(shown) and {"Hidden while you share your screen.", "1 with a problem"} <= set(shown)
 
 
 # ---- hover for details (M3.1) ------------------------------------------------------------

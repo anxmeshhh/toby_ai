@@ -34,7 +34,7 @@ from collections import Counter
 from dataclasses import dataclass
 from pathlib import Path
 
-from . import config, tasks, verify, winapi
+from . import config, journal, private, tasks, verify, ways, winapi
 
 log = logging.getLogger("toby.buddy")
 ACTIONS_FILE = config.HOME / "actions.json"  # everything Toby did, newest last
@@ -106,6 +106,12 @@ def start(show, cfg: dict | None = None) -> None:
         _show, _cfg, _nudge, _named, _actions = show, cfg, None, float("-inf"), None
         _held.clear()
         _undos.clear()
+        _by_himself.clear()
+        back = ways.saved()
+        for a in [a for a in actions() if a["changed"] and (a["ok"] or a.get("half")) and not a["undone"]][-KEEP_UNDOS:]:
+            _undos[a["id"]] = back.get(a["id"]), a["when"], a["what"]  # also what can't be undone: undo never skips one quietly
+            if a.get("himself"):
+                _by_himself.add(a["id"])
 
 
 def _settings() -> dict:
@@ -144,16 +150,22 @@ def sharing_screen() -> bool:
 
 
 def _do_not_disturb() -> bool:
-    """Focusing, full screen or sharing: not even a natural break makes this a good moment."""
-    if time.time() < focus_until:
-        return True
-    front = winapi.front_window()
-    return bool(front and front.full_screen) or sharing_screen()
+    """Focusing, a call, full screen, "don't disturb me", sharing, presenting or private: not even a natural break makes this a good moment."""
+    from . import moments
+
+    cfg = _settings()
+    return bool(time.time() < focus_until or private.on() or cfg.get("presenting") or moments.why(cfg)) or sharing_screen()
 
 
 def _at_work(message: Message) -> bool:
-    """You're in work mode and not on a break: what you didn't ask for waits."""
-    return bool(at_break) and not message.talk and not at_break()
+    """You're in work mode and not on a break, or it's late: what you didn't ask for waits."""
+    return not message.talk and (bool(at_break) and not at_break() or _late())
+
+
+def _late() -> bool:
+    from . import voice
+
+    return voice.late(_settings())
 
 
 def question_open() -> bool:
@@ -291,7 +303,7 @@ def send(message: Message, urgent: bool = False) -> bool:
     """notify() for a message you made yourself."""
     asked, kind = message.asked, message.kind
     with _lock:
-        if not asked and not _welcome(message):
+        if not asked and (private.on() or not _welcome(message)):
             return False
         if _show and (urgent or not is_busy()) and (  # one suggestion at a time
                 asked or not current() and not question_open() and not _at_work(message)):
@@ -335,7 +347,8 @@ def goodbye() -> list[str]:
     """Toby is going to sleep: the held messages you asked for, so they aren't lost.
     Kept back while someone else can see your screen."""
     with _lock:
-        told = [] if sharing_screen() else [m for m in _held if m.asked and not m.stale() and (not m.ready or m.ready())]
+        told = [] if sharing_screen() or private.on() or _settings().get("presenting") else [
+            m for m in _held if m.asked and not m.stale() and (not m.ready or m.ready())]
         _held.clear()
         for m in told:
             m.drawn = time.monotonic()
@@ -348,9 +361,11 @@ def goodbye() -> list[str]:
 CAN_UNDO = {"desktop_doc", "window_control", "clipboard", "calendar_add", "set_timer", "notes", "memory",
             "window_setup", "rewrite_selection", "automation", "focus", "tidy_folder", "pc_setting",
             "clips", "convert_file", "living_doc"}
+NO_WAY_BACK = {("clips", "clear"), ("window_control", "close")}  # except when they do this
+SOMETIMES = {"type_into", "click_button", "reply_here", "web_page"}  # it depends on the app, so he doesn't say it before
 _actions: list[dict] | None = None  # the log, read from disk once
-# shortcut: the ways back live in memory (they can hold a document's old text), so they are gone when Toby stops
-_undos: dict[str, tuple] = {}  # this session's changes, oldest first: id → (how to undo it or None, when, what)
+_undos: dict[str, tuple] = {}  # the latest changes, oldest first: id → (how to undo it or None, when, what). ways.py keeps
+# those that can last
 _by_himself: set[str] = set()  # of those, what you didn't ask for
 _step = threading.local()
 
@@ -388,24 +403,32 @@ def record(action: str, undo=None, *, tool: str = "", changed: bool = True, allo
     allowed: "you" (you said yes), "auto" (your Auto setting) or "" (harmless, or you asked for it directly).
     changed: False for things that only look something up or open it.
     checked: what a second look showed, as verify.run() gives it.
-    himself: Toby did it without a request, so after OFFER_UNDO "undo that" is about what you asked for again."""
+    himself: Toby did it without a request, so after OFFER_UNDO "undo that" is about what you asked for again.
+    In private mode it isn't logged; "undo that" still works until Toby sleeps."""
+    hidden = private.quiet()
+    action = "something you asked for in private mode" if hidden else action
     task = tasks.current()
     entry = {"id": uuid.uuid4().hex, "when": time.time(), "what": action, "tool": tool, "changed": changed,
              "allowed": allowed, "task": task.text if task else "", "ok": ok, "undone": False,
-             **({"checked": checked[0]} if checked else {})}
+             **({"checked": checked[0]} if checked else {}), **({"himself": True} if himself else {}),
+             **({"half": True} if undo and not ok else {})}  # it may have half happened, and there is a way back
     with _lock:
         actions()
-        _actions.append(entry)
-        del _actions[:-KEEP_ACTIONS]
-        _save_actions()
-        if changed and (ok or undo):  # it may have half happened
+        if not hidden:
+            _actions.append(entry)
+            del _actions[:-KEEP_ACTIONS]
+            _save_actions()
+        if changed and (ok or undo):
             if task:
                 task.did.append(entry["id"])
             _undos[entry["id"]] = (undo, entry["when"], action)
+            ways.save(entry["id"], undo)
             if himself:
                 _by_himself.add(entry["id"])
             while len(_undos) > KEEP_UNDOS:
-                del _undos[next(iter(_undos))]
+                oldest = next(iter(_undos))
+                del _undos[oldest]
+                journal.drop_undo(oldest)
     return entry["id"]
 
 
@@ -438,10 +461,11 @@ def undo(action_id: str = "") -> tuple[str, bool]:
     """Undo that change, or the latest one. Returns (what to say, whether it worked).
     May use the network, so never call it on the UI thread."""
     from .core import friendly
+    from .tools import ToolError
 
     with _lock:
         if not _undos:
-            return "There's nothing to undo since I woke up.", True
+            return "There's nothing to undo.", True
         action_id = action_id or _latest()
         if action_id not in _undos:
             return "That's already undone.", True
@@ -453,7 +477,13 @@ def undo(action_id: str = "") -> tuple[str, bool]:
         back()
     except Exception as exc:
         log.info("couldn't undo %s", what, exc_info=True)
+        if isinstance(exc, ToolError) and not str(exc).startswith(private.SORRY):  # it changed since: that stays so
+            journal.drop_undo(action_id)
+        else:  # the file is open, or you're offline or private: you can try again
+            with _lock:
+                _undos[action_id] = back, when, what
         return f"I couldn't undo that ({what}): {friendly(exc)}.", False
+    journal.drop_undo(action_id)
     with _lock:
         for entry in actions():
             if entry["id"] == action_id:

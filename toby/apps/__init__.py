@@ -313,6 +313,44 @@ from . import discord, signal, spotify, teams, telegram, whatsapp  # noqa: E402,
 APPS = {m.name: m for m in (whatsapp.APP, telegram.APP, teams.APP, discord.APP, signal.APP)}
 
 
+# ---- "send at once" for one person in one app ------------------------------------------
+
+_APP = rf"(?P<app>{'|'.join(APPS)})"
+AT_ONCE = re.compile(rf"(?:always )?send (?:my )?messages to (?P<to>.+?) (?:on|in) {_APP} (?:at once|right away|without asking)(?: from now on)?", re.I)
+ASK_AGAIN = re.compile(rf"(?:always )?ask (?:me )?before (?:you send )?(?:my )?messages to (?P<to>.+?)(?: (?:on|in) {_APP})?(?: again)?", re.I)
+# What a group's name for its box, or the line under its name, says. shortcut: English, or a list of people; so you also say
+# yourself that it's one person when you switch this on
+_GROUP = re.compile(r"\bgroup\b|\b\d+ (?:members|participants|subscribers)\b|\S, .+, \S|\S, you$", re.I)
+
+
+def asks_at_once(text: str) -> tuple[bool, str, str] | None:
+    """(on, who, app) when you switch "send at once" on or off for someone. app "" = in every app."""
+    on, off = AT_ONCE.fullmatch(text), ASK_AGAIN.fullmatch(text)
+    m = on or off
+    app = next((a for a in APPS if a.lower() == (m["app"] or "").lower()), "") if m else ""
+    return (bool(on), m["to"].strip(" \"“”"), app) if m else None
+
+
+def without(cfg: dict, to: str, app: str = "") -> list[dict]:
+    """The people who get your messages at once, but not this one any more."""
+    return [p for p in tools.at_once(cfg) if not (_same(p["to"], to) and app in ("", p["app"]))]
+
+
+def _is_group(win: winapi.Window) -> bool:
+    boxes = uia.message_boxes(tools.read_through(win))
+    return len(boxes) != 1 or any(_GROUP.search(said) for said in (boxes[0].name, *uia.above(tools.read_through(win), boxes[0])))
+
+
+def on_the_list(cfg: dict, a: dict) -> bool:
+    return tools.may_send_yours(cfg) and any(p["app"] == a["app"] and _same(p["to"], a["to"]) for p in tools.at_once(cfg))
+
+
+def goes_at_once(cfg: dict, a: dict) -> bool:
+    """Whether you switched "send at once" on for exactly this chat. a: prepared, so "to" is the name the app shows.
+    Not when it looks like a group, or something is in its box already."""
+    return bool(a["alone"] and a["to"] and not a["draft"] and on_the_list(cfg, a) and not _is_group(a["win"]))
+
+
 # ---- the skill -----------------------------------------------------------------------
 
 def _prepare(a: dict) -> dict:
@@ -323,7 +361,7 @@ def _prepare(a: dict) -> dict:
 
 
 @tools.tool("Message a person or group by name in a messenger ('open WhatsApp, go to Mom and type I'll be late'). "
-            "Opens the app and finds the chat itself; the user can stop it before it's sent.",
+            "Opens the app and finds the chat itself, and asks the user.",
             {"to": {"type": "string", "description": "Name of the person or group; 'me' for the user's own chat"},
              "text": {"type": "string", "description": "Exact message"},
              "app": {"type": "string", "enum": list(APPS)}}, ["to", "text"],
@@ -345,6 +383,12 @@ def _size(n: int) -> str:
     return f"{n / 1e6:.1f} MB" if n >= 1e6 else f"{max(1, round(n / 1e3))} KB"
 
 
+def _stamp(path: Path) -> tuple[int, int]:
+    """Changes when the file does."""
+    now = path.stat()
+    return now.st_size, now.st_mtime_ns
+
+
 def _prepare_file(a: dict) -> dict:
     """Finds the file and the chat before asking, so you approve the real ones."""
     path = filework.find(a["file"])
@@ -352,7 +396,7 @@ def _prepare_file(a: dict) -> dict:
     if not size or size > BIGGEST:
         raise ToolError(f"{path.name} is {'empty' if not size else 'over 2 GB, too big for WhatsApp'}")
     win, name, _ = open_chat(APPS["WhatsApp"], a["to"])
-    return {"to": name, "file": str(path), "size": _size(size), "win": win}
+    return {"to": name, "file": str(path), "size": _size(size), "win": win, "stamp": _stamp(path)}
 
 
 def _send_buttons(win: winapi.Window) -> list[uia.Control]:
@@ -367,7 +411,7 @@ def _send_buttons(win: winapi.Window) -> list[uia.Control]:
             describe=lambda a: f"sending the file {Path(a.get('file', '')).name}{' (' + a['size'] + ')' if a.get('size') else ''} "
                                f"to “{a.get('to', '')}” in WhatsApp",
             risk="sensitive", prepare=_prepare_file)
-def send_file(to: str, file: str, size: str = "", win: winapi.Window | None = None) -> str:
+def send_file(to: str, file: str, size: str = "", win: winapi.Window | None = None, stamp: tuple[int, int] | None = None) -> str:
     path, app, nothing = Path(file), APPS["WhatsApp"], "sent nothing"
     with driving.hands(f"sending {path.name} in {app.name}"):
         tools.bring_to_front(win, nothing)
@@ -380,6 +424,8 @@ def send_file(to: str, file: str, size: str = "", win: winapi.Window | None = No
             raise ToolError(f"{app.name} is already about to send something else, so I {nothing}. Ask the user to look")
         if not path.is_file():
             raise ToolError(f"{path.name} isn't there any more, so I {nothing}")
+        if stamp and _stamp(path) != stamp:
+            raise ToolError(f"{path.name} was changed after the user said yes to it, so I {nothing}. Call this again to ask about the new one")
         if not tools._cursor_in_message_box(win, box):
             raise ToolError(f"I couldn't put the cursor in the message box, so I {nothing}")
         with tools._borrowed_clipboard():

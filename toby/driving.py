@@ -63,7 +63,9 @@ class Drive:
 
 
 _drives: list[Drive] = []
-_mine = threading.local()  # .drive: the one this thread is in
+_held: list[tasks.Task] = []  # the ones that wait for your answer or for another try: stop() ends those too
+_mine = threading.local()  # .drive: the one this thread is in; .drove: when its last one in this step ended
+SAME_JOB = 2.0  # seconds; an Esc this soon after the last part of a step was meant for it
 
 
 def now() -> Drive | None:
@@ -111,7 +113,9 @@ def hands(what: str):
             drive.since = drive.quiet_from = time.time()
             from_here()
             _mine.used = True
-            winapi.escape_pressed()  # forget an Esc from before
+            if winapi.escape_pressed() and time.monotonic() - getattr(_mine, "drove", -SAME_JOB) < SAME_JOB:
+                stop()  # between two parts of one step; an older Esc wasn't for Toby
+                check("did nothing more")
             threading.Thread(target=_watch_escape, args=(drive,), daemon=True, name="toby-escape").start()
             yield drive
         finally:
@@ -119,7 +123,7 @@ def hands(what: str):
     finally:
         drive.over.set()
         _drives.remove(drive)
-        _mine.drive = None
+        _mine.drive, _mine.drove = None, time.monotonic()
 
 
 def _watch_escape(drive: Drive) -> None:
@@ -130,7 +134,30 @@ def _watch_escape(drive: Drive) -> None:
 
 def new_step() -> None:
     """Another step: go_back() no longer means the window of the last one."""
-    _mine.was = 0
+    _mine.was, _mine.drove = 0, -SAME_JOB
+
+
+@contextlib.contextmanager
+def stoppable():
+    """Around a wait without the keyboard, for your answer or for another try: stop() ends the task in there as well."""
+    task = tasks.current()
+    if task:
+        _held.append(task)
+    try:
+        yield
+    finally:
+        if task:
+            _held.remove(task)
+        _mine.drove = -SAME_JOB  # an Esc in there was your answer
+
+
+def pause(seconds: float) -> None:
+    """time.sleep(), but over as soon as you stop Toby. check() after this."""
+    drive, task = getattr(_mine, "drive", None), tasks.current()
+    while seconds > 0 and not (drive and drive.stopped.is_set() or task and task.cancelled.is_set()):
+        began = time.monotonic()
+        time.sleep(min(seconds, LOOK))
+        seconds -= max(LOOK, time.monotonic() - began)
 
 
 def from_here() -> None:
@@ -237,6 +264,11 @@ def last_chance(what: str, text: str) -> None:
             left -= 0.1
 
 
+def waits_for_you() -> bool:
+    """Whether a job waits for you to do something at the PC, like a login."""
+    return any(d.handed for d in list(_drives))
+
+
 def go_on(said: str = "") -> bool:
     """You did your part (said: your words, if you said it). False: nothing was waiting for that."""
     waiting = [d for d in list(_drives) if d.handed]
@@ -283,7 +315,7 @@ def last_moment() -> None:
     """Before something is sent or can't be taken back, also when nothing is outlined: time to see it and say stop.
     check() and look at the window again after this."""
     with timing.part("time to say stop"):
-        time.sleep(POINT)
+        pause(POINT)
 
 
 def note(how: str) -> None:
@@ -304,13 +336,19 @@ def take_note() -> str:
 
 
 def stop(by_key: bool = False) -> bool:
-    """Any thread: no more typing or clicking, by the job that's at it and those waiting. False: there was none.
+    """Any thread: no more typing or clicking, by the job that's at it and those waiting, and no more open questions or
+    tries. False: there was nothing to stop.
     by_key: Esc or the hotkey. Not while it's your turn, because then your keys are your own."""
     drive = now()
-    stopping = [] if by_key and drive and drive.handed else list(_drives)
+    if by_key and (not drive or drive.handed):
+        return False
+    stopping, held = list(_drives), list(_held)
     for drive in stopping:
         drive.stopped.set()
-        if drive.task:
-            drive.task.cancelled.set()
-            drive.task.resume.set()  # a paused task has to wake up to end
-    return bool(stopping)
+    for task in [d.task for d in stopping if d.task] + held:
+        task.cancelled.set()
+        task.resume.set()  # a paused task has to wake up to end
+    return bool(stopping or held)
+
+
+winapi.before_keys = lambda: check("pressed nothing more", hold=False)

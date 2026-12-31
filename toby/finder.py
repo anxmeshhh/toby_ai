@@ -26,9 +26,15 @@ SETTINGS = {
     "Changes": "undo", "Messages": "ask allow before sending whatsapp countdown",
     "Allowed": "permissions remembered commands forget", "Pro mode": "coding agents claude", "Suggestions": "tips nudges never", "End-of-day chat": "evening talk",
     "Learning": "about you memory habits remember learn",
+    "How he talks": "short long answers formal relaxed jokes humour tone personality",
+    "Context": "file name in front ai knows it",
+    "Left off": "continue windows session open yesterday restore",
+    "In calls": "quiet meeting microphone disturb talk",
+    "Morning": "briefing day weather calendar",
     "Starts talking": "chat first sometimes often chatty small talk", "No chats": "quiet hours", "Day wrap": "evening summary", "Rewind": "history record windows",
     "Page names": "rewind private", "Copied text": "clipboard history", "Screen shield": "share private hide",
-    "Show me once": "record clicks teach", "Show me first": "outline before cursor pointer", "Watch me type": "slow letter by letter", "From phone": "handoff mail note", "Promises": "reminder",
+    "Show me once": "record clicks teach", "Show me first": "outline before cursor pointer", "Watch me type": "slow letter by letter", "From phone": "handoff mail note", "Phone": "web app iphone android qr code connect", "ngrok": "phone download", "ngrok key": "phone token", "Web app": "phone address page", "Phone log": "what my phone did history", "New phone": "qr code connect scan iphone", "Promises": "reminder",
+    "Private mode": "off record nothing sent kept microphone incognito", "Presenting": "share screen hide projector discord",
     "Meeting prep": "calendar card", "Hotkey": "keyboard shortcut ctrl space", "Brain": "model ai groq", "Daily tokens": "budget limit usage",
     "Groq key": "api password"}
 ROWS = 8

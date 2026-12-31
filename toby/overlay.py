@@ -28,15 +28,17 @@ import itertools
 import json
 import logging
 import queue
+import re
 import subprocess
 import sys
 import threading
 import time
 import tkinter as tk
 import tkinter.font as tkfont
-import webbrowser
 from ctypes import wintypes
 from pathlib import Path
+
+import qrcode
 
 from . import (
     ahead,
@@ -44,30 +46,42 @@ from . import (
     away,
     buddy,
     bug,
+    carry,
     chat,
     clips,
     config,
     cursor,
     details,
     dictate,
+    door,
     driving,
     ears,
     history,
+    journal,
     knowledge,
     kokoro,
     learn,
+    leftoff,
     living,
+    manner,
     memory,
+    minutes,
+    moments,
     moonshine,
+    morning,
+    ngrok,
     orchestrator,
     orpheus,
+    phones,
     phonon,
+    private,
     reminders,
     rewind,
     second,
     semantic,
     shield,
     showme,
+    survive,
     tasks,
     theme,
     tools,
@@ -77,7 +91,8 @@ from . import (
     winapi,
     wrap,
 )
-from .core import Assistant, greeting
+from .connectors import vault
+from .core import Assistant, friendly, greeting, normalize
 from .theme import AMBER as WARN
 from .theme import (
     BADGE_LINE,
@@ -146,6 +161,18 @@ user32.GetAsyncKeyState.restype = ctypes.c_short  # high bit set = key is down
 
 
 
+def lifts(t: str) -> bool:
+    """Whether these words (normalized) take a protection away at this PC, or say that you did your part here."""
+    t = t.replace("’", "'")
+    if private.asked(t) is False or shield.asked(t) is False:
+        return True
+    if chat.ON_RECORD.fullmatch(t) or rewind.ON.fullmatch(t) or rewind.INCLUDE.fullmatch(t) or moments.TALK.fullmatch(t):
+        return True
+    m = orchestrator.VERB.fullmatch(t)
+    return driving.waits_for_you() and bool(driving.GO_ON.fullmatch(t) or orchestrator.FIRST.fullmatch(t)  # that wakes it up too
+                                            or m and orchestrator.KINDS.get(m[1], m[1]) == "resume")
+
+
 def find_related(text: str, inbox) -> None:
     """Worker thread: memories and documents related to a request, for the HUD's recall cards."""
     found = []
@@ -195,6 +222,8 @@ class Overlay:
         self.visible = True
         self.quitting = False
         self.pending_confirm = None  # (event, box, row) while asking allow/deny
+        self.confirm_entry: dict | None = None  # the question that was put on the screen last
+        self.confirm_hidden = False  # it doesn't say what it's about, because others may see the screen
         self.confirm_since = 0.0  # when that question came up
         self.enter_down, self.enter_at = False, 0.0  # Enter is held; when it was last pressed
         self.actions: dict[int, dict] = {}
@@ -214,6 +243,15 @@ class Overlay:
         self.related: list[list[tuple[str, str, str]]] = []  # recall results per request, read by the HUD
         self.runner = tasks.Runner(lambda text: self.assistant.handle(text), lambda t: self._post("task_done", t),
                                    again=lambda text: self.assistant.go_on(text), ahead=True)
+        inbox, runner, waiting = self.inbox, self.runner, self.confirm_waiting
+        # for your phone; closed until _apply_phone()
+        self.door = door.Door(lambda *message: inbox.put(message), lambda: list(runner.tasks), runner.cancel, lambda: list(waiting),
+                              lambda wav: ears.transcribe(cfg, wav), cfg)
+        self.phone_ask: tuple[str, str] | None = None  # (phone, its id for that) while the bar does or answers what a phone asked
+        self.quiet_reply = False  # this answer is for your phone, so he doesn't say it aloud
+        self.phone_getting = False  # ngrok is on its way
+        self.phone_code: tk.Canvas | None = None  # the QR code on the screen
+        self.phone_question: tuple | None = None  # (answer, its buttons) while a new phone waits for your yes
         self.confirm_lock = threading.Lock()  # Allow/Deny prompts from different tasks take turns
         self.driving: tuple | None = None  # what the "Toby is driving" row shows: (the job or recording, why it's your turn)
         self.shown_steps: showme.Recording | None = None  # what you're showing Toby, or just showed it
@@ -272,18 +310,25 @@ class Overlay:
                        for x in range(bug.WIDTH)] for y in range(bug.HEIGHT)]
         self.cell_colors = [[BG] * bug.WIDTH for _ in range(bug.HEIGHT)]
 
+        # packed before the title, so a long greeting never pushes them out: the settings, private mode, what's on now
+        self.gear = tk.Label(header, text=ICON_GEAR, fg=FAINT, bg=BG, font=(self.icon_font, 12), cursor="hand2")
+        self.gear.pack(side="right", anchor="n", pady=(self._s(4), 0))
+        self.gear.bind("<Enter>", lambda e: self.gear.configure(fg=FG))
+        self.gear.bind("<Leave>", lambda e: self.gear.configure(fg=FAINT))
+        self.gear.bind("<Button-1>", lambda e: self._show_settings())
+        self.signs = {}
+        for name, press in (("private", lambda: self.set_private(not private.on())),
+                            ("presenting", lambda: self.set_presenting(False)), ("mic", self._close_mic)):
+            self.signs[name] = tk.Label(header, bg=BG, font=(self.font, 9), cursor="hand2")
+            self.signs[name].bind("<Button-1>", lambda e, press=press: press())
+        self.mic_sign: bool | None = None
+
         titles = tk.Frame(header, bg=BG)
         titles.pack(side="left", padx=(self._s(12), 0))
         self.title = tk.Label(titles, text="Toby", fg=FG, bg=BG, font=(self.head, 14), anchor="w")
         self.title.pack(anchor="w")
         self.subtitle = tk.Label(titles, text="Waking up…", fg=DIM, bg=BG, font=(self.font, 10), anchor="w")
         self.subtitle.pack(anchor="w")
-
-        self.gear = tk.Label(header, text=ICON_GEAR, fg=FAINT, bg=BG, font=(self.icon_font, 12), cursor="hand2")
-        self.gear.pack(side="right", anchor="n", pady=(self._s(4), 0))
-        self.gear.bind("<Enter>", lambda e: self.gear.configure(fg=FG))
-        self.gear.bind("<Leave>", lambda e: self.gear.configure(fg=FAINT))
-        self.gear.bind("<Button-1>", lambda e: self._show_settings())
 
         self.drive_row = tk.Frame(self.shell, bg=BG)  # only there while Toby types or clicks
 
@@ -333,11 +378,14 @@ class Overlay:
         self.menu.add_command(label="Mute voice", command=self._toggle_mute)
         self.menu.add_command(label="Settings", command=self._show_settings)
         self.menu.add_command(label="Clear conversation", command=self._clear)
+        self.menu.add_command(label="Go private", command=lambda: self.set_private(not private.on()))
+        self.menu.add_command(label="I'm presenting", command=lambda: self.set_presenting(not self.cfg.get("presenting")))
         self.menu.add_command(label="Hide  (esc)", command=self.hide)
         self.menu.add_separator()
         self.menu.add_command(label="Put Toby to sleep", command=lambda: self.quit("from the menu"))
 
         self._bind()
+        self._show_signs()
         self._place()
 
     def _status_item(self, parent, icon: str, color: str, text: str, icon_font=None) -> dict:
@@ -560,6 +608,8 @@ class Overlay:
         if self.recorder.recording and self.recorder.seconds >= ears.MAX_SECONDS:
             self._on_talk_stop()
         self._show_driving()
+        if self.mic_sign != (self.recorder.recording or self.dictating or bool(minutes.current())):
+            self._show_signs()
         gliding = self.cursors.show(shield.on(self.cfg))
         self.root.after(16 if gliding else 40, self._tick)
 
@@ -573,8 +623,9 @@ class Overlay:
             done, self.shown_steps = self.shown_steps, None
             buddy.notify(showme.summary(done), "show_me", asked=True, urgent=True, quiet=True)
         self.shown_steps = rec
-        drive, yours = job or rec, job.yours if job else ""
-        step = yours or job.step or job.what if job else showme.progress(rec) if rec else ""
+        notes = minutes.current()
+        drive, yours = job or rec or notes, job.yours if job else ""
+        step = yours or job.step or job.what if job else showme.progress(rec) if rec else minutes.progress(notes) if notes else ""
         sign = (drive, yours) if drive else None
         if sign == self.driving:
             if drive and self.drive_step.cget("text") != step:
@@ -586,12 +637,12 @@ class Overlay:
         if drive:
             handed = bool(job and job.handed)
             chip = {"bg": BG, "font": (self.font, 10), "height": self._s(28), "padx": self._s(14)}
-            Chip(self.drive_row, "STOP  esc" if job and not handed else "STOP", driving.stop if job else showme.stop,
+            Chip(self.drive_row, "STOP  esc" if job and not handed else "STOP", driving.stop if job else showme.stop if rec else minutes.stop,
                  fill=NO_FILL, hover=NO_HOVER, fg=ERR, **chip).pack(side="right")
             if handed:
                 Chip(self.drive_row, "GO ON", driving.go_on, fill=YES_FILL, hover=YES_HOVER, fg=OK, **chip).pack(
                     side="right", padx=(0, self._s(8)))
-            who, color = ("Recording steps", ERR) if not job else ("You're driving", WARN) if handed else ("Toby waits", WARN) if yours else ("Toby is driving", theme.ACCENT)
+            who, color = ("Recording steps", ERR) if rec and not job else ("Taking notes, microphone on", ERR) if not job else ("You're driving", WARN) if handed else ("Toby waits", WARN) if yours else ("Toby is driving", theme.ACCENT)
             tk.Label(self.drive_row, text=f"●  {who}", fg=color, bg=BG, font=(self.head, 10)).pack(side="left")
             self.drive_step = tk.Label(self.drive_row, text=step, fg=DIM, bg=BG, font=(self.font, 10), anchor="w")
             self.drive_step.pack(side="left", padx=(self._s(8), 0))
@@ -679,13 +730,13 @@ class Overlay:
             self._submit(command)
         self._focus()
 
-    def _say(self, text: str, color: str = FG, speak: bool = True, sorry: bool = False, moment: bool = False) -> None:
+    def _say(self, text: str, color: str = FG, speak: bool = True, sorry: bool = False, moment: bool = False, called: bool = False) -> None:
         """Type a reply out letter by letter and speak it."""
         self._feed_open()
         lbl = self._line("", color=color, size=12)
         self.typing = {"label": lbl, "text": text, "i": 0, "step": max(1, len(text) // 70)}
         if speak:
-            self.speak(text, sorry=sorry, moment=moment)
+            self.speak(text, sorry=sorry, moment=moment, called=called)
         self._type_step()
 
     def _type_step(self) -> None:
@@ -779,6 +830,8 @@ class Overlay:
                             ("/usage", "AI tokens used today"), ("/status", "battery, CPU, memory"),
                             ("/settings", "name, voice, model, token budget"),
                             ("/hud", "full-screen live dashboard"),
+                            ("/private", "private mode on or off: no mic, no internet, nothing kept"),
+                            ("/present", "cover private things while others see your screen, on or off"),
                             ("/hide  or  esc", f"hide the bar ({self.hotkey_label} brings it back)"),
                             ("/quit", "put Toby to sleep"), ("drag the beetle", "move the bar"),
                             ("right-click the beetle", "menu")):
@@ -794,6 +847,10 @@ class Overlay:
                        f"{self.cfg['daily_token_budget']:,}", DIM, icon="◷", icon_color=theme.ACCENT)
         elif cmd == "/status":
             self._line(tools.system_summary(), DIM, icon="◆", icon_color=theme.ACCENT)
+        elif cmd == "/private":
+            self.set_private(not private.on())
+        elif cmd == "/present":
+            self.set_presenting(not self.cfg.get("presenting"))
         elif cmd == "/hide":
             self.hide()
         elif cmd == "/settings":
@@ -925,8 +982,8 @@ class Overlay:
             button(r, "sends by itself" if itself else "click to send", self._toggle_end_of_turn)
             value(r, "when you've finished your sentence" if itself else "click the mic again when you're done", FAINT)
             r = row("After a question")
-            opens = cfg["answer_aloud"]
-            button(r, "on" if opens else "off", self._toggle_answer_aloud, OK if opens else DIM)
+            opens = cfg["listen_after"]
+            button(r, "on" if opens else "off", self._toggle_listen_after, OK if opens else DIM)
             value(r, f"the mic opens for {WAKE_WAIT} seconds, so you can just answer" if opens else
                   "the mic stays closed until you open it", FAINT)
 
@@ -959,11 +1016,12 @@ class Overlay:
               "Toby asks before every change, like closing an app", FAINT)
 
         r = row("Messages")
-        ask = self.cfg.get("ask_messages")
-        button(r, "Ask" if ask else "Just send", self._toggle_ask_messages)
-        value(r, "Toby asks before every message" if ask else
-              "in your own words: 3 seconds to stop it, then it's sent" if tools.may_send_yours(self.cfg) else
-              "Toby still asks, because of Changes or Permissions", FAINT)
+        at_once = tools.may_send_yours(cfg)
+        value(r, "Toby asks before each one" + (", except to:" if at_once else ""), FAINT)
+        for p in tools.at_once(cfg) if at_once else ():  # a row each: names can be long
+            button(row(""), f"{p['to'][:30]}, {p['app']}  ✕", lambda p=p: self._ask_before_messages(p))
+        note("Those go out after 3 seconds to press STOP. ✕ asks again." if at_once else
+             "To skip that for one person, say \"send my messages to Mom on WhatsApp at once\".")
 
         r = row("Allowed")
         many = len(cfg.get("allowed", []))
@@ -1000,6 +1058,11 @@ class Overlay:
         value(r, "Toby notes what is worth knowing about you, and asks first about private things" if on else
               "Toby only remembers what you tell him to", FAINT)
 
+        r = row("How he talks")
+        for key, before in (("answers", "answers"), ("tone", "tone"), ("humor", "jokes")):
+            value(r, before, FAINT)
+            button(r, manner.chosen(cfg, key), lambda k=key: self._change_manner(k))
+
         r = row("Starts talking")
         level = cfg["starts_talking"]
         button(r, level.title(), self._cycle_chat, DIM if level == "off" else OK)
@@ -1012,6 +1075,20 @@ class Overlay:
                 button(r, "+", lambda k=key: self._move_quiet(k, 30))
                 value(r, "to" if key == "chat_quiet_from" else "Toby won't start one then", FAINT)
 
+        r = row("In calls")
+        on = cfg.get("quiet_in_calls", True)
+        button(r, "quiet" if on else "talks", self._toggle_calls, OK if on else DIM)
+        value(r, "nothing aloud while an app uses the mic; say \"you can talk\" to end it", FAINT)
+
+        r = row("Morning")
+        at = cfg.get("morning", "")
+        button(r, "on" if at else "off", lambda: self._set_morning("" if at else morning.DEFAULT), OK if at else DIM)
+        if at:
+            button(r, "–", lambda: self._set_morning(_moved(at, -30)))
+            value(r, at)
+            button(r, "+", lambda: self._set_morning(_moved(at, 30)))
+        value(r, "your day in a few sentences" + ("" if at else "; \"good morning\" works anyway"), FAINT)
+
         r = row("Day wrap")
         at = cfg.get("day_wrap", "")
         button(r, "on" if at else "off", lambda: self._set_wrap("" if at else wrap.DEFAULT), OK if at else DIM)
@@ -1021,6 +1098,16 @@ class Overlay:
             button(r, "+", lambda: self._move_wrap(30))
         else:
             value(r, "three lines at the end of the day: done, still open, tomorrow", FAINT)
+
+        r = row("Context")
+        seen = cfg.get("context", False)
+        button(r, "on" if seen else "off", lambda: self._set_context(not seen), OK if seen else DIM)
+        value(r, "the AI knows the name of the file you're in", FAINT)
+
+        r = row("Left off")
+        on = cfg.get("left_off", False)
+        button(r, "on" if on else "off", lambda: self._set_left_off(not on), OK if on else DIM)
+        value(r, "keeps what is open, for \"continue where I left off\"" if not on else "off also deletes what was kept", FAINT)
 
         r = row("Rewind")
         on = cfg.get("rewind", False)
@@ -1041,6 +1128,18 @@ class Overlay:
             button(r, "Clear now", self._clear_clips)
         value(r, "kept here for 7 days, encrypted; off wipes it" if keeping else
               "remember what you copy, so you can ask for it later", FAINT)
+
+        r = row("Private mode")
+        is_private = private.on()
+        button(r, "On" if is_private else "Off", lambda: self.set_private(not is_private, redraw=True), WARN if is_private else DIM)
+        value(r, "until you end it here; other programs go on as they were" if is_private else
+              "no microphone, nothing leaves this PC, nothing is kept", FAINT)
+
+        r = row("Presenting")
+        presenting = cfg.get("presenting")
+        button(r, "On" if presenting else "Off", lambda: self.set_presenting(not presenting, redraw=True), WARN if presenting else DIM)
+        value(r, "private things are covered, and Toby is silent, until you end it" if presenting else
+              "for what the shield can't see: a projector, Discord, Firefox", FAINT)
 
         r = row("Screen shield")
         shielded = self.cfg.get("screen_shield", True)
@@ -1070,6 +1169,7 @@ class Overlay:
             r = row(label)
             button(r, "On" if cfg.get(key) else "Off", lambda k=key: self._toggle_helper(k))
             value(r, about, FAINT)
+        self._phone_settings(row, button, value)
         if cfg.get("handoff"):
             r = row("")
             value(r, "with a subject that starts with", FAINT)
@@ -1108,6 +1208,207 @@ class Overlay:
         self._line("Changes save right away · esc closes", DIM, size=9)
         self._resize()
 
+    # ---- your phone (door.py) ----
+
+    def _phone_settings(self, row, button, value) -> None:
+        r = row("Phone")
+        on = self.cfg.get("phone")
+        button(r, "On" if on else "Off", self._toggle_phone, OK if on else DIM)
+        road, has_key = self.door.road, bool(vault.get(ngrok.KEY))
+        value(r, "talk to Toby from your phone, with his web app" if not on else road.problem if road.problem else
+              "your phone can reach this PC" if road.address else "one step to go" if not (ngrok.ready() and has_key) else "getting ready…",
+              WARN if on and road.problem else FAINT)
+        if not on:
+            return
+        if not ngrok.ready():
+            r = row("ngrok")
+            if self.phone_getting:
+                value(r, "getting it…", FAINT)
+            else:
+                button(r, "Get it", self._get_ngrok)
+                value(r, f"{ngrok.SIZE} from ngrok's own site · it brings your phone here, and can't read what is sent", FAINT)
+        r = row("ngrok key")
+        entry = tk.Entry(r, bg=SURFACE, fg=FG, insertbackground=theme.ACCENT, relief="flat", bd=0, font=(self.font, 11), width=18,
+                         highlightthickness=0, show="•")
+        entry.pack(side="left", padx=(0, self._s(6)), ipady=self._s(2), ipadx=self._s(4))
+        entry.bind("<Return>", lambda e: (self._save_ngrok_key(entry.get()), "break")[1])
+        button(r, "Save", lambda: self._save_ngrok_key(entry.get()))
+        button(r, "Where is it?", lambda: self._open_page("https://dashboard.ngrok.com/get-started/your-authtoken"))
+        value(r, "set ✓" if has_key else "free, with an account at ngrok", OK if has_key else FAINT)
+
+        r = row("Web app")
+        page = tk.Entry(r, bg=SURFACE, fg=FG, insertbackground=theme.ACCENT, relief="flat", bd=0, font=(self.font, 11), width=28,
+                        highlightthickness=0)
+        page.insert(0, self.cfg.get("phone_page", ""))
+        page.pack(side="left", padx=(0, self._s(6)), ipady=self._s(2), ipadx=self._s(4))
+        page.bind("<Return>", lambda e: (self._set_phone_page(page.get()), "break")[1])
+        button(r, "Save", lambda: self._set_phone_page(page.get()))
+        value(r, "" if self.cfg.get("phone_page") else "the address you published it at", FAINT)
+        r = row("New phone")
+        if road.address and self.cfg.get("phone_page"):
+            button(r, "Show the code", self._invite_phone)
+            value(r, "scan it with your phone; then you say yes here", FAINT)
+        else:
+            value(r, "first the steps above", FAINT)
+
+        for phone, p in phones.known().items():
+            r = row("Phone")
+            here = self.door.here(phone)
+            value(r, p["name"])
+            value(r, "here now" if here else f"last here {time.strftime('%d %b %H:%M', time.localtime(p['last']))}" if p["last"] else "not here yet",
+                  OK if here else FAINT)
+            button(r, "Remove", lambda i=phone: self._remove_phone(i), ERR)
+            r = row("")  # a row of its own, so all of it fits
+            for what, words in phones.MAY.items():
+                has = what in p["may"]
+                button(r, words + (" ✓" if has else ""), lambda i=phone, w=what, on=not has: self._allow_phone(i, w, on), OK if has else DIM)
+        if phones.did():
+            button(row("Phone log"), "Show", self._show_phone_log)
+
+    def _allow_phone(self, phone: str, what: str, on: bool) -> None:
+        self.door.allow(phone, what, on)
+        self._on_phone_road()
+
+    def _remove_phone(self, phone: str) -> None:
+        name = phones.known().get(phone, {}).get("name", "")
+        try:
+            self.door.remove(phone)
+        except tools.ToolError as exc:  # it's out all the same
+            log.warning("the key of a removed phone is still there: %s", exc)
+        except OSError as exc:
+            buddy.notify(f"I couldn't remove {name}: {friendly(exc)}. Switch Phone off until it works.", "phone", asked=True)
+        self._on_phone_road()
+
+    def _show_phone_log(self) -> None:
+        """When each phone did something. What was in it isn't kept."""
+        self._feed_clear()
+        self._feed_open()
+        for d in phones.did()[-20:]:
+            self._line(f"{time.strftime('%d %b %H:%M', time.localtime(d['when']))}  {d['phone']} {d['what']}", DIM, size=10)
+        self._schedule_collapse()
+
+    def _set_phone_page(self, address: str) -> None:
+        address = address.strip().rstrip("/")
+        address = address if "://" in address or not address else f"https://{address}"
+        if address and not re.fullmatch(r"https://[\w.-]+\.[a-z]{2,}(?:/[\w./-]*)?", address, re.A | re.I):
+            buddy.notify("That's no web address I can use. It must start with https://.", "phone", asked=True)
+            return
+        self.cfg["phone_page"] = address
+        self._save_settings()
+
+    def _invite_phone(self) -> None:
+        """The QR code. Whoever scans it can ask to come in, so it's not for a shared screen."""
+        if shield.on(self.cfg):
+            buddy.notify("I don't show the code while you share your screen.", "phone", asked=True)
+            return
+        if time.monotonic() < self.door.shut:
+            buddy.notify("Somebody tried wrong keys, so no new phone gets in now. Try again in ten minutes.", "phone", asked=True)
+            return
+        self._feed_clear()
+        self._feed_open()
+        self._line("Scan this with your phone's camera. It works once, for 5 minutes.", FG, icon="◆", icon_color=theme.ACCENT)
+        code = qrcode.QRCode(border=4, error_correction=qrcode.constants.ERROR_CORRECT_L)
+        code.add_data(self.door.invite(self.cfg["phone_page"] + "/"))
+        dots = code.get_matrix()
+        dot = max(3, self._s(4))
+        picture = tk.Canvas(self.feed, width=dot * len(dots), height=dot * len(dots), bg="#ffffff", highlightthickness=0)
+        for y, line in enumerate(dots):
+            for x, dark in enumerate(line):
+                if dark:
+                    picture.create_rectangle(x * dot, y * dot, (x + 1) * dot, (y + 1) * dot, fill="#060d12", width=0)
+        picture.pack(anchor="w", padx=(self._s(22), 0), pady=self._s(6))
+        self.phone_code = picture
+        self.activity += 1
+        self.root.after(door.INVITE_SECONDS * 1000, lambda: self._drop_code(picture))
+        self._resize()
+
+    def _drop_code(self, picture: tk.Canvas | None = None) -> None:
+        """It's used or too old."""
+        if self.phone_code and picture in (None, self.phone_code):
+            if self.phone_code.winfo_exists():
+                self.phone_code.destroy()
+                self._resize()
+            self.phone_code = None
+            if picture:
+                self.door.uninvite()
+
+    def _on_phone_new(self, name: str, check: str, answer) -> None:
+        """A phone scanned the code. Only a button here lets it in."""
+        self._drop_code()
+        if self.quitting:
+            answer(None)
+            return
+        self._come_by()
+        self._feed_open()
+        self._line(f"“{name}” wants to connect to Toby. Does it show {check}?", FG, icon="?", icon_color=WARN)
+        self._line("If your phone shows another number, or none, press No: then it's somebody else's. If it's the same: what may it do?", DIM, size=10)
+        self._line("You can change this later in /settings, under Phone. Files come with a later update.", DIM, size=9)
+        row = tk.Frame(self.feed, bg=BG)
+        row.pack(fill="x", anchor="w", padx=(self._s(22), 0), pady=(self._s(2), self._s(4)))
+        for label, allowed in (("No", None), ("Only see jobs", ["jobs"]), ("Also ask for things", ["jobs", "ask"]),
+                               ("Also get files", ["jobs", "ask", "files"])):
+            Chip(row, label, lambda a=allowed: (answer(a), self._close_phone_question(answer)), bg=BG, fill=SURFACE, hover=HOVER, fg=FG,
+                 font=(self.font, 10), height=self._s(28), padx=self._s(12)).pack(side="left", padx=(0, self._s(8)))
+        self.phone_question = (answer, row)
+        self.speak("A phone wants to connect.")
+        self.activity += 1
+        self._resize()
+
+    def _close_phone_question(self, answer) -> None:
+        if self.phone_question and self.phone_question[0] is answer:
+            if self.phone_question[1].winfo_exists():
+                self.phone_question[1].destroy()
+                self._resize()
+            self.phone_question = None
+
+    def _on_phone_gone(self, answer) -> None:
+        """Answered, or it left, or it took too long."""
+        self._close_phone_question(answer)
+
+    def _get_ngrok(self) -> None:
+        """You pressed Get it: that's your yes to the download."""
+        self.phone_getting, inbox = True, self.inbox
+
+        def get() -> None:
+            try:
+                ngrok.get()
+                inbox.put(("phone_got", ""))
+            except Exception as exc:
+                log.info("couldn't get ngrok: %s", type(exc).__name__)
+                inbox.put(("phone_got", friendly(exc)))
+        threading.Thread(target=get, daemon=True, name="toby-get-ngrok").start()
+        self._on_phone_road()
+
+    def _on_phone_got(self, problem: str) -> None:
+        self.phone_getting = False
+        if problem:
+            buddy.notify(f"I couldn't get ngrok: {problem}.", "phone", asked=True)
+        self._apply_phone()
+        self._on_phone_road()
+
+    def _save_ngrok_key(self, key: str) -> None:
+        try:
+            ngrok.save_key(key)
+        except tools.ToolError as exc:
+            buddy.notify(f"I didn't save that: {exc}.", "phone", asked=True)
+            return
+        self._apply_phone()
+        self._on_phone_road()
+
+    def _on_phone_road(self) -> None:
+        if self.settings_open:
+            self._show_settings("Phone")
+
+    def _toggle_phone(self) -> None:
+        self.cfg["phone"] = not self.cfg.get("phone")
+        self._save_settings()
+        self._apply_phone()
+
+    def _apply_phone(self) -> None:
+        cfg, way = self.cfg, self.door
+        # the setting is read when it runs: after On, Off, On the last word counts
+        threading.Thread(target=lambda: way.open() if cfg.get("phone") else way.close(), daemon=True, name="toby-phone").start()
+
     def _save_settings(self, redraw: bool = True) -> None:
         config.save(self.cfg)
         self.activity += 1
@@ -1139,7 +1440,7 @@ class Overlay:
         self.hush()
         own = kokoro.chosen(self.cfg) and kokoro.mix(self.cfg["natural_voice"])[1]
         me = kokoro.label(self.cfg).replace(" (British)", "").replace(" + ", " with ") if own else "how I sound"
-        self.speak(f"Hi there. This is {me}.", moment=True)
+        self.speak(f"Hi there. This is {me}.", moment=True, called=True)
 
     def _engines(self) -> list[str]:
         return [*(["natural"] if kokoro.available() else []), "phonon", "windows"]
@@ -1214,7 +1515,7 @@ class Overlay:
         return kokoro.label(self.cfg) or now or "Windows default"
 
     def _apply_voice(self) -> None:
-        old, self.voice = self.voice, None
+        old, self.voice, self.door.voice = self.voice, None, None
         if old:
             old.close()
         if self.cfg["voice"]:
@@ -1306,6 +1607,10 @@ class Overlay:
         self.cfg["learn"] = not self.cfg.get("learn", True)
         self._save_settings()
 
+    def _change_manner(self, key: str) -> None:
+        self.cfg[key] = manner.following(self.cfg, key)
+        self._save_settings()
+
     def _cycle_chat(self) -> None:
         levels = list(chat.LEVELS)
         now = self.cfg["starts_talking"]
@@ -1340,6 +1645,22 @@ class Overlay:
         self.cfg["rewind_pages"] = not self.cfg.get("rewind_pages", False)
         self._save_settings()
 
+    def _set_context(self, on: bool) -> None:
+        self.cfg["context"] = on
+        self._save_settings()
+
+    def _set_left_off(self, on: bool) -> None:
+        leftoff.switch(self.cfg, on)
+        self._save_settings()
+
+    def _toggle_calls(self) -> None:
+        self.cfg["quiet_in_calls"] = not self.cfg.get("quiet_in_calls", True)
+        self._save_settings()
+
+    def _set_morning(self, at: str) -> None:
+        morning.set_time(self.cfg, at)
+        self._save_settings()
+
     def _set_wrap(self, at: str) -> None:
         wrap.set_time(self.cfg, at)
         self._save_settings()
@@ -1355,9 +1676,21 @@ class Overlay:
         self.cfg["write_actions"] = "ask" if self.cfg.get("write_actions") == "auto" else "auto"
         self._save_settings()
 
-    def _toggle_ask_messages(self) -> None:
-        self.cfg["ask_messages"] = not self.cfg.get("ask_messages")
+    def _ask_before_messages(self, person: dict) -> None:
+        self.cfg["send_at_once"] = [p for p in tools.at_once(self.cfg) if p != person]
         self._save_settings()
+
+    def _tell_messages_ask(self) -> None:
+        """Once after the update, if your messages went out by themselves until now."""
+        if self.cfg.get("told_messages_ask"):
+            return
+        before = self.cfg.get("write_actions") == "auto" and not self.cfg.get("ask_messages") and \
+            "message_contact" not in (self.cfg.get("permissions") or {})
+        self.cfg["told_messages_ask"] = True
+        config.save(self.cfg)
+        if before and buddy.actions():  # a new user has nothing to get used to
+            buddy.notify("New: I ask before each message now, also in your own words. To skip that for one person, say "
+                         "\"send my messages to Mom on WhatsApp at once\".", "messages", asked=True, quiet=True)
 
     def _forget_allowed(self) -> None:
         self.cfg["allowed"] = []
@@ -1413,7 +1746,7 @@ class Overlay:
 
     def _apply_dictation(self) -> None:
         inbox = self.inbox  # not self: the key's thread must never hold a window
-        if self.cfg.get("dictation"):
+        if self.cfg.get("dictation") and not private.on():
             dictate.start(self.cfg, lambda state, text: inbox.put(("dictation", state, text)))
         else:
             dictate.stop()
@@ -1440,7 +1773,7 @@ class Overlay:
         if self.wake:
             self.wake.close()
             self.wake = None
-        if self.cfg["wake_word"] and self.cfg.get("voice_input", True):
+        if self.cfg["wake_word"] and self.cfg.get("voice_input", True) and not private.on():
             self._show_wake(WARN, f"Getting ready for “{wake.phrase()}”")
             threading.Thread(target=self._start_wake, daemon=True, name="toby-wake-init").start()
         else:
@@ -1466,7 +1799,7 @@ class Overlay:
             self._post("wake_ready", listener)
 
     def _on_wake_ready(self, listener) -> None:
-        if self.wake or self.quitting or not (self.cfg["wake_word"] and self.cfg.get("voice_input", True)):
+        if self.wake or self.quitting or private.on() or not (self.cfg["wake_word"] and self.cfg.get("voice_input", True)):
             listener.close()  # you changed your mind meanwhile
             return
         self.wake = listener
@@ -1474,16 +1807,25 @@ class Overlay:
         self._resize()
 
     def _on_wake_failed(self) -> None:
-        if self.cfg["wake_word"] and not self.wake:
+        if self.cfg["wake_word"] and not private.on() and not self.wake:
             self._show_wake(WARN, f"Can't listen for “{wake.phrase()}”")
 
     def _toggle_end_of_turn(self) -> None:
         self.cfg["end_of_turn"] = not self.cfg["end_of_turn"]
         self._save_settings()
 
-    def _toggle_answer_aloud(self) -> None:
-        self.cfg["answer_aloud"] = not self.cfg["answer_aloud"]
+    def _toggle_listen_after(self) -> None:
+        self.cfg["listen_after"] = not self.cfg["listen_after"]
         self._save_settings()
+
+    def _tell_listening(self) -> None:
+        """The mic used to open by itself after a question. Now that's yours to switch on: said once, to who had it on."""
+        if "answer_aloud" in self.cfg:
+            was_on = self.cfg.pop("answer_aloud")
+            config.save(self.cfg)
+            if was_on:
+                buddy.notify("When I ask you something, I don't open the microphone by myself any more. If you liked that, "
+                             "turn on \"After a question\" in /settings.", "microphone", asked=True, quiet=True)
 
     def _cycle_hotkey(self, step: int) -> None:
         keys = list(HOTKEYS)
@@ -1515,6 +1857,7 @@ class Overlay:
         self._after_mute()
 
     def _after_mute(self) -> None:
+        self.door.muted = self.muted
         if self.muted and self.voice:
             self.voice.stop()
         self.menu.entryconfigure(0, label="Unmute voice" if self.muted else "Mute voice")
@@ -1529,7 +1872,135 @@ class Overlay:
         self._line("Conversation cleared.", DIM, icon="◆", icon_color=theme.ACCENT)
         self._schedule_collapse()
 
-    def _submit(self, text: str, spoken: bool = False) -> None:
+    # ---- private mode and presenting (private.py, shield.py) ----
+
+    def _show_signs(self) -> None:
+        """Next to the settings, always: private mode's switch, and whatever is on now."""
+        self.mic_sign = self.recorder.recording or self.dictating or bool(minutes.current())
+        here, presenting = private.on(), bool(self.cfg.get("presenting"))
+        for sign, text, color in (("private", "● Private · end" if here else "Go private", WARN if here else FAINT),
+                                  ("presenting", "● Presenting · end" if presenting else "", WARN),
+                                  ("mic", "● Mic on" if self.mic_sign else "", ERR)):
+            label = self.signs[sign]
+            label.configure(text=text, fg=color)
+            if text:
+                label.pack(side="right", anchor="n", padx=(0, self._s(10)), pady=(self._s(4), 0), before=self.bug_canvas)
+            else:
+                label.pack_forget()
+        self.menu.entryconfigure(3, label="End private mode" if here else "Go private")
+        self.menu.entryconfigure(4, label="Stop presenting" if presenting else "I'm presenting")
+
+    def _close_mic(self) -> None:
+        if self.recorder.recording:
+            self._cancel_talk()
+
+    def set_private(self, on: bool, redraw: bool = False) -> None:
+        """The switch. Only a click or typed words at this PC may call it with False."""
+        if on == private.on():
+            self._tell("You're private already." if on else "You're not in private mode.")
+            return
+        self._go_private() if on else self._leave_private()
+        if redraw:
+            self._show_settings("Private mode")
+
+    def _go_private(self) -> None:
+        going, saved = private.go()  # first: from here on nothing goes out and nothing is kept
+        self.door.look()  # your phone's line closes now, not in a second
+        self.recorder.stop()  # what was heard is thrown away
+        self.input.set_hint(ICON_MIC)
+        self._apply_wake()
+        self._apply_dictation()
+        if self.voice:
+            self.voice.stop()
+        self.answer_due = self.dictating = False
+        driving.stop()
+        for task in self.runner.active():
+            self.runner.cancel(task.id)
+        chat.close()
+        buddy.replied()
+        showme.drop()
+        threading.Thread(target=self._check_ai, daemon=True, name="toby-brain-check").start()
+        self._forget_talk()
+        self._tell("You're private. The microphone is off, nothing leaves this PC and I keep nothing. "
+                   "It stays like this until you end it here.", *(
+            [f"On its way when you said it: {', '.join(going)}. I cut that off, but what was sent already may have arrived."] if going else []),
+            *([] if saved else ["I couldn't write it down, so if I restart, you have to do this again."]),
+            "What I was doing is cancelled. Rules, watches and reminders wait. Your browser, Claude Code and other programs "
+            "go on as they were.")
+
+    def _leave_private(self) -> None:
+        try:
+            private.leave()
+        except OSError:
+            log.exception("couldn't end private mode")
+            self._tell("I couldn't save that, so you're still private. Try again in a moment.")
+            return
+        for task in self.runner.active():
+            if task.private:
+                self.runner.cancel(task.id)
+        self.runner.tasks[:] = [t for t in self.runner.tasks if not t.private or t.active]
+        self._forget_talk()
+        self._apply_wake()
+        self._apply_dictation()
+        threading.Thread(target=self._check_ai, daemon=True, name="toby-brain-check").start()
+        self._tell("Private mode is over. I kept nothing of it.")
+
+    def _forget_talk(self) -> None:
+        self._answer_confirm(False)  # what it was about is cancelled
+        carry.forget_all()
+        self.assistant.brain.reset()
+        self.assistant.last_request = ""
+        self._feed_clear()
+        self._show_signs()
+
+    def set_presenting(self, on: bool, redraw: bool = False) -> None:
+        self.cfg["presenting"] = on
+        self._save_settings(redraw=False)
+        self._show_signs()
+        if on and self.voice:
+            self.voice.stop()
+        if on and self.pending_confirm:  # ask again, without what it's about
+            done, box, _ = self.pending_confirm
+            self._feed_clear()
+            self._on_confirm(self.confirm_question, done, box, next((e for e in self.confirm_waiting if e.get("shown")), None))
+        if redraw:
+            self._show_settings("Presenting")
+            return
+        self._tell("I cover private things and stay silent until you say you're done presenting. I can't tell when that is: by "
+                   "myself I only notice Meet and Teams, not Discord, a projector or a camera. Your other windows aren't covered."
+                   if on else "Okay, everything is back.")
+
+    def _tell(self, text: str, *more: str) -> None:
+        if self.phone_ask:
+            self.door.answer(*self.phone_ask, text)
+        if not self.pending_confirm:
+            self._feed_clear()
+        self._feed_open()
+        self._line(text, FG, size=12)
+        for line in more:
+            self._line(line, DIM, size=10)
+        self.busy = bool(self.runner.active())
+        self.thinking_since = None
+        self._status(READY_SUBTITLE)
+        self._set_bug("idle")
+        self.activity += 1
+        self._schedule_collapse()
+
+    def _submit(self, text: str, spoken: bool = False, afar: bool = False) -> None:
+        said = normalize(text)
+        if afar and lifts(said):
+            self._on_reply("I only do that when you say it here at the PC, because it takes a protection away or it's your turn there.", True)
+            return
+        sees = not self.phone_ask or phones.may(self.phone_ask[0], "private")  # the answer to a note by mail stays here
+        if afar and not sees and orchestrator.TODAY.fullmatch(said.replace("’", "'")):  # that's the log, in words
+            self._on_reply(phones.HIDDEN, True)
+            return
+        if (switch := private.asked(said)) is not None:
+            self.set_private(switch)
+            return
+        if (switch := shield.asked(said)) is not None:
+            self.set_presenting(switch)
+            return
         if not self.runner.active():  # a fresh start; with tasks running, keep their lines
             self.turn_ok = True
             self._feed_clear()
@@ -1543,11 +2014,11 @@ class Overlay:
         if self.voice:
             self.voice.stop()
         if driving.go_on(text):
-            self._on_reply("Okay. I'll look at the screen again and go on.", True)
+            self._on_reply("Okay. I'll look at the screen again and go on.", True, called=spoken)
             return
-        private = chat.off_record()
+        kept_out = chat.off_record() or private.on()
         kind, steered = orchestrator.route(text, self.runner)
-        if private and self.history[-1:] == [text]:  # not in what the up arrow brings back
+        if kept_out and self.history[-1:] == [text]:  # not in what the up arrow brings back
             self.history.pop()
             self.history_pos = len(self.history)
         if kind == "private":  # it starts or ends: what was said isn't left on the screen
@@ -1556,14 +2027,14 @@ class Overlay:
             self._undo(kind[5:])
             return
         if steered is not None:  # about a task that's already going: answered here, no new task
-            self._on_reply(steered, True)
+            self._on_reply(steered, True, called=spoken)
             return
         self._set_bug("thinking")
-        if chat.off_record():
-            self.runner.submit(chat.HIDDEN, spoken, secret=text)
+        if chat.off_record() or private.on():
+            self.runner.submit(chat.HIDDEN, spoken, secret=text, afar=afar, sees=sees)
             self._status("Thinking…")
             return
-        self.runner.submit(text, spoken)
+        self.runner.submit(text, spoken, afar=afar, sees=sees)
         # the thread gets only the inbox, never self: Tk dies if a background thread drops the last reference to a window
         threading.Thread(target=find_related, args=(text, self.inbox), daemon=True, name="toby-recall").start()
         n = len(self.runner.active())
@@ -1585,6 +2056,8 @@ class Overlay:
         self._post("line", f"{why} in {seconds:.0f}s…", WARN, "◷")
 
     def result(self, name: str, args: dict, result: str) -> None:
+        if private.quiet():  # the HUD would keep it
+            return
         self._post("result", name, args, result)
 
     def _on_result(self, name: str, args: dict, result: str) -> None:
@@ -1593,7 +2066,7 @@ class Overlay:
         for title, url in web.links(result) if name == "web_answer" else ():
             link = self._line(title, theme.ACCENT, icon="↗", icon_color=theme.ACCENT, size=10)
             link.configure(cursor="hand2")
-            link.bind("<Button-1>", lambda e, u=url: webbrowser.open(u))
+            link.bind("<Button-1>", lambda e, u=url: self._open_page(u))
         prompt = result.partition("\n\n")[2] if name == "claude_prompt" and not result.startswith("error") else ""
         if prompt:  # all of it: "send it" is your OK for exactly this
             self._line(prompt.replace(" Rules: ", "\nRules: ").replace(" Check: ", "\nCheck: "), theme.ACCENT, icon="✎", icon_color=theme.ACCENT, size=10)
@@ -1604,14 +2077,22 @@ class Overlay:
             draft.configure(cursor="hand2")
             draft.bind("<Button-1>", lambda e: subprocess.Popen(["explorer", "/select,", str(config.NOTES_FILE)]))
 
+    def _open_page(self, url: str) -> None:
+        try:
+            private.browse(url)
+        except private.Private as exc:
+            self._line(str(exc), WARN, icon="!", icon_color=WARN)
+
     def in_full(self) -> bool:
         """Whether you see whole texts now. The HUD's cards cut them, so there a question shows it all."""
-        return not self.hud_open()
+        return not self.hud_open() and not tasks.from_afar()
 
     def notice(self, text: str) -> None:
         self._post("line", text, DIM, "↻")
 
     def action_start(self, desc: str) -> int:
+        if private.quiet():  # its steps stay in the list of tasks for a while
+            desc = "doing what you asked"
         aid = next(self.action_ids)
         task = tasks.current()
         if task:
@@ -1620,6 +2101,8 @@ class Overlay:
         return aid
 
     def action_end(self, aid: int, ok: bool, note: str) -> None:
+        if private.quiet() and not note.startswith(private.SORRY):
+            note = ""
         task = tasks.current()
         if task and task.steps:
             task.steps[-1][1:] = [ok, note]
@@ -1646,7 +2129,7 @@ class Overlay:
                 done, box = threading.Event(), {"ok": entry.get("early", False)}
                 if "early" not in entry and not steered():  # answered from the queue before its turn: no need to ask
                     self._post("confirm", question, done, box, entry)
-                    while not done.wait(0.1):
+                    while not done.wait(0.05):
                         if steered():
                             self._post("withdraw", done)
                             done.wait()
@@ -1657,6 +2140,8 @@ class Overlay:
             self.confirm_waiting.remove(entry)
         entry.update(answered=time.time(), ok=box["ok"])
         del entry["shown"], entry["of"]
+        if private.quiet():
+            return box["ok"]
         entry["args"] = {k: str(v)[:200] for k, v in args.items()}
         self.decisions.append(entry)
         config.add_decision(entry)
@@ -1699,6 +2184,7 @@ class Overlay:
         self._set_bug("working")
         self._status(desc[:1].upper() + desc[1:] + "…")
         self._resize()
+        self.door.look()
 
     def _on_action_end(self, aid: int, ok: bool, note: str) -> None:
         a = self.actions.get(aid)
@@ -1730,26 +2216,34 @@ class Overlay:
         link.destroy()  # once is enough
         self._undo(action_id)
 
-    def _on_confirm(self, question: str, done: threading.Event, box: dict, entry: dict | None = None) -> None:
+    def _on_confirm(self, question: str, done: threading.Event, box: dict, entry: dict | None = None, show: bool = False) -> None:
+        """show: you pressed Show it, though others may see the screen."""
         self.confirm_since = time.monotonic()
+        hidden = self.confirm_hidden = shield.watched(self.cfg) and not show
         keys = self._come_by()
         self._feed_open()
-        self._line(question, FG, icon="?", icon_color=WARN)
-        self._details(entry or {})
+        self._line("I need your OK. It isn't shown, because others may see your screen." if hidden else question, FG, icon="?", icon_color=WARN)
+        if not hidden:
+            self._details(entry or {})
         buttons = tk.Frame(self.feed, bg=BG)
         buttons.pack(fill="x", anchor="w", padx=(self._s(22), 0), pady=(self._s(2), self._s(4)))
         choices = [("Allow  ⏎" if keys else "Allow", OK, YES_FILL, YES_HOVER, lambda: self._answer_confirm(True)),
                    ("Deny  esc" if keys else "Deny", ERR, NO_FILL, NO_HOVER, lambda: self._answer_confirm(False))]
         if details.may_ok_rest(entry):
             choices.insert(1, ("Allow for this task", OK, SURFACE, HOVER, lambda: self.allow_rest(entry)))
+        if hidden:  # never a yes to what you can't read
+            choices = [("Show it", FG, SURFACE, HOVER, lambda: (buttons.destroy(), self._on_confirm(question, done, box, entry, True))),
+                       choices[-1]]
         for label, fg, fill, hover, answer in choices:
             Chip(buttons, label, answer, bg=BG, fill=fill, hover=hover, fg=fg,
                  font=(self.font, 10), height=self._s(28), padx=self._s(14)).pack(side="left", padx=(0, self._s(8)))
         self.pending_confirm = (done, box, buttons)
+        self.confirm_entry = entry
         self.confirm_question = question  # shown by the HUD's Approve/Deny
         self._set_bug("idle")
         self._status("Waiting for your OK", WARN)
         self.speak("I need your go-ahead for that.")
+        self.door.look()
         self._resize()
         if keys:
             self._focus()
@@ -1780,7 +2274,7 @@ class Overlay:
     def allow_rest(self, entry: dict) -> None:
         """Yes to this step, and to more like it in the same task."""
         if entry.get("shown") and details.may_ok_rest(entry):
-            entry["of"].allowed.add(entry["tool"])
+            details.ok_rest(entry["of"], entry["tool"])
             self._answer_confirm(True)
 
     def _on_withdraw(self, done: threading.Event) -> None:
@@ -1795,7 +2289,7 @@ class Overlay:
             entry["early"] = ok
 
     def _answer_confirm(self, ok: bool) -> None:
-        if not self.pending_confirm:
+        if not self.pending_confirm or ok and self.confirm_hidden and shield.watched(self.cfg):
             return
         done, box, buttons = self.pending_confirm
         self.pending_confirm = None
@@ -1812,6 +2306,8 @@ class Overlay:
         self.related.append(found)
 
     def _on_task_done(self, task: tasks.Task) -> None:
+        self.door.look()
+        asker = self.door.finished(task)
         try:
             history.remember(task)
         except OSError:  # a full disk mustn't cost you the answer
@@ -1819,7 +2315,8 @@ class Overlay:
         if task.status == "cancelled" or task.work or not task.reply:  # no reply: you left the chat meanwhile
             self.busy = bool(self.runner.active())
             if task.status == "cancelled":
-                self._line(f"Cancelled: {task.text}", DIM, icon="–", icon_color=DIM)
+                if not private.on() and not task.private:
+                    self._line(f"Cancelled: {task.text}", DIM, icon="–", icon_color=DIM)
             elif not task.ok:  # a rule ran: you didn't ask just now, so only a problem is worth saying
                 buddy.notify(task.reply, "automation", asked=True)
             self._schedule_collapse()
@@ -1827,11 +2324,13 @@ class Overlay:
                 self._status(READY_SUBTITLE)
                 self._set_bug("idle")
             return
-        self._on_reply(task.secret or buddy.finished(task), task.ok, self._is_moment(task))
+        self.quiet_reply = bool(asker)
+        self._on_reply(task.secret or buddy.finished(task), task.ok, self._is_moment(task), called=task.spoken)
+        self.quiet_reply = False
         task.secret = ""
         self._offer_tip(task)
         self._buddy_break()
-        if task.steps and task.ok:  # after a failure, a chat is the last thing you need
+        if task.steps and task.ok and not task.private:  # after a failure, a chat is the last thing you need
             chat.job_done(task.text, time.time() - task.started - task.waited, self.cfg)
         chat.offer()
 
@@ -1872,13 +2371,15 @@ class Overlay:
                 and not config.usage_today().get("audio_seconds"):
             buddy.tip("voice", f"By the way, you can hold {self.hotkey_label} and just talk to me.")
 
-    def _on_reply(self, reply: str, ok: bool, moment: bool = False) -> None:
+    def _on_reply(self, reply: str, ok: bool, moment: bool = False, called: bool = False) -> None:
+        if self.phone_ask:
+            self.door.answer(*self.phone_ask, reply)
         still = len(self.runner.active())
         self.busy = bool(still)
         self.thinking_since = None
         self._status(READY_SUBTITLE if not still else f"Still working on {still} more…")
         self._set_bug("talking")
-        self._say(reply, color=FG if ok else WARN, sorry=not ok, moment=moment)
+        self._say(reply, color=FG if ok else WARN, sorry=not ok, moment=moment, called=called)
         talk_time = min(4.0, 0.6 + len(reply) / 45)
         if not ok:
             self.root.after(int(talk_time * 1000), lambda: self._set_bug("error", 1.6))
@@ -1893,9 +2394,9 @@ class Overlay:
 
     def _on_notify(self, msg: str, timer: buddy.Message | None = None) -> None:
         timer = timer or buddy.Message(msg, "timer", True)
-        if shield.on(self.cfg):  # a timer's name can be private: it follows once you stop sharing
+        if shield.on(self.cfg):  # a timer's name can be private: it follows once this is over
             buddy.hold(timer)
-            msg = "Time's up. I'll say what for when you stop sharing your screen."
+            msg = f"Time's up. I'll say what for when {shield.OVER[shield.why(self.cfg) or 'sharing']}."
         else:
             timer.drawn = time.monotonic()
         self._come_by()
@@ -1904,7 +2405,7 @@ class Overlay:
         self.told = time.monotonic()
         self._feed_open()
         self._line(msg, FG, icon="◆", icon_color=WARN, size=12)
-        self.speak(msg)
+        self.speak(msg, called=True)
         self._set_bug("happy", 2.0)
         self.activity += 1
         self._schedule_collapse()
@@ -1913,6 +2414,8 @@ class Overlay:
         """Something Toby says unasked: added below what's there, never taking the keyboard."""
         if message.kind == "timer":
             return self._on_notify(message.text, message)
+        if message.ready and shield.on(self.cfg):  # a reminder that was on its way just as you went private
+            return buddy.hold(message)
         if not self.visible and not self.hud_open():
             self.show(focus=False)
         self._feed_open()
@@ -1941,22 +2444,95 @@ class Overlay:
 
     def _on_handoff(self, text: str) -> None:
         """A note you sent from your phone: the same as typing it here."""
-        if self.quitting:
+        if self.quitting or private.on():  # it came in just as you went private; and a note may never end that
             return
         if not self.visible and not self.hud_open():
             self.show(focus=False)
-        self._submit(text)
+        self._submit(text, afar=True)
+
+    def _on_phone_ask(self, phone: str, ask: str, text: str, at: float, spoken: bool = False) -> None:
+        """You typed or said it on your phone: the same as here, but what it needs a yes for always asks."""
+        if self.quitting or not self.door.still(phone, at):
+            return
+        if not self.visible and not self.hud_open():
+            self.show(focus=False)
+        before = {t.id: len(t.changes) for t in list(self.runner.tasks)}
+        self.phone_ask = phone, ask
+        try:
+            self._submit(text, spoken, afar=True)
+        finally:
+            self.phone_ask = None
+        now = list(self.runner.tasks)
+        for t in now:
+            if len(t.changes) > before.get(t.id, 0):
+                t.afar, t.sees = True, phones.may(phone, "private")  # changed from the phone, so from here on it's like one from there
+                journal.changed(t)
+        self.door.began(phone, ask, [t for t in now if t.id not in before and t.afar])
+        self.door.look()
+
+    def _on_phone_answer(self, phone: str, q: str, yes: bool) -> None:
+        """Yes or No on your phone. It counts for that very question, once; what you said here first stays."""
+        entry = self.door.question(phone, q)
+        if entry and not entry.get("shown"):  # another one is on the screen now
+            entry.setdefault("early", yes)
+        elif entry and self.confirm_entry is not entry:  # it's just coming on the screen: right after that
+            self._post("phone_answer", phone, q, yes)
+            return
+        elif entry and self.pending_confirm:
+            self._answer_confirm(yes)
+        else:
+            return
+        self.door.decided(phone, yes)
+        self.door.look()
+
+    def _on_phone_permission(self, phone: str, skill: str, to: str) -> None:
+        """Your phone may only make him ask more. Asking less is for you, here."""
+        if self.quitting or self.door.refuses_line(phone) or not phones.may(phone, "ask"):
+            return
+        if skill not in tools.names(self.cfg) or to not in tools.stricter(skill, self.cfg):
+            if skill not in tools.names(self.cfg) or to != tools.permission(skill, self.cfg):  # it's like that already: just show it
+                self.door.refuse(phone, "That makes me ask less, so only you can do it at the PC, under Permissions.")
+        else:
+            tools.set_permission(skill, to, self.cfg)
+            config.save(self.cfg)
+            self.door.did(phone, f"set {skill.replace('_', ' ')} to {to}")
+        self.door.page(phone, "Permissions")
+
+    def _on_phone_mute(self, phone: str) -> None:
+        """No voice at the PC. It comes back only here."""
+        if self.quitting or self.door.refuses_line(phone) or not phones.may(phone, "ask"):
+            return
+        if not self.muted:
+            self.muted = True
+            self._feed_open()  # not cleared: a question may be on it
+            self._after_mute()
+            self.door.did(phone, "muted him at the PC")
+        self.door.page(phone, "Voice and brain")
+
+    def _on_back(self, backs: list[survive.Back]) -> None:
+        """Tasks from before a crash or a restart: say where you two were, and go on."""
+        if self.quitting or not backs or private.on():  # you went private meanwhile: it waits for the next start
+            return
+        buddy.notify(survive.words(backs), "where we were", asked=True, quiet=True)
+        for back in backs:
+            if not back.ends:
+                self.busy = True
+                self.runner.submit(back.text, back=back)
 
     def _undo(self, action_id: str = "") -> None:
         """Undo that change, or the last one, on a worker thread: it may need the network."""
-        inbox, action_id = self.inbox, action_id or buddy.last_change()
-        threading.Thread(target=lambda: inbox.put(("undone", action_id, *buddy.undo(action_id))), daemon=True,
+        inbox, action_id, asker = self.inbox, action_id or buddy.last_change(), self.phone_ask
+        threading.Thread(target=lambda: inbox.put(("undone", action_id, *buddy.undo(action_id), asker)), daemon=True,
                          name="toby-undo").start()
 
-    def _on_undone(self, action_id: str, said: str, ok: bool) -> None:
+    def _on_undone(self, action_id: str, said: str, ok: bool, asker: tuple[str, str] | None = None) -> None:
         if said.startswith("Undone: "):
             orchestrator.undone(action_id, said.removeprefix("Undone: ").rstrip("."), self.runner)
-        self._on_reply(said, ok)
+        self.phone_ask = asker
+        try:
+            self._on_reply(said, ok)
+        finally:
+            self.phone_ask = None
 
     def _answer_nudge(self, message: buddy.Message, never: bool) -> None:
         buddy.answer(message, never)
@@ -1993,13 +2569,20 @@ class Overlay:
             self._voice_news()
             self._buddy_break(False)
             try:
+                self.door.look()
                 rewind.tick(self.cfg)
+                second.tick()
+                if private.on():
+                    self.root.after(1000, self._pump_buddy)
+                    return
                 chat.tick(self.cfg, bool(self.runner.active() or self.recorder.recording or self.dictating
                                          or self.voice and self.voice.talking()))
+                minutes.tick()
                 learn.tick(self.cfg, bool(self.runner.active()))
                 living.tick(self.cfg)
-                second.tick()
                 away.tick(self.runner, self.cfg)
+                if morning.due(self.cfg):
+                    threading.Thread(target=morning.deliver, args=(self.cfg,), daemon=True, name="toby-morning").start()
                 if wrap.due(self.cfg):
                     threading.Thread(target=wrap.deliver, args=(self.cfg, wrap.still_open(self.runner)), daemon=True,
                                      name="toby-wrap").start()
@@ -2023,7 +2606,7 @@ class Overlay:
             return
         if self.voice:
             self.voice.close()
-        self.voice = voice
+        self.voice = self.door.voice = voice
         self._update_voice_status()
         if self.hello_due and not self.activity:  # not once you've started on something
             self.speak(greeting(self.cfg), moment=True)
@@ -2095,14 +2678,19 @@ class Overlay:
         else:
             self._set_status(self.voice_status, FAINT, "Voice starting…")
 
+    def _check_ai(self) -> str:
+        from .brain import check_connection
+
+        status, detail = check_connection(self.cfg)
+        self._post("brain_status", status, detail)
+        return detail
+
     def _check_brain(self) -> None:
         """Background: can the AI be reached with this key, and is there a microphone? Costs no tokens, opens no mic."""
         from . import doctor
-        from .brain import check_connection
 
         try:
-            status, detail = check_connection(self.cfg)
-            self._post("brain_status", status, detail)
+            detail = self._check_ai()
             for name in config.damaged:
                 buddy.notify(f"One of my files was damaged, so I began a new one. The old one is still in my folder, as {name}.",
                              "problem", asked=True, quiet=True)
@@ -2120,7 +2708,10 @@ class Overlay:
         return "That's the page in Windows' settings. Once it's right there, just talk to me again."
 
     def _on_brain_status(self, status: str, detail: str) -> None:
-        if status == "ok":
+        if private.on():
+            self._set_status(self.brain_status, WARN, "Private · only the AI on this PC" if "this PC" in detail else
+                             "Private · simple commands only")
+        elif status == "ok":
             self._set_status(self.brain_status, OK, "AI connected")
         elif "no API key" in detail:
             self._set_status(self.brain_status, WARN, "No AI key · simple commands only")
@@ -2283,6 +2874,8 @@ class Overlay:
     def _on_heard(self, text: str) -> None:
         self.busy = bool(self.runner.active())
         self.thinking_since = None
+        if private.on():  # you said it just before
+            return
         if self.talk_source == "wake":
             text = wake.without_phrase(text)
         if not text and self.talk_source == "answer":  # a cough, or the radio
@@ -2304,7 +2897,7 @@ class Overlay:
         self._status(READY_SUBTITLE)
         self._line(message, WARN, icon="!", icon_color=WARN)
         self._set_bug("error", 1.6)
-        self.speak(message, sorry=True)
+        self.speak(message, sorry=True, called=True)
         self._schedule_collapse()
 
     def _on_dictation(self, state: str, text: str) -> None:
@@ -2334,15 +2927,18 @@ class Overlay:
 
     # ================================================================ voice ===========
 
-    def speak(self, text: str, sorry: bool = False, moment: bool = False) -> None:
-        """`sorry`: something went wrong, so say it gently. `moment`: worth the online voice, and nothing private in it."""
+    def speak(self, text: str, sorry: bool = False, moment: bool = False, called: bool = False) -> None:
+        """`sorry`: something went wrong, so say it gently. `moment`: worth the online voice, and nothing private in it.
+        `called`: you wait for it with your ears, see moments.silent()."""
         if self.recorder.recording or self.dictating:  # never talk over you; the text is on screen
             return
-        if self.voice and not self.muted and not shield.silent(self.cfg):
+        if self.quiet_reply or self.phone_ask:  # you're at your phone: read it there, not aloud in your room
+            return
+        if self.voice and not self.muted and not shield.silent(self.cfg) and not moments.silent(self.cfg, called):
             quiet = late(self.cfg)
             self.voice.say(gentle(text) if sorry else text, slower=sorry + 2 * quiet, volume=60 if quiet else 100,
                            moment=moment)
-            waiting, self.answer_due = self.answer_due, self.cfg["answer_aloud"] and text.rstrip(" \"'”’").endswith("?")
+            waiting, self.answer_due = self.answer_due, self.cfg["listen_after"] and text.rstrip(" \"'”’").endswith("?")
             if self.answer_due and not waiting:
                 self._question_asked()
 
@@ -2511,6 +3107,7 @@ class Overlay:
             self._answer_confirm(False)
         if self.wake:
             self.wake.close()
+        threading.Thread(target=self.door.close, daemon=True, name="toby-phone-off").start()
         if not self.visible:
             self.show()
         self._feed_clear()
@@ -2520,6 +3117,7 @@ class Overlay:
             rewind.flush()
         except OSError:
             log.exception("couldn't save rewind")
+        journal.closing()
         waiting = buddy.goodbye()
         for text in waiting:
             self._line(text, FG, icon="◆", icon_color=theme.ACCENT)
@@ -2543,6 +3141,7 @@ class Overlay:
         self.assistant = Assistant(self.cfg, self)
         inbox = self.inbox  # only the inbox: worker threads must never hold a window
         buddy.start(lambda message: inbox.put(("buddy", message)), self.cfg)
+        self._tell_listening()
         automations.start(lambda rule: inbox.put(("automation", rule)))
         clips.start(self.cfg)
         ahead.start(self.cfg, lambda text: inbox.put(("handoff", text)))
@@ -2550,7 +3149,9 @@ class Overlay:
         threading.Thread(target=tools.app_index, daemon=True, name="toby-apps").start()
         threading.Thread(target=lambda: (semantic.warm_up(), knowledge.refresh_in_background()), daemon=True,
                          name="toby-semantic").start()
+        threading.Thread(target=lambda: inbox.put(("back", survive.come_back())), daemon=True, name="toby-back").start()
         self._apply_dictation()
+        self._apply_phone()
         threading.Thread(target=self._hotkey_thread, daemon=True, name="toby-hotkey").start()
         threading.Thread(target=self._check_brain, daemon=True, name="toby-brain-check").start()
         self._update_voice_status()
@@ -2567,6 +3168,7 @@ class Overlay:
         self.root.after(1000, self._pump_buddy)
         self.root.after(350, self._watch_files)
         self.root.after(50, self._wake)
+        self.root.after(5000, self._tell_messages_ask)
         self.root.mainloop()
 
 
@@ -2576,6 +3178,8 @@ def run() -> int:
     config.ensure_home()
     logging.basicConfig(filename=config.LOG_FILE, encoding="utf-8", level=logging.INFO,
                         format="%(asctime)s %(levelname)s %(threadName)s %(message)s")
+    for handler in logging.getLogger().handlers:
+        handler.addFilter(private.Quiet())
     logging.getLogger("comtypes").setLevel(logging.WARNING)
     sys.excepthook = lambda *exc: log.critical("crash", exc_info=exc)
     threading.excepthook = lambda a: log.error("thread %s crashed", a.thread, exc_info=(a.exc_type, a.exc_value,

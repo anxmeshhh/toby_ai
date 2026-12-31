@@ -23,7 +23,7 @@ import re
 import threading
 import time
 
-from . import buddy, config, polite, tasks, tools, verify
+from . import buddy, carry, config, polite, private, tasks, tools, verify
 
 RECIPES_FILE = config.HOME / "recipes.json"
 FIXES_FILE = config.HOME / "corrections.json"  # {key: {"text", "said": your correction, "did": what was right then}}
@@ -92,7 +92,8 @@ def _steps(text: str, trace: list[tuple[str, dict, str]], reply: str = "") -> li
                 return None  # what it found was the answer itself
             seen += "\n" + result.lower()
             continue
-        if name not in ACTS or tools.risk_of(name, args) == "sensitive" or args.get("action") in LOOKS:
+        # what he carried is gone by the next time
+        if name not in ACTS or tools.risk_of(name, args) == "sensitive" or args.get("action") in LOOKS or carry.marked(args):
             return None
         if name == "set_timer" and float(args.get("minutes", 0)) not in map(float, MINUTES.findall(text)):
             return None  # "at 8 pm" is another number of minutes tomorrow
@@ -128,7 +129,7 @@ def _found(result: str) -> list[str]:
 def keep(name: str, steps: list[list]) -> bool:
     """Save steps you showed Toby (showme.py), to run when you say `name`. False: not a usable name."""
     key = _key(name)
-    if not key or len(name) > 80:
+    if not key or len(name) > 80 or private.quiet():
         return False
     with _lock:
         old = saved().get(key)
@@ -147,7 +148,7 @@ def _put_back(key: str, old: dict | None) -> None:
 def learn(text: str, trace: list[tuple[str, dict, str]], reply: str = "") -> None:
     """The AI just finished this request, with these (tool, arguments, result) steps, and said `reply`."""
     key = _key(text)
-    if not key:
+    if not key or private.quiet():
         return
     steps = _steps(text, trace, reply)
     with _lock:
@@ -169,7 +170,7 @@ def learn(text: str, trace: list[tuple[str, dict, str]], reply: str = "") -> Non
 def correct(text: str, said: str, trace: list[tuple[str, dict, str]]) -> None:
     """You corrected what Toby did for this request, and these steps were the right ones."""
     key = _key(text)
-    if not key or UNSTABLE.search(text.lower()):  # "open it" is something else next time
+    if not key or private.quiet() or UNSTABLE.search(text.lower()):  # "open it" is something else next time
         return
     did = [tools.TOOLS[name]["describe"](args) for name, args, result in trace
            if name in ACTS and not result.startswith("error")]  # so never the text of a message
@@ -200,8 +201,8 @@ def find(text: str, repeat: bool = False) -> tuple[str, dict] | None:
     """(key, recipe) for this request. repeat: you said "do that again", so right after is fine."""
     key = _key(text)
     recipe = saved().get(key)
-    if not recipe or retired(recipe) or any(name not in tools.TOOLS for name, _ in recipe["steps"]):
-        return None
+    if not recipe or retired(recipe) or any(name not in tools.TOOLS or carry.marked(args) for name, args in recipe["steps"]):
+        return None  # a mark can only be there by hand: what he carries now has nothing to do with it
     if not repeat and not recipe.get("shown") and time.time() - recipe["last"] < AGAIN:
         return None
     return key, recipe
@@ -210,7 +211,7 @@ def find(text: str, repeat: bool = False) -> tuple[str, dict] | None:
 def count(key: str, ok: bool) -> None:
     with _lock:
         data = saved()
-        if key in data:
+        if key in data and not private.quiet():
             changed = {**data[key], "last": time.time()}
             changed["worked" if ok else "failed"] += 1
             _save({**data, key: changed})

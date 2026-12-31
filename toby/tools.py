@@ -26,14 +26,14 @@ import subprocess
 import threading
 import time
 import urllib.parse
-import webbrowser
 import winreg
+from functools import partial
 from pathlib import Path
 from types import SimpleNamespace
 
 import psutil
 
-from . import buddy, config, driving, office, reminders, tasks, timing, uia, verify, winapi
+from . import buddy, buttons, config, driving, office, private, reminders, tasks, timing, uia, verify, ways, winapi
 
 log = logging.getLogger("toby.tools")
 NO_WINDOW = subprocess.CREATE_NO_WINDOW
@@ -149,9 +149,23 @@ def set_permission(name: str, mode: str, cfg: dict) -> None:
     cfg["permissions"] = {**(cfg.get("permissions") or {}), name: mode}
 
 
+def stricter(name: str, cfg: dict) -> tuple[str, ...]:
+    """What your phone may set this skill to: he asks more, or leaves it."""
+    order = ("auto", "ask", "off")
+    return order[order.index(permission(name, cfg)) + 1:]
+
+
+def at_once(cfg: dict) -> list[dict]:
+    """Who you switched "send at once" on for: [{"app", "to"}]. Only you add someone (core.py), never an update or the AI."""
+    saved = cfg.get("send_at_once")
+    return [p for p in saved if isinstance(p, dict) and all(isinstance(p.get(k), str) and p[k] for k in ("app", "to"))] \
+        if isinstance(saved, list) else []
+
+
 def may_send_yours(cfg: dict) -> bool:
-    """Whether a message in your own words goes out after a countdown instead of a question."""
-    return cfg.get("write_actions") == "auto" and not cfg.get("ask_messages") and _chosen("message_contact", cfg) is None
+    """Whether a message in your own words can go out after a countdown instead of a question, for the people in at_once()."""
+    return (cfg.get("write_actions") == "auto" and not cfg.get("ask_messages") and _chosen("message_contact", cfg) is None
+            and bool(at_once(cfg)))
 
 
 def needs_ok(name: str, args: dict, cfg: dict) -> bool:
@@ -178,14 +192,21 @@ _skill_vectors: tuple = ((), None)  # (skill texts, their embeddings)
 SAYS = {
     "compose": ("send an email to my teacher", "mail the invoice to sam", "write a mail to my boss that I'm on leave",
                 "add a meeting to my calendar", "schedule a call for monday", "how do I get to the station", "directions to the mall"),
-    "message_contact": ("msg alex hello", "tell mom I'm on my way", "let dad know that I reached", "wish my friend good luck"),
+    "message_contact": ("msg alex hello", "tell mom I'm on my way", "let dad know that I reached", "wish my friend good luck",
+                        "send the address from this page to mom", "get the price from chrome and send it on whatsapp"),
+    "read_window": ("the table from this page", "the date on this page", "the text of the mail I have open", "send the address from this page to mom", "get the price from chrome and send it on whatsapp",
+                    "what does the page in edge say", "read me what's in word"),
+    "put_file": ("paste the photo into telegram", "put that picture into paint"),
     "send_file": ("send my resume to alex on whatsapp", "send it to me on whatsapp", "share the photo with mom"),
-    "desktop_doc": ("write a letter to the principal", "write an application for leave", "write a report about space"),
-    "find_files": ("where is my marksheet", "where did I save that file"),
+    "convert_file": ("make it a pdf", "turn my resume into a pdf"),
+    "desktop_doc": ("write a letter to the principal", "write an application for leave", "write a report about space", "make an excel sheet of my costs"),
+    "open_path": ("find my marksheet and open it",),
+    "find_files": ("where is my marksheet", "where did I save that file", "find my latest resume", "open report.docx"),
     "open_web": ("open instagram", "open amazon", "open netflix"),
+    "web_page": ("open the shop page and search for lamps", "fill in the form on that page", "download the invoice from that site"),
     "web_answer": ("cricket match score", "who won the game", "gold price today", "what is the newest version of node"),
     "media_keys": ("volume 20", "unmute the sound"),
-    "notes": ("write down that the fees are due", "jot down what I say"),
+    "notes": ("write down that the fees are due", "jot down what I say", "note the address", "copy the phone number into my notes"),
     "tidy_folder": ("clean up my downloads", "clear the mess on the desktop"),
     "set_timer": ("remind me in an hour", "wake me at 7"),
     "automation": ("remind me every monday to water the plants",),
@@ -199,6 +220,9 @@ _NOTE = re.compile(r"\s*(?:please\s+)?note\b", re.I)  # "note: call mom at 8" so
 _TEXT_APP = re.compile(r"\b(?:in|into|to|open)\s+(?:(?:my|the|a|an|new|microsoft|ms)\s+)*(?:notepad|wordpad|vs ?code)\b", re.I)
 
 
+_JOBS_IN = re.compile(r"\s*(?:[,;?!]|\.(?=\s)|\b(?:and|then|aur|phir)\b)\s*", re.I)
+
+
 def relevant(cfg: dict, request: str, named: str = "", earlier: str = "") -> list[dict]:
     """The skills to send with this request: the core, those quoted in `named` (what the AI
     called or asked for), then the closest in meaning while they fit. MORE lists the rest.
@@ -208,7 +232,9 @@ def relevant(cfg: dict, request: str, named: str = "", earlier: str = "") -> lis
     always = {*CORE, *(["type_into"] if in_app else []), *(["notes"] if _NOTE.match(request) else [])}
     send = [n for n in offered if n in always or re.search(rf"""["']{n}["'\\]""", named)]
     size = sum(_tokens(offered[n]) for n in send) + _tokens(_more(list(offered)))
-    for name in _closest([request, earlier] if earlier else [request], offered):
+    parts = [p for p in _JOBS_IN.split(request) if len(p.split()) > 1]  # as one text, two jobs are close to neither of their skills
+    best = _closest([request, earlier] if earlier else [request], offered)
+    for name in [*best[:3], *(n for p in parts[:5] for n in _closest([p], offered)[:2] if len(parts) > 1), *best]:
         if in_app and name == "desktop_doc":
             continue
         if name not in send and size + _tokens(offered[name]) <= REQUEST_TOKENS:
@@ -477,7 +503,11 @@ def launch(kind: str, target: str) -> None:
     global _launched
     _launched = time.monotonic()
     if kind == "uri":
-        os.startfile(target)
+        if target.startswith("ms-settings:"):
+            os.startfile(target)
+        else:
+            with private.out("something for another app"):
+                os.startfile(target)
     elif kind == "cmd":
         subprocess.Popen(f'start "" {target}', shell=True, creationflags=NO_WINDOW)
     else:  # Start-menu app: shell:AppsFolder\<AppID> opens desktop and Store apps alike
@@ -736,7 +766,7 @@ def _type_and_send(win: winapi.Window, text: str, where: str, keys: tuple[str, .
                 raise ToolError(NOT_SEEN)
         except LooksDifferent:
             pass  # you decide
-        time.sleep(0.15)  # let the app take in the text first
+        driving.pause(0.15)  # let the app take in the text first
         held = _reads(same_box(NOT_SENT))
         approved = {_plain(draft + text), _plain(text + draft)}
         if not held or any(_plain(h) not in approved for h in held):
@@ -861,7 +891,7 @@ def type_text(win: winapi.Window, text: str, send: tuple[str, ...] = (), message
                 winapi.type_chars(part)
                 typed += part
                 drive.step = _typing_now(where, typed)
-                time.sleep(0.01 if not slowly else WORD if part == " " else random.uniform(*LETTER))
+                driving.pause(0.01 if not slowly else WORD if part == " " else random.uniform(*LETTER))
         if not at_once:
             seen = _arrived(before, text)
         if send:
@@ -1004,21 +1034,22 @@ def type_into(window: str, text: str, press_enter: bool = False, win: winapi.Win
 
 # ==== buttons and menus =============================================================
 
-# Pressing one of these can't be taken back, or gives something away: it always asks, also on Auto.
-FINAL_BUTTONS = re.compile(r"\b(delete|remove|erase|clear|empty|discard|don'?t save|reset|format|uninstall|install|send|post|publish|"
-                           r"share|submit|reply|call|tweet|repost|retweet|comment|upload|go live|trash|bin|book|upgrade|buy|pay|order|checkout|purchase|subscribe|transfer|donate|confirm|accept|"
-                           r"agree|allow|approve|yes|ok|overwrite|replace|merge|sign out|log ?out|shut ?down|restart|run)\b", re.I)
-
-
 def _button_path(button: str) -> list[str]:
     return [p for p in (" ".join(part.split()) for part in re.split(r"\s*[>›→]\s*", _typable(button))) if p]
 
 
 def _button_risk(a: dict) -> str:
-    names = a.get("path") or _button_path(a.get("button", ""))
-    # a name I can't read, like an icon or another alphabet, could be anything
-    unknown = not all(re.search(r"[a-z]", n, re.I) for n in names)
-    return "sensitive" if unknown or any(FINAL_BUTTONS.search(n) for n in names) else "write"
+    """about: what _prepare_click() saw of the first one. For what's in a menu, only its name is known yet."""
+    names, about = a.get("path") or _button_path(a.get("button", "")), a.get("about")
+    about = about if isinstance(about, tuple) else ()  # from the AI it would be a list
+    return max((buttons.risk(n, *(about if i == 0 else ())) for i, n in enumerate(names)), key=RISKS.index, default="write")
+
+
+def _click_line(a: dict) -> str:
+    path = a.get("path") or _button_path(a.get("button", ""))
+    unsure = _button_risk(a) == "sensitive" and not any(buttons.FINAL.search(n) for n in path)
+    return (f"clicking “{' › '.join(path)}” in “{shown_as(a['win']) if a.get('win') else a.get('window') or 'this app'}”"
+            + (" (I can't tell for sure what that button does)" if unsure else ""))
 
 
 ON_A_PAGE = "On the web page: "  # opens an error that lists names from a page: others wrote those (trust.py)
@@ -1056,23 +1087,24 @@ def _prepare_click(a: dict) -> dict:
     path = _button_path(a["button"])
     if not path:
         raise ToolError("which button?")
-    first = find_button(win, path[0], 5 if a.get("shown") else 0).name
+    button = find_button(win, path[0], 5 if a.get("shown") else 0)
+    first = button.name
     if a.get("shown") and uia.same_name(first) != uia.same_name(path[0]):
         raise ToolError(f"{_on_a_page(win)}there is “{first}”, not the “{path[0]}” the user showed me, so I pressed nothing")
-    return {**a, "win": win, "path": [first, *path[1:]]}
+    return {**a, "win": win, "path": [first, *path[1:]], "about": (button.inner, button.kind)}
 
 
 @tool("Press a button, menu, tab, link or tick box in an open app, by its name: 'click Export', 'File > Save as'.",
       {"button": _str("Name as shown, or a menu path like 'File > Save as'"),
        "window": _str("App or title; empty: the window they're in")}, ["button"],
       confirm=_button_risk, risk="write", prepare=_prepare_click,
-      describe=lambda a: f"clicking “{' › '.join(a.get('path') or _button_path(a.get('button', '')))}” in "
-      f"“{shown_as(a['win']) if a.get('win') else a.get('window') or 'this app'}”")
+      describe=_click_line)
 def click_button(button: str, window: str = "", win: winapi.Window | None = None, path: list | None = None,
-                 shown: bool = False) -> str:  # shown: a step of showme.py, so exactly that button; it may take a moment
+                 shown: bool = False, about: tuple = ()) -> str:  # shown: a step of showme.py, so exactly that button; it may take a moment
     if not win:
         ready = _prepare_click({"button": button, "window": window})
-        win, path = ready["win"], ready["path"]
+        win, path, about = ready["win"], ready["path"], ready["about"]
+    asked = _button_risk({"path": path, "about": about}) == "sensitive"
     done: list[str] = []
     with driving.hands(f"clicking in {_app_name(win)}"):
         your_window_first(win, "pressed nothing")
@@ -1081,6 +1113,8 @@ def click_button(button: str, window: str = "", win: winapi.Window | None = None
             control = find_button(win, name, wait=2 if done else 0)
             if uia.same_name(control.name) != uia.same_name(name):  # you said yes to that name, not to one like it
                 raise ToolError(f"{_on_a_page(win)}there is “{control.name}”, not “{name}”, so I {so_far}")
+            if not asked and buttons.risk(control.name, control.inner, control.kind) == "sensitive":  # the question never came
+                raise ToolError(f"“{control.name}” may do something that can't be taken back, so I {so_far}. Ask the user to press it")
             driving.check(so_far)
             if winapi.front() not in winapi.family(win.hwnd):
                 raise ToolError(f"'{shown_as(win)}' isn't the window in front, so I {so_far}")
@@ -1114,7 +1148,7 @@ def press_button(win: winapi.Window, control: uia.Control, undo: bool = False) -
     """Press what find_button() found. Only inside driving.hands(), right after driving.check().
     undo: offer to undo it, if it's a tick box, a tab or a menu."""
     waited = driving.point(control.rect, f"pressing “{control.name[:40]}”")
-    if not waited and _button_risk({"path": [control.name]}) == "sensitive":  # "Send", "Delete"
+    if not waited and buttons.risk(control.name, control.inner, control.kind) == "sensitive":  # "Send", "Delete"
         driving.last_moment()
         waited = True
     if waited:
@@ -1123,7 +1157,10 @@ def press_button(win: winapi.Window, control: uia.Control, undo: bool = False) -
             raise ToolError(f"'{shown_as(win)}' isn't the window in front any more, so I didn't press “{control.name}”")
     try:
         before = uia.state(control, uia.kind_of_press(control), winapi.family(win.hwnd)) if undo else None
+        driving.check(f"didn't press “{control.name}”", hold=False)
         did = uia.press(control)
+    except ToolError:
+        raise
     except Exception as exc:  # the app was asked already, so trying again could press it twice
         raise ToolError(f"{_app_name(win)} didn't answer when I pressed “{control.name}”, so it may or may not have "
                         "worked. Ask the user to look; don't press it again") from exc
@@ -1237,36 +1274,7 @@ def rewrite_selection(how: str, win: winapi.Window | None = None) -> str:
     return f"Rewrote it in {_app_name(win)}. Say \"undo that\" to get the old text back."
 
 
-WINDOW_CHARS = 4000
-
-
-@tool("Read the text in the window the user is in, for 'what's this error?', 'fix this', 'what does this say?'. "
-      "Explain it simply and name the fix; change something only if they asked for that.",
-      describe=lambda a: f"reading the text in “{shown_as(a['win']) if a.get('win') else 'the window you are in'}”",
-      risk="read", prepare=lambda a: {**a, "win": current_window()})
-def read_window(win: winapi.Window | None = None) -> str:
-    from . import clips, setups
-
-    win = win or current_window()
-    if clips._private(win.exe, win.title, config.load()):
-        raise ToolError("that window is private, so I don't read it")
-    hidden = win.exe.lower() in setups.BROWSERS and not uia.shares_page(win.hwnd)
-    text = "" if hidden else uia.read(win.hwnd)  # hidden: it would be the browser's own buttons
-    if not text and not is_terminal(win):  # the app doesn't share its text
-        text = copy_selection(win)
-    if hidden:
-        if not text.strip():
-            raise ToolError(f"I can't see the page in {_app_name(win)}. A page that's covered or minimized is asleep: "
-                            "bring it to the front, or select the part you mean, and ask me again")
-        text = f"(only what they selected: the browser doesn't share the page itself)\n{text}"
-    if not text.strip():
-        raise ToolError(f"I can't read the text in {_app_name(win)}. Select the part you mean and ask me again"
-                        if not is_terminal(win) else "I can't read the text in that terminal")
-    if len(text) > WINDOW_CHARS:  # the news is at the end of a terminal, and at the start of anything else
-        text = "…" + text[-WINDOW_CHARS:] if is_terminal(win) else text[:WINDOW_CHARS] + "…"
-    return f"Window: {win.title}\n{text}"
-
-
+WINDOW_CHARS = 4000  # of a window, for the AI (reading.py)
 PAGE = "msedgewebview2.exe"  # shows the web page inside an app
 
 # What sends a message in each app, and what its window title calls it. Fix it here when an app changes.
@@ -1354,7 +1362,10 @@ def _open_chat(app: str, win: winapi.Window, box: uia.Box) -> str:
 
 def sendable(text: str) -> str:
     """The text as it will be typed, or why it can't be."""
-    text = _typable(text)
+    carried, text = isinstance(text, carry.Taken), _typable(text)
+    if carried and len(text) > SHOWN_IN_FULL:  # never cut: they'd think that was all of it
+        raise ToolError(f"that's {len(text)} characters, and a message can have {SHOWN_IN_FULL}. Ask the user which part to send (hold_part), "
+                        "or whether to put all of it in a file (desktop_doc) and send that")
     if not text or len(text) > SHOWN_IN_FULL:
         raise ToolError(f"the reply must be 1 to {SHOWN_IN_FULL} characters, so the approval can show all of it")
     return text
@@ -1461,9 +1472,11 @@ def _browse(link: str) -> str:
     """Open a page, or go to its tab if that site is open already. Returns what happened."""
     from . import browser
 
-    if browser.go_to_tab(link):  # not its title: the page wrote that
+    with private.out("a page for your browser"):
+        there = browser.go_to_tab(link)
+    if there:  # not its title: the page wrote that
         return "It was open already, so I went to its tab. I can't see the page, and nothing on it was clicked or played"
-    if webbrowser.open(link) is False:
+    if private.browse(link) is False:
         raise ToolError("the browser didn't open the page")
     return OPENED.format(link)
 
@@ -1549,6 +1562,17 @@ def open_path(path: str) -> str:
        "folder": _str("Where to look; default: all user folders")}, ["name"],
       describe=lambda a: f"searching for '{a.get('name', '')}'", risk="read")
 def find_files(name: str, folder: str = "") -> str:
+    hits = files_named(name, folder)
+    if not hits:
+        return f"no files matching '{name}'"
+    if len(hits) == 1 and os.path.isfile(hits[0]):  # with more of them, which one is not for Toby to guess
+        carry.offer("picture" if Path(hits[0]).suffix.lower() in filework.PICTURES else "file", hits[0], "", Path(hits[0]).parent.name)
+    dated = sorted(((os.path.getmtime(h) if os.path.exists(h) else 0.0, h) for h in dict.fromkeys(hits)), reverse=True)[:15]
+    return "\n".join(h for _, h in dated) + (  # "my latest resume", "the previous version"
+        f"\n(newest first, changed: {', '.join(f'{dt.datetime.fromtimestamp(at):%Y-%m-%d}' for at, _ in dated)})" if len(dated) > 1 else "")
+
+
+def files_named(name: str, folder: str = "") -> list[str]:
     roots = [_resolve(folder)] if folder else [p for p in (known_folder(f) for f in
              ("desktop", "documents", "downloads", "pictures", "videos", "music")) if p]
     needle, hits, deadline = name.lower(), [], time.time() + 6
@@ -1556,23 +1580,14 @@ def find_files(name: str, folder: str = "") -> str:
         for dirpath, dirs, files in os.walk(root):
             dirs[:] = _keep_dirs(dirs)
             hits += [os.path.join(dirpath, f) for f in files + dirs if needle in f.lower()]
-            if len(hits) >= 15 or time.time() > deadline:
+            if len(hits) >= 200 or time.time() > deadline:
                 break
-    if not hits:
-        return f"no files matching '{name}'"
-    return "\n".join(hits[:15])
+    return hits
 
 
 def _undo_file(path: Path, before: bytes | None) -> None:
     """Undo puts the file back to `before` (None: it didn't exist), unless it changed again since."""
-    after = path.read_bytes()
-
-    def back():
-        if not path.exists() or path.read_bytes() != after:
-            raise ToolError(f"{path.name} has changed since, so I left it alone")
-        path.unlink() if before is None else config.write_file(path, before)
-
-    buddy.can_undo(back)
+    buddy.can_undo(ways.file(path, before))
 
 
 def _bytes(path: Path) -> bytes | None:
@@ -1625,15 +1640,15 @@ def _doc_path(name: str, real: bool = False) -> Path:
 _added: tuple = (None, "", 0, 0.0)  # the last thing added: the file, the text, how the file was left, and when
 
 
-def _write_office(path: Path, action: str, text: str) -> str:
+def _write_office(path: Path, action: str, text: str, picture: Path | None = None) -> str:
     global _added
-    same = "".join(text.split())
+    same = "".join(text.split()) + str(picture or "")
     if (action == "append" and path == _added[0] and same in _added[1] and path.stat().st_mtime_ns == _added[2]
             and time.monotonic() - _added[3] < 20):  # the AI saying it again, not you
         return f"that is in {path} already, once. It's done: don't add it again"
     try:
         before = path.read_bytes() if path.exists() else None
-        new = office.make(path, text, before if action == "append" else None)
+        new = office.make(path, text, before if action == "append" else None, picture)
         _write_over(path, before, new)
     except PermissionError:  # Word and PowerPoint lock what they show
         raise ToolError(f"{path.name} is open in {office.KINDS[path.suffix.lower()]}, so I changed nothing. Close it there first") from None
@@ -1650,21 +1665,26 @@ def _write_office(path: Path, action: str, text: str) -> str:
                       enum=["create", "append", "replace"]),
        "name": _str("File name with its ending: .docx for a document or report, .pptx for slides, .xlsx for a table, .pdf, .txt for plain text"),
        "text": _str("All of its text; an article: 250+ words. docx, pdf and pptx: '# title', '## heading' (pptx: a new slide, 5 or more, "
-                    "each with 3 to 5 '- ' lines that say something, 8 to 15 words). xlsx: a line for each row, '| a | b |', names of the columns first, a total as =SUM(B2:B9); append: then only the new rows")},
+                    "each with 3 to 5 '- ' lines that say something, 8 to 15 words). xlsx: a line for each row, '| a | b |', names of the columns first, a total as =SUM(B2:B9); append: then only the new rows"),
+       "picture": _str("docx, pptx: a picture to put under the text")},
       ["action", "name", "text"],
       confirm=lambda a: a.get("action") == "replace",  # overwriting loses the old text
       describe=lambda a: {"append": "adding to", "replace": "replacing everything in"}.get(
-          a.get("action"), "creating") + f" '{a.get('name', '')}' on your Desktop", risk="write",
+          a.get("action"), "creating") + f" '{a.get('name', '')}' on your Desktop"
+      + (f", with the picture {Path(a['picture']).name}" if a.get("picture") else ""), risk="write",
       state=lambda a: _bytes(_doc_path(a["name"], real=True)) if a.get("action") == "replace" else None)
-def desktop_doc(action: str, name: str, text: str) -> str:
+def desktop_doc(action: str, name: str, text: str, picture: str = "") -> str:
     path = _doc_path(name, real=True)
+    if picture and path.suffix.lower() not in (".docx", ".pptx"):
+        raise ToolError("a picture can only go into a Word document (.docx) or a presentation (.pptx)")
     if path.suffix.lower() in office.KINDS:
+        text = office.as_it_is(text)
         if action == "create" and path.exists():
             raise ToolError(f"{path.name} already exists; use append, or replace to overwrite it")
         if action != "create" and not path.exists():
             same = sorted(p.name for p in path.parent.glob(f"*{path.suffix}") if not p.name.startswith("~$"))[:8]
             raise ToolError(f"there is no {path.name} on the Desktop; " + (f"there is: {', '.join(same)}" if same else "use create"))
-        return _write_office(path, action, text)
+        return _write_office(path, action, text, filework.find(picture) if picture else None)
     text = re.sub(r"\r\n?", "\n", text).rstrip("\n") + "\n"
     whole = text.replace("\n", os.linesep).encode()
     if action == "create":
@@ -1702,8 +1722,9 @@ def clipboard(action: str, text: str = "") -> str:
     if action == "write":
         if not text:
             raise ToolError("nothing to put on the clipboard")
-        before = winapi.get_clipboard()
-        winapi.set_clipboard(text)
+        with _hands:  # another task may be pasting right now
+            before = winapi.get_clipboard()
+            winapi.set_clipboard(text)
 
         def back():
             if winapi.get_clipboard().replace("\r\n", "\n") != text.replace("\r\n", "\n"):
@@ -1717,6 +1738,7 @@ def clipboard(action: str, text: str = "") -> str:
     copied = winapi.get_clipboard()
     if not copied.strip():
         raise ToolError("there is no text on the clipboard")
+    carry.offer("text", copied, "what the user copied", "the clipboard")
     if len(copied) > CLIPBOARD_CHARS:
         return copied[:CLIPBOARD_CHARS] + f"\n(only the first {CLIPBOARD_CHARS} of {len(copied)} characters)"
     return copied
@@ -1865,7 +1887,7 @@ def system_summary() -> str:
         if not battery.power_plugged and isinstance(left, int) and left > 0:
             state += f", ~{_dur(left)} left"
         parts.append(f"battery {battery.percent:.0f}% ({state})")
-    parts.append(f"CPU {psutil.cpu_percent(interval=0.4):.0f}%")
+    parts.append(f"CPU {psutil.cpu_percent(interval=0.1):.0f}%")
     mem = psutil.virtual_memory()
     parts.append(f"memory {mem.percent:.0f}% of {mem.total / 2**30:.0f} GB")
     drive = os.environ.get("SystemDrive", "C:") + "\\"
@@ -1977,7 +1999,7 @@ def only_looks(command: str) -> bool:
 
 
 @tool("Run a PowerShell command and return its output. Only when nothing else fits; the user must approve.",
-      {"command": _str("PowerShell command")}, ["command"], confirm=lambda a: not only_looks(a.get("command", "")),
+      {"command": _str("PowerShell command")}, ["command"], confirm=lambda a: tasks.from_afar() or not only_looks(a.get("command", "")),
       describe=lambda a: f"running: {a.get('command', '')}", risk="read")
 def run_command(command: str) -> str:
     shell = subprocess.Popen(
@@ -2050,15 +2072,16 @@ def _timer_desc(a: dict) -> str:
        "label": _str("What it's for; else which one: 'tea', 'rent reminder' or 'all'"),
        "action": _str("Default: set", enum=["set", "add", "change", "cancel", "list", "snooze"])},
       describe=_timer_desc, risk="read")
-def set_timer(minutes: float = 0, label: str = "", action: str = "set") -> str:
+def set_timer(minutes: float = 0, label: str = "", action: str = "set", at: float = 0) -> str:
+    """at: the moment itself, for a time of day (hinglish.py); then it's a reminder, never a countdown."""
     minutes = float(minutes)
     if action != "set":
         return _change_timers(action, minutes, label)
     label = label or "timer"
     if not 0 < minutes <= 366 * 24 * 60:
         raise ToolError("a timer needs minutes: more than 0, and at most a year")
-    if minutes > 24 * 60:  # another day: no countdown on the screen
-        at = dt.datetime.now() + dt.timedelta(minutes=minutes)
+    if at or minutes > 24 * 60:  # another day: no countdown on the screen
+        at = dt.datetime.fromtimestamp(at) if at else dt.datetime.now() + dt.timedelta(minutes=minutes)
         buddy.can_undo(reminders.put({"at": at.timestamp(), "text": label}))
         return f"reminder '{label}' set for {at:%A %d %B}, {reminders.clock(at.timestamp())}; it's saved, so a restart is fine"
     buddy.can_undo(reminders.timer(label, minutes * 60))
@@ -2143,13 +2166,13 @@ def memory(action: str, fact: str = "") -> str:
             raise ToolError("nothing to remember")
         if not mem.remember(fact):
             return "already known"
-        buddy.can_undo(lambda: mem.forget(fact, exact=True))
+        buddy.can_undo(partial(mem.forget, fact, exact=True))
         return "saved"
     if action == "forget":
         have = mem.facts()
         gone = mem.forget(fact)
         if gone:
-            buddy.can_undo(lambda: mem.put_back([f for f in have if f["fact"] in gone]))
+            buddy.can_undo(partial(mem.put_back, [f for f in have if f["fact"] in gone]))
         all_gone = gone + chat.forget(fact)
         return f"forgot: {'; '.join(all_gone)}" if all_gone else "nothing matched"
     return mem.for_prompt() or "nothing remembered yet"
@@ -2257,10 +2280,12 @@ def notes(action: str, text: str = "", to: str = "", others: bool = False) -> st
 # ==== setups (setups.py) =============================================================
 
 @tool("Save the open windows as a named setup ('study mode'), or bring it back.",
-      {"action": {"type": "string", "enum": ["save", "restore", "list", "rename", "delete"]},
+      {"action": {"type": "string", "enum": ["save", "restore", "list", "rename", "delete", "continue"],
+                  "description": "continue: what they had open last time"},
        "name": {"type": "string"}, "new_name": {"type": "string"}}, ["action"],
       confirm=lambda a: "write" if a.get("action") == "delete" else "read",
       describe=lambda a: "looking up your setups" if a.get("action") == "list" else
+      "opening what you had open last time" if a.get("action") == "continue" else
       {"save": "saving your windows as", "restore": "bringing back", "rename": "renaming the setup"}.get(
           a.get("action"), "deleting the setup") + f" {a.get('name', '')}", risk="read")
 def window_setup(action: str, name: str = "", new_name: str = "") -> str:
@@ -2273,4 +2298,21 @@ from . import coding, connectors  # noqa: E402, F401  (last: they use the names 
 
 TOOLS.update(connectors.tools())
 
-from . import apps, automations, clips, filework, focus, living, looking, pc_settings, plans, tidy, watching, web  # noqa: E402, F401  (each adds its own tool)
+from . import (  # noqa: E402, F401  (each adds its own tool)
+    apps,
+    automations,
+    carry,
+    clips,
+    filework,
+    focus,
+    get_ready,
+    living,
+    looking,
+    pc_settings,
+    plans,
+    reading,
+    tidy,
+    watching,
+    web,
+    webpage,
+)

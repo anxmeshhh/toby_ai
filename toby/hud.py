@@ -19,6 +19,7 @@ every page, setting and skill (finder.py).
 
 from __future__ import annotations
 
+import contextlib
 import ctypes
 import datetime as dt
 import math
@@ -30,7 +31,6 @@ import subprocess
 import threading
 import time
 import tkinter as tk
-import webbrowser
 from collections import deque
 from ctypes import wintypes
 from dataclasses import dataclass, field
@@ -47,6 +47,8 @@ from . import (
     details,
     driving,
     focus,
+    minutes,
+    private,
     shield,
     showme,
     steps,
@@ -103,8 +105,8 @@ MINI_ROWS = 4  # mini mode: tasks in the list
 LEAF = 7  # mini mode: how far a card behind the plate sticks out
 STAY = 0.4  # seconds the details stay after the mouse has left
 HAPPY_SECONDS = 6  # the mini buddy's beetle, after a job is done
-OPENERS = ("open_app", "open_web", "open_path", "vscode_open", "compose", "type_into", "rewrite_selection", "reply_here",
-           "message_contact", "send_file", "tell_claude", "open_claude", "coding_agents")  # results that put something on screen
+OPENERS = ("open_app", "open_web", "web_page", "open_path", "vscode_open", "compose", "type_into", "rewrite_selection", "reply_here",
+           "message_contact", "send_file", "put_file", "tell_claude", "open_claude", "coding_agents")  # results that put something on screen
 
 # how fast the core turns in each of Toby's moods, and what it says
 MOODS = {"idle": 0.4, "thinking": 3.0, "working": 2.2, "talking": 1.4, "listening": 0.8, "happy": 1.2,
@@ -216,8 +218,11 @@ def watch_internet() -> None:
     def loop():
         while True:
             try:
-                socket.create_connection(("1.1.1.1", 53), timeout=2).close()
+                with private.out("a look whether there's internet"):
+                    socket.create_connection(("1.1.1.1", 53), timeout=2).close()
                 ONLINE["ok"] = True
+            except private.Private:
+                pass
             except OSError:
                 ONLINE["ok"] = False
             time.sleep(20)
@@ -417,6 +422,7 @@ class Hud:
         self.card_y: dict[int, float] = {}
         self.core_now = ()  # what the core was last drawn with
         self.whole = 0.0  # when the whole screen was last drawn
+        self.covered = (False, "")  # whether private things were hidden then, and why
         self.card_time = 0.0  # when they last moved
         self.card_new = 0.0  # when one last came or went
         self.card_screen = (0, 0)  # the core's middle when they got their place
@@ -535,6 +541,8 @@ class Hud:
             if before == t.status:
                 continue
             self.task_seen[t.id] = t.status
+            if t.private:
+                continue
             if before is None:
                 self.log("YOU", t.text, DIM)
             if t.status == "waiting":
@@ -650,8 +658,12 @@ class Hud:
         ov = self.ov
         if not ov or not self.cfg.get("voice_input", True):
             return "Mic off in the settings", DIM, None
+        if private.on():
+            return "Mic off: you're private", DIM, None
         if ov.recorder.recording:
             return ("Mic on: just answer" if ov.talk_source == "answer" else "Mic on: listening to you"), theme.ACCENT, ov._mic_clicked
+        if ov.dictating:
+            return "Mic on: typing what you say", theme.ACCENT, None
         if ov.wake:
             return f"Mic on: waiting for “{ov.wake.phrase}”", theme.ACCENT, ov._toggle_wake
         return "Mic off", DIM, ov._mic_clicked
@@ -736,7 +748,7 @@ class Hud:
         self.cards[card.key] = card
         tag = {"done": "DONE", "info": "FOUND", "failed": "FAILED", "recall": "MEMORY", "alert": "ALERT",
                "timer": "TIMER"}.get(card.kind)
-        if tag:
+        if tag and not private.on():
             detail = f": {card.lines[0]}" if card.lines and card.kind != "alert" else ""
             color = {"failed": RED, "alert": AMBER, "recall": VIOLET}.get(card.kind, TEXT)
             self.log(tag, card.title + detail, color, card.links[0] if card.links else "")
@@ -777,7 +789,8 @@ class Hud:
     def open_link(self, path: str) -> None:
         """Open a web page, or show a found file in Explorer, selected, rather than running it."""
         if path.startswith(("https://", "http://")):
-            webbrowser.open(path)
+            with contextlib.suppress(private.Private):  # the page above says it's private
+                private.browse(path)
             return
         subprocess.Popen(["explorer", "/select,", path])
 
@@ -910,19 +923,20 @@ class Hud:
                 c.gone = now
             if c.gone and now - c.gone > 0.3:
                 del self.cards[key]
+        if self.entry and bool(self.entry.get()) == bool(self.hint.winfo_manager()):
+            self.hint.place_forget() if self.entry.get() else self.hint.place(x=4, rely=0.5, anchor="w")  # 4: the cursor
         lively = self._lively(now)
         if not lively and self._core_only(now, t, dt_s):
             return CALM_MS
-        self.whole = now
+        self.whole, self.covered = 0.0, (shield.on(self.cfg), shield.why(self.cfg))  # 0: if this one fails halfway, the next is whole again
         self.c.begin()
-        if self.entry and bool(self.entry.get()) == bool(self.hint.winfo_manager()):
-            self.hint.place_forget() if self.entry.get() else self.hint.place(x=4, rely=0.5, anchor="w")  # 4: the cursor
         self._live_mini(w, h, t, dt_s) if self.mini else self._live(w, h, t, dt_s)
         if self.finder:
             self.finder.draw(w, h)
         if not self.mini and not shield.on(self.cfg):
             self._effects(now)
         self.c.end()
+        self.whole = now
         return FPS_MS if lively else CALM_MS
 
     def _lively(self, now: float) -> bool:
@@ -936,7 +950,7 @@ class Hud:
 
     def _core_only(self, now: float, t: float, dt_s: float) -> bool:
         """Nothing happens: four whole frames a second are enough, and between them only the core moves."""
-        if (now - self.whole > 0.25 or self.page != "overview" or self.mini or self.card_slots or not self.core_now
+        if (now - self.whole > 0.25 or self.covered != (shield.on(self.cfg), shield.why(self.cfg)) or self.page != "overview" or self.mini or self.card_slots or not self.core_now
                 or self.mood not in ("idle", "sleeping")
                 or self.ov and (self.ov.pending_confirm or any(t.active for t in self.ov.runner.tasks))):
             return False
@@ -1256,7 +1270,7 @@ class Hud:
         from . import hud_pages
 
         x, width = 130, w - 130 - 18
-        doing = hud_pages.wrapped(self, "Private things are hidden." if covered else " ".join(self._doing().split()), 13, width - 14)
+        doing = hud_pages.wrapped(self, shield.words(self.cfg)[1] if covered else " ".join(self._doing().split()), 13, width - 14)
         big, small = self._line_height(13), self._line_height(11)
         y = top + (self._plate() - big * min(2, len(doing)) - 3 * small) // 2  # all of it in the middle, beside the ring
         for n, line in enumerate(doing[:2]):
@@ -1283,8 +1297,13 @@ class Hud:
         ov, parts, covered, top = self.ov, self._mini_parts(), shield.on(self.cfg), self._mini_top("plate")
         self._draw_buddy(t, top + self._ring())
         self._buddy_lines(w, top, covered)
-        if self.cfg.get("rewind"):
-            self._text(w - 36, top + 11, spaced("●  REWIND ON"), 6, AMBER, "ne", font=self.mono)
+        x = w - 36
+        for tag, text, color, action in self._switches():
+            item = self._text(x, top + 11, spaced(text.upper()), 6, color, "ne", font=self.mono, tag=("live", tag))
+            self._bind_once(tag, action)
+            x = self.c.bbox(item)[0] - 10
+        if self.cfg.get("rewind") and not private.on():
+            self._text(x, top + 11, spaced("●  REWIND ON"), 6, AMBER, "ne", font=self.mono)
         strip = self.strip()
         if covered:
             y = self._mini_top("strip")
@@ -1347,7 +1366,16 @@ class Hud:
 
     def _hidden_note(self) -> str:
         return ("I need your OK. Press SHOW ANYWAY to read it first." if self.ov and self.ov.pending_confirm else
-                "Hidden while you share your screen.")
+                shield.words(self.cfg)[1])
+
+    def _switches(self) -> list[tuple[str, str, str, object]]:
+        """(tag, words, color, what a click does): private mode always, presenting only while it's on."""
+        ov = self.ov
+        if not ov:
+            return []
+        words, color = ("● Private: end", AMBER) if private.on() else ("Go private", DIM)
+        out = [("chip_private", words, color, lambda: ov.set_private(not private.on()))]
+        return out + [("chip_presenting", "● Presenting: end", AMBER, lambda: ov.set_presenting(False))] * bool(self.cfg.get("presenting"))
 
     def _cover(self, box) -> None:
         x1, y1, x2, y2 = box
@@ -1369,8 +1397,11 @@ class Hud:
         rec = showme.recording()
         if rec:
             return f"Recording steps: {showme.progress(rec)}", [("STOP", showme.stop)]
+        notes = minutes.current()
+        if notes:
+            return f"Taking notes, microphone on: {minutes.progress(notes)}", [("STOP", minutes.stop)]
         if shield.on(self.cfg):
-            return "Shield on: you're sharing your screen", [("SHOW ANYWAY", shield.show_anyway)]
+            return shield.words(self.cfg)[0], [("SHOW ANYWAY", lambda: shield.show_anyway(self.cfg))]
         nudge = buddy.current() if self.ov else None
         if nudge:
             yes = [(nudge.button[0].upper(), lambda: self.ov._accept_nudge(nudge))] if nudge.button else []
@@ -1451,35 +1482,39 @@ class Hud:
         """The header: what Toby does, the tabs, and next to the time: is the mic open, does anything wait for your OK?"""
         ov, rem, pad = self.ov, L["rem"], L["rem"] * 0.7
         size, y = self.px(1), (L["frame"][1] + L["head"]) / 2
-        mic, need, listening = "", 0, bool(ov and (ov.wake or ov.recorder.recording))  # the mic is open: always say so
+        mic, need, listening = "", 0, bool(ov and (ov.wake or ov.recorder.recording or ov.dictating))  # the mic is open: always say so
         if ov:
-            mic = "Mic on" if listening else "Mic ready" if self.cfg.get("voice_input", True) else "Mic off"
+            mic = "Mic on" if listening else "Mic ready" if self.cfg.get("voice_input", True) and not private.on() else "Mic off"
             need = sum("early" not in e for e in ov.confirm_waiting) or int(bool(ov.pending_confirm))
         phrase = f": “{ov.wake.phrase}”" if ov and ov.wake else ""
         needs = f"{need} need{'s' * (need == 1)} you" if need else ""
+        switches = self._switches()
+        also = "".join(text for _, text, _, _ in switches)
 
         def wide(words: str, dot: float = 0) -> float:
             return self.measure(words, size) + 2 * pad + dot if words else 0
 
         dot = 8 + rem * 0.45
-        if self.header is None or self.header[0] != (status, mic, phrase, needs):  # only when the words change
+        if self.header is None or self.header[0] != (status, mic, phrase, needs, also):  # only when the words change
             left = self.status_x + self.measure(status, size) + rem
             for extra, write, room in ((phrase, spaced, 1.36), ("", spaced, 1.36), ("", str, 0.84), ("", str, 0.4)):
-                right = self.chips_x - wide(mic + extra, dot) - wide(needs) - rem * (0.6 if needs else 0) - rem
+                right = self.chips_x - wide(mic + extra, dot) - wide(needs) - rem * (0.6 if needs else 0) - rem \
+                    - sum(wide(text) + rem * 0.6 for _, text, _, _ in switches)
                 tabs = sum(self.measure(write(t), self.px(0.74), self.font) for _, t in PAGE_TITLES) + rem * room * len(PAGE_TITLES)
                 if right - tabs >= left:
                     break
-            self.header = (status, mic, phrase, needs), mic + extra, right - tabs
+            self.header = (status, mic, phrase, needs, also), mic + extra, right - tabs
             self._tabs(right, L["frame"][1], L["head"], write, rem * room)
         _, words, end = self.header
         self._text(self.status_x, y, self.fit(status, size, end - self.status_x - rem / 2), size, TEXT, "w")
         x2 = self.chips_x
-        for text, color, tag in ((words, theme.ACCENT if listening else LINE, "chip_mic"), (needs, AMBER, "chip_need")):
+        for text, color, tag in ((words, theme.ACCENT if listening else LINE, "chip_mic"), (needs, AMBER, "chip_need"),
+                                 *((text, color if color == AMBER else LINE, tag) for tag, text, color, _ in switches)):
             if not text:
                 continue
             x1 = x2 - wide(text, dot if tag == "chip_mic" else 0)
             self.c.create_rectangle(x1, y - 15, x2, y + 15, fill=BG, outline=color, tags=("live", tag))
-            self._text(x2 - pad, y, text, size, AMBER if tag == "chip_need" else TEXT, "e", tag=("live", tag))
+            self._text(x2 - pad, y, text, size, AMBER if color == AMBER else TEXT, "e", tag=("live", tag))
             if tag == "chip_mic":  # a full dot: the mic is open
                 self.c.create_oval(x1 + pad, y - 4, x1 + pad + 8, y + 4, fill=MINT if listening else BG,
                                    outline=MINT if listening else DIM, tags=("live", tag))
@@ -1487,6 +1522,8 @@ class Hud:
         if ov:
             self._bind_once("chip_mic", lambda: ov._toggle_voice_input(redraw=False))
             self._bind_once("chip_need", lambda: self.set_page("approvals"))
+        for tag, _, _, action in switches:
+            self._bind_once(tag, action)
 
     def status(self, all_tasks: list) -> str:
         """The one line next to Toby's name."""
@@ -1514,7 +1551,7 @@ class Hud:
         strip = self.strip()
         if strip and self.page != "overview":
             self._draw_strip(L, strip)
-        if self.cfg.get("rewind"):  # always in sight while it's recording
+        if self.cfg.get("rewind") and not private.on():  # always in sight while it's recording
             y, x = L["frame"][3] - 14, w * 0.46
             for label, color, action in (("●  REWIND ON", AMBER, None), ("PAUSE", theme.ACCENT, "_set_rewind"),
                                          ("WIPE", theme.ACCENT, "_wipe_rewind")):
@@ -1556,7 +1593,7 @@ class Hud:
         self._tokens(rb[0])
         if covered:
             for box in (lb[1], rb[1], rb[2]):
-                self._text(*self._inside(box)[:2], "Hidden while you share your screen.", self.px(1), DIM)
+                self._text(*self._inside(box)[:2], shield.words(self.cfg)[1], self.px(1), DIM)
             self._text(*self._inside(L["bottom"])[:2], self._hidden_note(), self.px(1),
                        AMBER if self.ov and self.ov.pending_confirm else DIM)
             return

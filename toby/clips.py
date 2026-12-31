@@ -16,7 +16,7 @@ import re
 import threading
 import time
 
-from . import buddy, config, rewind, semantic, tools, winapi
+from . import buddy, config, private, rewind, semantic, tools, uia, winapi
 from .tools import ToolError
 
 log = logging.getLogger("toby.clips")
@@ -61,12 +61,15 @@ def _is_card(text: str) -> bool:
     return sum(d // 10 + d % 10 for d in doubled) % 10 == 0
 
 
+KEY = re.compile(r"\b(?:sk-|gsk_|gh[pousr]_|github_pat_|xox[a-z]-|AKIA|AIza|eyJ)[\w-]{12,}")
+
+
 def looks_secret(text: str) -> bool:
     """A password, key, card number or sign-in code. A guess: an ordinary word used as a password gets through."""
     t = text.strip()
     if re.fullmatch(r"\d{3}[ -]?\d{3}|\d{4,8}", t) or _is_card(t) or "PRIVATE KEY-----" in t:
         return True
-    if re.search(r"\b(?:sk-|gsk_|gh[pousr]_|github_pat_|xox[a-z]-|AKIA|AIza|eyJ)[\w-]{12,}", t):
+    if KEY.search(t):
         return True
     if re.search(r"\s", t) or not 8 <= len(t) <= 200 or re.match(r"\w+://|www\.|[A-Za-z]:\\|[\w.+-]+@[\w-]+\.\w", t):
         return False
@@ -82,7 +85,7 @@ def _private(exe: str, title: str, cfg: dict) -> bool:
 def look(cfg: dict) -> None:
     """Keep what was just copied, once the counter has stood still for one look."""
     global _seen, _new
-    if not cfg.get("clipboard_history"):
+    if not cfg.get("clipboard_history") or private.on():
         _seen = None
         return
     count = winapi.clipboard_count()
@@ -99,13 +102,13 @@ def look(cfg: dict) -> None:
         if count != winapi.clipboard_count():
             return
         _seen = count
-        text, owner, private = winapi.copied()
+        text, owner, secret = winapi.copied()
     finally:
         tools._hands.release()
     front = winapi.window(winapi.front())
-    if private or not text.strip() or len(text) > LONGEST or not (front and front.exe) or looks_secret(text):
+    if secret or not text.strip() or len(text) > LONGEST or not (front and front.exe) or looks_secret(text):
         return
-    if _private(front.exe, front.title, cfg) or (owner and _private(owner, "", cfg)):
+    if _private(front.exe, front.title, cfg) or (owner and _private(owner, "", cfg)) or uia.private(front.hwnd, front.exe):
         return
     with _lock:
         if not cfg.get("clipboard_history"):  # turned off, and wiped, meanwhile

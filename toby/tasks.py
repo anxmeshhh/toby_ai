@@ -32,10 +32,11 @@ import itertools
 import logging
 import threading
 import time
+import uuid
 from collections.abc import Callable
 from dataclasses import dataclass, field
 
-from . import limits, timing, winapi
+from . import journal, limits, private, timing, winapi
 
 log = logging.getLogger("toby.tasks")
 
@@ -55,6 +56,17 @@ STATUS_WORDS = {"queued": "Waiting its turn", "running": "Working", "waiting": "
 def current() -> Task | None:
     """The task the calling thread is working on (None outside a task)."""
     return getattr(_local, "task", None)
+
+
+def from_afar() -> bool:
+    """Whether the calling thread does something you asked for on your phone."""
+    task = current()
+    return bool(task and task.afar)
+
+
+def hides() -> bool:
+    """Whether you asked on a phone that may not see the log and memory: then not in words either."""
+    return from_afar() and not current().sees
 
 
 class Gone(Exception):
@@ -101,9 +113,14 @@ class Task:
     turn: threading.Event = field(default_factory=threading.Event)  # its wait in line is over
     plan: object = None  # plans.Plan, once you were shown its steps
     secret: str = ""  # off the record: your real words, then the answer until it's shown; text and reply don't say
+    private: bool = field(default_factory=lambda: private.on())  # you asked for it in private mode: it stays that way to its end
     work: Callable | None = None  # does this instead of the runner's own work: a rule's steps (automations.py)
+    key: str = field(default_factory=lambda: uuid.uuid4().hex)  # its name in the journal, the same after a restart
+    saved: bool = False  # the journal has it (journal.py)
+    back: object = None  # survive.Back: it's a task from before a restart, and goes on where it was
+    behind: int = 0  # it waits for this task, which uses the same window, file or account (claims.py)
     # what beta's 6d features keep on a task
-    allowed: set = field(default_factory=set)  # skills, or exact steps, you OK'd for the rest of this task (details.py)
+    allowed: set = field(default_factory=set)  # details.OK: skills, or exact steps, you OK'd for the rest of this task. Never save these
     tokens: int = 0  # AI usage so far
     skills: set[str] = field(default_factory=set)  # what it used: decides which voice may tell you about it (overlay.py)
     waited: float = 0.0  # seconds spent paused or waiting for your OK: that's not Toby's time (limits.py)
@@ -111,6 +128,8 @@ class Task:
     max_seconds: float = 0.0  # "give up after 10 minutes"; 0 = no limit
     max_tokens: int = 0
     times: dict[str, float] = field(default_factory=dict)  # seconds by what they went to (timing.py)
+    afar: bool = False  # it came from your phone, so maybe nobody is here to press STOP
+    sees: bool = False  # ... and that phone may see the log and memory
 
     def __post_init__(self):
         self.resume.set()
@@ -140,12 +159,15 @@ class Task:
         if not self.resume.is_set():
             self.status = "paused"
             self.on_pause()
+            journal.status(self, "paused")
             # shortcut: once resumed it goes on at once, so for a while more than MAX_PARALLEL can run;
             # make it wait for a free slot if that ever hits the AI's rate limit
             while not self.resume.wait(0.1) and not self.cancelled.is_set():
                 pass
             if self.status == "paused":
                 self.status = "running"
+            if not self.cancelled.is_set():
+                journal.status(self, "running")
         return self.take()
 
     def take(self) -> str | None:
@@ -186,9 +208,11 @@ class Runner:
         self.ids = itertools.count(1)
 
     def submit(self, text: str, spoken: bool = False, priority: int = 0, parent: int | None = None,
-               work: Callable | None = None, secret: str = "") -> Task:
-        task = Task(next(self.ids), text, spoken, priority=priority, parent=parent, work=work, secret=secret,
-                    on_pause=self._pump, on_ai=self._line_up)
+               work: Callable | None = None, secret: str = "", afar: bool = False, sees: bool = False, back=None) -> Task:
+        task = Task(next(self.ids), text, spoken, afar=afar or bool(back and back.afar), sees=sees, priority=priority, parent=parent, work=work, secret=secret,
+                    on_pause=self._pump, on_ai=self._line_up, back=back)
+        if back:
+            task.key, task.changes = back.key, [{**c, "seen": True} for c in back.changes]
         with self.lock:
             self.tasks.append(task)
             done = [t for t in self.tasks if not t.active]
@@ -220,6 +244,7 @@ class Runner:
             if waiting:  # never started: finished right away
                 t.status, t.finished = "cancelled", time.time()
         t.turn.set()
+        journal.status(t, "cancelled")
         if waiting:
             self.on_done(t)
         else:
@@ -252,6 +277,7 @@ class Runner:
                 return False
             t.changes.append({"kind": kind, "note": note, "seen": False})
             t.inbox.append(note)
+        journal.changed(t)
         return True
 
     def prioritise(self, task_id: int, priority: int) -> bool:
@@ -301,7 +327,11 @@ class Runner:
         threading.Thread(target=self._run, args=(task,), daemon=True, name=f"toby-task-{task.id}").start()
 
     def _line_up(self, task: Task) -> None:
-        """A task that started ahead needs the AI after all: from here on it waits its turn, like any other."""
+        """A task that started ahead needs the AI after all: from here on it waits its turn, like any other. Not when you only talk."""
+        from . import chat
+
+        if not task.cancelled.is_set() and chat.is_talk(task.secret or task.text):
+            return
         with self.lock:
             if not task.cancelled.is_set():
                 task.status, task.started = "queued", 0.0
@@ -311,7 +341,10 @@ class Runner:
             raise Gone
 
     def _run(self, task: Task) -> None:
+        from . import carry
+
         _local.task = task
+        journal.begin(task)
         try:
             reply, ok = (task.work or self.work)(task.secret or task.text)
             while ok and not self._finish(task, reply):  # you changed it while the answer was being written
@@ -321,6 +354,7 @@ class Runner:
                 reply = more if ok else f"{reply}\nThat was before your last change. I couldn't do the change: {more}"
         except Gone:
             if not task.active:  # cancel() has already said so
+                journal.finish(task)
                 return
             reply, ok = "Cancelled.", False
         except Exception:
@@ -328,8 +362,10 @@ class Runner:
             reply, ok = "Something broke on my side. Run  toby logs  in a terminal to see why.", False
         finally:
             _local.task = None
+            carry.over(task)
         if task.active:
             self._finish(task, reply, ok=False)
+        journal.finish(task)
         timing.log.info("task %s took %.1fs: %s", task.id, task.finished - task.started, timing.words(task))
         self.on_done(task)
         self._pump()
@@ -367,6 +403,7 @@ class Watch:
     failures: int = 0
     created: float = field(default_factory=time.time)
     finished: float = 0.0
+    private: bool = False  # you asked for it off the record: it stays on this PC's screen
 
 
 class Watches:
@@ -382,7 +419,7 @@ class Watches:
         return [w for w in list(self.all) if w.status == "watching"]
 
     def add(self, what: str, check: Callable[[], str | None], every: float, tell: Callable[[str], None]) -> Watch:
-        watch = Watch(next(self.ids), what, check, every, tell, next=time.time() + every)
+        watch = Watch(next(self.ids), what, check, every, tell, next=time.time() + every, private=bool((task := current()) and task.private))
         with self.lock:
             self.all = [w for w in self.all if w.status == "watching"] + [watch]
             if not self.thread:
@@ -412,6 +449,8 @@ class Watches:
                 said, status = w.check(), "done"
                 w.failures = 0
             except Exception as exc:  # one bad moment (offline, a busy site) is normal; many in a row isn't
+                if private.on():  # it couldn't look; it goes on when you end that
+                    continue
                 w.failures += 1
                 log.info("watch %s: check failed (%s)", w.id, type(exc).__name__)
                 said, status = None, "failed"

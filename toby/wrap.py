@@ -8,7 +8,7 @@
     Still open: task 3, summarize my mail; the tea timer.
     Tomorrow starts with: 09:00-09:15 Standup.
 
-The facts come from the action log, the task table and your calendar, without the AI.
+The facts come from the action log, the task table, work mode, your reminders and your calendar, without the AI.
 """
 
 from __future__ import annotations
@@ -18,7 +18,7 @@ import logging
 import re
 import textwrap
 
-from . import buddy, chat, tasks, tools
+from . import buddy, chat, private, reminders, tasks, tools, work
 
 log = logging.getLogger("toby.wrap")
 DEFAULT = "18:00"
@@ -67,12 +67,23 @@ def still_open(runner) -> list[str]:
     mine = tasks.current()
     left = [f"task {t.id}, {textwrap.shorten(t.text, 50, placeholder='…')}"
             for t in (runner.active() if runner else []) if t is not mine]
-    return left + [f"the {t.label} timer" for t in tools.active_timers()]
+    failed = [f"task {t.id}, {textwrap.shorten(t.text, 50, placeholder='…')} (it didn't work)"
+              for t in (runner.tasks if runner else []) if t.status == "failed" and t is not mine]
+    return left + failed[-3:] + [f"the {t.label} timer" for t in tools.active_timers()]
+
+
+def coming() -> str:
+    """What you set for tomorrow yourself: reminders, and what you said comes next in a project you worked on today."""
+    day = dt.date.today() + dt.timedelta(days=1)
+    mine = [f"{dt.datetime.fromtimestamp(i['at']):%H:%M} {i['text']}" for i in sorted(reminders.saved(), key=lambda i: i["at"])
+            if dt.date.fromtimestamp(i["at"]) == day]
+    return (f"Reminders tomorrow: {'; '.join(mine[:5])}. " if mine else "") + "".join(
+        f"Next in {s.name}: {s.next.rstrip('.')}. " for s in work.sessions(dt.date.today()) if s.next)
 
 
 def tomorrow(cfg: dict) -> str:
     """The first thing in your calendar. "" if it isn't connected, or you set it to Ask or Off."""
-    agenda = tools.TOOLS.get("calendar_agenda")
+    agenda = None if private.on() else tools.TOOLS.get("calendar_agenda")
     if not agenda or tools.permission("calendar_agenda", cfg) != "auto":
         return ""
     day = dt.date.today() + dt.timedelta(days=1)
@@ -93,7 +104,14 @@ def lines(cfg: dict, left: list[str]) -> str:
         or list(dict.fromkeys(textwrap.shorten(a["what"], 60, placeholder="…") for a in done))
     out = [f"Done today: {', '.join(names[-3:])}." + (f" {len(done)} things in all." if len(done) > 3 else "")
            if done else "A quiet day: nothing done by me today.",
-           f"Still open: {'; '.join(left)}." if left else "Nothing left open.", tomorrow(cfg)]
+           f"Still open: {'; '.join(left)}." if left else "Nothing left open.", tomorrow(cfg), coming().strip()]
+    looked, unsure = sum(a.get("checked") is True for a in done), [textwrap.shorten(a["what"], 60, placeholder="…") for a in done if buddy.unsure(a)]
+    if looked:
+        out[0] += f" {looked} of them I looked at again, and they're right."
+    if unsure:
+        out[0] += f" I couldn't check: {', '.join(dict.fromkeys(unsure[-3:]))}."
+    decided = [d for s in work.sessions(dt.date.today()) for d in s.decided]
+    out.insert(1, f"You decided: {'; '.join(decided[-5:])}." if decided else "")
     return "\n".join(line for line in out if line)
 
 

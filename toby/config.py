@@ -23,8 +23,11 @@ Everything lives in %USERPROFILE%\\.toby (outside the repo, so your API key is n
                earlier chats were about
   work.json    work mode: per project the last sessions, with the goal, what was done, decided and next
   setups.json  the window setups you saved ("study mode")
+  private      only there while Toby is private (private.py)
   buddy.json   suggestions made today, and the ones you answered Not now
+  journal.db   what Toby is in the middle of, for after a crash; and for "undo that" the versions of files from before, encrypted
   handoff.json ids of the notes from your phone that are done
+  phones.json, phone_log.json  the phones you let in, and when they did something (door.py)
   reminders.json, promises.json  reminders you said yes to, and promises Toby may still offer one for
 """
 
@@ -73,13 +76,18 @@ DEFAULTS = {
     "voice_rate": 1,  # -10 (slow) .. 10 (fast)
     "quiet_hours": "22:00",  # from then until 7:00 Toby speaks quieter and slower; "" = off
     "user_name": "",
+    "answers": "short",  # how he talks (manner.py): "short" or "long"; never what he may do
+    "tone": "relaxed",  # "relaxed" or "formal"
+    "humor": "on",  # "on" or "off"
     # Groq's free tier allows ~200K tokens/day on gpt-oss-120b; stay safely under it.
     "daily_token_budget": 150_000,
     "hotkey": "ctrl+space",  # shows/hides the bar; see overlay.HOTKEYS for the choices
     "main_screen": "hud",
     "hud_after_open": "corner",  # after Toby opens an app/site/file: "corner" (shrink), "full" (stay), "hide"  # what the hotkey opens: "hud" (full screen) or "bar" (small floating bar)
     "write_actions": "auto",  # steps that change something (close an app, edit a file): "auto", or "ask" first
-    "ask_messages": False,  # True: "Allow?" before every message, also when name and text are your own words
+    "ask_messages": False,  # True: nobody in "send_at_once" counts (from before that list was there)
+    "send_at_once": [],  # who gets a message in your own typed words after a countdown, without "Allow?": [{"app": "WhatsApp", "to": "Mom"}]
+    "told_messages_ask": False,  # you know that messages ask first since TR5
     "permissions": {},  # per skill, over the defaults: {"close_app": "auto"}; "ask", "auto" or "off"
     "allowed": [],  # what you said yes to once and for good (details.for_good)
     "pro_mode": False,  # skills for developers, like starting a team of coding agents
@@ -90,16 +98,26 @@ DEFAULTS = {
     "chat_quiet_to": "08:00",
     "learn": True,  # learn about you by himself, from your own words and what you often do (learn.py)
     "day_chat": False,  # after the day wrap, ask how it went and what's first tomorrow (chat.py)
+    "quiet_in_calls": True,  # nothing aloud while another app has the microphone, or during a meeting in your calendar (moments.py)
+    "quiet_by_hand": [],  # ["quiet" or "talk", until when]: what you said yourself
+    "context": False,  # the AI may know the name of the file in front (things.py)
+    "left_off": False,  # keep which windows are open, for "continue where I left off" (leftoff.py)
+    "morning": "",  # when to give the morning briefing by itself, like "08:00"; "" = only when you ask (morning.py)
+    "weather_place": [],  # [name, latitude, longitude] for its weather; [] = no weather
     "day_wrap": "",  # when to give the end-of-day wrap, like "18:00"; "" = off
     "rewind": False,  # remember which windows you were in, encrypted, for 7 days (rewind.py)
     "rewind_pages": False,  # also page names from browsers whose private windows can't be told apart
     "rewind_exclude": [],  # apps Rewind leaves out, besides password managers
+    "undo_days": 30,  # how long "undo that" keeps the versions from before (ways.py); 0 = only until Toby stops
     "nudge_never": [],  # kinds of suggestion you answered Never
     "meeting_prep": 0,  # a card before each meeting: 0 = off, else when you turned it on
     "promises": 0,  # offer reminders for promises in mail you send: 0 = off, else when you turned it on
     "handoff": 0,  # do what you mail yourself from your phone: 0 = off, else when you turned it on
     "handoff_tag": "toby:",  # how the subject of such a mail starts
+    "phone": False,  # the door for Toby's web app on your phone (door.py)
+    "phone_page": "",  # where that web app is: the address you published it at
     "screen_shield": True,  # cover private things on the HUD, and stay silent, while you share your screen
+    "presenting": False,  # your own switch: private things are covered and Toby is silent, until you end it (shield.py)
     "clipboard_history": False,  # remember copied text for a week, encrypted (clips.py)
     "show_first": False,  # Toby's own cursor, and an outline around what it's about to use, with a moment to say stop
     "watch_typing": True,  # type messages letter by letter, so you can follow and stop it
@@ -107,7 +125,8 @@ DEFAULTS = {
     "dictation": False,  # hold Ctrl+Alt+D in any app, talk, and the words are typed there
     "voice_input": True,  # hold the hotkey to talk (Groq Whisper)
     "end_of_turn": True,  # after a click on the mic, send by itself when you've finished (turn.py)
-    "answer_aloud": True,  # after Toby asked something aloud, the mic opens for a few seconds, so you can just answer
+    # a new name: "answer_aloud" was on for everyone, and a microphone that opens by itself is something to say yes to
+    "listen_after": False,  # after Toby asked something aloud, the mic opens for a few seconds, so you can just answer
     "wake_word": False,  # keep the mic open and wait for "Hey Jarvis" (wake.py)
     "stt_offline": False,  # understand speech on this PC (moonshine.py) instead of with Groq Whisper
     "stt_model": "whisper-large-v3-turbo",
