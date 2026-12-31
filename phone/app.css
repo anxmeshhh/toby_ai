@@ -90,7 +90,7 @@ figure{margin-top:8px;padding:14px;border-radius:20px;background:var(--card);box
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
 
 /* connected to a real PC: what comes later isn't there yet */
-[data-for=pc] :is(#call,#talk,#find,#screens){display:none}
+[data-for=pc] #screens,[data-for=pc]:not([data-talks]) :is(#call,#talk){display:none}
 .big:disabled,.go:disabled,.act:disabled,.round:disabled{opacity:.45;cursor:default}#text:disabled{opacity:1}
 #log .card{scroll-margin-top:calc(var(--t) + 128px)}[data-for=pc] .card .text{max-height:none}.card .note{margin:4px 18px 16px}
 #log .doing{display:flex;align-items:center;gap:10px;padding:6px 6px 6px 15px;color:var(--dim)}#log .doing .act{background:var(--card);color:var(--ink)}
