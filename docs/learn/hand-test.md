@@ -53,4 +53,21 @@ Say each five times. Write down your PC, battery or plugged in, and the slowest 
 | 22 | Esc, until he stops | 0.15 seconds | 🧪 |
 | 23 | Leave him alone for 10 minutes, look at Task Manager | under 2% of the processor | ⬜ |
 
+**Measured without your hands** (pretend skills, real small language model, plugged-in laptop that was busy with other tests, 110 commands):
+from your sentence to the start of the action half of them take 1 ms, 95 of 100 at most 10 ms, and the very first one after a start about 1 s.
+Run it yourself: `TOBY_REAL_MODEL=1 python -m pytest tests/test_local_speed.py -s`.
+
+## 5. New: context, long jobs and meetings
+
+| # | Say or do | It works when | Result |
+| --- | --- | --- | --- |
+| 24 | Put two Word files `toby resume 1` and `toby resume 2` in `toby-test`. `find my latest toby resume`, `make it a pdf`, `open it` | the newer one becomes a PDF that looks the same, and opens. Word itself never appears | 🧪 |
+| 25 | `no, use the previous version` | he takes the older one | 🧪 |
+| 26 | `continue where I left off` once (it switches on). Work for ten minutes, restart the PC, say it again | your windows, files and tabs are back in their places, nothing twice | 🧪 |
+| 27 | Join a test call with yourself, then ask him something | he answers on the screen only | 🧪 |
+| 28 | `take notes in this meeting`, talk for two minutes in English, `stop the notes` | the bar showed the microphone, and the file in Documents has a summary, a to-do list and your words | 🧪 |
+| 29 | `how do you know where I live?` after you told him | your own words and the day | 🧪 |
+| 30 | Give him a long job, and chat with him meanwhile | he answers at once, and the job goes on | 🧪 |
+| 31 | `close notepad`, `minimize this`, `take a note: test` | at once, without the AI | 🧪 |
+
 **Found something?** Tell what you said, what he did and the time. Leave out private words: this repo is public.

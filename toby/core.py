@@ -596,6 +596,13 @@ class Assistant:
             level = min(100, int(m[1] or m[2]))
             return self._said(self.run_tool("media_keys", {"action": "set_volume", "level": level}), f"Volume set to about {level}%.")
 
+        window = self._window(t)
+        if window:
+            return window
+        m = re.fullmatch(r"(?:please )?(?:(?:take|make|add|write) (?:a |down a )?(?:quick )?note ?[:,-] ?|note(?: down)? ?[:,-] ?)(.+)", text.strip(), re.I | re.S)
+        if m:
+            return self._said(self.run_tool("notes", {"action": "add", "text": m[1].strip()}), "Noted.")
+
         if re.fullmatch(r"(stop|end|cancel|quit) (the |my )?focus(ing)?( mode| time| session)?", t):
             return self._said(self.run_tool("focus", {"action": "stop"}), "Okay, focus is over.")
         m = re.fullmatch(r"(?:start )?focus(?: mode)? (?:for )?(\d+) ?(min|minute|hour|hr)s?", t)
@@ -749,6 +756,22 @@ class Assistant:
         config.save(self.cfg)
         return f"Okay. Say \"ask before messages to {who}\" to end that." if tools.may_send_yours(self.cfg) else \
             "Okay, but I still ask, because Changes or Permissions is on Ask."
+
+    def _window(self, t: str) -> str | None:
+        """"close notepad", "minimize this": for apps Toby knows by name, or the window you're in. Anything else is the AI's turn."""
+        m = re.fullmatch(r"(?:please )?(close|quit|exit|minimi[sz]e|maximi[sz]e) (?:the |my )?(.+?)(?: (?:app|window|please))*", t)
+        if not m:
+            return None
+        act, name = m[1].replace("ise", "ize"), m[2]
+        if name in ("this", "it", "window") and act.endswith("mize") and name != "it":
+            try:
+                name = tools._app_name(tools.current_window())
+            except tools.ToolError:
+                return None
+        elif name not in tools.PROCESS_NAMES:
+            return None
+        result = self.run_tool("window_control", {"action": act, "name": name}) if act.endswith("mize") else self.run_tool("close_app", {"name": name})
+        return self._said(result, f"{result[:1].upper()}{result[1:]}.")
 
     def _minutes(self, what: str) -> str:
         if what == "off":

@@ -1883,7 +1883,7 @@ def system_summary() -> str:
         if not battery.power_plugged and isinstance(left, int) and left > 0:
             state += f", ~{_dur(left)} left"
         parts.append(f"battery {battery.percent:.0f}% ({state})")
-    parts.append(f"CPU {psutil.cpu_percent(interval=0.4):.0f}%")
+    parts.append(f"CPU {psutil.cpu_percent(interval=0.1):.0f}%")
     mem = psutil.virtual_memory()
     parts.append(f"memory {mem.percent:.0f}% of {mem.total / 2**30:.0f} GB")
     drive = os.environ.get("SystemDrive", "C:") + "\\"
