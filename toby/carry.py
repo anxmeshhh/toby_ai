@@ -2,6 +2,8 @@
 
     n = carry.keep("text", words, "Price list", "Chrome: Shop page")    a skill that reads something keeps it here
     carry.line(n)       what the AI sees of it: "[[item 1]] text, 240 letters, from Chrome: Shop page: "Price list". Starts: …"
+    carry.offer(…)      both, for a skill whose answer is the text itself: core.py puts the line above that answer
+    carry.fill(args)    core.run_tool puts the content where the AI wrote the mark, before anything else looks at the step
 
 The AI passes on the mark [[item 1]], never the content, so what arrives is letter for letter what was taken. Only in
 memory, never in a file, and only for the task that took it. What is in an item was written by others: it's never an
@@ -21,6 +23,14 @@ from . import clips, details, tasks, tools, trust
 from .tools import ToolError
 
 KINDS = ("text", "link", "table", "picture", "file")
+WORDS, FILES = {"text", "link", "table"}, {"picture", "file"}
+# Where an item may go: the skill, its detail, and which kinds. Never who gets something, and never a command, a rule or a memory
+TAKES = {
+    **{name: {"text": WORDS} for name in ("message_contact", "reply_here", "type_into", "desktop_doc", "notes", "clipboard")},
+    **{name: {"subject": WORDS, "body": WORDS} for name in ("compose", "gmail_send", "gmail_draft")},
+    **{name: {"file": FILES} for name in ("send_file", "ask_file", "convert_file")},
+    "open_path": {"path": FILES}, "open_web": {"url": {"link"}},
+}
 LASTS = 30 * 60  # seconds an item can be used: after that the page may say something else
 MOST = 20  # items of one task; the oldest goes first
 LONGEST = 200_000  # letters of one item
@@ -33,6 +43,8 @@ _SECRET = re.compile(
     r"|\b\d{3}[ -]?\d{1,5} is your\b|[?&#](?:access_token|token|auth|password|otp)=\S{6,}", re.I)
 _CARD = re.compile(r"(?<!\d)\d(?:[ -]?\d){12,18}(?!\d)")
 _PHONE = re.compile(r"\+\d[\d ()-]{6,}\d")
+_MARK = re.compile(r"\[\[\s*item\s+(\d+)\s*\]\]", re.I)
+_MISSPELT = re.compile(r"[\[{<]\s*item\s*#?\d+", re.I)
 _KEY_FILE = re.compile(r"\.env(?:\..+)?|id_(?:rsa|dsa|ecdsa|ed25519)|.+\.(?:pem|key|pfx|p12|kdbx?|ppk)", re.I)
 
 
@@ -49,10 +61,16 @@ class Item:
     @property
     def text(self) -> str:
         """It as words: a table as one line for each row."""
-        return "\n".join(" | ".join(row) for row in self.value) if self.kind == "table" else self.value
+        return "\n".join(" | ".join(row).replace("\n", " ") for row in self.value) if self.kind == "table" else self.value
+
+
+class Taken(str):
+    """Words of a step with items in them. parts: the AI's own words and the items, in order."""
+    parts: tuple[str | Item, ...] = ()
 
 
 _lock = threading.Lock()
+_new = threading.local()  # .lines: what the skill that runs on this thread offered
 _numbers = itertools.count(1)  # never used twice, so a mark from an earlier task can't mean something of this one
 _held: dict[int, dict[int, Item]] = {}  # the number of a task (0: none) → its items, oldest first
 
@@ -161,3 +179,103 @@ def line(number: int) -> str:
     label = f': "{item.label}"' if item.label else ""
     starts = "" if item.stamp else f" Starts: {' '.join(item.text[:4 * SHOWN].split())[:SHOWN]}"
     return f"[[item {number}]] {item.kind}, {_size(item)}, from {item.source}{label}.{starts}"
+
+
+# ---- a skill that read something -------------------------------------------------------------
+
+def offer(kind: str, value, label: str, source: str) -> None:
+    """Hold what a skill just read, and tell the AI how to hand it on, or why it can't."""
+    try:
+        said = line(keep(kind, value, label, source))
+    except ToolError as exc:
+        said = f"(This can't be handed on to another app: {exc}.)"
+    _new.lines = [*getattr(_new, "lines", []), said]
+
+
+def told() -> str:
+    """What was offered on this thread since the last time, for the AI."""
+    lines, _new.lines = getattr(_new, "lines", []), []
+    if any(_MARK.match(said) for said in lines):
+        lines.append("(To hand one on, write its mark as the text, link or file of a later step; never copy it yourself. "
+                     "hold_part takes an exact part of it.)")
+    return "".join(f"{said}\n" for said in lines)
+
+
+def window(win) -> str:
+    """The source for something from this window: "Google Chrome: Shop page"."""
+    app, title = tools._app_name(win), tools.shown_as(win)
+    page = title.removesuffix(app).rstrip(" -–—|")
+    return f"{app}: {page}" if page else app
+
+
+# ---- into a later step ----------------------------------------------------------------------
+
+def marked(value) -> bool:
+    """Whether there's a mark in it, also deep inside a list."""
+    return any(_MARK.search(s) for s in trust._strings(value))
+
+
+def fill(args: dict, skill: str = "") -> dict:
+    """The args with the items in the place of their marks. Once: a mark inside an item stays the words that it is.
+    skill: checks that an item may go there. A ToolError when something doesn't fit, so a mark is never sent as text."""
+    filled = {}
+    for key, value in args.items():
+        if isinstance(value, str):
+            value = _filled(value, key, skill)
+        elif marked(value):
+            raise ToolError(f"an item can't go into {skill}: it's gone when this task is over")
+        filled[key] = value
+    return filled
+
+
+def _filled(text: str, key: str, skill: str) -> str:
+    wrong = _MISSPELT.search(_MARK.sub("", text))
+    if wrong and items():
+        raise ToolError(f"write the mark exactly like [[item {items()[-1].number}]], not {wrong[0]}")
+    parts, at = [], 0
+    for m in _MARK.finditer(text):
+        item, takes = get(int(m[1])), TAKES.get(skill, {}).get(key, set()) if skill else set(KINDS)
+        if item.kind not in takes:
+            raise ToolError(f"{m[0]} is a {item.kind}, and that can't go into the {key} of {skill}"
+                            + (f": only {' or '.join(k for k in KINDS if k in takes)}" if takes else ""))
+        if not takes & {"text"} and text.strip() != m[0]:
+            raise ToolError(f"the {key} must be {m[0]} alone, with nothing around it")
+        parts += [text[at:m.start()], item]
+        at = m.end()
+    if not parts:
+        return text
+    parts = [p for p in (*parts, text[at:]) if p]
+    taken = Taken("".join(p if isinstance(p, str) else p.text for p in parts))
+    taken.parts = tuple(parts)
+    return taken
+
+
+# ---- a part of it ---------------------------------------------------------------------------
+
+def _once(words: str, text: str, start: int, what: str) -> re.Match:
+    """The one place where these words are. Spaces, line breaks and capitals may differ, for the AI saw it on fewer lines."""
+    # whole words and whole numbers: "299" isn't in "1,299.00"
+    look = r"(?<![A-Za-z0-9])(?<!\d[.,])" + r"\s+".join(map(re.escape, words.split())) + r"(?![A-Za-z0-9])(?![.,]\d)"
+    found = list(re.finditer(look, text[start:], re.I)) if words.strip() else []
+    if len(found) != 1:
+        raise ToolError(f"“{words}” is {'not in it' if not found else f'in it {len(found)} times'}{what}. "
+                        + ("Use words that are really there, or ask the user" if not found else "Give more of the words around it"))
+    return found[0]
+
+
+@tools.tool("Take an exact part of an [[item]] you read, to hand that on. Gives a new item.",
+            {"item": {"type": "integer"}, "start": tools._str("Its first words, exactly"),
+             "end": tools._str("Its last words, exactly; empty: only the start words")}, ["item", "start"],
+            describe=lambda a: "taking a part of what I read", risk="read")
+def hold_part(item: int, start: str, end: str = "") -> str:
+    whole = get(item)
+    if whole.kind in FILES:
+        raise ToolError(f"[[item {item}]] is a {whole.kind}: only words have parts")
+    text = whole.text
+    first = _once(start, text, 0, "")
+    last = first.end() + _once(end, text, first.end(), " after the start").end() if end.strip() else first.end()
+    if whole.kind == "table":  # whole rows, from the one with the start to the one with the end
+        a, b = (text[:at].count("\n") for at in (first.start(), last))
+        return line(keep("table", whole.value[a:b + 1], whole.label, whole.source))
+    part = text[first.start():last]
+    return line(keep("link" if re.fullmatch(r"https?://\S+", part) else "text", part, whole.label, whole.source))

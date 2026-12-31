@@ -26,6 +26,7 @@ import time
 
 from . import (
     buddy,
+    carry,
     chat,
     coding,
     config,
@@ -364,6 +365,7 @@ class Assistant:
 
     def _ai_step(self, name: str, args: dict) -> str:
         self._did.note, self._did.by_ai = "", True
+        carry.told()  # what a step without the AI offered isn't about this one
         try:
             result = self._unless_in_use(self.run_tool(name, args))
         finally:
@@ -371,7 +373,7 @@ class Assistant:
         getattr(self._did, "steps", []).append((name, args, result))
         if self._did.note == verify.UNSEEN:
             self._did.unseen = True
-        return result + self._did.note
+        return ("" if result.startswith("error") else carry.told()) + result + self._did.note
 
     def _unless_in_use(self, result: str) -> str:
         """Toby gave up because you were using the PC: say just that. The AI once asked an old question instead."""
@@ -768,7 +770,12 @@ class Assistant:
         if step:
             step.status = "running"
         with timing.part("working", name):
-            result = self._perform(name, spec, args, task, approved)
+            try:
+                args = carry.fill(args, name)  # what he carries takes the place of its mark; the plan above only knows the mark
+            except tools.ToolError as exc:
+                result = f"error: {exc}"
+            else:
+                result = self._perform(name, spec, args, task, approved)
         if step:
             step.status = ("next" if result.startswith(tasks.CHANGED) else "failed" if result.startswith("error")
                            else "done")

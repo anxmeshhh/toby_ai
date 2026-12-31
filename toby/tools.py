@@ -1257,6 +1257,7 @@ def read_window(win: winapi.Window | None = None) -> str:
     text = "" if hidden else uia.read(win.hwnd)  # hidden: it would be the browser's own buttons
     if not text and not is_terminal(win):  # the app doesn't share its text
         text = copy_selection(win)
+    whole = text
     if hidden:
         if not text.strip():
             raise ToolError(f"I can't see the page in {_app_name(win)}. A page that's covered or minimized is asleep: "
@@ -1265,6 +1266,8 @@ def read_window(win: winapi.Window | None = None) -> str:
     if not text.strip():
         raise ToolError(f"I can't read the text in {_app_name(win)}. Select the part you mean and ask me again"
                         if not is_terminal(win) else "I can't read the text in that terminal")
+    carry.offer("text", whole, "what they selected" if hidden else "the text in the window" if len(whole) < uia.MAX_CHARS
+                else "the first part of the text in the window", carry.window(win))
     if len(text) > WINDOW_CHARS:  # the news is at the end of a terminal, and at the start of anything else
         text = "…" + text[-WINDOW_CHARS:] if is_terminal(win) else text[:WINDOW_CHARS] + "…"
     return f"Window: {win.title}\n{text}"
@@ -1565,6 +1568,8 @@ def find_files(name: str, folder: str = "") -> str:
                 break
     if not hits:
         return f"no files matching '{name}'"
+    if len(hits) == 1 and os.path.isfile(hits[0]):  # with more of them, which one is not for Toby to guess
+        carry.offer("picture" if Path(hits[0]).suffix.lower() in filework.PICTURES else "file", hits[0], "", Path(hits[0]).parent.name)
     return "\n".join(hits[:15])
 
 
@@ -1722,6 +1727,7 @@ def clipboard(action: str, text: str = "") -> str:
     copied = winapi.get_clipboard()
     if not copied.strip():
         raise ToolError("there is no text on the clipboard")
+    carry.offer("text", copied, "what the user copied", "the clipboard")
     if len(copied) > CLIPBOARD_CHARS:
         return copied[:CLIPBOARD_CHARS] + f"\n(only the first {CLIPBOARD_CHARS} of {len(copied)} characters)"
     return copied
@@ -2278,4 +2284,4 @@ from . import coding, connectors  # noqa: E402, F401  (last: they use the names 
 
 TOOLS.update(connectors.tools())
 
-from . import apps, automations, clips, filework, focus, living, looking, pc_settings, plans, tidy, watching, web  # noqa: E402, F401  (each adds its own tool)
+from . import apps, automations, carry, clips, filework, focus, living, looking, pc_settings, plans, tidy, watching, web  # noqa: E402, F401  (each adds its own tool)
