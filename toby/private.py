@@ -202,7 +202,11 @@ def _cut_soon(lines: set[int]) -> None:
     end = time.monotonic() + 10  # longer than a connection takes
     while lines and time.monotonic() < end:
         time.sleep(0.01)
-        lines = {line for line in lines if not _cut(line)}
+        with _lock:  # so go() and leave() come before or after this, never in between
+            if not _on:  # Windows may give the number to a new connection now. The next go() looks at them again
+                _lines.update(lines)
+                return
+            lines = {line for line in lines if not _cut(line)}
 
 
 def _here(address) -> bool:
