@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import contextlib
 
-from . import clips, config, driving, setups, timing, tools, uia, winapi
+from . import clips, config, driving, filework, setups, timing, tools, uia, winapi
 from .tools import ToolError
 
 NOTHING = "read nothing"
@@ -64,13 +64,39 @@ def _prepare(a: dict) -> dict:
     return {**a, "win": named(a["window"]) if a.get("window") else tools.current_window()}
 
 
+def _kept(kind: str, value, label: str, win: winapi.Window) -> str:
+    """Hold it for a later step of this job (carry.py). Returns the line about it for the AI, or ""."""
+    try:
+        from . import carry
+    except ImportError:  # shortcut: carry.py comes with XA3; without it the AI passes on the words it read
+        return ""
+    app = tools._app_name(win)
+    try:
+        return "\n" + carry.line(carry.keep(kind, value, label, f"{app}: {win.title.removesuffix(app).rstrip(' -–—|')}"))
+    except ToolError:  # a password or a card number in it, or too long: then it's only read, not handed on
+        return ""
+
+
+def _part(whole: str, part: int, find: str) -> str:
+    """The piece of a long text they mean, with a line that says what it is."""
+    most = tools.WINDOW_CHARS
+    parts = -(-len(whole) // most)
+    if find:
+        return f"(the parts that fit “{find}” best, out of {len(whole)} letters)\n{filework._fitting(find, whole)[:most]}"
+    if part > parts:
+        raise ToolError(f"it has only {parts} part{'s' * (parts > 1)}")
+    return f"(part {part} of {parts})\n{whole[(part - 1) * most:part * most]}"
+
+
 @tools.tool("Read the text in an open window: the one the user is in ('what's this error?', 'fix this'), or one they name "
             "('get the address from Chrome'). Explain it simply and name the fix; change something only if they asked for that.",
-            {"window": tools._str("App or title; empty: the window they're in")},
+            {"window": tools._str("App or title; empty: the window they're in"),
+             "find": tools._str("In a long text: what to look for"),
+             "part": {"type": "integer", "description": "Of a long text: 1, 2, 3..."}},
             describe=lambda a: "reading the text in " + (f"“{tools.shown_as(a['win'])}”" if a.get("win") else
                                                          a.get("window") or "“the window you are in”"),
             risk="read", prepare=_prepare)
-def read_window(window: str = "", win: winapi.Window | None = None) -> str:
+def read_window(window: str = "", find: str = "", part: int = 0, win: winapi.Window | None = None) -> str:
     win = win or _prepare({"window": window})["win"]
     if closed(win):
         raise ToolError("that window is private, so I don't read it")
@@ -79,9 +105,10 @@ def read_window(window: str = "", win: winapi.Window | None = None) -> str:
     with showing(win):
         hidden = is_browser(win) and not uia.shares_page(win.hwnd)
         text = "" if hidden else uia.read(win.hwnd)  # hidden: it would be the browser's own buttons
-    if not text and yours and not terminal:  # the app doesn't share its text
+        whole = "" if hidden or terminal else uia.whole(win.hwnd)  # a terminal's news is what you see
+    if not text and not whole and yours and not terminal:  # the app doesn't share its text
         text = tools.copy_selection(win)
-    if not text.strip():
+    if not text.strip() and not whole:
         if hidden:
             raise ToolError(f"I can't see the page in {app}. A page that's covered or minimized is asleep: "
                             "bring it to the front, or select the part you mean, and ask me again")
@@ -90,7 +117,16 @@ def read_window(window: str = "", win: winapi.Window | None = None) -> str:
                         f"I can't see into {app}: it doesn't share its text. Go to that window, select the part you mean, and ask me again")
     if hidden:
         text = f"(only what they selected: the browser doesn't share the page itself)\n{text}"
-    most = tools.WINDOW_CHARS
-    if len(text) > most:  # the news is at the end of a terminal, and at the start of anything else
+    if len(whole) < len(text):  # some apps share only what's in view
+        whole = ""
+    most, kept = tools.WINDOW_CHARS, _kept("text", whole, "", win) if whole else ""
+    if len(whole) > most and (find or part > 0):
+        text = _part(whole, part, find)
+    elif len(whole) > most:
+        text = (f"{text[:most] or whole[:most]}…\n(only what's in view. All of it is {len(whole)} letters, "
+                f"{-(-len(whole) // most)} parts: use find or part for the rest)")
+    elif whole:
+        text = whole
+    elif len(text) > most:  # the news is at the end of a terminal, and at the start of anything else
         text = "…" + text[-most:] if terminal else text[:most] + "…"
-    return f"Window: {win.title}\n{text}"
+    return f"Window: {win.title}\n{text}{kept}"

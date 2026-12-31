@@ -17,6 +17,7 @@ log = logging.getLogger("toby.uia")
 
 ENOUGH = 40  # characters; with less than this, also collect the window's plain labels
 MAX_CHARS = 20_000
+LONGEST = 200_000  # of a whole page or document
 WAIT_MS = 3000  # per question to the app, so a frozen app can't freeze Toby
 
 
@@ -82,6 +83,26 @@ def read(hwnd: int) -> str:
     except Exception:  # COMError isn't an OSError, and any failure means the same: nothing to read
         log.warning("couldn't read window %s", hwnd, exc_info=True)
         return ""
+
+
+def whole(hwnd: int) -> str:
+    """Everything in the page, document or text box of a window, also what's scrolled out of view. "" when the app doesn't
+    share that: then there is only read(). At most LONGEST letters."""
+    parts: list[str] = []
+    try:
+        names, auto = _automation()
+        for kind in (names.UIA_DocumentControlTypeId, names.UIA_EditControlTypeId):
+            for element in _find(names, auto, hwnd, names.UIA_ControlTypePropertyId, kind):
+                pattern = None if element.CurrentIsPassword else element.GetCurrentPattern(names.UIA_TextPatternId)
+                if pattern and (room := LONGEST - sum(map(len, parts))) > 0:
+                    found = pattern.QueryInterface(names.IUIAutomationTextPattern).DocumentRange
+                    text = (found.GetText(room) or "").replace("\r\n", "\n").replace("\r", "\n").strip()
+                    if text and not any(text in p for p in parts):  # a page also contains its own boxes
+                        parts.append(text)
+    except Exception:  # part of it just disappeared, or the app doesn't answer
+        log.info("couldn't read all of window %s", hwnd, exc_info=True)
+        return ""
+    return "\n".join(parts)
 
 
 def shares_page(hwnd: int) -> bool:
