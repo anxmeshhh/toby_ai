@@ -73,7 +73,7 @@ JOBS: list[tuple[str, dict, str, dict]] = [
     ("find the photo beach.png, make it a jpg and send it to Sam",
      {"convert_file": {"file": "beach", "to": "jpg"}, "send_file": {"to": "sam", "file": "jpg"}}, "",
      {"find_files": file("beach.png", "Pictures"), "convert_file": "made C:\\Users\\me\\Pictures\\beach.jpg; the original is untouched", "send_file": "Sent beach.jpg to Sam in WhatsApp."}),
-    ("ye page ka address Sam ko whatsapp pe bhej do",
+    ("is page pe cafe ka address hai, wo Sam ko whatsapp pe bhej do",
      {"read_window": {}, "message_contact": {"to": "sam", "text": ADDRESS}}, "",
      {"read_window": page("Green Cafe", "Green Cafe\n12 High Street, Pune 411001\nOpen every day"), "hold_part": part("12 High Street"), "message_contact": SENT.format("Sam")}),
     ("draft a message to the team with the date from this page, don't send it",

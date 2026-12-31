@@ -221,6 +221,10 @@ def run_case(cfg: dict, request: str, expected: dict, must_say: str, client=None
     calls: list[tuple[str, dict]] = []
 
     def fake_tool(name, args):
+        if name in tools.TOOLS:
+            args, problems = tools.check_args(name, tools.clean_args(name, args))
+            if problems:  # as core.run_tool() does: he may try again
+                return f"error: invalid arguments: {'; '.join(problems)}. Fix them and call {name} again."
         calls.append((name, args))
         return {**FAKE_RESULTS, **(results or {})}.get(name, "done")
 
@@ -253,6 +257,7 @@ def _from_ready(cfg: dict, request: str, run_tool) -> tuple[str, str]:
 
 PART = 10  # requests in one go
 FOR_YOU = 30  # of today's requests to Groq that a test leaves alone
+SHARE = 0.5  # of today's tokens (daily_token_budget) that may be gone when a test asks the AI once more
 
 
 def _last() -> dict:
@@ -266,7 +271,8 @@ def _next(cases: list[tuple], last: dict) -> list[tuple]:
 
 
 def _none_left(cfg: dict) -> bool:
-    return config.usage_today().get("models", {}).get(cfg["model"], {}).get("left", FOR_YOU) < FOR_YOU
+    today = config.usage_today()
+    return today["tokens"] > cfg["daily_token_budget"] * SHARE or today.get("models", {}).get(cfg["model"], {}).get("left", FOR_YOU) < FOR_YOU
 
 
 def _try(cfg: dict, case: tuple, last: dict) -> Outcome:
@@ -290,7 +296,7 @@ def run_jobs(cfg: dict) -> int:
     results: list[Outcome] = []
     for request, expected, must_say, answers in jobs.JOBS:
         if _none_left(cfg):
-            ui.warn(f"I stop here: fewer than {FOR_YOU} of today's requests to Groq are left, and those are for you.")
+            ui.warn("I stop here: the rest of today's requests and tokens is for you.")
             break
         ui.check(request[:60], lambda r=request, e=expected, m=must_say, a=answers: _show(results, run_job(cfg, r, e, m, a), cfg["model"]))
     done, passed = [o for o in results if not o.problem.startswith("error: ")], sum(o.passed for o in results)
@@ -328,7 +334,7 @@ def run(cfg: dict, everything: bool = False) -> int:
     ui.info("Tools are fakes here: nothing on your PC is touched. Uses ~1-2K tokens per request.\n")
     for case in now:
         if _none_left(cfg):
-            ui.warn(f"I stop here: fewer than {FOR_YOU} of today's requests to Groq are left, and those are for you.")
+            ui.warn("I stop here: the rest of today's requests and tokens is for you.")
             break
         ui.check(case[0][:40], lambda c=case: _show(results, _try(cfg, c, last), cfg["model"]))
         o = results[-1]
