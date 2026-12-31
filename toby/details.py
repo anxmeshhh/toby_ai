@@ -12,7 +12,7 @@ import time
 import uuid
 from dataclasses import dataclass, replace
 
-from . import tools
+from . import carry, tools
 
 LABELS = {"to": "To", "cc": "Cc", "bcc": "Bcc", "chat": "To", "body": "Text", "message": "Text", "draft": "Already in the box"}
 BUTTONS = {"gmail_send": "Send", "tell_claude": "Send", "run_command": "Run, in PowerShell",
@@ -172,9 +172,9 @@ def may_ok_rest(entry: dict | None) -> bool:
 
 
 def must_read(entry: dict) -> bool:
-    """A step that can't be undone, whose question on one short line leaves something out. A small view
+    """A step that can't be undone or hands on something from another app, whose question on one short line leaves something out. A small view
     then offers a look at the details instead of a yes."""
     name, question = entry.get("tool", ""), entry.get("question", "")
-    if name not in tools.TOOLS or tools.risk_of(name, entry.get("args") or {}) != "sensitive":
+    if name not in tools.TOOLS or tools.risk_of(name, entry.get("args") or {}) != "sensitive" and carry.TAKEN not in question:
         return False
     return any(len(question) > SHORT or value not in question for label, value in of(entry) if label != "Button")

@@ -19,6 +19,8 @@ and with a natural voice.
 - The newest features have only been tested with stand-ins, not yet with a real microphone, real apps or
   real mail.
 
+**New here?** [First steps](docs/learn/first-steps.md) takes ten minutes.
+
 **Two quick fixes**
 
 1. **Robotic voice?** Press **Install it** next to "Natural voice" in `/settings`, or run `pip install -e .` once.
@@ -52,6 +54,7 @@ toby hud         open the control room (also works while Toby is asleep)
 toby index       make your documents and Toby's own code searchable by meaning
 toby doctor      check everything and say how to fix each problem
 toby eval        test the AI on 10 real requests and score it (uses tokens)
+toby eval --jobs  the 20 jobs that go from one app into another
 toby logs        what Toby has been doing (-f to follow, -n 100 for more)
 ```
 
@@ -250,8 +253,8 @@ TOBY
     ├── Phase XA  ANY APP, ANY JOB
     │   ├── ⬜ XA1 Reads any app you name                                              #264
     │   ├── ⬜ XA2 Works in web pages, step by step                                    #265
-    │   ├── ⬜ XA3 Carries things between apps                                         #266
-    │   ├── ⬜ XA4 Puts it anywhere                                                    #267
+    │   ├── 👀 XA3 Carries things between apps                                         #266
+    │   ├── 👀 XA4 Puts it anywhere                                                    #267
     │   ├── 👀 XA5 Long jobs to the end                                                #268
     │   ├── 👀 XA6 "Get everything ready for the meeting"                              #269
     │   ├── 👀 XA7 Just talking, also during a job                                     #270
@@ -293,7 +296,7 @@ TOBY
     ├── Phase 9  POLISH AND SHIP
     │   ├── ⬜ PS1 Sounds and less motion                                              #282
     │   ├── ⬜ PS2 Speed and accessibility                                             #283
-    │   ├── ⬜ PS3 The final guide                                                     #284
+    │   ├── 👀 PS3 The final guide                                                     #284
     │   └── ⬜ PS4 Installer and updates                                               #285
     │
     ├── Phase SB  SECOND BRAIN, the last part (needs Ollama)
@@ -310,9 +313,10 @@ What each item means: [Roadmap in detail](docs/learn/roadmap-details.md).
 
 | Guide | About |
 | --- | --- |
+| [First steps](docs/learn/first-steps.md) | new here? Start with this: ten minutes, and an example for each skill |
 | [Using Toby](docs/learn/using-toby.md) | every page, example and the buddy side |
 | [Safety, privacy and limits](docs/learn/safety-and-privacy.md) | what is saved, what is sent, what Toby can't do |
-| [Try it by hand](docs/learn/hand-test.md) | 23 small checks on your own PC, with nothing at stake |
+| [Try it by hand](docs/learn/hand-test.md) | 31 small checks on your own PC, with nothing at stake |
 | [Code map](docs/learn/code-map.md) | which file does what, and where your data is |
 | [Roadmap in detail](docs/learn/roadmap-details.md) | every phase, step by step |
 | Lessons | [1 Foundation](docs/learn/01-foundation.md) · [2 On screen](docs/learn/02-on-screen.md) · [3 Solid base](docs/learn/03-solid-base.md) · [4 Ears](docs/learn/04-ears.md) · [5 Stronger brain](docs/learn/05-stronger-brain.md) · [6 Memory](docs/learn/06-memory.md) · [7 Search by meaning](docs/learn/07-semantic.md) · [8 The agent](docs/learn/08-toby-the-agent.md) · [9 Buddy](docs/learn/09-buddy-foundation.md) · [10 Voice](docs/learn/10-toby-s-voice.md) · [11 Helpers](docs/learn/11-handy-helpers.md) · [12 Chat](docs/learn/12-toby-starts-the-chat.md) · [13 Watch and steer](docs/learn/13-watch-and-steer.md) · [14 Any app](docs/learn/14-hands-on-any-app.md) · [15 Malnutrition](docs/learn/15-malnutrition.md) |

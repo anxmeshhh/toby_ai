@@ -12,6 +12,9 @@ Every page, more examples, and how Toby's buddy side behaves. The short version 
 - **"How do you know that?"** He shows the line, your own words, the day, and how sure he is. "Tell me everything about Sam" puts facts,
   reminders, projects, notes and earlier jobs together. "Forget Sam" also clears the earlier conversations about Sam, and "export your
   memory" saves it all as a file you can read.
+- **From one app into another.** "Send the opening hours from this page to Sam on WhatsApp", "put this mail into a Word file",
+  "add lamp.png to my report". What arrives is letter for letter what was there. He shows it, where it's from and who gets
+  it, and waits for your yes. Then "send it to Alex too" works for ten minutes.
 - **Your routines are yours to change.** "What does export the report do", "try it without doing it" (with its name), "remove step 2 from
   export the report", "delete the routine export the report". A routine gets everything ready and stops before Send, Submit or Pay.
 - **A fuller evening review:** what got done and was checked, what you decided, what is open, and what comes tomorrow.
@@ -110,6 +113,8 @@ Type in the box at the bottom of the screen, or **hold Ctrl+Space and say it**, 
 - `tidy my downloads` (shows the plan first) · `turn on dark mode` · `convert photo.png to jpg`
 - `let's chat` · `just between us` · `why did you say that?`
 - `send report.pdf to Sam on WhatsApp` · `send it to me on WhatsApp` (he shows the file and who gets it, and waits for your yes)
+- `send the address on this page to Sam on WhatsApp` · `put what I copied into Notepad` · `mail report.pdf to sam@example.com` (with
+  Gmail connected)
 - `message Mom on WhatsApp that I'll be late` (asks first) · `send my messages to Mom on WhatsApp at once` · `click File > Save as in notepad`
 - `keep a doc updated with my Downloads folder` · `do the report one again`
 - `find me a flight, give up after 10 minutes` · `also CC Sam` · `pause everything`

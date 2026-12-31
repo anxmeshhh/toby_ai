@@ -37,7 +37,7 @@ from types import SimpleNamespace
 
 import groq
 
-from . import config, driving, limits, manner, private, second, tasks, timing, tools, trust
+from . import carry, config, driving, limits, manner, private, second, tasks, timing, tools, trust
 
 log = logging.getLogger("toby.brain")
 
@@ -118,7 +118,7 @@ def _fit(messages: list[dict]) -> list[dict]:
         if left > 0 and i < newest and size(m) > SHORT and (m["role"] == "tool" or m.get("tool_calls")):
             before = size(m)
             if m["role"] == "tool":
-                m = {**m, "content": f"{_middle_out(m['content'])} (shortened: call the tool again if you need the rest)"}
+                m = {**m, "content": f"{carry.on_top(m['content'])}{_middle_out(m['content'])} (shortened: call the tool again if you need the rest)"}
             else:
                 m = {**m, "tool_calls": [{**c, "function": {**c["function"], "arguments": _short(c["function"]["arguments"])}} for c in m["tool_calls"]]}
             left -= before - size(m)
@@ -536,6 +536,8 @@ class Brain:
         if offer_tools:  # read every time: Permissions apply right away
             request = next((m["content"] for m in reversed(messages) if m["role"] == "user"), "")
             called = json.dumps([m["tool_calls"] for m in messages if m.get("tool_calls")])
+            if carry.items():  # with something to hand on, he may need a part of it
+                named += '"hold_part"'
             offered = tools.relevant(self.cfg, request, called + named, earlier)
         if offered:
             kwargs.update(tools=offered, tool_choice="auto")
