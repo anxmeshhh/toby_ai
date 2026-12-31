@@ -9,7 +9,7 @@ from __future__ import annotations
 import re
 from collections.abc import Iterator
 
-from . import tools
+from . import carry, tools
 
 MOST_LINKS = 4
 ANSWER_CHARS = 1800
@@ -53,4 +53,6 @@ def links(result: str) -> list[tuple[str, str]]:
 def web_answer(question: str) -> str:
     if not question.strip():
         raise tools.ToolError("what should I look up?")
-    return answer_with_links(tools.look_up(question))
+    said = answer_with_links(tools.look_up(question))
+    carry.offer("text", re.split(r"\n\n(?:Sources \(|No links came back)", said)[0], question, "the web")
+    return said

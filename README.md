@@ -250,8 +250,8 @@ TOBY
     ├── Phase XA  ANY APP, ANY JOB
     │   ├── ⬜ XA1 Reads any app you name                                              #264
     │   ├── ⬜ XA2 Works in web pages, step by step                                    #265
-    │   ├── ⬜ XA3 Carries things between apps                                         #266
-    │   ├── ⬜ XA4 Puts it anywhere                                                    #267
+    │   ├── 👀 XA3 Carries things between apps                                         #266
+    │   ├── 👀 XA4 Puts it anywhere                                                    #267
     │   ├── 👀 XA5 Long jobs to the end                                                #268
     │   ├── 👀 XA6 "Get everything ready for the meeting"                              #269
     │   ├── 👀 XA7 Just talking, also during a job                                     #270

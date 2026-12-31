@@ -34,7 +34,7 @@ def find(name: str) -> Path:
         if not path.is_file():
             raise ToolError(f"{path.name} is a folder, not a file")
         return path
-    found = [Path(line) for line in tools.find_files(name).splitlines()]
+    found = [Path(line) for line in tools.files_named(name)]
     found = [p for p in found if p.is_absolute() and p.is_file()]
     exact = [p for p in found if name.strip().lower() in (p.name.lower(), p.stem.lower())]
     found = exact or found
