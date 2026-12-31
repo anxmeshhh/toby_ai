@@ -118,19 +118,58 @@ def test_a_wrong_hello_only_closes_the_line(gate, hello):
     assert not closed.value.rcvd.reason and wait(lambda: len(gate.wrong) == 1)
 
 
-def test_too_many_tries_close_the_door_for_ten_minutes_but_not_for_who_is_in(gate, let_in, monkeypatch):
+def guess(gate, who="somebody", kind="phone"):
+    """A line with a wrong key. Returns all a stranger gets to see."""
+    ws, n = connect(f"ws://127.0.0.1:{gate.port}", proxy=None), secrets.token_bytes(32)
+    ws.send(json.dumps({"v": 1, "id": who, "kind": kind, "n": lock.to_text(n)}))
+    hello = json.loads(ws.recv(5))
+    ws.send(secrets.token_bytes(40))
+    with pytest.raises(ConnectionClosed) as end:
+        ws.recv(5)
+    return sorted(hello), len(hello["n"]), end.value.rcvd.code, end.value.rcvd.reason
+
+
+def test_too_many_tries_keep_new_phones_out_but_never_yours(gate, let_in, scan):
     inside = let_in()
     for _ in range(door.TRIES):
-        assert Phone(gate.port, "somebody", bytes(32)).closed()
-    ws = connect(f"ws://127.0.0.1:{gate.port}", proxy=None)
-    with pytest.raises(ConnectionClosed):
-        ws.recv(5)
+        guess(gate)
+    assert gate.shut and "wrong keys" in phones.did()[-1]["what"]
+    again = Phone(gate.port, inside.who, inside.key)  # it had to connect again, while a stranger goes on
+    assert again.read()["t"] == "state"
     inside.send(t="ping")
     assert inside.until("pong") and inside.until("pong")
-    assert "wrong keys" in phones.did()[-1]["what"]
+    assert scan().closed() and not gate.posted  # a new phone, with the right key
+    lines = len(phones.did())
+    for _ in range(door.TRIES):
+        guess(gate)
+    assert len(phones.did()) == lines  # said once, and the ten minutes don't start again
     gate.shut = time.monotonic()  # ten minutes later
-    again = Phone(gate.port, inside.who, inside.key)
-    assert again.read()["t"] == "state"
+    assert scan() and asked(gate)
+    asked(gate)[-1](None)
+
+
+def test_a_wrong_key_for_a_phone_you_know_counts_and_looks_like_any_other(gate, let_in):
+    known = let_in().who
+    gate.road.address = "wss://made-up.ngrok-free.app"
+    gate.invite("https://toby.example/")
+    everyone = [("somebody", "phone"), (known, "phone"), ("somebody", "pair"), (gate.invited[0], "pair")]
+    seen = [guess(gate, *who) for who in everyone]
+    assert len(gate.wrong) == 4
+    guess(gate, known)
+    assert gate.shut
+    seen += [guess(gate, *who) for who in everyone]
+    assert all(s == seen[0] for s in seen) and seen[0][2:] == (1000, "")
+
+
+def test_silent_lines_from_outside_never_keep_your_phone_out(gate, let_in):
+    silent = [connect(f"ws://127.0.0.1:{gate.port}", proxy=None) for _ in range(door.STRANGERS + 2)]
+    assert wait(lambda: len(gate.strangers) == door.STRANGERS)
+    for ws in silent[:2]:  # the oldest made room
+        with pytest.raises(ConnectionClosed):
+            ws.recv(5)
+    assert let_in().read()["t"] == "state" and not gate.wrong
+    for ws in silent:
+        ws.close()
 
 
 def test_who_only_connects_and_leaves_was_no_guess(gate):

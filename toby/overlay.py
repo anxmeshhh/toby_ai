@@ -1255,6 +1255,9 @@ class Overlay:
         if shield.on(self.cfg):
             buddy.notify("I don't show the code while you share your screen.", "phone", asked=True)
             return
+        if time.monotonic() < self.door.shut:
+            buddy.notify("Somebody tried wrong keys, so no new phone gets in now. Try again in ten minutes.", "phone", asked=True)
+            return
         self._feed_clear()
         self._feed_open()
         self._line("Scan this with your phone's camera. It works once, for 5 minutes.", FG, icon="◆", icon_color=theme.ACCENT)

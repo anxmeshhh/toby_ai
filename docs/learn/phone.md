@@ -65,8 +65,9 @@ Every connection starts with two open frames of text, and everything after that 
 - Bytes in JSON are base64url without `=`.
 - `tests/phone_example.json` has one made-up connection with all keys and frames. Both sides are tested with it.
 
-Whoever isn't let in only sees the line close, whatever was wrong. Five wrong tries in 10 minutes: nobody new gets in for
-10 minutes, and phones that are connected don't notice. One frame is at most 1 MB; a phone has at most 3 lines (the oldest
+Whoever isn't let in only sees the line close, whatever was wrong. Five wrong tries in 10 minutes: no new phone gets in for
+10 minutes. Your phones don't notice, also when they have to connect again, so a stranger can't lock you out. Of the lines
+that haven't shown a key yet, only the 10 newest stay. One frame is at most 1 MB; a phone has at most 3 lines (the oldest
 makes room) and 60 messages a minute (STOP always goes through). After 30 minutes a line closes, and the phone
 connects again with fresh keys.
 

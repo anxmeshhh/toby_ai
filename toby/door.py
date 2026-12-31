@@ -28,11 +28,11 @@ log = logging.getLogger("toby.phone")
 logging.getLogger("websockets").setLevel(logging.CRITICAL)  # its log quotes what strangers send
 
 BIGGEST = 1024 * 1024  # bytes in one frame
-TRIES, TRY_SECONDS = 5, 600  # so many wrong ones in that time, and new lines are refused for that time
+TRIES, TRY_SECONDS = 5, 600  # so many wrong ones in that time, and no new phone comes in for that time; yours still do
 GREET_SECONDS = 10  # to say who you are
 LINE_SECONDS = 1800  # then the phone connects again, with fresh keys
 LINES = 3  # per phone
-STRANGERS = 10  # lines that haven't shown their key yet
+STRANGERS = 10  # lines that haven't shown their key yet; the oldest makes room
 ENDED = 10  # jobs that are over, for a phone that comes back
 LONGEST = 300  # characters of a job's title and step
 LONGEST_ASK, LONGEST_ANSWER = 4000, 20_000
@@ -97,9 +97,9 @@ class Door:
         self.lock = threading.RLock()  # the bar's thread takes it too, so never do anything slow while you have it
         self.turning = threading.Lock()  # opening or closing, one after the other
         self.lines: list[Line] = []
-        self.strangers = 0
+        self.strangers: list = []  # connections that haven't shown their key yet, oldest first
         self.wrong: list[float] = []  # when
-        self.shut = 0.0  # until then no new lines
+        self.shut = 0.0  # until then no new phone
         self.server = None
         self.road = ngrok.Road(lambda: post("phone_road"))
         self.invited: tuple[str, bytes, float] | None = None  # (id, key, until) of the QR code on the screen
@@ -150,29 +150,29 @@ class Door:
             line.close()
 
     def refuses(self) -> bool:
-        """Off, off the record, or somebody tried too many keys."""
-        with self.lock:
-            return not self.server or quiet() or time.monotonic() < self.shut
+        """Off, or off the record."""
+        return not self.server or quiet()
 
     def _guessed(self) -> None:
-        """Somebody tried a wrong key. Phones that are connected already don't notice when it was one too many."""
+        """Somebody tried a wrong key. Your phones don't notice when it was one too many: a stranger mustn't lock you out."""
         now = time.monotonic()
         with self.lock:
+            if now < self.shut:
+                return
             self.wrong = [at for at in self.wrong if now - at < TRY_SECONDS] + [now]
             if len(self.wrong) < TRIES:
                 return
             self.wrong, self.shut = [], now + TRY_SECONDS
-        phones.note("Somebody", f"tried {TRIES} wrong keys, so nobody new gets in for {TRY_SECONDS // 60} minutes")
+        phones.note("Somebody", f"tried {TRIES} wrong keys, so no new phone gets in for {TRY_SECONDS // 60} minutes")
 
     # ---- one line, from its first byte to its last -------------------------------------
 
     def _come_in(self, ws) -> None:
         """Whoever isn't let in only sees the line close, whatever the reason."""
         with self.lock:
-            busy = self.strangers >= STRANGERS
-            self.strangers += not busy
-        if busy:
-            return
+            self.strangers.append(ws)
+            if len(self.strangers) > STRANGERS:  # they may be from someone who wants to keep you out, so they go, not you
+                threading.Thread(target=self.strangers.pop(0).close, daemon=True, name="toby-phone-close").start()
         line = None
         try:
             line = self._greet(ws)
@@ -184,10 +184,13 @@ class Door:
         except tools.ToolError:
             log.warning("couldn't get to a phone's key in Windows Credential Manager")
         finally:
-            with self.lock:
-                self.strangers -= 1
+            self._known(ws)
         if line:
             self._stay(line)
+
+    def _known(self, ws) -> None:
+        with self.lock:
+            self.strangers = [x for x in self.strangers if x is not ws]
 
     def _greet(self, ws) -> Line | None:
         if self.refuses():
@@ -213,6 +216,7 @@ class Door:
                 raise Wrong
         except (lock.Broken, ValueError, RecursionError):
             raise Wrong from None
+        self._known(ws)
         return self._let_in(line, kind)
 
     @staticmethod
@@ -231,7 +235,7 @@ class Door:
         if kind == "phone":
             return phones.key(who)
         with self.lock:
-            invited = self.invited
+            invited = self.invited if time.monotonic() >= self.shut else None
         return invited[1] if invited and invited[0] == who and time.monotonic() < invited[2] else None
 
     # ---- a new phone ---------------------------------------------------------------------
