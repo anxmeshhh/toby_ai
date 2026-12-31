@@ -195,5 +195,8 @@ def harmless(name: str, args: dict, request: str) -> bool:
     from .setups import BROWSERS
 
     win = args.get("win")
+    if name == "web_page":  # a link that only shows something, or your own words in a box
+        risk = tools.risk_of(name, args)
+        return risk == "read" or risk == "write" and _said(args.get("text") or args.get("target", ""), _flat(request))
     return (name in ON_THIS_PC and tools.risk_of(name, args) == "write" and not (win and win.exe.lower() in BROWSERS)
             and _asked_for(name, _flat(request)))

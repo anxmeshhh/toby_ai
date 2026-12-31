@@ -10,6 +10,7 @@ is there twice, is an answer to the AI, not a click somewhere.
 
 from __future__ import annotations
 
+import contextlib
 import re
 import time
 from typing import NamedTuple
@@ -28,6 +29,9 @@ class Page(NamedTuple):
     win: winapi.Window
     tab: tuple
     ours: bool = False  # Toby opened this tab, so he may go somewhere else in it
+    site: str = ""
+    name: str = ""  # of the button, link or box, as the page calls it
+    has: str = ""  # where the link goes, or what's in the box now
 
 
 _at: dict[int, tuple[Page, tasks.Task | None]] = {}  # number of the task (0: none) → its page
@@ -57,10 +61,28 @@ def held() -> Page | None:
     return None
 
 
-def claim() -> set[str]:
+def _page() -> Page:
+    """Where this job goes on: its own page, else the one you're looking at, else the one the last job left open."""
+    if page := held():
+        return page
+    with contextlib.suppress(ToolError):
+        win = tools.current_window()
+        if reading.is_browser(win) and (tab := uia.chosen(uia.tabs(win.hwnd))):
+            return Page(win, tab.id)
+    for page, owner in reversed(_at.values()):
+        win = winapi.window(page.win.hwnd)
+        if win and not (owner and owner.active) and any(t.id == page.tab for t in uia.tabs(win.hwnd)):
+            return page._replace(win=win)
+    raise ToolError("no page is open in this job. Open one first")
+
+
+def claim(action: str) -> set[str]:
     """For claims.py: the browser window this job works in, or the turn to open a new tab."""
-    page = held()
-    return {f"window {page.win.hwnd}"} if page else {claims.NEW_TAB}
+    with contextlib.suppress(Exception):
+        page = held() if action == "open" else _page()
+        if page:
+            return {f"window {page.win.hwnd}"}
+    return {claims.NEW_TAB}
 
 
 # ---- one step ------------------------------------------------------------------------------------
@@ -226,22 +248,110 @@ def _bare(link: str) -> str:
     return re.sub(r"^https?://", "", link.strip(), flags=re.I).rstrip("/")
 
 
+# ---- something on the page -----------------------------------------------------------------------
+
+def _find(hwnd: int, name: str, boxes: bool) -> uia.Control:
+    """The one thing on the page with this name."""
+    what = "box" if boxes else "button or link"
+    found = uia.matching(name, uia.on_page(hwnd, uia.same_name(name), boxes)) if uia.same_name(name) else []
+    if len({c.kind == "Hyperlink" and uia.value_of(c) or c.id for c in found}) > 1:  # two links to one place are the same
+        names = "; ".join(dict.fromkeys(c.name[:60] for c in found[:10]))
+        raise ToolError(f"{tools.ON_A_PAGE}{len(found)} fit “{name}”: {names}. Give the whole name, or ask the user which one")
+    if not found:
+        names = "; ".join(list(dict.fromkeys(c.name[:50] for c in uia.on_page(hwnd, boxes=boxes)))[:NAMES])
+        raise ToolError(f"{tools.ON_A_PAGE}I see no {what} “{name}”. There is: {names or 'none that I can see'}")
+    return found[0]
+
+
+def _again(win: winapi.Window, page: Page, boxes: bool, done: str) -> uia.Control:
+    """The same thing right before the step, scrolled into view. You said yes to that one, not to one like it."""
+    control = _find(win.hwnd, page.name, boxes)
+    if control.name != page.name or not boxes and uia.value_of(control) != page.has:
+        raise ToolError(f"{tools.ON_A_PAGE}“{page.name[:60]}” isn't there any more, so I {done}")
+    uia.bring_up(control)
+    return _find(win.hwnd, page.name, boxes)  # it's at another place now
+
+
+def _fill(page: Page, text: str, enter: bool) -> str:
+    done = "filled in nothing"
+
+    def act(win: winapi.Window) -> str:
+        control = _again(win, page, True, done)
+        driving.check(done)
+        box = uia.cursor() if uia.focus(control) else None
+        if not box or box.password or box.locked or uia.same_name(box.name) != uia.same_name(page.name):
+            raise ToolError(f"I couldn't put the cursor in “{page.name[:60]}”, so I {done}")
+        there = bool(text) and tools._words_only(box.text or "") == tools._words_only(text)
+        if box.text and not there:
+            if box.text.strip() != page.has:
+                raise ToolError(f"what's in “{page.name[:60]}” changed meanwhile, so I {done}")
+            tools._in_front_again(win, done)
+            winapi.press("ctrl", "a")  # only what's in this box
+            winapi.press("backspace")
+        seen = True if there and not enter else tools.type_text(win, "" if there else text, ("enter",) if enter else ())
+        unsure = " I can't see whether it arrived." if seen is None and not enter else ""
+        return f"Filled in “{page.name[:60]}”{' and pressed Enter' if enter else ''}.{unsure}"
+
+    return _step(page, "filling in a web page", done, act, loads=enter)
+
+
 # ---- the skill -----------------------------------------------------------------------------------
 
+def _prepare(a: dict) -> dict:
+    """Find it on the page before the question, so that says exactly what and where."""
+    if a["action"] == "open":
+        return {**a, "page": None}
+    page, name = _page(), a.get("target", "")
+    with reading.opened(page.win, page.tab) as win:
+        if not uia.shares_page(win.hwnd):
+            raise ToolError(f"I can't see the page in {tools._app_name(win)}, so I did nothing")
+        page = page._replace(win=win, site=_site(win.hwnd))
+        boxes = a["action"] == "fill"
+        if boxes and uia.CARD.search(name):
+            raise ToolError(YOURS)
+        control = _find(win.hwnd, name, boxes)
+        if boxes and uia.CARD.search(control.name):
+            raise ToolError(YOURS)
+        page = page._replace(name=control.name, has=uia.value_of(control))
+    return {**a, "page": page}
+
+
+YOURS = "cards and bank details are for the user to fill in, never for me. Ask them to do that part"
+
+
 def _risk(a: dict) -> str:
-    return "read"
+    """page: only from _prepare(). Before that, this is about the words of the AI."""
+    page, action = a.get("page"), a.get("action")
+    name = page.name if isinstance(page, Page) else a.get("target", "")
+    if action == "open":
+        return "read"
+    return "sensitive" if a.get("press_enter") and not tools.SEARCH_BOX.search(name) else "write"  # Enter in a form sends it
 
 
 def _describe(a: dict) -> str:
-    return f"opening {a.get('target') or 'a web page'}"
+    page, action, name = a.get("page"), a.get("action"), a.get("target", "")
+    if action == "open":
+        return f"opening {name or 'a web page'}"
+    where = ""
+    if isinstance(page, Page):
+        name, where = page.name, f" on “{reading.title(page.win)[:80]}”" + (f" ({page.site})" if page.site else "")
+    text = a.get("text", "")
+    old = f", instead of “{page.has[:60]}”" if isinstance(page, Page) and page.has else ""
+    return (f"putting “{text if len(text) <= 200 else text[:200] + '…'}” into “{name}”{old}{where}"
+            + " and pressing Enter" * bool(a.get("press_enter")))
 
 
 @tools.tool("Work on a web page in the user's own browser, in one tab, step by step. Each step returns what the page shows then. "
             "Only to do something on it; to look something up use web_answer.",
-            {"action": tools._str("What to do", enum=["open"]),
-             "target": tools._str("open: address, site or open tab")},
-            ["action"], confirm=_risk, describe=_describe, risk="read")
-def web_page(action: str, target: str = "") -> str:
+            {"action": tools._str("What to do", enum=["open", "fill"]),
+             "target": tools._str("open: address, site or open tab. fill: the box, as the page names it"),
+             "text": tools._str("fill: what goes in the box"), "press_enter": {"type": "boolean"}},
+            ["action"], confirm=_risk, describe=_describe, risk="read", prepare=_prepare)
+def web_page(action: str, target: str = "", text: str = "", press_enter: bool = False, page: Page | None = None) -> str:
     if not target.strip():
-        raise ToolError("which page?")
-    return _open(target)
+        raise ToolError("which page?" if action == "open" else "which one? Give its name on the page")
+    if action == "open":
+        return _open(target)
+    if not isinstance(page, Page):
+        page = _prepare({"action": action, "target": target})["page"]
+    return _fill(page, tools._typable(text), press_enter)

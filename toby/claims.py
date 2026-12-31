@@ -59,7 +59,7 @@ def of(name: str, args: dict) -> set[str]:
     if name == "web_page":
         from . import webpage
 
-        return webpage.claim()
+        return webpage.claim(str(args.get("action")))
     if name in _TYPES or name in _WINDOWS:
         wants = _window(str(args.get("window") or args.get("name") or ""))
         return wants | _browsers() if name == "read_window" and len(wants) == 1 else wants  # no such window: it's a tab

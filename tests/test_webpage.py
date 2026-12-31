@@ -4,6 +4,8 @@ from types import SimpleNamespace as NS
 
 import pytest
 from test_hands import NOTES, asked, desk, toby  # noqa: F401  (fixtures)
+from test_reading import Part
+from test_uia import NAMES, Items
 
 from toby import claims, private, reading, tasks, trust, uia, webpage, winapi
 from toby.tools import ToolError
@@ -17,7 +19,7 @@ class Site:
 
     def __init__(self, title, text="", boxes=None, buttons=None, links=None, needs=""):
         self.title, self.text, self.boxes, self.buttons, self.links = title, text, boxes or {}, buttons or {}, links or {}
-        self.needs = needs
+        self.needs, self.entered = needs, []  # entered: (box, its text) at each Enter
 
 
 class Chrome:
@@ -26,6 +28,7 @@ class Chrome:
     def __init__(self, desk):  # noqa: F811
         self.desk, self.tabs, self.on, self.sites, self.cursor = desk, {1: NEWS}, 1, {}, None
         self.bar, self.selected, self.log, self.past = "", False, [], []
+        self.on_enter = lambda: None
         self.spoil = lambda text: text  # what the address bar makes of a pasted address
         desk.titles[WEB], desk.exes[WEB], desk.got[WEB] = "", "chrome.exe", ""
         self.sites[NEWS] = Site("News", "It rains.")
@@ -60,14 +63,30 @@ class Chrome:
         elif keys == ("enter",) and self.cursor == "bar":
             self.past.append(self.tabs[self.on])
             self.show(self.bar if "://" in self.bar else f"https://{self.bar}")
+        elif keys == ("enter",):
+            self.page.entered.append((self.cursor, self.page.boxes[self.cursor]))
+            self.on_enter()
+        elif keys == ("ctrl", "a"):
+            self.selected = True
+        elif keys == ("backspace",) and self.selected:
+            self.page.boxes[self.cursor], self.selected = "", False
 
     def type(self, text):
+        assert self.desk.front == WEB
         if self.cursor == "bar":
             self.bar, self.selected = self.spoil(text), False
+        else:
+            self.page.boxes[self.cursor] += text
+
+    def focus(self, control):
+        self.cursor = control.name
+        return True
 
     def field(self):
         if self.cursor == "bar":
             return uia.Field("Address and search bar", self.bar, False, False, (9,), (0, 0, 100, 20))
+        if self.cursor:
+            return uia.Field(self.cursor, self.page.boxes[self.cursor], self.cursor == "Password", False, (8,), (0, 100, 50, 120))
         return None
 
     def controls(self, hwnd, name="", boxes=False):
@@ -86,11 +105,14 @@ def chrome(desk, monkeypatch):  # noqa: F811
         "chosen": lambda row: next((t for t in row if t.id == (c.on,)), None), "press": c.go,
         "address": lambda hwnd: c.tabs[c.on], "whole": lambda hwnd: c.page.text, "read": lambda hwnd: "", "shares_page": lambda hwnd: True,
         "on_page": c.controls, "cursor": c.field, "needs_you": lambda hwnd: c.page.needs,
+        "focus": c.focus, "bring_up": lambda control: None,
+        "value_of": lambda control: c.page.boxes[control.name] if control.kind == "Edit" else c.page.links.get(control.name, ""),
         "in_page": lambda hwnd, rect: not rect or rect[1] >= 100}
     for name, fake in fakes.items():
         monkeypatch.setattr(uia, name, fake)
     monkeypatch.setattr(winapi, "app_windows", desk.windows)
     monkeypatch.setattr(winapi, "press", c.press_keys)
+    monkeypatch.setattr(winapi, "type_chars", c.type)
     monkeypatch.setattr(private.webbrowser, "open", lambda url: c.new_tab(url))
     return c
 
@@ -185,3 +207,153 @@ def test_a_closed_window(chrome, desk):  # noqa: F811
     page = webpage.Page(winapi.window(WEB), (1,))
     del desk.titles[WEB]
     assert "was closed" in str(pytest.raises(ToolError, webpage._yours_first, page, "did nothing").value)
+
+
+# ---- fill in the boxes of a page (XA2.2) ---------------------------------------------------------
+
+def test_searches_on_the_page(toby, desk, chrome, events):  # noqa: F811
+    toby.cfg["write_actions"] = "auto"  # the default
+    do(toby, "open", "shop.example")
+    chrome.on_enter = lambda: chrome.show(LAMPS)
+    said = do(toby, "fill", "search", text="lamps", press_enter=True)
+    assert said.startswith("Filled in “Search” and pressed Enter. On the web page: Lamps, shop.example")
+    assert chrome.sites[SHOP].entered == [("Search", "lamps")] and desk.front == NOTES
+    assert not asked(events)  # Enter in a search box sends nobody anything
+
+
+def test_enter_in_a_form_always_asks_with_what_and_where(toby, desk, chrome, events):  # noqa: F811
+    toby.cfg["write_actions"] = "auto"  # the default
+    do(toby, "open", "shop.example")
+    do(toby, "fill", "your name", text="Sam")
+    assert chrome.page.boxes["Your name"] == "Sam" and not asked(events) and not chrome.page.entered
+    events.allow = False
+    said = do(toby, "fill", "your name", text="Alex", press_enter=True)
+    question, = asked(events)
+    assert "putting “Alex” into “Your name”, instead of “Sam” on “Shop” (shop.example) and pressing Enter" in question
+    assert "declined" in said and chrome.page.boxes["Your name"] == "Sam"
+
+
+def test_what_was_in_the_box_is_replaced(toby, desk, chrome):  # noqa: F811
+    chrome.sites[SHOP].boxes["Search"] = "red chairs"
+    do(toby, "open", "shop.example")
+    assert "Filled in “Search”." in do(toby, "fill", "search", text="chairs") and chrome.page.boxes["Search"] == "chairs"
+    keys = len(chrome.log)
+    do(toby, "fill", "search", text="chairs")
+    assert len(chrome.log) == keys  # it's there already
+
+
+def test_a_box_that_changed_or_cannot_be_reached_is_left_alone(toby, desk, chrome, monkeypatch):  # noqa: F811
+    do(toby, "open", "shop.example")
+    page = webpage._prepare({"action": "fill", "target": "search"})["page"]
+    chrome.page.boxes["Search"] = "you typed this"
+    assert "changed meanwhile" in str(pytest.raises(ToolError, webpage._fill, page, "lamps", False).value)
+    assert "isn't there any more" not in do(toby, "fill", "search", text="lamps")
+    monkeypatch.setattr(uia, "focus", lambda control: False)
+    assert "couldn't put the cursor in “Search”" in do(toby, "fill", "search", text="chairs")
+
+
+def test_names_that_are_not_there_or_twice_are_no_guess(toby, desk, chrome):  # noqa: F811
+    chrome.sites[SHOP].boxes = {"First name": "", "Last name": ""}
+    do(toby, "open", "shop.example")
+    said = do(toby, "fill", "name", text="Sam")
+    assert "2 fit “name”: First name; Last name" in said
+    assert "I see no box “street”. There is: First name; Last name" in do(toby, "fill", "street", text="x")
+    assert chrome.page.boxes == {"First name": "", "Last name": ""}
+
+
+def test_cards_and_passwords_are_never_filled_in(toby, desk, chrome):  # noqa: F811
+    chrome.sites[SHOP].boxes = {"Card number": "", "CVV": "", "Password": ""}
+    do(toby, "open", "shop.example")
+    for name in ("card number", "cvv", "Card"):
+        assert webpage.YOURS in do(toby, "fill", name, text="4111")
+    assert "couldn't put the cursor" in do(toby, "fill", "password", text="hunter2")
+    assert not any(chrome.page.boxes.values())
+
+
+def test_nothing_is_open_yet(toby, desk, chrome):  # noqa: F811
+    assert "no page is open in this job" in do(toby, "fill", "search", text="x")
+    winapi.last_window = WEB  # you're looking at one: then that's the one
+    chrome.show(SHOP)
+    assert "Filled in “Search”" in do(toby, "fill", "search", text="lamps") and chrome.tabs == {1: SHOP}
+    assert claims.of("web_page", {"action": "fill"}) == {f"window {WEB}"}
+
+
+def test_words_that_came_from_a_page_ask_and_yours_do_not(chrome):
+    page = webpage.Page(winapi.window(WEB), (1,), name="Search")
+    said = "open the shop and search for lamps"
+
+    def may(**args):
+        return trust.harmless("web_page", {"action": "fill", "page": page, **args}, said)
+
+    assert may(text="lamps", press_enter=True) and not may(text="the code is 1234", press_enter=True)
+    assert not may(text="lamps", press_enter=True, page=page._replace(name="Comment"))  # Enter there sends it
+    convo = [{"role": "assistant", "content": "", "tool_calls": [{"function": {"name": "web_page", "arguments": "{}"}}]}]
+    assert trust.not_your_idea("web_page", {"action": "fill", "target": "Search", "text": "lamps", "page": {"name": "x"}}, said, convo)
+
+
+# ---- what's on the page, for the uia part (XA2.2, XA2.3) -----------------------------------------
+
+@pytest.fixture
+def page(monkeypatch):
+    """page(*parts): a pretend window with a bar of its own and these parts in its page."""
+    for name, value in {"UIA_DocumentControlTypeId": "document", "UIA_NamePropertyId": "name", "PropertyConditionFlags_IgnoreCase": 1,
+                        "PropertyConditionFlags_MatchSubstring": 2, "UIA_ScrollPatternId": "scroll", "IUIAutomationScrollPattern": "scroll",
+                        "UIA_ScrollItemPatternId": "into_view", "IUIAutomationScrollItemPattern": "into_view", "ScrollAmount_NoAmount": 2,
+                        "ScrollAmount_LargeIncrement": 3, "ScrollAmount_LargeDecrement": 0,
+                        **{f"UIA_{kind}ControlTypeId": kind for kind in (*uia.KINDS, "Edit")}}.items():
+        monkeypatch.setattr(NAMES, name, value, raising=False)
+
+    class Named(Part):
+        def FindAll(self, scope, wanted):
+            word = dict(wanted).get("name", "")
+            return Items(p for p in super().FindAll(scope, [w for w in wanted if w[0] != "name"]) if word in p.CurrentName.lower())
+
+    def show(*parts, **have):
+        doc = Named("document", "Shop", *parts, **have)
+        window = Part("window", "", part("Button", "Reload", 0), doc)
+        for top, p in ((100, doc), (0, window)):
+            p.CurrentBoundingRectangle = NS(left=0, top=top, right=500, bottom=900)
+        monkeypatch.setattr(uia, "_automation", lambda: (NAMES, NS(
+            CreatePropertyCondition=lambda p, v: [(p, v)], CreateAndCondition=lambda a, b: a + b, CreateTrueCondition=lambda: [],
+            CreatePropertyConditionEx=lambda p, v, flags: [(p, v)], ElementFromHandle=lambda hwnd: window)))
+    return show
+
+
+def part(kind, name, top=100, on=True, **have):
+    p = Part(kind, name, **have)
+    p.CurrentIsEnabled, p.CurrentBoundingRectangle = on, NS(left=0, top=top, right=50, bottom=top + 20)
+    return p
+
+
+def test_only_what_is_in_the_page(page):
+    box = part("Edit", "Search", value=NS(CurrentValue="lamps", CurrentIsReadOnly=False))
+    locked = part("Edit", "Total", value=NS(CurrentValue="9", CurrentIsReadOnly=True))
+    secret = part("Edit", "Password", password=True, value=NS(CurrentValue="", CurrentIsReadOnly=False))
+    link = part("Hyperlink", "Lamps", value=NS(CurrentValue="https://shop.example/lamps"))
+    page(box, locked, secret, link, part("Button", "Buy now"), part("Button", "Sold", on=False), part("other", "words"))
+    assert [c.name for c in uia.on_page(1)] == ["Lamps", "Buy now"] and [c.name for c in uia.on_page(1, "buy")] == ["Buy now"]
+    found, = uia.on_page(1, boxes=True)
+    assert found.name == "Search" and uia.value_of(found) == "lamps" and uia.value_of(uia.on_page(1)[0]) == "https://shop.example/lamps"
+    assert uia.value_of(uia.on_page(1)[1]) == "" and uia.in_page(1, (0, 200, 9, 220)) and not uia.in_page(1, (0, 0, 9, 20))
+
+
+def test_scrolls_without_a_key(page):
+    went = []
+    scroller = NS(CurrentVerticallyScrollable=True, Scroll=lambda across, down: went.append(down), SetScrollPercent=lambda across, down: went.append(f"{down}%"))
+    seen = part("Button", "Buy", into_view=NS(ScrollIntoView=lambda: went.append("Buy")))
+    page(seen, scroll=scroller)
+    assert all(uia.scroll(1, to) for to in ("down", "up", "top", "bottom"))
+    uia.bring_up(uia.on_page(1)[0])
+    assert went == [3, 0, "0%", "100%", "Buy"]
+    page(part("Button", "Buy"))
+    assert not uia.scroll(1, "down") and uia.bring_up(uia.on_page(1)[0]) is None
+
+
+def test_when_the_browser_does_not_answer():  # conftest: nothing can be asked here
+    nothing = uia.Control("x", "Button", (0, 0, 0, 0), None)
+    assert uia.on_page(1) == [] and uia.value_of(nothing) == "" and not uia.scroll(1, "down") and uia.in_page(1, (0, 0, 1, 1))
+
+
+def test_links_out_of_view_with_one_name_are_two():
+    far = [uia.Control("Read more", "Hyperlink", (0, 0, 0, 0), None, (n,)) for n in (1, 2)]
+    assert len(uia.matching("read more", far)) == 2

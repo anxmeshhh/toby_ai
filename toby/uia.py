@@ -288,6 +288,11 @@ WHO = re.compile(r"(?:e-?mail|phone|mobile|user ?name)\b", re.I)
 SHORT_PAGE = 1500  # characters; a longer page is a mail or a chat that only talks about codes
 
 
+# shortcut: the names of the boxes in English; a page in another language that asks for a card isn't recognized
+CARD = re.compile(r"\b(?:(?:credit|debit) card|card ?(?:number|no\b|holder)|name on (?:the )?card|cvv|cvc|security code|expiry|expiration date"
+                  r"|iban|account number|routing number|sort code|ifsc|upi (?:id|pin))\b", re.I)
+
+
 def needs_you(hwnd: int) -> str:
     """Why this window waits for something only you should do, or ""."""
     try:
