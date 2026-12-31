@@ -27,6 +27,7 @@ SETTINGS = {
     "Allowed": "permissions remembered commands forget", "Pro mode": "coding agents claude", "Suggestions": "tips nudges never", "End-of-day chat": "evening talk",
     "Learning": "about you memory habits remember learn",
     "How he talks": "short long answers formal relaxed jokes humour tone personality",
+    "In calls": "quiet meeting microphone disturb talk",
     "Morning": "briefing day weather calendar",
     "Starts talking": "chat first sometimes often chatty small talk", "No chats": "quiet hours", "Day wrap": "evening summary", "Rewind": "history record windows",
     "Page names": "rewind private", "Copied text": "clipboard history", "Screen shield": "share private hide",

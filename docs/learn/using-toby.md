@@ -5,6 +5,9 @@ Every page, more examples, and how Toby's buddy side behaves. The short version 
 
 ## What's new
 
+- **He knows when to be quiet.** In a call nothing is said aloud, and in a full-screen game or film you only hear timers and
+  answers to what you said yourself. "Don't disturb me until 5" and "you can talk again" always win. What he wants to suggest
+  waits for the end of your quiet hours.
 - **"Good morning" gives you your day:** meetings, reminders and important mail in a few sentences. "Give me the morning briefing
   at 7:30" does it by itself. "Weather for Pune in the morning" adds the weather, from open-meteo.com, which only gets that place.
 - **"Get everything ready for the meeting."** Its files, its page, who's coming, your last mails with them and your note about it,

@@ -44,6 +44,7 @@ from . import (
     living,
     manner,
     memory,
+    moments,
     morning,
     plans,
     polite,
@@ -462,6 +463,10 @@ class Assistant:
         wanted = wrap.understand(t)
         if wanted:
             return self._wrap(*wanted)
+        hushed = moments.understand(t, self.cfg)
+        if hushed:
+            config.save(self.cfg)
+            return hushed
         brief = morning.understand(t)
         if brief:
             return self._morning(t, *brief)

@@ -150,16 +150,22 @@ def sharing_screen() -> bool:
 
 
 def _do_not_disturb() -> bool:
-    """Focusing, full screen, sharing, presenting or private: not even a natural break makes this a good moment."""
-    if time.time() < focus_until or private.on() or _settings().get("presenting"):
-        return True
-    front = winapi.front_window()
-    return bool(front and front.full_screen) or sharing_screen()
+    """Focusing, a call, full screen, "don't disturb me", sharing, presenting or private: not even a natural break makes this a good moment."""
+    from . import moments
+
+    cfg = _settings()
+    return bool(time.time() < focus_until or private.on() or cfg.get("presenting") or moments.why(cfg)) or sharing_screen()
 
 
 def _at_work(message: Message) -> bool:
-    """You're in work mode and not on a break: what you didn't ask for waits."""
-    return bool(at_break) and not message.talk and not at_break()
+    """You're in work mode and not on a break, or it's late: what you didn't ask for waits."""
+    return not message.talk and (bool(at_break) and not at_break() or _late())
+
+
+def _late() -> bool:
+    from . import voice
+
+    return voice.late(_settings())
 
 
 def question_open() -> bool:
