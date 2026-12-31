@@ -362,7 +362,7 @@ CAN_UNDO = {"desktop_doc", "window_control", "clipboard", "calendar_add", "set_t
             "window_setup", "rewrite_selection", "automation", "focus", "tidy_folder", "pc_setting",
             "clips", "convert_file", "living_doc"}
 NO_WAY_BACK = {("clips", "clear"), ("window_control", "close")}  # except when they do this
-SOMETIMES = {"type_into", "click_button", "reply_here"}  # it depends on the app, so he doesn't say it before
+SOMETIMES = {"type_into", "click_button", "reply_here", "web_page"}  # it depends on the app, so he doesn't say it before
 _actions: list[dict] | None = None  # the log, read from disk once
 _undos: dict[str, tuple] = {}  # the latest changes, oldest first: id → (how to undo it or None, when, what). ways.py keeps
 # those that can last

@@ -477,6 +477,7 @@ def hud_ov(ov, hidden_hud, monkeypatch):
     monkeypatch.setattr(hud, "alerts", lambda *now: [])  # not this PC's real battery and memory
     ov.cfg["main_screen"] = "hud"
     ov.open_hud()
+    ov.hud.whole = 0.0  # on a slow PC the next frame may come so late that it only moves the core: the first one a test asks for is whole
     yield ov
     if ov.hud.alive:
         ov.hud._destroy()

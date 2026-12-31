@@ -9,14 +9,14 @@ from __future__ import annotations
 
 import io
 
-from . import clips, config, tools, winapi
+from . import reading, tools, winapi
 from .tools import ToolError
 
 LONGEST_SIDE = 1600  # pixels: small text stays readable, and the upload stays small
 
 
 def _check(win: winapi.Window) -> None:
-    if not win.exe or clips._private(win.exe, win.title, config.load()):
+    if not win.exe or reading.closed(win):
         raise ToolError("that window is private, so I won't take a picture of it")
     if winapi.minimized(win.hwnd):
         raise ToolError(f"“{win.title}” is minimized; open it first, then ask me again")

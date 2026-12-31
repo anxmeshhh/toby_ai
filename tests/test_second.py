@@ -211,7 +211,7 @@ def test_the_page_lists_the_models(page, monkeypatch, size):  # noqa: F811
     models = [MODEL, {"name": "huge-model-with-a-long-name-from-somebody:70b-instruct-q4", "size": 40 * GB, "here": True, "fits": False}]
     monkeypatch.setattr(second, "peek", lambda: models)
     shown = drawn(page.hud, *size)
-    assert {"qwen3.5:4b", "3.0 GB · fits this PC", "40.0 GB · too big for this PC", "IN USE"} <= {t.replace("\u2009", "") for t in shown}
+    assert {"qwen3.5:4b", "3.0 GB · fits this PC · 24 of 43 test jobs right", "40.0 GB · too big for this PC", "IN USE"} <= {t.replace("\u2009", "") for t in shown}
     assert not crowded(page.hud, page.hud.pbox["brain"])
 
 

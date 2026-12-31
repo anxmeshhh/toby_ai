@@ -256,7 +256,7 @@ def close(hwnd: int) -> None:
 
 # ---- keyboard -----------------------------------------------------------------------
 
-VK = {"enter": 0x0D, "shift": 0x10, "ctrl": 0x11, "space": 0x20, "end": 0x23, "backspace": 0x08}
+VK = {"enter": 0x0D, "shift": 0x10, "ctrl": 0x11, "space": 0x20, "end": 0x23, "backspace": 0x08, "browser_back": 0xA6}
 KEY_UP, UNICODE = 2, 4
 last_sent = 0.0  # when Toby last pressed a key itself; Windows counts that as input too
 before_keys = lambda: None  # noqa: E731  driving.py puts the last look there: it raises when you stopped Toby
