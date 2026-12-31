@@ -20,7 +20,7 @@ import re
 import time
 from pathlib import Path
 
-from . import config, rewind, setups, tools, winapi
+from . import config, rewind, setups, tasks, tools, winapi
 
 log = logging.getLogger("toby.leftoff")
 FILE = config.HOME / "leftoff.json"  # {"now": [moments], "before": moment}
@@ -139,6 +139,8 @@ def run(cfg: dict, run_tool) -> str:
     from . import work
 
     if not cfg.get("left_off"):
+        if tasks.from_afar():  # keeping what is open starts with your yes at the PC
+            return "I haven't kept that so far. Say it once at the PC, and from then on I will."
         switch(cfg, True)
         config.save(cfg)
         return ("I haven't kept that so far. From now on I remember which apps, folders and files are open, only on this PC, so next time it works. "

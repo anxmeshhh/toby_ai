@@ -58,6 +58,17 @@ def current() -> Task | None:
     return getattr(_local, "task", None)
 
 
+def from_afar() -> bool:
+    """Whether the calling thread does something you asked for on your phone."""
+    task = current()
+    return bool(task and task.afar)
+
+
+def hides() -> bool:
+    """Whether you asked on a phone that may not see the log and memory: then not in words either."""
+    return from_afar() and not current().sees
+
+
 class Gone(Exception):
     """You cancelled the task while it waited in line for the AI: there's nothing left to do or say."""
 
@@ -118,6 +129,7 @@ class Task:
     max_tokens: int = 0
     times: dict[str, float] = field(default_factory=dict)  # seconds by what they went to (timing.py)
     afar: bool = False  # it came from your phone, so maybe nobody is here to press STOP
+    sees: bool = False  # ... and that phone may see the log and memory
 
     def __post_init__(self):
         self.resume.set()
@@ -196,8 +208,8 @@ class Runner:
         self.ids = itertools.count(1)
 
     def submit(self, text: str, spoken: bool = False, priority: int = 0, parent: int | None = None,
-               work: Callable | None = None, secret: str = "", afar: bool = False, back=None) -> Task:
-        task = Task(next(self.ids), text, spoken, afar=afar, priority=priority, parent=parent, work=work, secret=secret,
+               work: Callable | None = None, secret: str = "", afar: bool = False, sees: bool = False, back=None) -> Task:
+        task = Task(next(self.ids), text, spoken, afar=afar or bool(back and back.afar), sees=sees, priority=priority, parent=parent, work=work, secret=secret,
                     on_pause=self._pump, on_ai=self._line_up, back=back)
         if back:
             task.key, task.changes = back.key, [{**c, "seen": True} for c in back.changes]
@@ -391,6 +403,7 @@ class Watch:
     failures: int = 0
     created: float = field(default_factory=time.time)
     finished: float = 0.0
+    private: bool = False  # you asked for it off the record: it stays on this PC's screen
 
 
 class Watches:
@@ -406,7 +419,7 @@ class Watches:
         return [w for w in list(self.all) if w.status == "watching"]
 
     def add(self, what: str, check: Callable[[], str | None], every: float, tell: Callable[[str], None]) -> Watch:
-        watch = Watch(next(self.ids), what, check, every, tell, next=time.time() + every)
+        watch = Watch(next(self.ids), what, check, every, tell, next=time.time() + every, private=bool((task := current()) and task.private))
         with self.lock:
             self.all = [w for w in self.all if w.status == "watching"] + [watch]
             if not self.thread:

@@ -23,6 +23,30 @@
   {
    "text": "{\"t\":\"stop\",\"job\":\"7f3a-2\"}",
    "frame": "2c99410acb10d62d422afdc042da712f07fb072b21400917cf67ec458d1dd822e8aec191dd79d31997fbbd"
+  },
+  {
+   "text": "{\"t\":\"voice\",\"id\":\"v1\",\"i\":0,\"last\":false,\"data\":\"AAABAP__AgA\"}",
+   "frame": "09122b6938ed4b60323def20773ba5999d050f15fe068d87e5268f29a07a0e49c2c8250f752e1c1756b2ecabe5ebdbb2dcc915ff81323d91f556b97cfc3822330da6dbd8fab8e123c8a40efae6070b"
+  },
+  {
+   "text": "{\"t\":\"voice\",\"id\":\"v1\",\"i\":1,\"last\":true,\"data\":\"AAABAP__AgA\",\"at\":1800000002.25,\"sound\":true}",
+   "frame": "70dd887e0dd13db24d1e8349dfc0b393da527ae338831420a46677a0dc7c9175cd13079327ae76f74bf239ac6c75db88f05e6fe14eeb32a8a7e32d0bfe745d1c6579641f048e6608571777f334fde30d4aa8fe46c2721d93458ee746ffc5852cd56e66e9efb72a7947d57b829292"
+  },
+  {
+   "text": "{\"t\":\"stop\",\"voice\":true}",
+   "frame": "a2b3beb407a8381781c54e4b08a96318007f6ecde34663b7f580495c7d7fb00aa1968e81ff76653ca0"
+  },
+  {
+   "text": "{\"t\":\"page\",\"name\":\"Permissions\"}",
+   "frame": "246d74d13b8db98c11997938def9e67736debb5fbb902436cd635d4517d50f1fa9a2ae5154e59076457cde2e5aa9857669"
+  },
+  {
+   "text": "{\"t\":\"do\",\"what\":\"permission\",\"skill\":\"open_app\",\"to\":\"ask\"}",
+   "frame": "00b107e05eda44abb2e1808c9c921cf2329748acd0b63f7fe097fddb7f98c2c2e7eca1a485a534e8e3a62dd7c90f88a700c47baa5b51475dba46ab52ff15bd8b7d3a8dfa9ef76a096f8b28f7"
+  },
+  {
+   "text": "{\"t\":\"do\",\"what\":\"mute\"}",
+   "frame": "7134b321db2fa0ddf6a28f6488ebae8deb9b6129d4280a6c054a5ab7f345936c19cb87cd72bb389c"
   }
  ],
  "pc_to_phone": [
@@ -41,6 +65,26 @@
   {
    "text": "{\"t\":\"pong\",\"now\":1800000001.0}",
    "frame": "c1b078ca9e8c4c7d4c48b28ec6ccd1c12ffca02d353ca30958c9b518cc0aa9b5fcbe1c0fdbd8835421e1af2fced85a"
+  },
+  {
+   "text": "{\"t\":\"said\",\"id\":\"v1\",\"who\":\"you\",\"text\":\"open Spotify\",\"job\":\"\"}",
+   "frame": "5628e3795f74303a3392636b22d78bf8cb0b15e83988e28ed5fe16df83fa1942edfda276739afa28baf5c3c96b8350c98918fd3d5c6f7ecd3285b86d780d429132416ed2adbec1e60f19cd0a00cafc65da"
+  },
+  {
+   "text": "{\"t\":\"said\",\"id\":\"v1\",\"who\":\"toby\",\"text\":\"Opening Spotify.\",\"job\":\"7f3a-3\"}",
+   "frame": "3568b3d8c2be8bd2e59bf33e7f7404add705a5543a766d66c508458d46a2cdfa04f8727ff082c6e62f0a472d69f3d7d3dfea969171ff773340d15889b48e8e47dc3d8125aca8c46ac31ec57227a4d562c5f6e65f4fab2f86015538a6"
+  },
+  {
+   "text": "{\"t\":\"voice\",\"id\":\"v1\",\"rate\":24000,\"data\":\"AAABAP__AgA\",\"last\":true}",
+   "frame": "becc648ac2e63e0de8941943edc1dbfc29d81cc3e0615637ce83aa4bdedb48d3bacc38e4d5ea2ecbac4885495de4f7cf387214d0b725b4b89482c56e817c1df7b930840978f6d9bd7003a8625fe1c5873361672c5f"
+  },
+  {
+   "text": "{\"t\":\"page\",\"name\":\"Permissions\",\"rows\":[{\"in\":\"Looks things up, harmless\",\"text\":\"Open app\",\"note\":\"\",\"skill\":\"open_app\",\"now\":\"auto\",\"can\":[\"ask\",\"off\"]}]}",
+   "frame": "d83e61aeb6adf9c436bae961963507a54c4c00bd0834e70e27b3dbadc59db535497833b0bf73a1cef38b436d2131d2e973bf4937aec2f07516b120d1599728ce725849e4702d124062bbc95da2e0158f5bc768ca81f866d06ced440a341df245adf37b7dfbcb61763e091c80a20808fbcdaf10b5e15054a3e44d0500c77da6bfeded08e15ad77a1e5ff2f618c424805d275650e9a6636def83315cb87f56becf08fb0dd9ab198fd34e2eb65fbc"
+  },
+  {
+   "text": "{\"t\":\"error\",\"id\":\"Log\",\"text\":\"This phone may not see log and memory. You can allow it at the PC, in /settings under Phone.\"}",
+   "frame": "7158ffc2c2febe9e9c476b88c414516cc43694a239cb59769653d925d0b32af5a09bffb8c670e61c446cc64339b09b9bc28523a8c8ffb4b998fcf600a9d48fa171266120d3b86c807adac99b575e3edcb0d4e53179e4fe30552addc3f3c6904c4e96193c064684dbb2814972f26013a057e81ef79d71fd33bde580c6d8940b4a11f8a83c4cb5b08d795b106367fc"
   }
  ]
 }

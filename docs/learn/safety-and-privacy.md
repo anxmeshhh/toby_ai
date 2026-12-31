@@ -49,6 +49,8 @@ What Toby saves, what it sends, and what it can't do. The short version is in th
   Only if you turn on **"Hey Jarvis"** does it stay open; that listening happens on your PC. Audio
   is never saved to disk; there is a daily voice limit (30 min).
 - What you say goes to Groq to be turned into text, unless you turn on offline speech-to-text.
+- **Toby on your phone** is off until you switch it on. What is sent is encrypted between the two; commands, programs and
+  looser settings still need your yes at the PC. [How it works](phone.md).
 - Memory, past chats and the document index stay on your PC. Only the few snippets
   relevant to a request go to the AI, inside that request.
 - **Learning:** at most 4 times a day, some of your own recent requests go to Groq (or to the brain on your PC) once more,

@@ -23,6 +23,9 @@ dependencies = [
     "num2words>=0.5.14",
     "spacy>=3.8,<3.9",
     "en_core_web_sm @ https://github.com/explosion/spacy-models/releases/download/en_core_web_sm-3.8.0/en_core_web_sm-3.8.0-py3-none-any.whl",
+    "websockets>=15",  # the door for your phone (door.py)
+    "qrcode>=7.4",  # the code your phone scans
+    "cryptography>=42",  # the lock between your phone and this PC (lock.py)
     "pypdf>=4",  # read PDFs for the documents index  # local embeddings for search by meaning (onnxruntime, no torch)
 ]
 

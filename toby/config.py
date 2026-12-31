@@ -27,6 +27,7 @@ Everything lives in %USERPROFILE%\\.toby (outside the repo, so your API key is n
   buddy.json   suggestions made today, and the ones you answered Not now
   journal.db   what Toby is in the middle of, for after a crash; and for "undo that" the versions of files from before, encrypted
   handoff.json ids of the notes from your phone that are done
+  phones.json, phone_log.json  the phones you let in, and when they did something (door.py)
   reminders.json, promises.json  reminders you said yes to, and promises Toby may still offer one for
 """
 
@@ -113,6 +114,8 @@ DEFAULTS = {
     "promises": 0,  # offer reminders for promises in mail you send: 0 = off, else when you turned it on
     "handoff": 0,  # do what you mail yourself from your phone: 0 = off, else when you turned it on
     "handoff_tag": "toby:",  # how the subject of such a mail starts
+    "phone": False,  # the door for Toby's web app on your phone (door.py)
+    "phone_page": "",  # where that web app is: the address you published it at
     "screen_shield": True,  # cover private things on the HUD, and stay silent, while you share your screen
     "presenting": False,  # your own switch: private things are covered and Toby is silent, until you end it (shield.py)
     "clipboard_history": False,  # remember copied text for a week, encrypted (clips.py)

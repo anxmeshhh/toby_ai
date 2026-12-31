@@ -114,11 +114,12 @@ class Back:
     ends: bool = False  # he only tells you: a rule, or a request with a secret in it that wasn't kept
     ask: bool = True  # before he goes on
     closed: bool = False  # you closed Toby yourself
+    afar: bool = False  # it came from your phone
 
 
 def _one(row: dict) -> Back:
     back = Back(row["key"], row["text"], row["at"], row["changes"], ends=bool(row["rule"]) or not row["whole"],
-                closed=row["status"] == "closed")
+                closed=row["status"] == "closed", afar=bool(row["afar"]))
     last = row["at"]
     for step in row["steps"]:
         last, what = step["at"], step["what"]
