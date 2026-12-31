@@ -11,6 +11,8 @@ Every page, more examples, and how Toby's buddy side behaves. The short version 
   ([how](../connect/notion.md)). He only adds, and asks each time.
 - **Slack.** "Did anyone mention me on Slack?", "what's new in #general?", "tell Sam on Slack that I'm late"
   ([how](../connect/slack.md)). A message goes out as you, and only after your yes.
+- **Google Drive, Docs and Sheets.** "Find the budget sheet in my Drive", "what does it say?", "make a Google Doc with this", "share it
+  with sam@example.com" ([how](../connect/google.md)). He reads all your files, and only changes the ones he made himself.
 - **From one app into another.** "Send the opening hours from this page to Sam on WhatsApp", "put this mail into a Word file",
   "add lamp.png to my report". What arrives is letter for letter what was there. He shows it, where it's from and who gets
   it, and waits for your yes. Then "send it to Alex too" works for ten minutes.

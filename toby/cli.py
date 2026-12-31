@@ -408,7 +408,7 @@ def main(argv: list[str] | None = None) -> int:
     p = sub.add_parser("index", help="index documents / Toby's code for search by meaning")
     p.add_argument("what", nargs="?", default="all", choices=["all", "documents", "project"])
     p.set_defaults(fn=cmd_index)
-    p = sub.add_parser("connect", help="connect an account: gmail, calendar, github, notion or slack")
+    p = sub.add_parser("connect", help="connect an account: gmail, calendar, drive, github, notion or slack")
     p.add_argument("service")
     p.add_argument("--new-app", action="store_true", help="paste a different Google client ID and secret")
     p.set_defaults(fn=cmd_connect)

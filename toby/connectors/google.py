@@ -94,17 +94,18 @@ def access_token(name: str) -> str:
         return got["access_token"]
 
 
-def api(name: str, method: str, url: str, params: dict | None = None, body: dict | None = None) -> dict:
-    """Call a Google API as the connected user."""
+def api(name: str, method: str, url: str, params: dict | None = None, body: dict | bytes | None = None,
+        kind: str = "application/json", **more) -> dict | bytes:
+    """Call a Google API as the connected user. kind: of a body in bytes. more: for oauth.fetch."""
     if params:
         url += "?" + urlencode(params, doseq=True)
-    data = json.dumps(body).encode() if body is not None else None
+    data = json.dumps(body).encode() if isinstance(body, dict) else body
     for attempt in (1, 2):
-        headers = {"Authorization": f"Bearer {access_token(name)}", "Content-Type": "application/json"}
+        headers = {"Authorization": f"Bearer {access_token(name)}", "Content-Type": kind}
         if method != "GET":
             driving.check("sent nothing to Google", hold=False)
         try:
-            return oauth.fetch(method, url, headers, data, safe=method == "GET")
+            return oauth.fetch(method, url, headers, data, safe=method == "GET", **more)
         except oauth.ApiError as exc:
             if exc.status != 401 or attempt == 2:  # 401: refused, nothing was done; try a fresh token once
                 raise

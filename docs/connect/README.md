@@ -9,11 +9,12 @@ Connect an account when you want Toby to *read* it, or work in it for you:
 |---|---|---|
 | Gmail | search and read mail, write drafts, send (always asks you first) | [google.md](google.md) |
 | Google Calendar | show your day, find free time, add events (it just does, unless you set it to Ask) | [google.md](google.md) |
+| Google Drive, Docs and Sheets | find and read your files, make a document or a sheet, add to it and share it (always asks you first) | [google.md](google.md) |
 | GitHub | find and read issues, pull requests, notifications and code, make an issue, write a comment (always asks you first) | [github.md](github.md) |
 | Notion | find and read the pages you choose, make a page, add text to one (always asks you first) | [notion.md](notion.md) |
 | Slack | read channels and chats, find messages, send one (always asks you first) | [slack.md](slack.md) |
 
-One Google setup covers Gmail and Calendar. The others work with a key you make on their page.
+One Google setup covers Gmail, Calendar and Drive. The others work with a key you make on their page.
 
 ```
 toby connect gmail         sign in

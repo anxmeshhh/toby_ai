@@ -25,6 +25,7 @@ from urllib.request import Request, urlopen
 
 from .. import private, tools
 
+BIGGEST = 50_000_000  # bytes of one answer
 WAIT = 300  # seconds you have to answer the consent page
 PAGE = ("<!doctype html><meta charset=utf-8><title>Toby</title><body style='font:18px Segoe UI;background:#05080c;"
         "color:#cdebf2;padding:15vh 10vw'><h1>{}</h1><p>You can close this tab and go back to Toby.")
@@ -38,13 +39,14 @@ class ApiError(tools.ToolError):
         self.status, self.code = status, code
 
 
-def fetch(method: str, url: str, headers: dict | None = None, data: bytes | None = None, safe: bool = True) -> dict:
-    """The one place connectors use the network. Returns the JSON answer.
+def fetch(method: str, url: str, headers: dict | None = None, data: bytes | None = None, safe: bool = True,
+          raw: bool = False) -> dict | bytes:
+    """The one place connectors use the network. Returns the JSON answer, or with raw the bytes of a file.
     safe: doing it twice is harmless, so a lost connection may be retried."""
     try:
         with private.out(f"a request to {urlsplit(url).hostname}"), \
                 urlopen(Request(url, data, headers or {}, method=method), timeout=30) as answer:
-            raw = answer.read()
+            got = answer.read(BIGGEST + 1)
     except private.Private as exc:
         raise tools.ToolError(str(exc)) from None
     except HTTPError as exc:
@@ -55,8 +57,12 @@ def fetch(method: str, url: str, headers: dict | None = None, data: bytes | None
             raise ConnectionError(f"can't reach {host}; check the internet connection") from None
         raise tools.ToolError(f"lost the connection to {host}, so it may or may not have gone through. "
                               "Check before trying again") from None
+    if len(got) > BIGGEST:
+        raise tools.ToolError(f"that's over {BIGGEST // 1_000_000} MB, too big for me")
+    if raw:
+        return got
     try:
-        return json.loads(raw) if raw else {}
+        return json.loads(got) if got else {}
     except ValueError:
         raise tools.ToolError(f"{urlsplit(url).hostname} sent an answer I can't read") from None
 

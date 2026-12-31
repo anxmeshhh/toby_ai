@@ -4,8 +4,9 @@
   oauth.py     signing in through your browser, and every network call
   keys.py      services you connect with a key you make on their page
   vault.py     sign-ins, kept in Windows Credential Manager (never in files)
+  files.py     the words of a file that is in the cloud
   google.py    Google's addresses, your Google app, and calling its APIs
-  gmail.py, calendar.py, github.py, notion.py, slack.py   what Toby can do with each service
+  gmail.py, calendar.py, github.py, notion.py, slack.py, drive.py   what Toby can do with each service
 
 A service's tools only exist while it is connected, and only the ones you allowed on
 its consent page. The AI sees tool results, never a token.
@@ -44,9 +45,9 @@ def saying(text) -> str:
 
 
 def every() -> list[Connector]:
-    from . import calendar, github, gmail, notion, slack
+    from . import calendar, drive, github, gmail, notion, slack
 
-    return [gmail.CONNECTOR, calendar.CONNECTOR, github.CONNECTOR, notion.CONNECTOR, slack.CONNECTOR]
+    return [gmail.CONNECTOR, calendar.CONNECTOR, drive.CONNECTOR, github.CONNECTOR, notion.CONNECTOR, slack.CONNECTOR]
 
 
 def get(name: str) -> Connector:

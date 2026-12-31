@@ -1,4 +1,4 @@
-# Connect Gmail and Google Calendar
+# Connect Gmail, Google Calendar and Google Drive
 
 This takes about 10 minutes, and you do it once. It's free, and you don't need a credit card.
 
@@ -21,12 +21,15 @@ A project is just a folder at Google for your app's settings.
 3. Wait a few seconds, then check that the project picker at the top of the page says **Toby**.
    If it doesn't, click it and choose Toby.
 
-## 2. Switch on Gmail and Calendar
+## 2. Switch on what you want
 
-Open each page and press the blue **Enable** button. Skip one if you don't want it.
+Open each page and press the blue **Enable** button. Skip what you don't want. Drive needs all three of its pages.
 
 - Gmail: <https://console.cloud.google.com/apis/library/gmail.googleapis.com>
 - Calendar: <https://console.cloud.google.com/apis/library/calendar-json.googleapis.com>
+- Drive: <https://console.cloud.google.com/apis/library/drive.googleapis.com>, Docs:
+  <https://console.cloud.google.com/apis/library/docs.googleapis.com> and Sheets:
+  <https://console.cloud.google.com/apis/library/sheets.googleapis.com>
 
 ## 3. Describe your app
 
@@ -68,12 +71,15 @@ toby connect gmail
    yours. Press **Continue** (it may be under **Advanced**).
 5. Tick the permissions you're happy with and press **Continue**.
 
-The page says "Got it." and the terminal says Gmail is connected. For the calendar, run this. It
+The page says "Got it." and the terminal says Gmail is connected. For the calendar and Drive, run these. They
 won't ask for the ID again:
 
 ```
 toby connect calendar
+toby connect drive
 ```
+
+Had you already connected Gmail before Toby knew Drive? Do step 2 for Drive, then only run the last line.
 
 Try asking Toby: *"any unread mail from this week?"* or *"when am I free tomorrow?"*
 
@@ -84,9 +90,12 @@ Try asking Toby: *"any unread mail from this week?"* or *"when am I free tomorro
 | View your email messages and settings | search and read mail |
 | Manage drafts and send emails | write drafts, and send after you press Allow |
 | See, create, change and delete events on calendars you own | show your day, find free time, add events (it just does, unless you set it to Ask) |
+| See and download all your Google Drive files | find and read files |
+| See, edit, create and delete only the specific files you use with this app | make a document or a sheet, add to it and share it, after you press Allow |
 
 Google bundles some of these together. Toby has no way to delete mail, or to change or delete
-events, even where Google's wording allows it.
+events, even where Google's wording allows it. In Drive he can only change files he made himself, and he never
+deletes one.
 
 ## Where things are kept
 
