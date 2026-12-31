@@ -100,7 +100,7 @@ def _prepare(a: dict) -> dict:
         raise ToolError("a file goes only to the phone you ask on, so ask me there")
     if not phones.may(phone, "files"):
         raise ToolError("this phone may not get files. The user can allow it at the PC, in /settings under Phone")
-    path = filework.find(a["file"])
+    path = filework.find(a["file"], asks_at_pc=True)  # door.at_pc
     if not _yours(path, task):
         raise ToolError(f"the user didn't name {path.name} in this request. Don't guess: ask which file they want, by its name")
     now = path.stat()

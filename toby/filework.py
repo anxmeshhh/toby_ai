@@ -27,8 +27,22 @@ MOST_CHUNKS = 300
 PDF_PAGES = 60  # knowledge.read_text stops there
 
 
-def find(name: str) -> Path:
-    """The one file you mean: a full path, or a name in your own folders."""
+def hidden(path: Path) -> bool:
+    """You're on your phone and this looks like passwords or keys: whoever holds that phone mustn't get at them, in words neither."""
+    from . import phone_files, tasks
+
+    return tasks.from_afar() and phone_files.for_secrets(path.name)
+
+
+def find(name: str, asks_at_pc: bool = False) -> Path:
+    """The one file you mean: a full path, or a name in your own folders. asks_at_pc: nothing happens with it before your yes there."""
+    path = _find(name)
+    if hidden(path) and not asks_at_pc:
+        raise ToolError(f"{path.name} looks like it holds passwords or keys, so from a phone nobody gets at it. The user can ask at the PC")
+    return path
+
+
+def _find(name: str) -> Path:
     given = tools._resolve(name)
     if given.is_absolute() and given.exists():
         path = given.resolve()

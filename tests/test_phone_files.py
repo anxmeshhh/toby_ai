@@ -7,7 +7,7 @@ import pytest
 from test_door import Phone, ask, bar, gate, heard, let_in, wait  # noqa: F401  (fixtures and helpers)
 from test_overlay import ov, stub_window_manager, wait_until  # noqa: F401
 
-from toby import buddy, core, door, lock, phone_files, phones, private, tasks, tools
+from toby import buddy, core, door, knowledge, living, lock, phone_files, phones, private, semantic, tasks, tools
 
 PDF = b"%PDF-1.7 made up"
 
@@ -310,3 +310,36 @@ def test_the_ai_gets_this_skill_only_for_a_request_from_the_phone(monkeypatch, a
     *((n, False) for n in ("resume.pdf", "keynote.pptx", "secretary list.docx", "monkey.jpg", "tokenizer notes.txt", "environment.pdf", "blogins.txt", "backup.zip"))])
 def test_a_file_for_passwords_or_keys_needs_your_yes_at_the_pc(name, needs):
     assert door.at_pc({"tool": "send_to_phone", "args": {"file": f"C:\\secret\\{name}"}}) == needs
+
+
+@pytest.mark.parametrize("afar", [True, False])
+def test_from_the_phone_nobody_reads_or_passes_on_a_file_with_passwords(monkeypatch, folders, afar):
+    secret = folders / "Documents" / "passwords.txt"
+    secret.write_text("bank: made-up")
+    (folders / "Documents" / "menu.txt").write_text("soup")
+    monkeypatch.setattr(tasks._local, "task", tasks.Task(1, "what's in passwords", afar=afar), raising=False)
+    monkeypatch.setattr(semantic, "available", lambda: True)
+    monkeypatch.setattr(knowledge, "search", lambda query, where: [(0.9, {"path": str(secret), "text": "bank: made-up"})])
+
+    def of(skill, **args):  # each skill finds its file itself, or in its prepare
+        t = tools.TOOLS[skill]
+        try:
+            return str(t["prepare"](args) if t.get("prepare") else t["fn"](**args))
+        except tools.ToolError as exc:
+            return f"error: {exc}"
+
+    assert "soup" in of("ask_file", file="menu.txt", question="?")
+    assert ("made-up" in of("ask_file", file="passwords.txt", question="?")) != afar
+    assert ("made-up" in of("ask_file", file=str(secret), question="?")) != afar
+    assert ("made-up" in of("search_knowledge", query="bank")) != afar
+    assert ("looks like it holds passwords" in of("convert_file", file="passwords.txt", to="pdf")) == afar
+    if afar:  # at the PC it would go on and open WhatsApp
+        assert "looks like it holds passwords" in of("send_file", file="passwords.txt", to="Sam")
+    assert bool(tools.TOOLS["open_path"]["confirm"]({"path": str(secret)})) == afar  # and open_path always asks at the PC: door.AT_PC
+
+
+def test_a_summary_of_a_folder_leaves_passwords_out(folders):
+    (folders / "Documents" / "passwords.txt").write_text("bank: made-up")
+    (folders / "Documents" / "menu.txt").write_text("soup")
+    said = living._folder(str(folders / "Documents"), folders / "none")[1]
+    assert "soup" in said and "made-up" not in said

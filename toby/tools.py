@@ -1562,7 +1562,7 @@ def _may_run(path: Path) -> bool:
 
 @tool("Open a file or folder. Accepts 'downloads', 'desktop', 'documents' etc., or a full path.",
       {"path": _str("Folder name or full path")}, ["path"],
-      confirm=lambda a: _may_run(_resolve(a.get("path", ""))),
+      confirm=lambda a: _may_run(_resolve(a.get("path", ""))) or filework.hidden(_resolve(a.get("path", ""))),  # open, it could be read
       describe=lambda a: f"opening {a.get('path', '')}", risk="read")
 def open_path(path: str) -> str:
     target = _resolve(path)
@@ -2206,12 +2206,12 @@ def memory(action: str, fact: str = "") -> str:
       describe=lambda a: "searching your documents" if a.get("where", "documents") == "documents"
       else "reading my own code", risk="read")
 def search_knowledge(query: str, where: str = "documents") -> str:
-    from . import knowledge, semantic
+    from . import filework, knowledge, semantic
 
     if not semantic.available():
         raise ToolError("search by meaning isn't set up (pip install fastembed)")
     try:
-        hits = knowledge.search(query, where)
+        hits = [(score, it) for score, it in knowledge.search(query, where) if not filework.hidden(Path(it["path"]))]
     except semantic.SemanticUnavailable as exc:
         raise ToolError(str(exc)) from None
     if not hits:
