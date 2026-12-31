@@ -1,4 +1,4 @@
-// The chat, the list of jobs and the panel. What fills them: live.js, from your PC, or the demo-*.js files, which make it all up.
+// The chat, the list of jobs and the panel. What fills them comes from your PC: live.js.
 const $ = id => document.getElementById(id), body = document.body, all = q => [...document.querySelectorAll(q)];
 const beetle = Beetle.live(all('.logo')), calm = matchMedia('(prefers-reduced-motion: reduce)');
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text) e.textContent = text; return e; };
@@ -6,7 +6,7 @@ const icon = name => { const s = document.createElementNS('http://www.w3.org/200
 const round = (name, label, does) => { const b = el('button', 'round'); b.type = 'button'; b.ariaLabel = label; b.append(icon(name)); b.onclick = does; return b; };
 
 // ---- his mood, and the line under his name ----
-let talks = DEMO;  // whether you can talk here
+let talks = false;  // whether you can talk here
 let jobs = [], moodEnds = 0, pcIs = 'Your PC is on';
 function mood(state, line, seconds = 0) {
   beetle.state = state;
@@ -25,7 +25,7 @@ function mode(name) { body.dataset.mode = name; $('cancel').hidden = $('wave').h
 // ---- chat ----
 const down = () => { $('log').scrollTop = $('log').scrollHeight; };
 const atEnd = () => { const l = $('log'); return l.scrollHeight - l.scrollTop - l.clientHeight < 80; };
-function put(li) { const follow = DEMO || atEnd(); $('log').append(li); if (follow) down(); return li; }  // not away from what you're reading
+function put(li) { const follow = atEnd(); $('log').append(li); if (follow) down(); return li; }  // not away from what you're reading
 function say(who, text, bad) { return put(el('li', who + (bad ? ' bad' : ''), text)); }
 function fixable(text) {  // only your last request can be fixed
   $('log').querySelector('.fix')?.remove();
@@ -45,25 +45,19 @@ $('dock').onsubmit = e => { e.preventDefault(); const text = $('text').value.tri
 // ---- jobs ----
 const LIST = {box: $('jobs'), busy: $('busy'), past: $('past'), pastTitle: $('pastTitle')};  // kept here, because most pages of the panel don't show it
 const running = () => jobs.filter(j => j.status === 'running');
-const ENDS = {done: 'Done', stopped: 'Stopped', waiting: 'Needs your yes', ...!DEMO && {failed: "Didn't work"}};
-/** makes: the title of the document he makes. */
-function job(title, steps, speed = 1, done = 0, makes = '') {
-  const j = {title, steps, speed, done, makes, status: 'running', why: '', li: el('li'), bar: el('pre'), step: el('span')}, mid = el('div');
-  j.bar.ariaHidden = 'true'; mid.append(el('b', '', title), j.step, j.bar); j.li.append(mid);
+const ENDS = {done: 'Done', stopped: 'Stopped', waiting: 'Needs your yes', failed: "Didn't work"};
+function job(title) {
+  const j = {title, doing: '', status: 'running', li: el('li'), step: el('span')}, mid = el('div');
+  mid.append(el('b', '', title), j.step); j.li.append(mid);
   jobs.push(j); show(j);
   return j;
 }
 function show(j) {
-  const full = Math.round(j.done * 16);
-  j.bar.textContent = '#'.repeat(full) + '.'.repeat(16 - full);
-  const step = j.why || ENDS[j.status] || {paused: 'Paused', queued: 'Next in line'}[j.status] || j.steps[Math.min(j.steps.length - 1, Math.floor(j.done * j.steps.length))];
+  const step = ENDS[j.status] || j.doing;
   if (j.step.textContent !== step) j.step.textContent = step;
   if (j.shown === j.status) return;  // the button stays the same one while he works, so it keeps the focus
   j.shown = j.li.className = j.status; j.li.querySelectorAll('.round').forEach(b => b.remove());
-  j.bar.hidden = !DEMO || !['running', 'paused'].includes(j.status);
-  if (!j.bar.hidden) { const on = j.status === 'running'; j.li.append(round(on ? 'pause' : 'play', `${on ? 'Pause' : 'Go on'}: ${j.title}`, () => { j.status = on ? 'paused' : 'running'; show(j); j.li.querySelector('.round').focus(); rest(); })); }
-  if (!ENDS[j.status] || !DEMO && j.status === 'waiting') j.li.append(round('stop', `Stop: ${j.title}`, () => pressedStop(j)));
-  if (DEMO && j.status === 'failed') j.li.append(round('redo', `Try again: ${j.title}`, () => { Object.assign(j, {status: 'running', done: 0, why: ''}); show(j); rest(); }));
+  if (!ENDS[j.status] || j.status === 'waiting') j.li.append(round('stop', `Stop: ${j.title}`, () => pressedStop(j)));
   const past = jobs.filter(x => ENDS[x.status] && x.status !== 'waiting').slice(-4).reverse(), now = jobs.filter(x => !ENDS[x.status] || x.status === 'waiting');
   LIST.busy.replaceChildren(...now.length ? now.map(x => x.li) : [el('li', 'none', 'Nothing. Ask me for something.')]);
   LIST.past.replaceChildren(...past.map(x => x.li)); LIST.pastTitle.hidden = !past.length;
@@ -103,7 +97,6 @@ function item(title, sub, ...controls) {
 const act = (label, does, about = '') => { const b = el('button', 'act', label); b.type = 'button'; if (about) b.ariaLabel = `${label}: ${about}`; b.onclick = does; return b; };
 const note = text => el('p', 'note', text);
 let toastEnds = 0;
-function toast(text, undo) {
-  $('toast').replaceChildren(el('span', '', text)); if (undo) $('toast').append(act('Undo', () => { undo(); $('toast').hidden = true; redraw(); }));
-  $('toast').hidden = false; clearTimeout(toastEnds); toastEnds = setTimeout(() => { $('toast').hidden = true; }, 5000);
+function toast(text) {
+  $('toast').replaceChildren(el('span', '', text)); $('toast').hidden = false; clearTimeout(toastEnds); toastEnds = setTimeout(() => { $('toast').hidden = true; }, 5000);
 }

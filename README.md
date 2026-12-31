@@ -143,9 +143,37 @@ https://github.com/user-attachments/assets/0b8dd4a4-042f-4c24-b995-6099aa3226f6
 You talk or type on the phone, and Toby does the work on your PC. Built and tested with a pretend phone, not yet with a real one.
 The PC has to be on, with Toby awake.
 
-1. Put the folder `phone/` online, for example with [Vercel](https://vercel.com). It's a plain page with nothing private in it.
-2. In `/settings`, switch **Phone** on. Press **Get it** for ngrok (free), paste your ngrok key and the address of your page.
-3. Press **Show the code**, scan it with the phone, and say yes on the PC.
+**Set it up once.** You need a free account at [Vercel](https://vercel.com) (it hosts the page) and at [ngrok](https://ngrok.com) (the road to your PC).
+
+*Put the page online:*
+
+1. Sign in to Vercel with GitHub, and [import](https://vercel.com/new) this repo. If it isn't yours, fork it first.
+2. Set **Root Directory** to `phone`, and leave the rest as it is. The preset is "Other", and there is nothing to build.
+3. Press **Deploy**, and copy the address of your page. It looks like `https://your-name.vercel.app`.
+
+*On the PC:*
+
+4. Type `/settings`, and switch **Phone** on.
+5. **ngrok:** press **Get it**.
+6. **ngrok key:** press **Where is it?**, copy the key, paste it and press **Save**. It stays in Windows Credential Manager.
+7. **Web app:** paste the address of your page, and press **Save**. The line at **Phone** then says "your phone can reach this PC".
+
+*On the iPhone:*
+
+8. Open your page in Safari. Tap Share, then **Add to Home Screen**. Open Toby from there.
+9. On the PC, press **Show the code**. It works once, for 5 minutes.
+10. Point the camera at the code, hold your finger on the link that comes up, and copy it. Paste it into Toby and tap **Connect**.
+11. Both show the same number? Then say on the PC what the phone may do.
+
+On Android, scan the code with the camera and tap **Connect**. Notifications, log and memory are off for every phone until you allow them in `/settings`.
+
+| It doesn't work | Do this |
+| --- | --- |
+| "I can't reach your PC" | the PC must be on, online and with Toby awake, and **Phone** must be on |
+| **Show the code** isn't there | look at the line at **Phone**: it says what is missing |
+| The code is too old, or used already | press **Show the code** again |
+| The two numbers differ | press **No**: then it's somebody else's phone |
+| The phone is lost | `/settings`, **Phone**, **Remove**: it's out at once |
 
 | | On the phone |
 | --- | --- |
@@ -160,9 +188,7 @@ More: [Toby on your phone](docs/learn/phone.md).
   <img src="design/web-app/preview/light.webp" alt="Four phone screens: the chat with the state of the PC, the question before a message is sent, Toby listening, and the page with jobs, music and timers">
 </picture>
 
-With made-up data, from left to right: the chat, Toby asks before he sends something, he listens, and what he is working on.
-
-**Try it:** download this repo, open `phone/index.html` in a browser, and add `?demo` to the end of the address. The chats are made up.
+Example pictures; the page itself shows only what comes from your PC. From left to right: the chat, Toby asks before he sends something, he listens, and what he is working on.
 
 ## Safety
 

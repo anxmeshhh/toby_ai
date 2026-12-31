@@ -48,7 +48,7 @@ def test_only_its_own_files_and_text_stays_text():
             text = file.read_text("utf-8").replace("http://www.w3.org/2000/svg", "")
             for bad in ("innerHTML", "outerHTML", "insertAdjacentHTML", "document.write", "eval(", "new Function", "console.", "https://", "http://"):
                 assert bad not in text, (file.name, bad)
-        if not file.name.startswith("demo") and file.name not in ("sw.js", "vercel.json", "index.html"):
+        if file.name not in ("sw.js", "vercel.json", "index.html"):
             assert f"'{file.name}'" in kept, file.name  # it opens without internet
 
 
@@ -452,12 +452,12 @@ def test_it_fits_every_size_also_with_big_text(phone, size):
     assert first.evaluate("document.documentElement.scrollWidth - innerWidth") <= 0
 
 
-def test_the_made_up_one_still_works(phone):
+def test_nothing_is_made_up(phone):
+    """Without a PC there is only the way to connect one: no chat, no job and no page with examples."""
     pc = PC()
     page = phone(pc, "?demo", known=False)
-    ask(page, "message Sam I'm on my way")
-    page.wait_for_selector(".card")
-    assert "made-up data" in page.text_content("#screens") and not pc.lines
+    page.wait_for_selector("#first h2")
+    assert not page.locator("#log li").count() and not page.locator("#busy li.running").count() and not pc.lines
 
 
 # ---- the quick buttons and the pages (PH4) ----

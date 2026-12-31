@@ -83,8 +83,8 @@ const HEARS = {
     const id = str(m.id), title = str(m.title), status = m.status === 'cancelled' ? 'stopped' : str(m.status);
     if (!id) return;
     fresh?.add(id);
-    const j = jobs.find(x => x.id === id) || Object.assign(job(title, ['']), {id});
-    j.steps = [str(m.step) || 'Working on it']; j.status = status; show(j);
+    const j = jobs.find(x => x.id === id) || Object.assign(job(title), {id});
+    j.doing = str(m.step) || 'Working on it'; j.status = status; show(j);
     if (ENDS[status] && status !== 'waiting') { const ended = jobs.filter(x => ENDS[x.status] && x.status !== 'waiting'); if (ended.length > 10) jobs.splice(jobs.indexOf(ended[0]), 1); }
     const a = [...asks.values()].find(x => x.job === id) || [...asks.values()].find(x => x.li && !x.job && x.text.slice(0, 300) === title);
     if (a?.li) { a.job = id; doing(a, j); }

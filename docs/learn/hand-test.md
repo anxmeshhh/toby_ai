@@ -78,7 +78,7 @@ Run it yourself: `TOBY_REAL_MODEL=1 python -m pytest tests/test_local_speed.py -
 | 32 | Press **Ctrl+Alt+W** in any window | he explains what's in it, and you can go on asking | 🧪 |
 | 33 | Go through `/settings` with Tab, Enter and Space only | you see where you are, and every button works | 🧪 |
 | 34 | `toby connect github` in a terminal, with [the steps](../connect/github.md). Then `what are my open issues?` | he lists them. Posting asks first | 🧪 |
-| 35 | Connect your phone: [the steps](phone.md#switching-it-on) | both show the same 4 digits, and it only gets in after your yes | 🧪 |
+| 35 | Connect your phone: [the steps](../../README.md#toby-on-your-phone) | both show the same 4 digits, and it only gets in after your yes | 🧪 |
 | 36 | On the phone: `open notepad`, once typed and once said | it opens on the PC, and the answer is on the phone | 🧪 |
 | 37 | Send a photo from the phone. Then say `send me` and the name of a file on the PC | the photo is in Downloads, "From your phone". The file comes after your yes | 🧪 |
 | 38 | Switch notifications on (for that phone in `/settings`, then on the phone), close the page, and let a job end | the phone says that a job is done, not which one | 🧪 |
