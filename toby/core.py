@@ -35,6 +35,7 @@ from . import (
     config,
     details,
     driving,
+    ears,
     get_ready,
     hinglish,
     history,
@@ -57,9 +58,11 @@ from . import (
     routines,
     setups,
     showme,
+    sources,
     steps,
     survive,
     tasks,
+    things,
     timers,
     timing,
     tools,
@@ -68,6 +71,7 @@ from . import (
     work,
     wrap,
 )
+from . import minutes as meeting_notes
 from .apps import asks_at_once, goes_at_once, on_the_list, ready, spotify, without
 from .brain import Brain, BrainError
 
@@ -164,6 +168,7 @@ class Assistant:
         self._half: dict | None = None  # the job that stopped halfway, for "do the rest"
         self._when = ("", "", 0.0)  # a reminder in Hindi that still needs its time, what Toby asked about it, and when
         self._fixable = ("", "", 0.0)  # what you can correct: your last request, what you corrected so far, and when
+        self._last = ("", "")  # your last request that needed the AI, and the answer: what "how do you know that?" is about
         self._did = threading.local()  # .steps, .answer: what the AI did and said for this thread's request, to learn from; .note: about the last one;
         # .done: what worked, in words
         tools.rewrite_text = self.brain.rewrite
@@ -171,7 +176,7 @@ class Assistant:
         tools.see = self.brain.see
         tools.ask_you = self._ask_you
         buddy.asked_at = lambda: max(self._asked[1] if self._asked[0] else 0.0, work.asked_at())
-        living.ask_ai = learn.ask_ai = coding.ask_ai = self.brain.aside
+        meeting_notes.ask_ai = living.ask_ai = learn.ask_ai = coding.ask_ai = self.brain.aside
 
     def handle(self, text: str) -> tuple[str, bool]:
         """Returns (reply, ok). ok is False when something went wrong."""
@@ -256,6 +261,7 @@ class Assistant:
         if not left and not asked_back and not self.brain.helped_here():
             recipes.learn(text, self._did.steps, self._did.answer)
         chat.answered(text, reply)
+        self._last = text, reply
         with timing.part("remembering"):
             memory.remember_chat(text, reply, others=trust.has_read(self.brain.reads_from()))
         if any(name == "claude_prompt" for name, *_ in self._did.steps):
@@ -507,9 +513,18 @@ class Assistant:
         recall = self.memory_intent(text) if not chat.talking() or MEMORY_IN_CHAT.search(t) else None
         if recall:
             return recall
+        doing = things.understand(t, self.cfg, getattr(self.events, "runner", None))
+        if doing:
+            return doing
+        known = sources.understand(t, self._last)
+        if known:
+            return self._said(self._blocked("memory", {"action": "list"}) or "", known)
         wanted = wrap.understand(t)
         if wanted:
             return self._wrap(*wanted)
+        notes = meeting_notes.understand(t)
+        if notes:
+            return self._minutes(notes)
         hushed = moments.understand(t, self.cfg)
         if hushed:
             config.save(self.cfg)
@@ -584,6 +599,13 @@ class Assistant:
         if m:
             level = min(100, int(m[1] or m[2]))
             return self._said(self.run_tool("media_keys", {"action": "set_volume", "level": level}), f"Volume set to about {level}%.")
+
+        window = self._window(t)
+        if window:
+            return window
+        m = re.fullmatch(r"(?:please )?(?:(?:take|make|add|write) (?:a |down a )?(?:quick )?note ?[:,-] ?|note(?: down)? ?[:,-] ?)(.+)", text.strip(), re.I | re.S)
+        if m:
+            return self._said(self.run_tool("notes", {"action": "add", "text": m[1].strip()}), "Noted.")
 
         if re.fullmatch(r"(stop|end|cancel|quit) (the |my )?focus(ing)?( mode| time| session)?", t):
             return self._said(self.run_tool("focus", {"action": "stop"}), "Okay, focus is over.")
@@ -739,6 +761,33 @@ class Assistant:
         return f"Okay. Say \"ask before messages to {who}\" to end that." if tools.may_send_yours(self.cfg) else \
             "Okay, but I still ask, because Changes or Permissions is on Ask."
 
+    def _window(self, t: str) -> str | None:
+        """"close notepad", "minimize this": for apps Toby knows by name, or the window you're in. Anything else is the AI's turn."""
+        m = re.fullmatch(r"(?:please )?(close|quit|exit|minimi[sz]e|maximi[sz]e) (?:the |my )?(.+?)(?: (?:app|window|please))*", t)
+        if not m:
+            return None
+        act, name = m[1].replace("ise", "ize"), m[2]
+        if name in ("this", "it", "window") and act.endswith("mize") and name != "it":
+            try:
+                name = tools._app_name(tools.current_window())
+            except tools.ToolError:
+                return None
+        elif name not in tools.PROCESS_NAMES:
+            return None
+        result = self.run_tool("window_control", {"action": act, "name": name}) if act.endswith("mize") else self.run_tool("close_app", {"name": name})
+        return self._said(result, f"{result[:1].upper()}{result[1:]}.")
+
+    def _minutes(self, what: str) -> str:
+        if what == "off":
+            return meeting_notes.finish() or "I'm not taking notes right now."
+        task = tasks.current()
+        if task and task.afar:
+            return "I only switch on the PC's microphone when somebody asks at the PC."
+        try:
+            return meeting_notes.start()
+        except ears.EarsError as exc:
+            return str(exc)
+
     def _wrap(self, what: str, at: str) -> str:
         if what == "ask":
             return "What time? Say it like \"wrap up my day at 6 pm\"."
@@ -817,11 +866,14 @@ class Assistant:
             if blocked:
                 return self._said(blocked)
             have = memory.facts()
-            gone, topics = memory.forget(about), chat.forget(about)
-            if gone:
-                buddy.record(f"forgetting {'; '.join(gone)}", partial(memory.put_back, [f for f in have if f["fact"] in gone]),
-                             tool="memory")
-            return f"Forgotten: {'; '.join(gone + topics)}." if gone or topics else f"I don't have anything about {about}."
+            gone, topics, talks = memory.forget(about), chat.forget(about), sources.forget_too(about)
+            if gone or talks:
+                back = partial(memory.put_back, [f for f in have if f["fact"] in gone])
+                buddy.record(f"forgetting {'; '.join(gone) or 'earlier conversations'}", back if not talks else
+                             lambda: (back(), sources.bring_back(talks)), tool="memory")
+            too = f"{len(talks)} earlier conversation{'s' * (len(talks) != 1)} about it" if talks else ""
+            left = "; ".join([*gone, *topics, *([too] if too else [])])
+            return f"Forgotten: {left}." if left else f"I don't have anything about {about}."
         if re.fullmatch(r"what do you (know|remember) about me|what do you remember|show (your |my )?memory", t.lower()):
             blocked = self._blocked("memory", {"action": "list"})
             if blocked:
@@ -1208,6 +1260,7 @@ class Assistant:
         offer = getattr(self.events, "step_undo", None)
         if offer and driving.used() and changes:
             offer(action, logged if undo else "")
+        things.note(name, args, result)
         report = getattr(self.events, "result", None)  # the HUD turns results into cards
         if report:
             report(name, args, result)

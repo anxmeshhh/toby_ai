@@ -188,15 +188,17 @@ SAYS = {
                 "add a meeting to my calendar", "schedule a call for monday", "how do I get to the station", "directions to the mall"),
     "message_contact": ("msg alex hello", "tell mom I'm on my way", "let dad know that I reached", "wish my friend good luck",
                         "send the address from this page to mom", "get the price from chrome and send it on whatsapp"),
-    "read_window": ("send the address from this page to mom", "get the price from chrome and send it on whatsapp"),
+    "read_window": ("the table from this page", "the date on this page", "the text of the mail I have open", "send the address from this page to mom", "get the price from chrome and send it on whatsapp"),
     "put_file": ("paste the photo into telegram", "put that picture into paint"),
     "send_file": ("send my resume to alex on whatsapp", "send it to me on whatsapp", "share the photo with mom"),
-    "desktop_doc": ("write a letter to the principal", "write an application for leave", "write a report about space"),
-    "find_files": ("where is my marksheet", "where did I save that file"),
+    "convert_file": ("make it a pdf", "turn my resume into a pdf"),
+    "desktop_doc": ("write a letter to the principal", "write an application for leave", "write a report about space", "make an excel sheet of my costs"),
+    "open_path": ("find my marksheet and open it",),
+    "find_files": ("where is my marksheet", "where did I save that file", "find my latest resume", "open report.docx"),
     "open_web": ("open instagram", "open amazon", "open netflix"),
     "web_answer": ("cricket match score", "who won the game", "gold price today", "what is the newest version of node"),
     "media_keys": ("volume 20", "unmute the sound"),
-    "notes": ("write down that the fees are due", "jot down what I say"),
+    "notes": ("write down that the fees are due", "jot down what I say", "note the address", "copy the phone number into my notes"),
     "github_find": ("what are my open pull requests", "any issues waiting for me", "is there a review for me"),
     "notion_add": ("put milk on my shopping list in notion",),
     "slack_find": ("did anyone mention me on slack",),
@@ -220,6 +222,9 @@ _NOTE = re.compile(r"\s*(?:please\s+)?note\b", re.I)  # "note: call mom at 8" so
 _TEXT_APP = re.compile(r"\b(?:in|into|to|open)\s+(?:(?:my|the|a|an|new|microsoft|ms)\s+)*(?:notepad|wordpad|vs ?code)\b", re.I)
 
 
+_JOBS_IN = re.compile(r"\s*(?:[,;?!]|\.(?=\s)|\b(?:and|then|aur|phir)\b)\s*", re.I)
+
+
 def relevant(cfg: dict, request: str, named: str = "", earlier: str = "") -> list[dict]:
     """The skills to send with this request: the core, those quoted in `named` (what the AI
     called or asked for), then the closest in meaning while they fit. MORE lists the rest.
@@ -229,7 +234,9 @@ def relevant(cfg: dict, request: str, named: str = "", earlier: str = "") -> lis
     always = {*CORE, *(["type_into"] if in_app else []), *(["notes"] if _NOTE.match(request) else [])}
     send = [n for n in offered if n in always or re.search(rf"""["']{n}["'\\]""", named)]
     size = sum(_tokens(offered[n]) for n in send) + _tokens(_more(list(offered)))
-    for name in _closest([request, earlier] if earlier else [request], offered):
+    parts = [p for p in _JOBS_IN.split(request) if len(p.split()) > 1]  # as one text, two jobs are close to neither of their skills
+    best = _closest([request, earlier] if earlier else [request], offered)
+    for name in [*best[:3], *(n for p in parts[:5] for n in _closest([p], offered)[:2] if len(parts) > 1), *best]:
         if in_app and name == "desktop_doc":
             continue
         if name not in send and size + _tokens(offered[name]) <= REQUEST_TOKENS:
@@ -1594,7 +1601,9 @@ def find_files(name: str, folder: str = "") -> str:
         return f"no files matching '{name}'"
     if len(hits) == 1 and os.path.isfile(hits[0]):  # with more of them, which one is not for Toby to guess
         carry.offer("picture" if Path(hits[0]).suffix.lower() in filework.PICTURES else "file", hits[0], "", Path(hits[0]).parent.name)
-    return "\n".join(hits[:15])
+    dated = sorted(((os.path.getmtime(h) if os.path.exists(h) else 0.0, h) for h in dict.fromkeys(hits)), reverse=True)[:15]
+    return "\n".join(h for _, h in dated) + (  # "my latest resume", "the previous version"
+        f"\n(newest first, changed: {', '.join(f'{dt.datetime.fromtimestamp(at):%Y-%m-%d}' for at, _ in dated)})" if len(dated) > 1 else "")
 
 
 def files_named(name: str, folder: str = "") -> list[str]:
@@ -1605,7 +1614,7 @@ def files_named(name: str, folder: str = "") -> list[str]:
         for dirpath, dirs, files in os.walk(root):
             dirs[:] = _keep_dirs(dirs)
             hits += [os.path.join(dirpath, f) for f in files + dirs if needle in f.lower()]
-            if len(hits) >= 15 or time.time() > deadline:
+            if len(hits) >= 200 or time.time() > deadline:
                 break
     return hits
 
@@ -1912,7 +1921,7 @@ def system_summary() -> str:
         if not battery.power_plugged and isinstance(left, int) and left > 0:
             state += f", ~{_dur(left)} left"
         parts.append(f"battery {battery.percent:.0f}% ({state})")
-    parts.append(f"CPU {psutil.cpu_percent(interval=0.4):.0f}%")
+    parts.append(f"CPU {psutil.cpu_percent(interval=0.1):.0f}%")
     mem = psutil.virtual_memory()
     parts.append(f"memory {mem.percent:.0f}% of {mem.total / 2**30:.0f} GB")
     drive = os.environ.get("SystemDrive", "C:") + "\\"

@@ -2,14 +2,21 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>Toby web app mockup</title>
-<meta name="claude:search" content="A clickable mockup of Toby's web app: a PC assistant used from a phone, tablet or laptop. One calm chat with round bubbles, a small beetle logo with his status at the top, a list of running jobs, voice with a sound wave drawn in letters, and a card that asks before anything is sent. All data is made up and nothing is connected. Light and dark.">
+<title>Toby</title>
+<!-- Only what is here may run, and it may only talk to your PC, through ngrok. vercel.json says the same, and a bit more. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; font-src data:; manifest-src 'self'; worker-src 'self'; connect-src 'self' wss://*.ngrok-free.app wss://*.ngrok-free.dev wss://*.ngrok.app wss://*.ngrok.dev wss://*.ngrok.io; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content">
-<!-- PH0 (#257): a drawing you can click, not the product. It reaches no PC, uses no microphone, and all data is made up. -->
+<meta name="referrer" content="no-referrer">
+<meta name="apple-mobile-web-app-title" content="Toby">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-180.png">
+<link rel="apple-touch-icon" href="icon-180.png">
+<script src="code.js"></script>
 <link rel="stylesheet" href="fonts.css">
 <link rel="stylesheet" href="app.css">
 </head>
 <body data-mode="chat">
+<noscript>Toby needs JavaScript.</noscript>
 <svg hidden>
   <symbol id="i-list" viewBox="0 0 24 24"><path d="M4 8h16M4 16h11"/></symbol>
   <symbol id="i-call" viewBox="0 0 24 24"><path d="M6.6 3.8 9 3.5l1.7 4-1.9 1.7a13 13 0 0 0 6 6l1.7-1.9 4 1.7-.3 2.4a2.4 2.4 0 0 1-2.4 2.1A14 14 0 0 1 4.5 6.200a2.400 2.400 0 0 1 2.100-2.400Z"/></symbol>
@@ -56,25 +63,26 @@
     <button type="button" id="talk" class="round go" aria-label="Talk: hold, or tap for hands-free"><svg><use href="#i-mic"/></svg></button>
   </form>
 
-  <section id="stop" hidden><h2 id="stopTitle"></h2><p id="stopText"></p><button id="retry" class="big">Try again</button></section>
+  <section id="stop" hidden><h2 id="stopTitle"></h2><p id="stopText"></p><button id="retry" class="big">Try again</button><button id="forget" class="act" hidden>Connect with a new code</button></section>
 </main>
 
 <section id="first" hidden aria-label="First start">
   <canvas class="logo" aria-hidden="true"></canvas>
   <h2>Connect to Toby</h2>
-  <ol>
+  <ol id="how">
     <li><b>Put me on your Home Screen</b>In Safari, tap Share, then Add to Home Screen. Open me from there.</li>
     <li><b>Show the code on your PC</b>In Toby, open Config, then Phone.</li>
     <li><b>Scan it here</b>Then say yes on your PC.</li>
   </ol>
+  <p id="why" hidden></p>
+  <form id="paste" hidden><label for="link">The link of the code</label><input id="link" autocomplete="off" autocapitalize="off" spellcheck="false" inputmode="url"><button class="big">Connect</button></form>
   <button id="scan" class="big">Scan the code</button>
-  <p id="scanned" role="status"></p>
+  <button id="leave" class="act" hidden>Keep the PC I have</button>
+  <div role="status"><p id="scanned"></p><p id="digits" hidden></p></div>
 </section>
 <script src="beetle.js"></script>
 <script src="app.js"></script>
 <script src="ask.js"></script>
-<script src="voice.js"></script>
-<script src="pages.js"></script>
-<script src="scenes.js"></script>
+<script src="boot.js"></script>
 </body>
 </html>

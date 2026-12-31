@@ -18,6 +18,13 @@ Every page, more examples, and how Toby's buddy side behaves. The short version 
   saves, adds or sends anything. Teams needs a work or school account.
 - **Zoom.** "What's my next Zoom meeting?", "make a Zoom meeting about the trip tomorrow at 3" ([how](../connect/zoom.md)). He gives you the
   link, asks before he makes one, and invites nobody.
+- **"Take notes in this meeting."** The microphone stays on until "stop the notes", and the bar shows it with a STOP button. Afterwards there is
+  a file in Documents with a summary, what was decided, who does what, and all that was said. English only; with headphones he only hears you.
+- **He knows what "it" is.** "Find my latest resume", "make it a PDF", "open it", "write a mail with it to Sam", "no, use the previous version".
+  Two jobs at once never swap their files. Word documents become PDFs, made by your own Word. "What am I working on?" tells you.
+- **"How do you know that?"** He shows the line, your own words, the day, and how sure he is. "Tell me everything about Sam" puts facts,
+  reminders, projects, notes and earlier jobs together. "Forget Sam" also clears the earlier conversations about Sam, and "export your
+  memory" saves it all as a file you can read.
 - **From one app into another.** "Send the opening hours from this page to Sam on WhatsApp", "put this mail into a Word file",
   "add lamp.png to my report". What arrives is letter for letter what was there. He shows it, where it's from and who gets
   it, and waits for your yes. Then "send it to Alex too" works for ten minutes.

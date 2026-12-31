@@ -352,7 +352,7 @@ class Brain:
             raise BrainError("I've used today's AI token budget. Simple commands still work; the rest resets tomorrow.")
 
     def _complete(self, convo: list[dict]):
-        from . import work
+        from . import things, work
 
         self.check_budget()
         now = dt.datetime.now().strftime("%A %d %B %Y, %I:%M %p")
@@ -361,7 +361,7 @@ class Brain:
         if others:
             request["others"] = True  # for trust.py, as long as this exchange is in the conversation
         messages = [{"role": "system", "content": SYSTEM.format(
-            **manner.told(self.cfg), now=now, user=config.user_name(self.cfg) or "unknown", memory=in_front(self.cfg) + remembered + work.for_prompt())},
+            **manner.told(self.cfg), now=now, user=config.user_name(self.cfg) or "unknown", memory=in_front(self.cfg) + remembered + work.for_prompt() + things.for_prompt())},
                     *self._window(convo)]
         choice = self._send(messages, max_tokens=ANSWER_TOKENS, earlier=_answers(convo))
         self._mine.on_pc = getattr(choice, "on_pc", False)
@@ -592,7 +592,7 @@ def _note_left(response) -> None:
 
 def in_front(cfg: dict) -> str:
     """The app you were in when you asked, for "close this". Only its name: a window's title is text from others, and yours."""
-    from . import chat, clips, setups
+    from . import chat, clips, setups, things
 
     try:
         win = tools.current_window()
@@ -601,7 +601,8 @@ def in_front(cfg: dict) -> str:
     exe = win.exe.lower()
     if not exe or exe == setups.STORE_FRAME or chat.off_record() or clips._private(win.exe, win.title, cfg):  # a Store app's name is only in its title
         return ""
-    return f' In front: {setups.app_name(win.exe)} ("close this" means that window).'
+    name = things.in_front(win) if cfg.get("context") else ""
+    return f' In front: {setups.app_name(win.exe)} ("close this" means that window).' + (f" It shows the file “{name}”." if name else "")
 
 
 def memory_block(query: str = "") -> tuple[str, bool]:

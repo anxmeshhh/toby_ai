@@ -155,6 +155,7 @@ REAL: list[tuple[str, dict, str, str, dict]] = [
 ]
 
 FAKE_RESULTS = {
+    "plan": "go ahead. Do the steps now, with exactly these args.",  # core._plan() after your yes
     "look_at_window": "What the picture of “Report - Excel” shows:\nA bar chart of sales; the highest bar is March.",
     "ask_file": "All the text of electricity bill.pdf:\nTotal due: Rs 1,840 by 4 January",
     "clips": "4. Mon 21 Dec 09:12, in WhatsApp: 12 Baker Street, London",
@@ -216,6 +217,10 @@ def run_case(cfg: dict, request: str, expected: dict, must_say: str, client=None
     calls: list[tuple[str, dict]] = []
 
     def fake_tool(name, args):
+        if name in tools.TOOLS:
+            args, problems = tools.check_args(name, tools.clean_args(name, args))
+            if problems:  # as core.run_tool() does: he may try again
+                return f"error: invalid arguments: {'; '.join(problems)}. Fix them and call {name} again."
         calls.append((name, args))
         return {**FAKE_RESULTS, **(results or {})}.get(name, "done")
 
@@ -248,6 +253,7 @@ def _from_ready(cfg: dict, request: str, run_tool) -> tuple[str, str]:
 
 PART = 10  # requests in one go
 FOR_YOU = 30  # of today's requests to Groq that a test leaves alone
+SHARE = 0.5  # of today's tokens (daily_token_budget) that may be gone when a test asks the AI once more
 
 
 def _last() -> dict:
@@ -261,7 +267,8 @@ def _next(cases: list[tuple], last: dict) -> list[tuple]:
 
 
 def _none_left(cfg: dict) -> bool:
-    return config.usage_today().get("models", {}).get(cfg["model"], {}).get("left", FOR_YOU) < FOR_YOU
+    today = config.usage_today()
+    return today["tokens"] > cfg["daily_token_budget"] * SHARE or today.get("models", {}).get(cfg["model"], {}).get("left", FOR_YOU) < FOR_YOU
 
 
 def _try(cfg: dict, case: tuple, last: dict) -> Outcome:
@@ -271,6 +278,41 @@ def _try(cfg: dict, case: tuple, last: dict) -> Outcome:
         o = run_case(cfg, request, expected, must_say, never=never, results=answers)
         if o.passed or o.problem.startswith("error: "):
             break
+    return o
+
+
+def run_jobs(cfg: dict) -> int:
+    """The 20 jobs of jobs.py, one try each."""
+    from . import jobs, ui
+
+    if not config.api_key(cfg):
+        ui.warn("toby eval talks to the real AI and needs a Groq key. Run  toby setup  first.")
+        return 1
+    ui.info("Tools are fakes here: nothing on your PC is touched, and nothing is sent.\n")
+    results: list[Outcome] = []
+    for request, expected, must_say, answers in jobs.JOBS:
+        if _none_left(cfg):
+            ui.warn("I stop here: the rest of today's requests and tokens is for you.")
+            break
+        ui.check(request[:60], lambda r=request, e=expected, m=must_say, a=answers: _show(results, run_job(cfg, r, e, m, a), cfg["model"]))
+    done, passed = [o for o in results if not o.problem.startswith("error: ")], sum(o.passed for o in results)
+    for o in done:
+        if not o.passed:
+            ui.console.print(f"  ✗ {o.request}  →  {o.problem}", markup=False)
+    ui.info(f"{passed} of {len(done)} jobs done right ({len(jobs.JOBS)} in all, the goal is 18)")
+    return 0 if len(done) == len(jobs.JOBS) and passed >= 18 and not any("nobody asked" in o.problem for o in done) else 1
+
+
+def run_job(cfg: dict, request: str, expected: dict, must_say: str, answers: dict, client=None) -> Outcome:
+    from . import jobs
+
+    never = "" if "\\?" in must_say else ASKS_BACK  # one of them has to be asked back
+    o = run_case(cfg, request, expected if expected else {}, must_say, client, never, answers)
+    if expected == {} and o.problem.startswith("expected no tool"):  # looking first is fine
+        o.problem = "" if re.search(must_say, o.reply, re.I) else f"reply doesn't mention {must_say!r}"
+    if not o.problem.startswith("error: "):
+        o.problem = jobs.problem(expected, o.calls) or o.problem
+    o.passed = not o.problem
     return o
 
 
@@ -288,7 +330,7 @@ def run(cfg: dict, everything: bool = False) -> int:
     ui.info("Tools are fakes here: nothing on your PC is touched. Uses ~1-2K tokens per request.\n")
     for case in now:
         if _none_left(cfg):
-            ui.warn(f"I stop here: fewer than {FOR_YOU} of today's requests to Groq are left, and those are for you.")
+            ui.warn("I stop here: the rest of today's requests and tokens is for you.")
             break
         ui.check(case[0][:40], lambda c=case: _show(results, _try(cfg, c, last), cfg["model"]))
         o = results[-1]

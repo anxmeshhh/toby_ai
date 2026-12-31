@@ -85,6 +85,20 @@ figure{margin-top:8px;padding:14px;border-radius:20px;background:var(--card);box
 #first{position:absolute;z-index:6;inset:0;overflow:auto;background:var(--bg);display:flex;flex-direction:column;align-items:center;padding:calc(var(--t) + 28px) var(--r) calc(var(--b) + 12px) var(--l)}#first>*{width:100%;max-width:26rem}
 #first .logo{flex:none;width:96px;margin-top:auto}#first h2{font-size:1.75rem;text-align:center;margin:14px 0 22px}#first ol{counter-reset:n}#first li{counter-increment:n;position:relative;padding:0 0 18px 48px;color:var(--dim)}
 #first li::before{content:counter(n);position:absolute;left:0;top:1px;width:32px;height:32px;border-radius:50%;background:var(--mine);color:var(--ink);display:grid;place-items:center;font-weight:600}#first b{display:block;color:var(--ink);font-weight:600}
-#scanned{margin:12px 0 auto;min-height:1.4em;text-align:center;color:var(--dim)}
+#first>div{margin:12px 0 auto;text-align:center}#scanned{min-height:1.4em;color:var(--dim)}#digits{margin-top:6px;font-size:3.25rem;line-height:1.1;font-weight:600;letter-spacing:.12em;font-variant-numeric:tabular-nums}
 /* end of scenes */
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
+
+/* connected to a real PC: what comes later isn't there yet */
+[data-for=pc] :is(#call,#talk,#find,#screens){display:none}
+.big:disabled,.go:disabled,.act:disabled,.round:disabled{opacity:.45;cursor:default}#text:disabled{opacity:1}
+#log .card{scroll-margin-top:calc(var(--t) + 128px)}[data-for=pc] .card .text{max-height:none}.card .note{margin:4px 18px 16px}
+#log .doing{display:flex;align-items:center;gap:10px;padding:6px 6px 6px 15px;color:var(--dim)}#log .doing .act{background:var(--card);color:var(--ink)}
+#log .when{align-self:center;background:none;color:var(--dim);font-size:.875rem}
+#stop .act{display:block;margin:10px auto 0;background:var(--card)}
+#why{margin:-8px 0 18px;color:var(--dim)}#paste label{display:block;margin-bottom:6px;color:var(--dim);font-size:.9375rem}#paste .big{margin-top:10px}#first .act{margin-top:10px;background:var(--his)}
+#link{width:100%;min-height:48px;padding:0 18px;border:1px solid var(--line);border-radius:24px;background:var(--card);color:inherit;font:inherit;appearance:none}
+/* only for VoiceOver: who said it, and the number digit by digit */
+.vh,#log .you::before,#log .toby::before{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}#log .you::before{content:"You: "}#log .toby::before{content:"Toby: "}
+/* the text size you chose on an iPhone or iPad */
+@supports(font:-apple-system-body){@media(pointer:coarse){html{font:-apple-system-body}body{font-size:1rem}}}

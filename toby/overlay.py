@@ -61,6 +61,7 @@ from . import (
     living,
     manner,
     memory,
+    minutes,
     moments,
     moonshine,
     morning,
@@ -578,7 +579,7 @@ class Overlay:
         if self.recorder.recording and self.recorder.seconds >= ears.MAX_SECONDS:
             self._on_talk_stop()
         self._show_driving()
-        if self.mic_sign != (self.recorder.recording or self.dictating):
+        if self.mic_sign != (self.recorder.recording or self.dictating or bool(minutes.current())):
             self._show_signs()
         gliding = self.cursors.show(shield.on(self.cfg))
         self.root.after(16 if gliding else 40, self._tick)
@@ -593,8 +594,9 @@ class Overlay:
             done, self.shown_steps = self.shown_steps, None
             buddy.notify(showme.summary(done), "show_me", asked=True, urgent=True, quiet=True)
         self.shown_steps = rec
-        drive, yours = job or rec, job.yours if job else ""
-        step = yours or job.step or job.what if job else showme.progress(rec) if rec else ""
+        notes = minutes.current()
+        drive, yours = job or rec or notes, job.yours if job else ""
+        step = yours or job.step or job.what if job else showme.progress(rec) if rec else minutes.progress(notes) if notes else ""
         sign = (drive, yours) if drive else None
         if sign == self.driving:
             if drive and self.drive_step.cget("text") != step:
@@ -606,12 +608,12 @@ class Overlay:
         if drive:
             handed = bool(job and job.handed)
             chip = {"bg": BG, "font": (self.font, 10), "height": self._s(28), "padx": self._s(14)}
-            Chip(self.drive_row, "STOP  esc" if job and not handed else "STOP", driving.stop if job else showme.stop,
+            Chip(self.drive_row, "STOP  esc" if job and not handed else "STOP", driving.stop if job else showme.stop if rec else minutes.stop,
                  fill=NO_FILL, hover=NO_HOVER, fg=ERR, **chip).pack(side="right")
             if handed:
                 Chip(self.drive_row, "GO ON", driving.go_on, fill=YES_FILL, hover=YES_HOVER, fg=OK, **chip).pack(
                     side="right", padx=(0, self._s(8)))
-            who, color = ("Recording steps", ERR) if not job else ("You're driving", WARN) if handed else ("Toby waits", WARN) if yours else ("Toby is driving", theme.ACCENT)
+            who, color = ("Recording steps", ERR) if rec and not job else ("Taking notes, microphone on", ERR) if not job else ("You're driving", WARN) if handed else ("Toby waits", WARN) if yours else ("Toby is driving", theme.ACCENT)
             tk.Label(self.drive_row, text=f"●  {who}", fg=color, bg=BG, font=(self.head, 10)).pack(side="left")
             self.drive_step = tk.Label(self.drive_row, text=step, fg=DIM, bg=BG, font=(self.font, 10), anchor="w")
             self.drive_step.pack(side="left", padx=(self._s(8), 0))
@@ -1068,6 +1070,11 @@ class Overlay:
         else:
             value(r, "three lines at the end of the day: done, still open, tomorrow", FAINT)
 
+        r = row("Context")
+        seen = cfg.get("context", False)
+        button(r, "on" if seen else "off", lambda: self._set_context(not seen), OK if seen else DIM)
+        value(r, "the AI knows the name of the file you're in", FAINT)
+
         r = row("Left off")
         on = cfg.get("left_off", False)
         button(r, "on" if on else "off", lambda: self._set_left_off(not on), OK if on else DIM)
@@ -1407,6 +1414,10 @@ class Overlay:
         self.cfg["rewind_pages"] = not self.cfg.get("rewind_pages", False)
         self._save_settings()
 
+    def _set_context(self, on: bool) -> None:
+        self.cfg["context"] = on
+        self._save_settings()
+
     def _set_left_off(self, on: bool) -> None:
         leftoff.switch(self.cfg, on)
         self._save_settings()
@@ -1633,7 +1644,7 @@ class Overlay:
 
     def _show_signs(self) -> None:
         """Next to the settings, always: private mode's switch, and whatever is on now."""
-        self.mic_sign = self.recorder.recording or self.dictating
+        self.mic_sign = self.recorder.recording or self.dictating or bool(minutes.current())
         here, presenting = private.on(), bool(self.cfg.get("presenting"))
         for sign, text, color in (("private", "● Private · end" if here else "Go private", WARN if here else FAINT),
                                   ("presenting", "● Presenting · end" if presenting else "", WARN),
@@ -2251,6 +2262,7 @@ class Overlay:
                     return
                 chat.tick(self.cfg, bool(self.runner.active() or self.recorder.recording or self.dictating
                                          or self.voice and self.voice.talking()))
+                minutes.tick()
                 learn.tick(self.cfg, bool(self.runner.active()))
                 living.tick(self.cfg)
                 away.tick(self.runner, self.cfg)
