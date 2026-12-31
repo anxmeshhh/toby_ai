@@ -401,6 +401,7 @@ WHY = {"automation": "This runs by itself from now on. You can pause or delete i
        "tell_claude": "Claude Code can change files and run commands. Read the whole message.",
        "reply_here": "A sent message can't be taken back. Check who it goes to and every word.",
        "click_button": "I press this button and no other. What it does is up to the app, so check its name.",
+       "web_page": "I do exactly this on that page and nothing else. What the site does with it can't be taken back.",
        "message_contact": "A sent message can't be taken back. Check the name and every word.",
        "send_file": "A sent file can't be taken back. Check who gets it, and that it's the right file.",
        "put_file": "The app gets this file. On a web page or in a chat it may be uploaded at once.",

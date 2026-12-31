@@ -120,7 +120,7 @@ def near(task) -> bool:
 REPEATABLE: dict[str, set[str] | None] = {
     **dict.fromkeys(("open_app", "open_web", "open_path", "vscode_open", "find_files", "search_knowledge", "system_status", "ask_file",
                      "read_window", "web_answer", "play_song", "plan", "gmail_search", "gmail_read", "calendar_agenda", "calendar_free", "hold_part")),
-    "media_keys": {"set_volume", "whats_playing"}, "clipboard": {"read"}, "memory": {"list"}, "notes": {"read", "find"},
+    "web_page": {"open", "scroll"}, "media_keys": {"set_volume", "whats_playing"}, "clipboard": {"read"}, "memory": {"list"}, "notes": {"read", "find"},
     "set_timer": {"list"}, "clips": {"find", "list_snippets"}, "window_setup": {"list"}, "automation": {"list"}, "living_doc": {"list"},
     "window_control": {"focus", "minimize", "maximize", "restore", "snap_left", "snap_right"}, "power": {"lock"}}
 # These change something, but only on this PC. Whatever isn't here or above may reach the outside, or can't be taken back

@@ -58,7 +58,7 @@ One example for each skill. The names are the ones on the Skills page.
 | window control | `put chrome on the left` · `minimize this` |
 | type into | `write a letter to my landlord in notepad` |
 | click button | `click File > Save as in notepad` |
-| read window | `what does this page say?` |
+| read window | `what does this page say?` · `get the address from Chrome` |
 | look at window | `what does the chart in this window show?` (he asks first) |
 | window setup | `save this as study mode`, later `study mode` · `continue where I left off` |
 | pc setting | `turn on dark mode` |
@@ -91,6 +91,7 @@ One example for each skill. The names are the ones on the Skills page.
 | **Web** | |
 | open web | `search youtube for lofi` |
 | web answer | `what's the latest version of Python?` |
+| web page | `open the shop page, search for lamps and download the price list` (in your own browser; logins and paying stay yours) |
 | **Time and plans** | |
 | set timer | `remind me in 2 hours to call the bank` |
 | focus | `focus 45 minutes, block Discord` |
