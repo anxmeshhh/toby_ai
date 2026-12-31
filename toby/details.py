@@ -15,7 +15,7 @@ from dataclasses import dataclass, replace
 from . import carry, tools
 
 LABELS = {"to": "To", "cc": "Cc", "bcc": "Bcc", "chat": "To", "body": "Text", "message": "Text", "draft": "Already in the box"}
-BUTTONS = {"gmail_send": "Send", "tell_claude": "Send", "run_command": "Run, in PowerShell",
+BUTTONS = {"gmail_send": "Send", "github_issue": "Submit", "github_comment": "Comment", "slack_send": "Send", "teams_send": "Send", "outlook_send": "Send", "onedrive_fetch": "Save", "drive_share": "Share", "tell_claude": "Send", "run_command": "Run, in PowerShell",
            "power": {"shutdown": "Shut down", "restart": "Restart", "sign_out": "Sign out", "sleep": "Sleep"}}
 REPLIES = {"reply_here", "message_contact", "send_file", "send_to_phone"}
 SHORT = 70  # letters of a question that every view has room for
@@ -36,7 +36,7 @@ def rows(name: str, args: dict) -> list[tuple[str, str]]:
         given = {"to": given.pop("to", "") or unsure, **given}  # who comes first
     if name == "click_button" and given.get("path"):
         given["button"] = " › ".join(given.pop("path"))  # the names as the app shows them
-    if name.startswith("gmail_"):
+    if name.startswith(("gmail_", "outlook_")):
         from .connectors import gmail
 
         given.update({k: ", ".join(gmail._addresses(str(given[k]))) or given[k] for k in ("to", "cc", "bcc") if given.get(k)})
@@ -101,7 +101,7 @@ def _account(name: str) -> str:
 
     owner = next((c.name for c in every() if name in c.tools), "")
     signed_in = owner and vault.sign_in(owner)
-    return hashlib.sha256(signed_in["refresh_token"].encode()).hexdigest() if signed_in else ""
+    return hashlib.sha256((signed_in.get("id") or signed_in["refresh_token"]).encode()).hexdigest() if signed_in else ""
 
 
 def end_all() -> None:

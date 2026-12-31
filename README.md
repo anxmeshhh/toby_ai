@@ -14,7 +14,7 @@ and with a natural voice.
 
 ## Status
 
-- **Version 0.4.0**, 3402 automated tests.
+- **Version 0.4.0**, 5026 automated tests.
 - What is done and what comes next: [the tree](#roadmap).
 - The newest features have only been tested with stand-ins, not yet with a real microphone, real apps or
   real mail.
@@ -67,7 +67,7 @@ toby logs        what Toby has been doing (-f to follow, -n 100 for more)
 | Files | `find my resume` · `make a ppt about space` (real Word, PowerPoint, Excel and PDF files) · `what's the total in invoice.pdf?` · `tidy my downloads` · `convert photo.png to jpg` |
 | Your PC | `how's my battery?` · `what's using my memory?` · `turn on dark mode` |
 | Web | `what's the latest version of Python?` (answers with links) |
-| Mail and calendar | Gmail and Google Calendar, after you connect them on the Connections page · `good morning` (your day in a few sentences) · `get everything ready for the meeting` |
+| Mail and calendar | Gmail, Google Calendar, Google Drive, GitHub, Notion, Slack, Outlook, OneDrive, Teams and Zoom, after you connect them (`toby connections`) · `good morning` (your day in a few sentences) · `get everything ready for the meeting` |
 | Other apps | `message Mom on WhatsApp that I'll be late` (he shows it and asks) · `send my messages to Mom on WhatsApp at once` (then 3 seconds to press STOP) · `send report.pdf to Sam on WhatsApp` · `send it to me on WhatsApp` (he always asks before he sends a file) · `click File > Save as in notepad` |
 | Drafts | `draft me a message to the team that the demo moves to Friday` (saved in your notes, never sent) · `locate it` |
 | Claude Code | `open a terminal and run claude` · `I want Claude to build a login page` (Toby writes the prompt and shows it first; `send it`) · he tells you when Claude is finished or asks something |
@@ -252,14 +252,14 @@ TOBY
 └── ⏳ TO DO
     │
     ├── Phase XA  ANY APP, ANY JOB
-    │   ├── ⬜ XA1 Reads any app you name                                              #264
-    │   ├── ⬜ XA2 Works in web pages, step by step                                    #265
+    │   ├── 👀 XA1 Reads any app you name                                              #264
+    │   ├── 👀 XA2 Works in web pages, step by step                                    #265
     │   ├── 👀 XA3 Carries things between apps                                         #266
     │   ├── 👀 XA4 Puts it anywhere                                                    #267
     │   ├── 👀 XA5 Long jobs to the end                                                #268
     │   ├── 👀 XA6 "Get everything ready for the meeting"                              #269
     │   ├── 👀 XA7 Just talking, also during a job                                     #270
-    │   └── ⬜ XA8 Proof: 20 real jobs across apps                                     #271
+    │   └── 🔨 XA8 Proof: 20 real jobs across apps                                     #271
     │
     ├── Phase CX  KNOWS THE CONTEXT
     │   ├── 👀 CX1 Knows what you mean by "it" and "the previous version"              #294
@@ -270,38 +270,38 @@ TOBY
     │
     ├── Phase PH  TOBY'S WEB APP: phone, tablet, laptop
     │   ├── ✅ PH0 The look: a page you can click, with made-up data                   #257
-    │   ├── ⬜ PH1 Connect once: scan a QR code, say yes on the PC                     #259
-    │   ├── ⬜ PH2 Chat: same Toby, all his tasks, and a STOP button                   #260
-    │   ├── ⬜ PH3 Talk: he answers in his own voice                                   #272
-    │   ├── ⬜ PH4 Quick buttons and the nine pages                                    #273
-    │   ├── ⬜ PH5 Files: phone to PC and back, and on WhatsApp                        #261
-    │   └── ⬜ PH6 He writes first: a job is done, or he needs your yes                #274
+    │   ├── 👀 PH1 Connect once: scan a QR code, say yes on the PC                     #259
+    │   ├── 👀 PH2 Chat: same Toby, all his tasks, and a STOP button                   #260
+    │   ├── 👀 PH3 Talk: he answers in his own voice                                   #272
+    │   ├── 👀 PH4 Quick buttons and the nine pages                                    #273
+    │   ├── 👀 PH5 Files: phone to PC and back, and on WhatsApp                        #261
+    │   └── 👀 PH6 He writes first: a job is done, or he needs your yes                #274
     │
     ├── Phase DL  DAILY LIFE
     │   ├── 👀 DL1 Timers that survive a restart                                       #275
-    │   ├── ⬜ DL2 Offers fixes: "Chrome uses 4 GB, close it?"                         #276
+    │   ├── 👀 DL2 Offers fixes: "Chrome uses 4 GB, close it?"                         #276
     │   ├── 👀 DL3 Morning briefing: meetings, important mail, weather                 #277
-    │   ├── ⬜ DL4 Spots repeated work and offers to do it                             #278
-    │   ├── ⬜ DL5 "What's this?" key: explains what's on screen                       #279
+    │   ├── 👀 DL4 Spots repeated work and offers to do it                             #278
+    │   ├── 👀 DL5 "What's this?" key: explains what's on screen                       #279
     │   ├── 👀 DL6 Meeting helper: notes and a to-do list                              #280
-    │   └── ⬜ DL7 Shield against tricks in web pages and mails                        #281
+    │   └── 👀 DL7 Shield against tricks in web pages and mails                        #281
     │
     ├── Phase 7  MORE PLATFORMS
-    │   ├── ⬜ CN1 GitHub                                                              #19
-    │   ├── ⬜ CN2 Notion                                                              #24
-    │   ├── ⬜ CN3 Slack                                                               #20
-    │   ├── ⬜ CN4 Google Drive, Docs and Sheets                                       #22
-    │   ├── ⬜ CN5 Outlook, Teams, OneDrive                                            #21
-    │   └── ⬜ CN6 Zoom                                                                #23
+    │   ├── 👀 CN1 GitHub                                                              #19
+    │   ├── 👀 CN2 Notion                                                              #24
+    │   ├── 👀 CN3 Slack                                                               #20
+    │   ├── 👀 CN4 Google Drive, Docs and Sheets                                       #22
+    │   ├── 👀 CN5 Outlook, Teams, OneDrive                                            #21
+    │   └── 👀 CN6 Zoom                                                                #23
     │
     ├── Phase 9  POLISH AND SHIP
-    │   ├── ⬜ PS1 Sounds and less motion                                              #282
-    │   ├── ⬜ PS2 Speed and accessibility                                             #283
+    │   ├── 👀 PS1 Sounds and less motion                                              #282
+    │   ├── 👀 PS2 Speed and accessibility                                             #283
     │   ├── 👀 PS3 The final guide                                                     #284
-    │   └── ⬜ PS4 Installer and updates                                               #285
+    │   └── 👀 PS4 Installer and updates                                               #285
     │
     ├── Phase SB  SECOND BRAIN, the last part (needs Ollama)
-    │   └── ⬜ SB5 Tested with real requests before it is trusted                      #247
+    │   └── 👀 SB5 Tested with real requests before it is trusted                      #247
     │
     └── LATER   ⬜ Instagram/Facebook, Shopify, Stripe, smart lights, health, finance
 

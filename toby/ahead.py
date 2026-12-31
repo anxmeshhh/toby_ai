@@ -10,13 +10,14 @@ import logging
 import threading
 import time
 
-from . import buddy, handoff, leftoff, meetings, private, promises, reminders, updates
+from . import buddy, fixes, handoff, leftoff, meetings, private, promises, reminders, updates
 
 log = logging.getLogger("toby.ahead")
 
 # setting: (look, seconds between looks, its name in /settings, what it does)
 HELPERS = {"meeting_prep": (meetings.look, 60, "Meeting prep", "a silent card before each calendar meeting"),
            "promises": (promises.look, 60, "Promises", "checks mail you send; likely promises go to Groq"),
+           "fixes": (fixes.look, 60, "Fix offers", "offers help with full memory, a full disk or a low battery"),
            "handoff": (handoff.look, 60, "From phone", "mail yourself a request and I do it here"),
            "updates": (updates.look, 3600, "Updates", "looks at GitHub once a day for a new Toby; I ask before I get it")}
 

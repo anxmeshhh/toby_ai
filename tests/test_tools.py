@@ -68,14 +68,14 @@ def test_skills_are_matched_by_words_without_the_model(monkeypatch):
 
 @pytest.mark.parametrize("model", [True, False])
 def test_everyday_words_find_the_skill_and_the_examples_stay_here(monkeypatch, model):
-    from toby import semantic
+    from toby import connectors, semantic
 
     asked = "write a mail to my boss that I'm on leave"  # the description says "email", not "mail"
     monkeypatch.setattr(semantic, "available", lambda: model)
     monkeypatch.setattr(tools, "_skill_vectors", ((), None))
     monkeypatch.setattr(semantic, "embed", lambda texts: np.array([[t == asked, t.startswith("compose: ")] for t in texts], float))
     assert tools._closest([asked], {n: t["schema"] for n, t in tools.TOOLS.items()})[0] == "compose"
-    assert set(tools.SAYS) <= set(tools.TOOLS)
+    assert set(tools.SAYS) <= {*tools.TOOLS, *(n for c in connectors.every() for n in c.tools)}
     assert not [said for says in tools.SAYS.values() for said in says if said in json.dumps(tools.relevant({}, asked))]
 
 

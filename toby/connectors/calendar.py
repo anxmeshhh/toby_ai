@@ -43,17 +43,22 @@ def _day(t: dt.datetime) -> str:
     return f"{t:%a} {t.day} {t:%b}"
 
 
-def calendar_agenda(day: str = "", days: int = 1) -> str:
+def agenda(events, day: str, days: int) -> str:
+    """The lines of some days. events(start, end) gets them from Google or Outlook."""
     start = _midnight(day)
     end = start + dt.timedelta(days=max(1, min(31, days)))
     lines = []
-    for e in _events(start, end):
+    for e in events(start, end):
         a, b, all_day = _times(e)
         clock = "all day" if all_day else f"{a:%H:%M}-{b:%H:%M}"
         place = f" @ {e['location'][:60]}" if e.get("location") else ""
         lines.append(f"{_day(max(a, start))} {clock} {e.get('summary', '(no title)')[:80]}{place}")
     last = end - dt.timedelta(days=1)
     return "\n".join(lines) or f"nothing on {_day(start)}{'' if last == start else ' to ' + _day(last)}"
+
+
+def calendar_agenda(day: str = "", days: int = 1) -> str:
+    return agenda(_events, day, days)
 
 
 def calendar_free(day: str = "", minutes: int = 30, earliest: str = "09:00", latest: str = "18:00") -> str:
@@ -108,13 +113,13 @@ def calendar_add(title: str, start: str, end: str = "", location: str = "", deta
     return f"added '{title}' on {_label(start, end)}"
 
 
-def _describe_add(a: dict) -> str:
+def _describe_add(a: dict, where: str = "calendar") -> str:
     try:
         label = _label(str(a.get("start", "")), str(a.get("end") or ""))
     except tools.ToolError:  # the tool itself will explain what's wrong
         label = a.get("start")
     place = f", at {a['location']}" if a.get("location") else ""
-    return f"add \"{a.get('title')}\" to your calendar on {label}{place}"
+    return f"add \"{a.get('title')}\" to your {where} on {label}{place}"
 
 
 _TEXT = {"type": "string"}
@@ -132,4 +137,5 @@ CONNECTOR = Connector(
      "calendar_add": spec(calendar_add, "Add an event to the user's Google Calendar.",
                           {"title": _TEXT, "start": {**_TEXT, "description": "ISO local time, or a date for all day"},
                            "end": {**_TEXT, "description": "Default 1 hour later"}, "location": _TEXT,
-                           "details": _TEXT}, ["title", "start"], "write", _describe_add, EVENTS)})
+                           "details": _TEXT}, ["title", "start"], "write", _describe_add, EVENTS)},
+    company=google.GOOGLE)

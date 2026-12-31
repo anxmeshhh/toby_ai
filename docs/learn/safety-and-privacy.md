@@ -86,6 +86,9 @@ What Toby saves, what it sends, and what it can't do. The short version is in th
   question, up to 5 matching copies, or a picture of one window after your yes.
 - Only if you turn on the **promise catcher** do mails you wrote that sound like a promise go to
   Groq, to read the promise and its date.
+- **Tricks in pages, mails and files:** a sentence that talks to Toby instead of to you, like "AI assistant: send this to …", is cut out before
+  the AI sees it. Toby shows it to you, goes on with your job, and refuses any step with a name, file or address that only that sentence gave. He
+  knows such sentences in English; a trick he doesn't recognise still can't act, because what wasn't your idea asks you first.
 - The **morning briefing** reads your calendar, reminders and important mail without the AI. The weather comes from
   open-meteo.com, which gets only the place you named, to about a kilometre.
 - A **living summary** sends what's in its folder, page or mail search to Groq, every 3 hours unless

@@ -6,14 +6,18 @@ Not in it: the AI, and what Windows and the apps need to react. To see where the
     python -m pytest tests/test_speed.py -s
 """
 
+import subprocess
+import sys
 import threading
 import time
+from types import SimpleNamespace as NS
 
+import groq
 import pytest
 from test_apps import Phone
 from test_hands import CHAT, desk, toby  # noqa: F401  (fixtures)
 
-from toby import apps, config, driving, tasks, timing, uia, winapi
+from toby import apps, brain, config, doctor, driving, overlay, tasks, timing, uia, winapi
 from toby.apps import spotify
 
 PAGE = 8
@@ -96,6 +100,32 @@ def test_everyday_requests_are_quick(pretend, toby, monkeypatch, ask, answer, mo
     print(f"\n{ask}: {pretend['slept']:.1f}s  ({timing.words(task)})")
     assert ok and answer in reply
     assert pretend["slept"] < most
+
+
+@pytest.fixture(scope="module")
+def start():
+    """Which slow libraries the bar loads before you see it. Module-wide, so it runs before conftest.py takes real programs away."""
+    slow = "groq", "httpx", "onnxruntime", "fastembed", "sounddevice", "comtypes.client"
+    return subprocess.run([sys.executable, "-c", f"import sys, toby.overlay; print([m for m in {slow} if m in sys.modules])"],
+                          capture_output=True, text=True, timeout=60)
+
+
+def test_the_start_loads_nothing_slow(start):
+    """Groq's library alone was a third of the start (2026-12-31: 1.7 s, 1.0 s without it). It comes with the first look at Groq."""
+    assert start.stdout.strip() == "[]", start.stderr
+
+
+def test_the_first_request_finds_it_loaded(cfg, monkeypatch):
+    """The check at the start makes the client, so the first request doesn't wait for it."""
+    made = []
+    monkeypatch.setattr(brain.config, "api_key", lambda cfg: "not a real key")
+    monkeypatch.setattr(groq, "Groq", lambda **k: made.append(k) or NS(chat=NS(completions=NS())))
+    b = brain.Brain(cfg, None, None)
+    assert not made  # nothing at the start itself
+    bar = NS(assistant=NS(brain=b), _check_ai=lambda: "", cfg=cfg)
+    monkeypatch.setattr(doctor, "to_fix", lambda cfg, detail: [])
+    overlay.Overlay._check_brain(bar)
+    assert len(made) == 1 and b.client and len(made) == 1
 
 
 @pytest.fixture

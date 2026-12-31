@@ -14,14 +14,14 @@ from . import theme, tools
 PAGES = {
     "overview": "home core", "skills": "tools abilities recipes setups", "approvals": "questions permissions ask auto off allow deny",
     "tasks": "queue running working done", "schedule": "timers calendar today", "usage": "tokens limits budget cost",
-    "connections": "accounts gmail calendar sign in", "log": "history undo export what did you do",
+    "connections": "accounts gmail calendar drive docs sheets github notion slack outlook teams onedrive microsoft zoom sign in key", "log": "history undo export what did you do",
     "memory": "facts remember forget learned conversations", "config": "brain ollama smart unlimited auto offline voices kokoro phonon windows sample speed sound settings"}
 SETTINGS = {
     "Your name": "call me", "Voice": "speak sound mute male female", "Mix in": "voice blend second",
     "Phonon": "voice download zoey easton",
     "Natural voice": "install kokoro offline", "Speed": "voice faster slower", "Quiet hours": "night silent",
     "Talk to Toby": "microphone hold key push", "Hands-free": "hey jarvis wake word listen", "Mic button": "microphone send", "After a question": "microphone opens listen answer conversation",
-    "Dictate": "type speech write", "Main screen": "hud bar dashboard", "Colors": "theme accent palette look",
+    "Dictate": "type speech write", "What's this?": "explain key window error screen", "Main screen": "hud bar dashboard", "Colors": "theme accent palette look",
     "After opening": "corner shrink mini",
     "Changes": "undo", "Messages": "ask allow before sending whatsapp countdown",
     "Allowed": "permissions remembered commands forget", "Pro mode": "coding agents claude", "Suggestions": "tips nudges never", "End-of-day chat": "evening talk",
@@ -29,7 +29,8 @@ SETTINGS = {
     "How he talks": "short long answers formal relaxed jokes humour tone personality",
     "Context": "file name in front ai knows it",
     "Left off": "continue windows session open yesterday restore",
-    "In calls": "quiet meeting microphone disturb talk",
+    "In calls": "quiet meeting microphone disturb talk", "Fix offers": "memory disk full battery low close recycle bin dim",
+    "Sounds": "beep tone ding chime notification quiet",
     "Morning": "briefing day weather calendar",
     "Starts talking": "chat first sometimes often chatty small talk", "No chats": "quiet hours", "Day wrap": "evening summary", "Rewind": "history record windows",
     "Page names": "rewind private", "Copied text": "clipboard history", "Screen shield": "share private hide",

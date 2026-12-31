@@ -165,9 +165,10 @@ def test_what_does_not_fit_stops_the_step(toby, tmp_path, skill, args, why):
 
 
 def test_every_place_named_here_exists():
-    from toby.connectors import gmail
+    from toby import connectors
 
-    schemas = {n: s["schema"]["function"]["parameters"]["properties"] for n, s in {**tools.TOOLS, **gmail.CONNECTOR.tools}.items()}
+    every = {n: s for c in connectors.every() for n, s in c.tools.items()}
+    schemas = {n: s["schema"]["function"]["parameters"]["properties"] for n, s in {**tools.TOOLS, **every}.items()}
     assert all(set(places) <= set(schemas[name]) for name, places in carry.TAKES.items())
 
 

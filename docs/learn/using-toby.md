@@ -5,6 +5,19 @@ Every page, more examples, and how Toby's buddy side behaves. The short version 
 
 ## What's new
 
+- **GitHub.** "What are my open pull requests?", "any GitHub notifications?", "read owner/name#12", "make an issue in owner/name".
+  You connect it once with a key you make there ([how](../connect/github.md)). He asks before he posts anything.
+- **Notion.** "Find my reading list in Notion", "what does it say?", "add Dune to it". You choose which pages he sees
+  ([how](../connect/notion.md)). He only adds, and asks each time.
+- **Slack.** "Did anyone mention me on Slack?", "what's new in #general?", "tell Sam on Slack that I'm late"
+  ([how](../connect/slack.md)). A message goes out as you, and only after your yes.
+- **Google Drive, Docs and Sheets.** "Find the budget sheet in my Drive", "what does it say?", "make a Google Doc with this", "share it
+  with sam@example.com" ([how](../connect/google.md)). He reads all your files, and only changes the ones he made himself.
+- **Outlook, OneDrive and Teams.** "Any new mail in Outlook?", "add lunch on Friday to my Outlook calendar", "find the trip plan in my
+  OneDrive", "tell Sam on Teams that I'm late" ([how](../connect/microsoft.md)). Each one is connected by itself, and he asks before he
+  saves, adds or sends anything. Teams needs a work or school account.
+- **Zoom.** "What's my next Zoom meeting?", "make a Zoom meeting about the trip tomorrow at 3" ([how](../connect/zoom.md)). He gives you the
+  link, asks before he makes one, and invites nobody.
 - **"Take notes in this meeting."** The microphone stays on until "stop the notes", and the bar shows it with a STOP button. Afterwards there is
   a file in Documents with a summary, what was decided, who does what, and all that was said. English only; with headphones he only hears you.
 - **He knows what "it" is.** "Find my latest resume", "make it a PDF", "open it", "write a mail with it to Sam", "no, use the previous version".
@@ -28,8 +41,18 @@ Every page, more examples, and how Toby's buddy side behaves. The short version 
 - **He knows when to be quiet.** In a call nothing is said aloud, and in a full-screen game or film you only hear timers and
   answers to what you said yourself. "Don't disturb me until 5" and "you can talk again" always win. What he wants to suggest
   waits for the end of your quiet hours.
+- **Small sounds** tell you that he heard you, needs your OK, or finished a long job that he doesn't read aloud. Off in calls, in
+  full-screen films and games, in private mode and when he's muted. The switch is **Sounds** in `/settings`.
+- **Less motion:** when "Animation effects" are off in Windows (Settings, Accessibility, Visual effects), nothing of Toby's moves by
+  itself: no fading, gliding or spinning. He follows that at once, without a switch of his own.
 - **Messages ask first again,** also in your own words. To skip that for one person in one app, say "send my messages to
   Mom on WhatsApp at once". Then your own typed words go out after 3 seconds, with STOP on screen. "Ask before messages to Mom" ends it.
+- **He notices what you ask for again and again.** The third day you want the same thing at about the same time, he offers to do it by himself
+  every day. He offers it once; say yes and it's a rule on the Automations page, with undo. Off together with Learning in `/settings`.
+- **"What's this?" with one key:** press Ctrl+Alt+W on an error, a mail or any window, and he explains it simply. The box stays open, so you can
+  go on asking. The text of that window goes to the AI, like when you ask in words; private windows stay closed to him. Switch it off in `/settings`.
+- **Fix offers** (off until you switch them on in `/settings`): when memory is almost full, Toby offers to close the app that uses the most;
+  when the disk is almost full, to empty the recycle bin; and when the battery is at 20%, to dim the screen. Nothing happens before your yes, and "no" means no for today.
 - **"Good morning" gives you your day:** meetings, reminders and important mail in a few sentences. "Give me the morning briefing
   at 7:30" does it by itself. "Weather for Pune in the morning" adds the weather, from open-meteo.com, which only gets that place.
 - **"Get everything ready for the meeting."** Its files, its page, who's coming, your last mails with them and your note about it,
@@ -187,7 +210,7 @@ panel's title on the overview to open the matching page.
 | Config | every voice by group (Kokoro, Phonon, Windows): click one to hear it and use it; voice on or off, and speed |
 
 **Your colors:** pick Cyan, Blue, Amber or Mono in `/settings`, or **custom** for any color.
-Your choice is saved.
+Your choice is saved. A color too dark to read on black is made lighter.
 
 **Mini mode (Ctrl+M):** a small always-on-top box in the corner, so you can watch work happen
 while you use other apps. It says what Toby is doing, and how much runs and waits. Hover it for the
@@ -199,6 +222,11 @@ be, so it says "2 done" and shows no bar.
 Prefer the small floating bar? `/settings` → Main screen.
 
 **Ctrl+K** finds any page, setting or skill.
+
+**Without a mouse:** Tab goes from the text box to everything you can click, and round again (Shift+Tab goes back). A light line
+shows where you are; Enter or Space presses it. This works on the main screen, in the bar and in `/settings`. Esc goes back, and
+Shift+F10 opens the bar's menu. A button for a question that came up only just now doesn't react at first, so a quick Enter is
+never a yes by accident.
 
 | Command | What it does |
 | --- | --- |

@@ -19,6 +19,7 @@ user32 = ctypes.WinDLL("user32", use_last_error=True)
 kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
 gdi32 = ctypes.WinDLL("gdi32", use_last_error=True)
 wtsapi32 = ctypes.WinDLL("wtsapi32", use_last_error=True)
+shell32 = ctypes.WinDLL("shell32")
 
 
 class MonitorInfo(ctypes.Structure):
@@ -430,6 +431,12 @@ def settings_changed() -> None:
     user32.SendMessageTimeoutW(everyone, setting_change, 0, "ImmersiveColorSet", skip_stuck_ones, 100, None)
 
 
+def less_motion() -> bool:
+    """You switched "Animation effects" off in Windows (Settings, Accessibility, Visual effects): then nothing of Toby's moves either."""
+    on = ctypes.c_int(1)
+    return bool(user32.SystemParametersInfoW(0x1042, 0, ctypes.byref(on), 0)) and not on.value  # SPI_GETCLIENTAREAANIMATION
+
+
 def mouse_speed() -> int:
     """1 (slowest) to 20 (fastest)."""
     speed = ctypes.c_int()
@@ -797,3 +804,25 @@ def explorer_folders() -> dict[int, list[str]]:
     finally:
         comtypes.CoUninitialize()
     return found
+
+
+# ---- the recycle bin ----------------------------------------------------------------
+
+class _Bin(ctypes.Structure):
+    _fields_ = [("cbSize", ctypes.c_ulong), ("size", ctypes.c_longlong), ("items", ctypes.c_longlong)]
+
+
+def recycle_bin(drive: str) -> tuple[int, int]:
+    """(bytes, things) in the recycle bin of a drive like "C:\\"."""
+    info = _Bin(ctypes.sizeof(_Bin))
+    result = shell32.SHQueryRecycleBinW(ctypes.c_wchar_p(drive), ctypes.byref(info))
+    if result:
+        raise OSError(f"Windows didn't say what's in the recycle bin ({result & 0xFFFFFFFF:#x})")
+    return info.size, info.items
+
+
+def empty_recycle_bin(drive: str) -> None:
+    """For good. Only after a yes that named what's in it."""
+    result = shell32.SHEmptyRecycleBinW(None, ctypes.c_wchar_p(drive), 0b111)  # no question, no progress window, no sound
+    if result:
+        raise OSError(f"Windows didn't empty the recycle bin ({result & 0xFFFFFFFF:#x})")

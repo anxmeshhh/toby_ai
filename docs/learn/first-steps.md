@@ -23,6 +23,7 @@ voice (209 MB) and search by meaning (about 70 MB). Something wrong? `toby docto
 | say something | hold **Ctrl+Space**, speak, let go |
 | type | write in the box at the bottom |
 | stop everything he does with your screen | **Esc**, or STOP |
+| know what's on your screen, like an error | **Ctrl+Alt+W** in that window, then ask on |
 | see all his pages | type `/hud` |
 | change something | type `/settings` |
 

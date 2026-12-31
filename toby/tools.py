@@ -208,6 +208,16 @@ SAYS = {
     "web_answer": ("cricket match score", "who won the game", "gold price today", "what is the newest version of node"),
     "media_keys": ("volume 20", "unmute the sound"),
     "notes": ("write down that the fees are due", "jot down what I say", "note the address", "copy the phone number into my notes"),
+    "github_find": ("what are my open pull requests", "any issues waiting for me", "is there a review for me"),
+    "notion_add": ("put milk on my shopping list in notion",),
+    "slack_find": ("did anyone mention me on slack",),
+    "zoom_meetings": ("what's my next zoom meeting",),
+    "outlook_search": ("any new mail in outlook",),
+    "outlook_agenda": ("what's in my outlook calendar today",),
+    "onedrive_find": ("find the trip plan in my onedrive",),
+    "teams_find": ("what's new in my teams chats",),
+    "drive_find": ("find the budget sheet in my drive",),
+    "drive_make": ("make a google doc about our trip",),
     "tidy_folder": ("clean up my downloads", "clear the mess on the desktop"),
     "set_timer": ("remind me in an hour", "wake me at 7"),
     "automation": ("remind me every monday to water the plants",),
@@ -549,8 +559,12 @@ def close_app(name: str) -> str:
     if not matches:
         raise ToolError(f"'{name}' doesn't seem to be running")
     for exe in matches:
-        subprocess.run(["taskkill", "/IM", exe], capture_output=True, creationflags=NO_WINDOW)  # no /F: graceful
+        ask_to_close(exe)
     return f"asked {', '.join(matches)} to close; {MAY_STAY}"
+
+
+def ask_to_close(exe: str) -> None:
+    subprocess.run(["taskkill", "/IM", exe], capture_output=True, creationflags=NO_WINDOW)  # no /F: graceful
 
 
 # ==== windows =======================================================================
@@ -1900,15 +1914,19 @@ def system_summary() -> str:
     return " · ".join(parts)
 
 
+def memory_by_app() -> dict[str, int]:
+    """{"chrome.exe": bytes}, all its processes together. Takes a second or more on a full PC."""
+    totals: dict[str, int] = {}
+    for p in psutil.process_iter(["name", "memory_info"]):
+        if p.info["memory_info"]:
+            totals[p.info["name"]] = totals.get(p.info["name"], 0) + p.info["memory_info"].rss
+    return totals
+
+
 @tool("Battery, CPU, memory, disk, uptime, and the apps using the most memory.",
       describe=lambda a: "reading system status", risk="read")
 def system_status() -> str:
-    procs = sorted((p for p in psutil.process_iter(["name", "memory_info"]) if p.info["memory_info"]),
-                   key=lambda p: p.info["memory_info"].rss, reverse=True)
-    totals: dict[str, int] = {}
-    for p in procs:
-        totals[p.info["name"]] = totals.get(p.info["name"], 0) + p.info["memory_info"].rss
-    top = sorted(totals.items(), key=lambda kv: kv[1], reverse=True)[:4]
+    top = sorted(memory_by_app().items(), key=lambda kv: kv[1], reverse=True)[:4]
     return system_summary() + "\ntop memory: " + ", ".join(f"{n} {b / 2**20:.0f} MB" for n, b in top)
 
 
