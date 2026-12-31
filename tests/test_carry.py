@@ -380,7 +380,7 @@ def test_it_is_gone_with_the_next_request_unless_you_go_on_with_it(next_, kept):
     run(lambda: carry.keep("text", ADDRESS, "", SHOP) and None)
     in_task(77)
     assert carry.items() == []  # not yours to use before you say so
-    carry.go_on(next_)
+    assert carry.go_on(next_) == ("\n(Still held: [[item 1]] text.)" if kept else "")
     assert [i.value for i in carry.items()] == ([ADDRESS] if kept else []) and list(carry._held) == ([77] if kept else [])
 
 
@@ -764,3 +764,9 @@ def test_using_a_file_by_its_name_is_no_item(auto, photo):
     from toby import filework
 
     assert filework.find("lamp") == photo.resolve() and not carry.items() and not carry.told()
+
+
+@pytest.mark.parametrize("request_", ["get the opening hours from chrome and send it to sam on whatsapp", "send the address on this page to mom"])
+def test_the_ai_gets_both_skills_for_it_at_once(request_):
+    names = [s["function"]["name"] for s in tools.relevant({}, request_)]
+    assert {"read_window", "message_contact"} <= set(names)

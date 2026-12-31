@@ -372,7 +372,7 @@ class Assistant:
         """said: the part of it that is your own words."""
         tasks.need_ai()
         if said:  # not a rule, or the rest of the same request
-            carry.go_on(said, answers=bool(self._open_question()))
+            text += carry.go_on(said, answers=bool(self._open_question()))
         self._did.steps, self._did.unseen, self._did.said = [], False, said
         reply = self._did.answer = self.brain.ask(text)
         return verify.guard(reply, self._did.steps, self._did.unseen)
@@ -992,7 +992,6 @@ class Assistant:
         except journal.Unsaved as exc:
             steps.never_ran(task, desc, str(exc))
             return f"error: {exc}"
-
         action = self.events.action_start(desc)
         ran = ok = False
         checked: list = []

@@ -121,8 +121,9 @@ def _drop(number: int) -> None:
             _held.pop(number, None)
 
 
-def go_on(request: str, answers: bool = False) -> None:
-    """You ask for something new. If it's about "it", or answers his question, this task gets what the last ones held. Else that is gone."""
+def go_on(request: str, answers: bool = False) -> str:
+    """You ask for something new. If it's about "it", or answers his question, this task gets what the last ones held. Else that is gone.
+    Returns a line for the AI with the marks alone: it goes under your words, and what others wrote mustn't stand there."""
     mine = _task()
     with _lock:
         ended = sorted(_over | {0} & _held.keys())  # 0: without a task nothing says when it's over
@@ -130,6 +131,9 @@ def go_on(request: str, answers: bool = False) -> None:
         _over.clear()
         if old and (answers or _IT.search(request)):
             _held[mine] = {n: item for held in (*old, _held.get(mine, {})) for n, item in held.items()}
+        else:
+            return ""
+    return f"\n(Still held: {', '.join(f'[[item {i.number}]] {i.kind}' for i in items())}.)"
 
 
 def forget_all() -> None:
@@ -245,12 +249,15 @@ def offer(kind: str, value, label: str, source: str) -> None:
     _new.lines = [*getattr(_new, "lines", []), said]
 
 
+HAND_ON = ("(To hand one on, write its mark as the text, link or file of a later step; never copy it yourself. "
+           "hold_part takes an exact part of it.)")
+
+
 def told() -> str:
     """What was offered on this thread since the last time, for the AI."""
     lines, _new.lines = getattr(_new, "lines", []), []
     if any(_MARK.match(said) for said in lines):
-        lines.append("(To hand one on, write its mark as the text, link or file of a later step; never copy it yourself. "
-                     "hold_part takes an exact part of it.)")
+        lines.append(HAND_ON)
     return "".join(f"{said}\n" for said in lines)
 
 

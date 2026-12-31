@@ -178,7 +178,9 @@ _skill_vectors: tuple = ((), None)  # (skill texts, their embeddings)
 SAYS = {
     "compose": ("send an email to my teacher", "mail the invoice to sam", "write a mail to my boss that I'm on leave",
                 "add a meeting to my calendar", "schedule a call for monday", "how do I get to the station", "directions to the mall"),
-    "message_contact": ("msg alex hello", "tell mom I'm on my way", "let dad know that I reached", "wish my friend good luck"),
+    "message_contact": ("msg alex hello", "tell mom I'm on my way", "let dad know that I reached", "wish my friend good luck",
+                        "send the address from this page to mom", "get the price from chrome and send it on whatsapp"),
+    "read_window": ("send the address from this page to mom", "get the price from chrome and send it on whatsapp"),
     "put_file": ("paste the photo into telegram", "put that picture into paint"),
     "send_file": ("send my resume to alex on whatsapp", "send it to me on whatsapp", "share the photo with mom"),
     "desktop_doc": ("write a letter to the principal", "write an application for leave", "write a report about space"),
