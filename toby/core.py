@@ -53,6 +53,7 @@ from . import (
     recipes,
     reminders,
     rewind,
+    routines,
     setups,
     showme,
     steps,
@@ -445,7 +446,10 @@ class Assistant:
         if not recipe:
             return "", ""
         done = []
-        for name, args in recipe["steps"]:
+        for n, (name, args) in enumerate(recipe["steps"], 1):
+            if routines.stops_at(name, args):
+                recipes.count(key, True)
+                return routines.ready(routines.stops_at(name, args), len(recipe["steps"]) - n), ""
             what = tools.TOOLS[name]["describe"](args)
             result = self._unless_in_use(self.run_tool(name, dict(args)))
             if result.startswith(("error: You turned off", "error: the user declined", f"error: {verify.MISSED}")):
@@ -480,7 +484,7 @@ class Assistant:
         because = chat.why(t)
         if because:
             return because
-        steps = showme.understand(text) or self._at_once(text)
+        steps = showme.understand(text) or routines.understand(t) or self._at_once(text)
         if steps:
             return steps
         chat.said_something_else()

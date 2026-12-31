@@ -5,6 +5,9 @@ Every page, more examples, and how Toby's buddy side behaves. The short version 
 
 ## What's new
 
+- **Your routines are yours to change.** "What does export the report do", "try it without doing it" (with its name), "remove step 2 from
+  export the report", "delete the routine export the report". A routine gets everything ready and stops before Send, Submit or Pay.
+- **A fuller evening review:** what got done and was checked, what you decided, what is open, and what comes tomorrow.
 - **"Continue where I left off."** Apps, folders, files, browser tabs and music come back, also after a restart. What is open already
   isn't opened twice, and no command runs again. The first time you say it, Toby starts to remember; before that he keeps nothing.
 - **Long jobs get finished.** Up to 24 rounds of steps for one job, and he waits up to a minute and a half for Groq instead of leaving it half done.

@@ -262,7 +262,7 @@ TOBY
     │   ├── ⬜ CX2 A memory you can check                                              #295
     │   ├── 👀 CX3 "Continue where I left off"                                         #296
     │   ├── 👀 CX4 Knows when to be quiet                                              #297
-    │   └── ⬜ CX5 The day's review, and routines you can change                       #298
+    │   └── 👀 CX5 The day's review, and routines you can change                       #298
     │
     ├── Phase PH  TOBY'S WEB APP: phone, tablet, laptop
     │   ├── ✅ PH0 The look: a page you can click, with made-up data                   #257
