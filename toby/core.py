@@ -34,6 +34,7 @@ from . import (
     config,
     details,
     driving,
+    ears,
     get_ready,
     hinglish,
     history,
@@ -62,6 +63,7 @@ from . import (
     steps,
     survive,
     tasks,
+    things,
     timers,
     timing,
     tools,
@@ -70,6 +72,7 @@ from . import (
     work,
     wrap,
 )
+from . import minutes as meeting_notes
 from .apps import asks_at_once, goes_at_once, on_the_list, ready, spotify, without
 from .brain import Brain, BrainError
 
@@ -174,7 +177,7 @@ class Assistant:
         tools.see = self.brain.see
         tools.ask_you = self._ask_you
         buddy.asked_at = lambda: max(self._asked[1] if self._asked[0] else 0.0, work.asked_at())
-        living.ask_ai = learn.ask_ai = coding.ask_ai = self.brain.aside
+        meeting_notes.ask_ai = living.ask_ai = learn.ask_ai = coding.ask_ai = self.brain.aside
 
     def handle(self, text: str) -> tuple[str, bool]:
         """Returns (reply, ok). ok is False when something went wrong."""
@@ -489,6 +492,7 @@ class Assistant:
         if talk:
             return talk
         if tasks.hides() and (chat.WHY.fullmatch(t) or rewind.ASK.fullmatch(t) or sources.EXPORT.fullmatch(t) or wrap.NOW.fullmatch(t)
+                              or things.ASKS.fullmatch(t)  # the file in front, your project and its goal
                               or (m := sources.WHY.fullmatch(t)) and (m["what"] or "that") in sources._THAT):
             return phones.HIDDEN
         if tasks.from_afar() and (rewind.ON.fullmatch(t) or rewind.INCLUDE.fullmatch(t)):  # the bar refuses this too, but not "again"
@@ -519,6 +523,9 @@ class Assistant:
         recall = self.memory_intent(text) if not chat.talking() or MEMORY_IN_CHAT.search(t) else None
         if recall:
             return recall
+        doing = things.understand(t, self.cfg, getattr(self.events, "runner", None))
+        if doing:
+            return doing
         known = sources.understand(t, self._last)
         if known:
             if tasks.hides():
@@ -527,6 +534,9 @@ class Assistant:
         wanted = wrap.understand(t)
         if wanted:
             return self._wrap(*wanted)
+        notes = meeting_notes.understand(t)
+        if notes:
+            return self._minutes(notes)
         hushed = moments.understand(t, self.cfg)
         if hushed:
             config.save(self.cfg)
@@ -755,6 +765,17 @@ class Assistant:
         config.save(self.cfg)
         return f"Okay. Say \"ask before messages to {who}\" to end that." if tools.may_send_yours(self.cfg) else \
             "Okay, but I still ask, because Changes or Permissions is on Ask."
+
+    def _minutes(self, what: str) -> str:
+        if what == "off":
+            return meeting_notes.finish() or "I'm not taking notes right now."
+        task = tasks.current()
+        if task and task.afar:
+            return "I only switch on the PC's microphone when somebody asks at the PC."
+        try:
+            return meeting_notes.start()
+        except ears.EarsError as exc:
+            return str(exc)
 
     def _wrap(self, what: str, at: str) -> str:
         if what == "ask":
@@ -1213,6 +1234,7 @@ class Assistant:
         offer = getattr(self.events, "step_undo", None)
         if offer and driving.used() and changes:
             offer(action, logged if undo else "")
+        things.note(name, args, result)
         report = getattr(self.events, "result", None)  # the HUD turns results into cards
         if report:
             report(name, args, result)

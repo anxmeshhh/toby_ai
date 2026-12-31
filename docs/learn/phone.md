@@ -44,7 +44,7 @@ A new phone only sees jobs, unless you pick more. Log, memory and notifications 
 - "Continue where I left off" opens your windows at the PC like any job that opens something, with the permission of `window
   setup`. The first time, when Toby starts to remember what is open, has to be at the PC.
 - Without **see log and memory** a phone doesn't get them in words either: "what do you know about me", "tell me everything
-  about Sam", "how do you know that?", "export your memory", "what was I working on?", "what have you done today?" and "wrap up my
+  about Sam", "how do you know that?", "export your memory", "what am I working on?", "what have you done today?" and "wrap up my
   day". Toby says that this phone may not see that, and where you can allow it. It may still say "remember …" and "forget …".
   **A known limit:** for an answer the AI may still use what Toby knows about you, so a fact can turn up in one. Take **ask for
   things** away from a phone that must not hear any.

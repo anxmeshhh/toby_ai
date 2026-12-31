@@ -195,6 +195,7 @@ SAYS = {
     "message_contact": ("msg alex hello", "tell mom I'm on my way", "let dad know that I reached", "wish my friend good luck"),
     "send_to_phone": ("send me my resume", "send the report to my phone", "send it to me"),
     "send_file": ("send my resume to alex on whatsapp", "send it to me on whatsapp", "share the photo with mom"),
+    "convert_file": ("make it a pdf", "turn my resume into a pdf"),
     "desktop_doc": ("write a letter to the principal", "write an application for leave", "write a report about space"),
     "find_files": ("where is my marksheet", "where did I save that file"),
     "open_web": ("open instagram", "open amazon", "open netflix"),
@@ -1584,11 +1585,13 @@ def find_files(name: str, folder: str = "") -> str:
         for dirpath, dirs, files in os.walk(root):
             dirs[:] = _keep_dirs(dirs)
             hits += [os.path.join(dirpath, f) for f in files + dirs if needle in f.lower()]
-            if len(hits) >= 15 or time.time() > deadline:
+            if len(hits) >= 200 or time.time() > deadline:
                 break
     if not hits:
         return f"no files matching '{name}'"
-    return "\n".join(hits[:15])
+    dated = sorted(((os.path.getmtime(h) if os.path.exists(h) else 0.0, h) for h in dict.fromkeys(hits)), reverse=True)[:15]
+    return "\n".join(h for _, h in dated) + (  # "my latest resume", "the previous version"
+        f"\n(newest first, changed: {', '.join(f'{dt.datetime.fromtimestamp(at):%Y-%m-%d}' for at, _ in dated)})" if len(dated) > 1 else "")
 
 
 def _undo_file(path: Path, before: bytes | None) -> None:

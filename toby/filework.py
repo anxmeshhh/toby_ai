@@ -17,6 +17,7 @@ READABLE = {*knowledge.TEXT_SUFFIXES, ".json", ".log"}
 PICTURES = {".jpg": "JPEG", ".jpeg": "JPEG", ".png": "PNG", ".webp": "WEBP", ".bmp": "BMP", ".gif": "GIF",
             ".tif": "TIFF", ".tiff": "TIFF"}
 TO = {"jpg": "JPEG", "png": "PNG", "webp": "WEBP", "pdf": "PDF"}
+WORD = (".docx", ".doc", ".rtf")
 PART_CHARS = 4500  # of the file, sent to the AI for one question
 MOST_CHUNKS = 300
 PDF_PAGES = 60  # knowledge.read_text stops there
@@ -98,9 +99,10 @@ def _prepare(a: dict) -> dict:
     kind = path.suffix.lower()
     if kind.lstrip(".") == to or (kind, to) == (".jpeg", "jpg"):
         raise ToolError(f"{path.name} is already a {to} file")
-    if not (kind in PICTURES and to in TO or kind in (".pdf", ".docx") and to == "txt"):
-        raise ToolError(f"I can't turn {kind or 'this'} into {to}. I can turn pictures into jpg, png, webp or pdf, and "
-                        "pdf or docx into txt")
+    if not (kind in PICTURES and to in TO or kind in (".pdf", ".docx") and to == "txt"
+            or kind in WORD and to == "pdf"):
+        raise ToolError(f"I can't turn {kind or 'this'} into {to}. I can turn pictures into jpg, png, webp or pdf, "
+                        "Word documents into pdf, and pdf or docx into txt")
     return {**a, "path": path, "to": to, "target": tidy._free(path.with_suffix(f".{to}"), set())}
 
 
@@ -116,7 +118,35 @@ def _picture(path: Path, to: str, out) -> None:
         picture.save(out, TO[to], **({"quality": 92} if to in ("jpg", "webp") else {}))
 
 
-@tools.tool("Convert a file: a picture to jpg, png, webp or pdf; a pdf or docx to txt. Makes a new file.",
+def _by_word(path: Path, target: Path) -> None:
+    """Word itself makes the PDF, so it looks the same. In a Word of its own that nobody sees, without macros; yours stays as it is.
+    shortcut: a Word that never answers keeps this job waiting; give it a process with a time limit if that ever happens."""
+    import comtypes
+    from comtypes.client import CreateObject
+
+    comtypes.CoInitialize()
+    word = None
+    try:
+        word = CreateObject("Word.Application", dynamic=True)
+        if word.Visible or word.Documents.Count:  # that would be yours
+            word = None
+            raise ToolError("Word is busy, so I made nothing. Close Word and ask me again")
+        word.DisplayAlerts, word.AutomationSecurity = 0, 3  # no questions, no macros
+        doc = word.Documents.Open(str(path), False, True, False)  # no conversion question, read only, not in the recent files
+        doc.ExportAsFixedFormat(str(target), 17)  # 17 = PDF
+        doc.Close(False)
+    except (OSError, comtypes.COMError) as exc:
+        raise ToolError(f"Word couldn't make a PDF of {path.name}. Is Word installed, and does the file open in it?") from exc
+    finally:
+        try:
+            if word:
+                word.Quit(False)
+        except (OSError, comtypes.COMError):
+            pass  # it closed by itself
+        comtypes.CoUninitialize()
+
+
+@tools.tool("Convert a file: a picture to jpg, png, webp or pdf; a docx to pdf; a pdf or docx to txt. Makes a new file.",
             {"file": tools._str("File name or full path"), "to": {"type": "string", "enum": [*TO, "txt"]}},
             ["file", "to"], risk="write", prepare=_prepare,
             describe=lambda a: f"making {a['target'].name} from {a['path'].name}, in {a['path'].parent.name}"
@@ -126,6 +156,17 @@ def convert_file(file: str, to: str, path: Path | None = None, target: Path | No
         ready = _prepare({"file": file, "to": to})
         path, to, target = ready["path"], ready["to"], ready["target"]
     text = _text(path) if to == "txt" else ""
+    if path.suffix.lower() in WORD and to == "pdf":
+        if target.exists():
+            raise ToolError(f"{target.name} exists by now, so I changed nothing")
+        try:
+            _by_word(path, target)
+        except ToolError:
+            target.unlink(missing_ok=True)  # ours, and only half there
+            raise
+        buddy.can_undo(ways.file(target, None))
+        verify.later(lambda: target.read_bytes()[:5] == b"%PDF-")
+        return f"made {target}; the original is untouched"
     try:
         out = open(target, "xb")  # x: never replaces a file that appeared meanwhile
     except FileExistsError:

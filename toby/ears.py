@@ -60,6 +60,12 @@ class Recorder:
         with self._lock:
             return b"".join(self._chunks)
 
+    def take(self) -> bytes:
+        """What was recorded since the last look, as WAV; the mic stays on."""
+        with self._lock:
+            pcm, self._chunks = b"".join(self._chunks), []
+        return to_wav(pcm)
+
     def start(self, lender=None) -> None:
         """`lender`: a wake.Listener whose mic is already open."""
         if private.on():
