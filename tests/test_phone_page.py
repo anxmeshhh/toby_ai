@@ -144,13 +144,18 @@ def site():
     server.shutdown()
 
 
-@pytest.fixture(scope="module", params=["chromium", "webkit"])
+# whatever breaks, nothing leaves this PC: no name is ever looked up, or it goes to a proxy that isn't there
+ALONE = {"chromium": {"args": ["--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1"]},
+         "webkit": {"proxy": {"server": "http://127.0.0.1:9", "bypass": "127.0.0.1"}}}
+
+
+@pytest.fixture(scope="module", params=list(ALONE))
 def browser(request):
     pytest.importorskip("cryptography")
     api = pytest.importorskip("playwright.sync_api")
     with api.sync_playwright() as p:
         try:
-            engine = getattr(p, request.param).launch()
+            engine = getattr(p, request.param).launch(**ALONE[request.param])
         except api.Error:
             pytest.skip(f"Playwright has no {request.param} here")
         yield engine
@@ -218,6 +223,19 @@ def ready(page):
 def ask(page, text):
     page.fill("#text", text)
     page.press("#text", "Enter")
+
+
+def test_nothing_leaves_this_pc(browser, site):
+    other = Server(("127.0.0.2", 0), Site)  # stands for all other addresses
+    threading.Thread(target=other.serve_forever, daemon=True).start()
+    page = browser.new_page(bypass_csp=True)
+    page.goto(site)
+    try:
+        assert page.evaluate("fetch('/').then(() => 'out', () => 'stays')") == "out"
+        assert page.evaluate("url => fetch(url, {mode: 'no-cors'}).then(() => 'out', () => 'stays')", f"http://127.0.0.2:{other.server_port}/") == "stays"
+    finally:
+        page.close()
+        other.shutdown()
 
 
 def test_connect_with_the_code_and_the_same_four_digits(phone):
