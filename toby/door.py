@@ -593,7 +593,7 @@ class Door:
         return entry if fine and task and not task.cancelled.is_set() and any(entry is e for e in self.waiting()) else None
 
     def decided(self, phone: str, yes: bool) -> None:
-        phones.note(phones.known().get(phone, {}).get("name", ""), f"said {'yes' if yes else 'no'} to a question")
+        self.did(phone, f"said {'yes' if yes else 'no'} to a question")
 
     # ---- the pages -------------------------------------------------------------------------------
 
@@ -621,6 +621,26 @@ class Door:
             return
         if not self.refuses_line(line.phone) and phones.may(line.phone, phone_pages.needs(name)):  # you may have said no meanwhile
             line.send("page", name=name, rows=rows)
+
+    def page(self, phone: str, name: str) -> None:
+        """This page is another now, because of what that phone did."""
+        with self.lock:
+            lines = [x for x in self.lines if x.phone == phone]
+        for line in lines:
+            threading.Thread(target=self._show, args=(line, name), daemon=True, name="toby-phone-page").start()
+
+    def _do(self, line: Line, message: dict) -> None:
+        what, skill, to = (_short(message.get(k)) for k in ("what", "skill", "to"))
+        if what == "permission":
+            self.post("phone_permission", line.phone, skill, to)
+        else:
+            line.send("error", id="", text="I can't do that from the phone.")
+
+    def did(self, phone: str, what: str) -> None:
+        phones.note(phones.known().get(phone, {}).get("name", ""), what)
+
+    def refuse(self, phone: str, text: str) -> None:
+        self._to(phone, "error", id="", text=text)
 
     # ---- your say, at the PC -----------------------------------------------------------------
 
@@ -684,7 +704,7 @@ class Door:
 
 HEARS = {"ping": ("", Door._ping), "ask": ("ask", Door._ask), "stop": ("ask", Door._stop),
          "answer": ("ask", Door._decide), "voice": ("ask", Door._voice),
-         "page": ("", Door._page)}  # {what the phone says: (what it needs, what does it)}
+         "page": ("", Door._page), "do": ("ask", Door._do)}  # {what the phone says: (what it needs, what does it)}
 
 
 AT_PC = {"run_command", "coding_agents", "tell_claude", "open_path"}  # these need your yes at the PC, whoever asked

@@ -19,13 +19,19 @@ from . import (
     config,
     hud_pages,
     living,
+    memory,
+    recipes,
     reminders,
+    setups,
     tasks,
+    tools,
 )
+from .apps import ready
 from .clips import KEY
 
 MOST = 200  # rows under one heading, the newest
 LONGEST = 500  # characters
+RISKS = {"read": "Looks things up, harmless", "write": "Changes things", "sensitive": "Sensitive, never on its own"}
 MAIL = re.compile(r"[\w.+-]+@[\w-]+\.[\w.-]+")
 
 
@@ -50,6 +56,10 @@ def _row(where: str, text: object, note: object = "", **more) -> dict:
     return {"in": where, "text": text, "note": note, **more}
 
 
+def _name(skill: str) -> str:
+    return skill.replace("_", " ").capitalize()
+
+
 def _jobs(cfg, done, muted) -> list[dict]:
     """The jobs themselves come as `job`."""
     out = [_row("Watching", w.what, since=w.created) for w in tasks.watches.active() if not w.private]
@@ -69,6 +79,24 @@ def _schedule(cfg, done, muted) -> list[dict]:
     return sorted(out, key=lambda r: r["ends"]) + [_row("Done since he started", t.text, t.status, when=t.finished) for t in done[:-MOST - 1:-1]]
 
 
+def _permissions(cfg, done, muted) -> list[dict]:
+    """can: what the phone may change it to. Only stricter."""
+    out = []
+    for risk, title in RISKS.items():
+        for name in tools.names(cfg):
+            if tools.skill_risk(name) == risk:
+                out.append(_row(title, _name(name), skill=name, now=tools.permission(name, cfg), can=list(tools.stricter(name, cfg))))
+    return out
+
+
+def _memory(cfg, done, muted) -> list[dict]:
+    """Not what he answered: that can quote a file or a mail."""
+    out = [_row(f["section"], f["fact"], f.get("added", ""), number=n) for n, f in enumerate(memory.facts(), 1)][-MOST:]
+    for it in memory.chats()[:-MOST - 1:-1]:
+        out.append(_row("Earlier chats", it["text"].partition("\nToby answered: ")[0].removeprefix("You said: "), it.get("added", "")))
+    return out
+
+
 def _log(cfg, done, muted) -> list[dict]:
     out = [_row("Today", buddy.summary(config.decisions()))]
     for a in buddy.actions()[:-MOST - 1:-1]:
@@ -79,4 +107,12 @@ def _log(cfg, done, muted) -> list[dict]:
     return out
 
 
-PAGES = {"Jobs": _jobs, "Schedule": _schedule, "Log": _log}
+def _skills(cfg, done, muted) -> list[dict]:
+    out = [_row("Try one", r.app, r.example) for r in ready.READY if r.example]
+    for r in sorted(recipes.saved().values(), key=lambda r: -r["last"]):
+        out.append(_row("Jobs he learned", r["text"], "retired" if recipes.retired(r) else f"worked {r['worked']} of {r['worked'] + r['failed']} times"))
+    out += [_row("Your window setups", s["name"], setups.describe(s)) for s in setups.saved().values()]
+    return out + [_row("All skills", _name(n), hud_pages.describe(tools.TOOLS[n]), skill=n) for n in tools.names(cfg)]
+
+
+PAGES = {"Jobs": _jobs, "Schedule": _schedule, "Permissions": _permissions, "Memory": _memory, "Log": _log, "Skills": _skills}

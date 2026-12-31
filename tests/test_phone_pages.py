@@ -7,7 +7,22 @@ from types import SimpleNamespace
 import pytest
 from test_door import bar, gate, heard, let_in, ov, stub_window_manager, texts, wait  # noqa: F401  (fixtures)
 
-from toby import automations, buddy, coding, config, living, overlay, phone_pages, phones, reminders, tasks
+from toby import (
+    automations,
+    buddy,
+    coding,
+    config,
+    living,
+    memory,
+    overlay,
+    phone_pages,
+    phones,
+    recipes,
+    reminders,
+    setups,
+    tasks,
+    tools,
+)
 
 
 @pytest.fixture
@@ -75,6 +90,63 @@ def test_the_log_page(page):
     assert under(rows, "Your last answers") == [{"in": "Your last answers", "text": "Message Sam", "note": "You said yes", "when": 2.0}]
 
 
+# ---- permissions, memory, skills ---------------------------------------------------------------
+
+def test_the_permissions_page_only_offers_what_is_stricter(page, cfg):
+    cfg["permissions"] = {"notes": "ask", "clips": "off"}
+    rows = {r["skill"]: r for r in page("Permissions")}
+    assert set(rows) == set(tools.names(cfg))
+    assert rows["open_app"]["now"] == "auto" and rows["open_app"]["can"] == ["ask", "off"]
+    assert rows["notes"]["can"] == ["off"] and rows["clips"]["can"] == [] and rows["power"]["in"].startswith("Sensitive")
+
+
+def test_the_memory_page_has_no_answers(page, monkeypatch):
+    monkeypatch.setattr(memory, "facts", lambda: [{"fact": "Likes tea", "section": "Likes and dislikes", "added": "2030-01-01", "said": "I like tea"},
+                                                  {"fact": "Writes from sam@example.com", "section": "Basics"}])
+    monkeypatch.setattr(memory, "chats", lambda: [{"text": "You said: read my notes\nToby answered: the whole file", "added": "2030-01-02"}])
+    rows = page("Memory")
+    assert [(r["in"], r["text"], r.get("number")) for r in rows] == [
+        ("Likes and dislikes", "Likes tea", 1), ("Basics", "Writes from (a mail address)", 2), ("Earlier chats", "read my notes", None)]
+    assert "whole file" not in json.dumps(rows)
+
+
+def test_the_skills_page(page, monkeypatch):
+    monkeypatch.setattr(recipes, "saved", lambda: {"a": {"text": "open notes and add the date", "steps": [["notes", {}]], "worked": 3, "failed": 1, "last": 5.0}})
+    monkeypatch.setattr(setups, "saved", lambda: {"study": {"name": "Study mode", "windows": []}})
+    rows = page("Skills")
+    assert under(rows, "Try one") and under(rows, "Jobs he learned")[0]["note"] == "worked 3 of 4 times"
+    assert under(rows, "Your window setups")[0]["text"] == "Study mode" and any(r["text"] == "Set timer" for r in under(rows, "All skills"))
+
+
+def test_stricter_works_from_the_phone_and_looser_never(bar):  # noqa: F811
+    bar.phone.send(t="do", what="permission", skill="open_app", to="ask")
+    rows = heard(bar, "page", name="Permissions")["rows"]
+    assert next(r for r in rows if r.get("skill") == "open_app")["now"] == "ask" and config.load()["permissions"] == {"open_app": "ask"}
+    assert phones.did()[-1]["what"] == "set open app to ask"
+    for skill, to in (("open_app", "auto"), ("power", "auto"), ("nothing", "off"), ("open_app", "always"), ("", "")):
+        bar.phone.send(t="do", what="permission", skill=skill, to=to)
+        assert "only you can do it at the PC" in heard(bar, "error")["text"]
+        assert heard(bar, "page")
+    assert bar.cfg["permissions"] == {"open_app": "ask"}
+    bar.phone.send(t="do", what="permission", skill="open_app", to="off")
+    assert heard(bar, "page") and tools.permission("open_app", bar.cfg) == "off"
+
+
+@pytest.mark.parametrize("message", [{}, {"what": "unmute"}, {"what": ["permission"]}, {"what": "reset"}])
+def test_nothing_else_can_be_done(gate, let_in, message):  # noqa: F811
+    phone = let_in("ask")
+    phone.send(t="do", **message)
+    assert "can't do that" in phone.until("error")["text"] and not gate.posted
+
+
+def test_a_phone_that_only_sees_changes_nothing(gate, let_in):  # noqa: F811
+    phone = let_in("jobs", "private")
+    phone.send(t="do", what="permission", skill="open_app", to="off")
+    assert "may not" in phone.until("error")["text"] and not gate.posted
+
+
+# ---- what is never on a page, and who sees them --------------------------------------------------
+
 def test_no_page_shows_a_key_or_a_mail_address_or_a_whole_book():
     assert phone_pages.clean("my key is gsk_" + "a" * 30 + " and sam.b+x@mail.example.com is me") == "my key is (a key) and (a mail address) is me"
     assert len(phone_pages.clean("word " * 5000)) == phone_pages.LONGEST
@@ -91,7 +163,7 @@ def test_the_door_shows_a_page_to_a_phone_that_may_see_it(gate, let_in, cfg):  #
     assert "may not see jobs" in asks.until("error", id="Schedule")["text"]
 
 
-@pytest.mark.parametrize("name", ["Log"])
+@pytest.mark.parametrize("name", ["Log", "Memory"])
 def test_log_and_memory_need_a_permission_of_their_own(gate, let_in, cfg, name):  # noqa: F811
     gate.cfg.update(cfg)
     phone = let_in("jobs", "ask", "files")

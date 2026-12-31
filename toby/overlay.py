@@ -2430,6 +2430,19 @@ class Overlay:
         self.door.decided(phone, yes)
         self.door.look()
 
+    def _on_phone_permission(self, phone: str, skill: str, to: str) -> None:
+        """Your phone may only make him ask more. Asking less is for you, here."""
+        if self.quitting or self.door.refuses_line(phone) or not phones.may(phone, "ask"):
+            return
+        if skill not in tools.names(self.cfg) or to not in tools.stricter(skill, self.cfg):
+            if skill not in tools.names(self.cfg) or to != tools.permission(skill, self.cfg):  # it's like that already: just show it
+                self.door.refuse(phone, "That makes me ask less, so only you can do it at the PC, under Permissions.")
+        else:
+            tools.set_permission(skill, to, self.cfg)
+            config.save(self.cfg)
+            self.door.did(phone, f"set {skill.replace('_', ' ')} to {to}")
+        self.door.page(phone, "Permissions")
+
     def _undo(self, action_id: str = "") -> None:
         """Undo that change, or the last one, on a worker thread: it may need the network."""
         inbox, action_id, asker = self.inbox, action_id or buddy.last_change(), self.phone_ask

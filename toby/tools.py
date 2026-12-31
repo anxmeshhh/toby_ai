@@ -148,6 +148,12 @@ def set_permission(name: str, mode: str, cfg: dict) -> None:
     cfg["permissions"] = {**(cfg.get("permissions") or {}), name: mode}
 
 
+def stricter(name: str, cfg: dict) -> tuple[str, ...]:
+    """What your phone may set this skill to: he asks more, or leaves it."""
+    order = ("auto", "ask", "off")
+    return order[order.index(permission(name, cfg)) + 1:]
+
+
 def at_once(cfg: dict) -> list[dict]:
     """Who you switched "send at once" on for: [{"app", "to"}]. Only you add someone (core.py), never an update or the AI."""
     saved = cfg.get("send_at_once")

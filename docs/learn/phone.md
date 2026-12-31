@@ -94,6 +94,7 @@ Every message is `{"t": kind, …}`. A kind that isn't here is answered with `er
 | `answer` | `q`, `yes`: true or false | ask |
 | `voice` | one part of what you say: `id`: a new one per request, like for `ask`; `i`: 0, 1, 2, …; `data`: the sound; `last`: true or false; and with the last part `at`: when you let go, in the PC's time, and `sound` as in `ask` | ask |
 | `page` | `name`: which one | jobs; private for `Log` and `Memory` |
+| `do` | `what`: `permission`, with `skill` and `to`: `ask` or `off` | ask |
 
 **The PC**
 
@@ -110,7 +111,7 @@ Every message is `{"t": kind, …}`. A kind that isn't here is answered with `er
 | `error` | `id`: of the `ask` or `voice`, the name of the `page`, or `""`; `text`: for you to read |
 | `pong` | `now` |
 
-`do`, `file`, `part` and `push` come with later tasks.
+`file`, `part` and `push` come with later tasks.
 
 What the page has to do:
 
@@ -159,7 +160,19 @@ time. Show a row you don't know as text and note. Headings without rows don't co
 |---|---|---|
 | `Jobs` | Watching, Kept up to date, Automatic, Claude Code. The jobs themselves come as `job` | `since`; `last` (0: never) and `on`; `on` |
 | `Schedule` | Timers and reminders, Automatic, Done since he started | `ends` and `total` (seconds, 0 for a reminder); `when` |
+| `Permissions` | Looks things up, harmless; Changes things; Sensitive, never on its own | `skill`, `now`: auto, ask or off, `can`: what the phone may change it to |
+| `Memory` | the headings of what he knows about you, Earlier chats | `number`: for "fix memory 3: …" |
 | `Log` | Today, What he did, Your last answers | `when`, `how`: done, not confirmed, didn't work or undone |
+
+| `Skills` | Try one, Jobs he learned, Your window setups, All skills | |
+
+### Changing something from the phone
+
+- **Stricter works at once, looser only at the PC.** `do` with `permission` sets a skill to one of its `can`. The page
+  comes again with what is true now. Anything looser gets an `error`, and nothing changes.
+- **Memory** changes with words: `forget …`, `fix memory 3: …`. **Skills** too: put the words of "Try one" into the box, or
+  say `bring back the … setup`.
+- `go private` and `don't disturb me` are words as well. The phone can't end private mode: its line is closed from then on.
 
 ### Quick buttons
 
