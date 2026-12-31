@@ -18,15 +18,18 @@ to the floating bar without rewriting how it thinks.
 from __future__ import annotations
 
 import datetime as dt
+import itertools
 import logging
 import re
 import subprocess
 import threading
 import time
+from functools import partial
 
 from . import (
     buddy,
     chat,
+    claims,
     coding,
     config,
     details,
@@ -34,6 +37,7 @@ from . import (
     get_ready,
     hinglish,
     history,
+    journal,
     learn,
     leaving,
     limits,
@@ -50,6 +54,7 @@ from . import (
     setups,
     showme,
     steps,
+    survive,
     tasks,
     timers,
     timing,
@@ -63,7 +68,6 @@ from .apps import ready, spotify
 from .brain import Brain, BrainError
 
 log = logging.getLogger("toby")
-RETRIES = 2  # extra tries for a tool that hit a network error
 
 
 def friendly(exc: BaseException) -> str:
@@ -170,6 +174,8 @@ class Assistant:
             except BrainError as exc:
                 return str(exc), False
         self._did.done = []
+        if mine and mine.back:  # from before a restart: not words you just said
+            return survive.go_on(self, mine)
         t = normalize(text).replace("’", "'")
         try:
             talk = chat.talking()
@@ -706,7 +712,7 @@ class Assistant:
                 return f"Got it. I had this, and changed it: {old}."
             if not memory.remember(told, said=text):
                 return f"I already know {fact}."
-            buddy.record(f"remembering {fact}", lambda: memory.forget(told, exact=True), tool="memory")
+            buddy.record(f"remembering {fact}", partial(memory.forget, told, exact=True), tool="memory")
             return "Got it, I'll remember that."
         m = re.fullmatch(r"fix memory (\d+): (.+)", t, re.I)  # what FIX on the MEMORY page fills in
         if m:
@@ -731,7 +737,7 @@ class Assistant:
             have = memory.facts()
             gone, topics = memory.forget(about), chat.forget(about)
             if gone:
-                buddy.record(f"forgetting {'; '.join(gone)}", lambda: memory.put_back([f for f in have if f["fact"] in gone]),
+                buddy.record(f"forgetting {'; '.join(gone)}", partial(memory.put_back, [f for f in have if f["fact"] in gone]),
                              tool="memory")
             return f"Forgotten: {'; '.join(gone + topics)}." if gone or topics else f"I don't have anything about {about}."
         if re.fullmatch(r"what do you (know|remember) about me|what do you remember|show (your |my )?memory", t.lower()):
@@ -784,22 +790,23 @@ class Assistant:
         return None
 
     def _blocked(self, name: str, args: dict, approved: bool = False, foreign: bool = False, what: str = "",
-                 unproven: bool = False) -> str | None:
+                 unproven: bool = False, warn: str = "") -> str | None:
         """Why this step may not run (turned off, steered away, or you said no), or None. Asks if it has to.
         approved: you already said yes to exactly this, in a plan. (Or earlier in this task: details.repeat(), or once and
         for good: details.for_good().)
         foreign: it may come from text the AI read (trust.py), so no setting makes it run by itself.
         what: the question's words for it, if not the step's own.
-        unproven: the brain on this PC wants to send or delete something."""
+        unproven: the brain on this PC wants to send or delete something.
+        warn: something you must know first, so it always asks."""
         if self._off(name) or private.refuses(name, args):
             return self._off(name) or f"error: {private.refuses(name, args)}"
         task, same = tasks.current(), None if what else details.repeat(name, args)
         for_good = "" if what or foreign else details.for_good(name, args)
         approved = approved or bool(task and same and same in task.allowed) or bool(for_good) and for_good in self.cfg.get("allowed", [])
-        if not approved and (foreign or unproven or tools.needs_ok(name, args, self.cfg) and not details.covered(task, name, args)):
+        if warn or not approved and (foreign or unproven or tools.needs_ok(name, args, self.cfg) and not details.covered(task, name, args)):
             if task:
                 task.asking = (name, args)
-            warning = ((trust.ASKING if foreign else "") + (UNPROVEN if unproven else "") + (" I can't undo this." if plans.final(name, args) else "")
+            warning = ((trust.ASKING if foreign else "") + (UNPROVEN if unproven else "") + warn + (" I can't undo this." if plans.final(name, args) else "")
                        + (" I'll ask only this once." if for_good else ""))
             with limits.your_turn(task):
                 allowed = self.events.confirm(f"Toby wants to: {what or tools.TOOLS[name]['describe'](args)}.{warning} "
@@ -878,10 +885,13 @@ class Assistant:
         step, approved = task.plan.find(name, args) if task and task.plan else (None, approved)
         if step and step.status == "skipped":
             return "error: the user skipped this step. Don't do it another way; go on with the rest."
-        if step:
-            step.status = "running"
-        with timing.part("working", name):
-            result = self._perform(name, spec, args, task, approved)
+        with claims.hold(name, args, task, lambda: self._steered(name, task)) as stop:  # one task at a time per window, file, account
+            if stop:
+                return stop
+            if step:
+                step.status = "running"
+            with timing.part("working", name):
+                result = self._perform(name, spec, args, task, approved)
         if step:
             step.status = ("next" if result.startswith(tasks.CHANGED) else "failed" if result.startswith("error")
                            else "done")
@@ -967,22 +977,40 @@ class Assistant:
         else:
             yours = False
         once = changes or asks
+        out = limits.reaches_out(name, args)
+        before = journal.twin(task, name, args)
+        if before and before[1]:  # whatever the AI was told: a message or a mail is never sent twice
+            steps.never_ran(task, desc, "I did or tried this before the restart")
+            return (f"error: before the restart this was done, or tried: {before[0]}. It is not done again. Say so; the user can ask "
+                    "for it once more")
+        if before:
+            approved, yours, asks = False, False, True
         try:
             state = spec["state"](args) if spec.get("state") else None
         except (OSError, tools.ToolError):
             state = None  # the step itself says what is wrong
-        blocked = self._blocked(name, args, approved, foreign, unproven=unproven)
+        saved = journal.wants(task, name, args, desc, out)  # before he asks, and before it runs (journal.py)
+        blocked = self._blocked(name, args, approved, foreign, unproven=unproven,
+                                warn=f" {before[0]}" if before else "")
         if blocked:
+            journal.over(saved, "refused" if blocked.startswith(("error: the user declined", f"error: {private.SORRY}")) else "failed")
             if blocked.startswith("error: the user declined"):
                 steps.never_ran(task, desc, steps.SAID_NO)
             return blocked
         if state is not None and spec["state"](args) != state:
+            journal.over(saved, "failed")
             steps.never_ran(task, desc, "it changed while I asked")
             return "error: it was changed by someone else while the user was asked, so nothing was done. Tell the user, and ask before trying again."
 
+        try:
+            journal.doing(saved, survive.before(name, args) if saved else {}, out)
+        except journal.Unsaved as exc:
+            steps.never_ran(task, desc, str(exc))
+            return f"error: {exc}"
         action = self.events.action_start(desc)
         ran = ok = False
         checked: list = []
+        how = "unsure"  # how it ended, for the journal: it broke halfway
         buddy.take_undo()  # nothing left over from an earlier step
         verify.forget()
         driving.take_note()
@@ -990,25 +1018,28 @@ class Assistant:
         try:
             if yours:
                 driving.last_chance(f"sending to {args['to']}", args["text"])
-            for attempt in range(RETRIES + 1):
+            for tried in itertools.count():
                 try:
                     result = str(spec["fn"](**args))
                     ran = True
                     break
                 except (ConnectionError, TimeoutError):  # never repeat a step that asked or changes something
-                    if once or attempt == RETRIES:
+                    if once or not limits.try_again(task, name, args, tried):
                         raise
-                    if task:
-                        task.retries += 1
-                    time.sleep(0.5 * 2 ** attempt)
+                    stop = self._steered(name, task)
+                    if stop:
+                        self.events.action_end(action, False, "stopped")
+                        return stop
         except tools.ToolError as exc:
+            how = "refused" if str(exc).startswith(private.SORRY) else "unsure" if limits.MAYBE.search(str(exc)) else "failed"
             self.events.action_end(action, False, str(exc))
-            return f"error: {exc}"
+            return f"error: {exc}{limits.other_way(name, args, self.cfg)}"
         except (TypeError, ValueError) as exc:
             self.events.action_end(action, False, "bad arguments")
             return f"error: bad arguments ({exc})"
         except Exception as exc:  # a tool crashed: report it instead of killing Toby
             reason = friendly(exc)
+            how = "refused" if isinstance(exc, private.Private) else how  # it stopped before anything went out
             log.warning("tool %s failed: %s", name, reason, exc_info=True)
             self.events.action_end(action, False, reason)
             return f"error: {reason}"
@@ -1016,6 +1047,7 @@ class Assistant:
             with timing.part("checking"):
                 checked = verify.run()
             ok = checked != [False]
+            how = "done" if ok else "missed"
             if ok:
                 getattr(self._did, "done", []).append(desc)
         finally:
@@ -1023,6 +1055,7 @@ class Assistant:
             if ran or changes:  # a change that failed may have half happened, so it's logged too
                 logged = buddy.record(desc, undo, tool=name, changed=changes or bool(undo),
                              allowed="you" if asks else "auto" if changes else "", ok=ok, checked=checked)
+            journal.over(saved, how)
         self.events.action_end(action, ok, driving.take_note() if ok else "I looked again, and it isn't there")
         if task and task.steps:
             task.steps[-1] += checked

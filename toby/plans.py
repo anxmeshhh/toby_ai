@@ -114,7 +114,10 @@ FINAL = " (can't be undone)"
 
 def final(name: str, args: dict) -> bool:
     """A step with no way back, so the question should say so."""
-    return tools.risk_of(name, args) == "sensitive" and name not in buddy.CAN_UNDO
+    risk = tools.risk_of(name, args)
+    if risk == "read" or name in buddy.CAN_UNDO and (name, args.get("action")) not in buddy.NO_WAY_BACK:
+        return False
+    return risk == "sensitive" or name not in buddy.SOMETIMES
 
 
 def question(plan: Plan) -> str:

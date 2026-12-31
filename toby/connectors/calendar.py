@@ -4,6 +4,7 @@ Works on your main calendar, in this PC's timezone."""
 from __future__ import annotations
 
 import datetime as dt
+from functools import partial
 
 from .. import buddy, tools, verify
 from . import Connector, google, oauth, spec
@@ -91,6 +92,10 @@ def _is_there(event: str) -> bool:
         raise  # e.g. offline: can't tell
 
 
+def take_out(event: str) -> None:
+    google.api("calendar", "DELETE", f"{API}/{event}")
+
+
 def calendar_add(title: str, start: str, end: str = "", location: str = "", details: str = "") -> str:
     a, b, all_day = span(start, end)
     event = {"summary": title, "location": location, "description": details}
@@ -98,7 +103,7 @@ def calendar_add(title: str, start: str, end: str = "", location: str = "", deta
         event[key] = {"date": f"{t:%Y-%m-%d}"} if all_day else {"dateTime": t.astimezone().isoformat()}
     made = google.api("calendar", "POST", API, body={k: v for k, v in event.items() if v})
     if made.get("id"):
-        buddy.can_undo(lambda: google.api("calendar", "DELETE", f"{API}/{made['id']}"))
+        buddy.can_undo(partial(take_out, made["id"]))
         verify.later(lambda: _is_there(made["id"]))
     return f"added '{title}' on {_label(start, end)}"
 

@@ -15,6 +15,7 @@ from __future__ import annotations
 import json
 import re
 import time
+from functools import partial
 from pathlib import Path
 
 from . import buddy, config, tasks, tools, winapi
@@ -48,17 +49,17 @@ def _key(name: str) -> str:
     return re.sub(r" (?:mode|setup)$", "", name)
 
 
+def put(values: dict[str, dict | None]) -> None:
+    now = {**saved(), **values}
+    config.write_file(SETUPS_FILE, json.dumps({k: v for k, v in now.items() if v}, indent=1, ensure_ascii=False))
+
+
 def _change(new: dict[str, dict | None]) -> None:
     """Save (or with None, remove) these setups, and leave a way back."""
     data = saved()
     old = {key: data.get(key) for key in new}
-
-    def put(values):
-        now = {**saved(), **values}
-        config.write_file(SETUPS_FILE, json.dumps({k: v for k, v in now.items() if v}, indent=1, ensure_ascii=False))
-
     put(new)
-    buddy.can_undo(lambda: put(old))
+    buddy.can_undo(partial(put, old))
 
 
 def _find(name: str) -> tuple[str, dict]:
