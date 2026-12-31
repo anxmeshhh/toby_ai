@@ -32,6 +32,8 @@ def chrome(desk, monkeypatch):  # noqa: F811
     def put_back(hwnd, before):
         c.minimized, desk.front = True, NOTES
 
+    monkeypatch.setattr(winapi, "app_windows", desk.windows)
+    monkeypatch.setattr(uia, "tabs", lambda hwnd: [])
     monkeypatch.setattr(uia, "shares_page", awake)
     monkeypatch.setattr(uia, "read", read)
     monkeypatch.setattr(uia, "whole", lambda hwnd: c.whole if hwnd == WEB and awake(WEB) else "")
@@ -146,6 +148,74 @@ def test_the_ai_gets_all_that_was_read(toby):  # noqa: F811
     from toby import brain
 
     assert brain.LONG_OUTPUT["read_window"] >= tools.WINDOW_CHARS + 600  # the note about the rest, and the item
+
+
+# ---- which tab you mean (XA1.3) ------------------------------------------------------------------
+
+PAGES = {"Shop": SHOP, "Inbox (4) - Gmail": "Kim: see you at 5", "Lamps - Shop": "Lamps cost 9", "Lamps - Wikipedia": "A lamp gives light"}
+
+
+@pytest.fixture
+def tabs(desk, chrome, monkeypatch):  # noqa: F811
+    """Chrome with four tabs, "Shop" is showing. tabs.went: where it went. tabs.stuck: pressing does nothing."""
+    t = NS(went=[], stuck=False, gone=[], on_read=lambda: None)
+
+    def press(tab):
+        t.went.append(tab.name)
+        if not t.stuck:
+            desk.titles[WEB] = f"{tab.name} - Google Chrome"
+
+    def showing():
+        return desk.titles[WEB].removesuffix(" - Google Chrome")
+
+    def read(hwnd):
+        said = PAGES[showing()] if hwnd == WEB else "ideas"
+        t.on_read()
+        return said
+
+    monkeypatch.setattr(uia, "tabs", lambda hwnd: [uia.Control(n, "TabItem", (0, 0, 9, 9), None, (n,)) for n in PAGES
+                                                   if n not in t.gone] if hwnd == WEB else [])
+    monkeypatch.setattr(uia, "chosen", lambda row: next((c for c in row if c.name == showing()), None))
+    monkeypatch.setattr(uia, "press", press)
+    monkeypatch.setattr(uia, "read", read)
+    return t
+
+
+@pytest.mark.parametrize("name", ["gmail", "the Gmail tab", "my inbox tab"])
+def test_reads_another_tab_and_goes_back(toby, desk, tabs, name):  # noqa: F811
+    said = toby.run_tool("read_window", {"window": name})
+    assert said == "Window: Inbox (4) - Gmail - Google Chrome\nKim: see you at 5"
+    assert tabs.went == ["Inbox (4) - Gmail", "Shop"] and desk.front == NOTES and not any(desk.got.values())
+
+
+def test_the_tab_that_is_showing_needs_no_switch(toby, desk, tabs):  # noqa: F811
+    desk.titles[WEB] = "Inbox (4) - Gmail - Google Chrome"
+    assert "Kim" in toby.run_tool("read_window", {"window": "gmail tab"}) and not tabs.went
+
+
+def test_several_tabs_that_fit_are_a_question(toby, desk, tabs):  # noqa: F811
+    said = toby.run_tool("read_window", {"window": "lamps tab"})
+    assert "2 tabs fit" in said and "Lamps - Wikipedia" in said and not tabs.went
+    assert trust.has_read([{"role": "tool", "content": said}])  # those titles were written by others
+    assert "Lamps cost 9" in toby.run_tool("read_window", {"window": "lamps shop"})
+
+
+def test_a_tab_that_is_not_there(toby, desk, tabs):  # noqa: F811
+    assert "no open window matching" in toby.run_tool("read_window", {"window": "recipes tab"})
+    tabs.stuck = True
+    assert "didn't go to that tab, so I read nothing" in toby.run_tool("read_window", {"window": "gmail"})
+    win = winapi.window(WEB)
+    assert "just closed" in str(pytest.raises(ToolError, reading.read_window, "gmail", win=win, tab=("gone",)).value)
+
+
+def test_a_tab_you_went_to_meanwhile_stays(toby, desk, tabs):  # noqa: F811
+    tabs.on_read = lambda: desk.titles.update({WEB: "Lamps - Shop - Google Chrome"})
+    assert "Kim" in toby.run_tool("read_window", {"window": "gmail"})
+    assert tabs.went == ["Inbox (4) - Gmail"]
+
+
+def test_a_tab_keeps_the_other_tasks_out_of_the_browser(tabs):
+    assert claims.of("read_window", {"window": "gmail"}) & claims.of("type_into", {"window": "chrome"})
 
 
 class Text(Element):

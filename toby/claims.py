@@ -42,12 +42,22 @@ def _window(name: str) -> set[str]:
     return found
 
 
+def _browsers() -> set[str]:
+    """Every browser window: one of them has the tab."""
+    from . import reading
+
+    with contextlib.suppress(Exception):
+        return {f"window {w.hwnd}" for w in reading.browsers()}
+    return set()
+
+
 def of(name: str, args: dict) -> set[str]:
     """What this step needs for itself."""
     if name in _MESSAGES:
         return _window(str(args.get("app") or "WhatsApp")) | (_file(args["file"]) if args.get("file") else set())
     if name in _TYPES or name in _WINDOWS:
-        return _window(str(args.get("window") or args.get("name") or ""))
+        wants = _window(str(args.get("window") or args.get("name") or ""))
+        return wants | _browsers() if name == "read_window" and len(wants) == 1 else wants  # no such window: it's a tab
     if name == "play_song":
         return {"app spotify"}
     if name == "desktop_doc" or name == "living_doc" and args.get("name"):

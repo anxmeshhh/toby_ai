@@ -239,11 +239,21 @@ def tabs(hwnd: int) -> list[Control]:
         for e in _find(names, auto, hwnd, names.UIA_ControlTypePropertyId, names.UIA_TabItemControlTypeId):
             r = rect_of(e)
             if e.CurrentName and not any(p[0] <= r[0] and p[1] <= r[1] and r[2] <= p[2] and r[3] <= p[3] for p in pages):
-                found.append(Control(e.CurrentName, "TabItem", r, e))
+                found.append(Control(e.CurrentName, "TabItem", r, e, tuple(e.GetRuntimeId() or ())))
         return found
     except Exception:
         log.warning("couldn't list the tabs of window %s", hwnd, exc_info=True)
         return []
+
+
+def chosen(row: list[Control]) -> Control | None:
+    """The one of these tabs that's showing now. Only on the thread that found them."""
+    try:
+        names, _ = _automation()
+        return next((c for c in row if (way := _way(names, c, "SelectionItem")) and way.CurrentIsSelected), None)
+    except Exception:  # one was just closed
+        log.info("couldn't see which tab is showing", exc_info=True)
+        return None
 
 
 def matching(name: str, found: list[Control]) -> list[Control]:

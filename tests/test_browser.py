@@ -133,11 +133,12 @@ def test_tabs_drawn_by_a_page_are_not_the_browsers(show, monkeypatch):  # noqa: 
 
     def at(kind, name, *rect):
         e = Element(name=name)
+        e.GetRuntimeId = lambda: (1, *rect)
         e.props["type"], e.CurrentBoundingRectangle = kind, NS(**dict(zip(("left", "top", "right", "bottom"), rect)))
         return e
 
     show(at("tab", "GitHub", 0, 0, 200, 30), at("document", "Lentil soup", 0, 60, 900, 700), at("tab", "YouTube", 20, 80, 90, 100))
-    assert [t.name for t in uia.tabs(1)] == ["GitHub"]
+    assert [(t.name, t.id) for t in uia.tabs(1)] == [("GitHub", (1, 0, 0, 200, 30))]
     monkeypatch.setattr(uia, "_automation", None)
     assert uia.tabs(1) == []
 
@@ -179,3 +180,15 @@ def test_a_sign_in_page_is_handed_over_before_anything_is_pressed(toby, web, sho
     monkeypatch.setattr(uia, "press", lambda control: pressed.append(control.name) or "pressed")
     assert toby.run_tool("click_button", {"button": "Orders", "window": "brave"}).startswith("Clicked")
     assert turns == [("Brave: it asks you to sign in", "pressed nothing", [])] and pressed == ["Orders"]
+
+
+def test_which_tab_is_showing(monkeypatch):
+    def tab(on):
+        return uia.Control("x", "TabItem", (0, 0, 9, 9), NS(GetCurrentPattern=lambda kind: NS(
+            QueryInterface=lambda wanted: NS(CurrentIsSelected=on))))
+
+    for name in ("UIA_SelectionItemPatternId", "IUIAutomationSelectionItemPattern"):
+        monkeypatch.setattr(NAMES, name, name, raising=False)
+    monkeypatch.setattr(uia, "_automation", lambda: (NAMES, None))
+    row = [tab(0), tab(1)]
+    assert uia.chosen(row) is row[1] and uia.chosen([tab(0)]) is None and uia.chosen([uia.Control("x", "TabItem", (), None)]) is None

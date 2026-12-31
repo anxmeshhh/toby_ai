@@ -8,8 +8,9 @@ everything back after that. An app that shares nothing gets an honest "I can't s
 from __future__ import annotations
 
 import contextlib
+import re
 
-from . import clips, config, driving, filework, setups, timing, tools, uia, winapi
+from . import browser, clips, config, driving, filework, setups, timing, tools, uia, winapi
 from .tools import ToolError
 
 NOTHING = "read nothing"
@@ -60,8 +61,39 @@ def showing(win: winapi.Window):
             driving.go_back(win)
 
 
+def browsers() -> list[winapi.Window]:
+    """The browser windows that are open to Toby."""
+    return [w for w in winapi.app_windows() if is_browser(w) and not closed(w)]
+
+
+def place(name: str) -> tuple[winapi.Window, tuple]:
+    """The window you named, or the browser window with the tab you named and the id of that tab."""
+    wanted = re.sub(r"^(?:the|my) | tab$", "", name.strip(), flags=re.I)
+    a_tab = name.lower().rstrip().endswith(" tab")
+    hit = browser.find_tab(wanted, browsers()) if a_tab else None
+    if not hit:
+        try:
+            return named(wanted if a_tab else name), ()
+        except ToolError as exc:
+            hit = None if a_tab or not str(exc).startswith(tools.NO_WINDOW_YET) else browser.find_tab(wanted, browsers())
+            if not hit:
+                raise
+    return hit[0], hit[1].id
+
+
 def _prepare(a: dict) -> dict:
-    return {**a, "win": named(a["window"]) if a.get("window") else tools.current_window()}
+    win, tab = place(a["window"]) if a.get("window") else (tools.current_window(), ())
+    return {**a, "win": win, "tab": tab}
+
+
+@contextlib.contextmanager
+def _open(win: winapi.Window, tab: tuple):
+    """This window, or this tab of it, ready to be read inside the block."""
+    with browser.on_tab(win, tab, NOTHING) if tab else contextlib.nullcontext(win) as now:
+        if closed(now):  # a tab says what it is when it shows
+            raise ToolError("that window is private, so I don't read it")
+        with showing(now):
+            yield now
 
 
 def _kept(kind: str, value, label: str, win: winapi.Window) -> str:
@@ -90,19 +122,22 @@ def _part(whole: str, part: int, find: str) -> str:
 
 @tools.tool("Read the text in an open window: the one the user is in ('what's this error?', 'fix this'), or one they name "
             "('get the address from Chrome'). Explain it simply and name the fix; change something only if they asked for that.",
-            {"window": tools._str("App or title; empty: the window they're in"),
+            {"window": tools._str("App, title or 'gmail tab'; empty: the window they're in"),
              "find": tools._str("In a long text: what to look for"),
              "part": {"type": "integer", "description": "Of a long text: 1, 2, 3..."}},
-            describe=lambda a: "reading the text in " + (f"“{tools.shown_as(a['win'])}”" if a.get("win") else
+            describe=lambda a: "reading the text in " + (f"“{tools.shown_as(a['win'])}”" if a.get("win") and not a.get("tab") else
                                                          a.get("window") or "“the window you are in”"),
             risk="read", prepare=_prepare)
-def read_window(window: str = "", find: str = "", part: int = 0, win: winapi.Window | None = None) -> str:
-    win = win or _prepare({"window": window})["win"]
+def read_window(window: str = "", find: str = "", part: int = 0, win: winapi.Window | None = None,
+                tab: tuple = ()) -> str:
+    if not win:
+        ready = _prepare({"window": window})
+        win, tab = ready["win"], ready["tab"]
     if closed(win):
         raise ToolError("that window is private, so I don't read it")
     yours = not window  # only there, a selection is what you mean, and Ctrl+C is fine
     app, terminal = tools._app_name(win), tools.is_terminal(win)
-    with showing(win):
+    with _open(win, tab) as win:  # with the title it has while that tab is showing
         hidden = is_browser(win) and not uia.shares_page(win.hwnd)
         text = "" if hidden else uia.read(win.hwnd)  # hidden: it would be the browser's own buttons
         whole = "" if hidden or terminal else uia.whole(win.hwnd)  # a terminal's news is what you see
