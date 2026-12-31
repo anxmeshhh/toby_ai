@@ -9,7 +9,7 @@ from __future__ import annotations
 import re
 
 from .. import carry, tools, verify
-from . import Connector, keys, oauth, spec
+from . import Connector, keys, oauth, saying, spec
 
 API = "https://api.notion.com/v1/"
 HEADERS = {"Notion-Version": "2026-12-01"}
@@ -95,11 +95,6 @@ def notion_add(page: str, text: str, where: str = "") -> str:
     return f"added to the end of \"{where}\""
 
 
-def _words(text) -> str:
-    words = " ".join(str(text or "").split())
-    return f", saying \"{words[:120]}{'…' if len(words) > 120 else ''}\"" if words else ""
-
-
 _TEXT = {"type": "string"}
 _PAGE = {**_TEXT, "description": "Page id"}
 CONNECTOR = Connector(
@@ -110,8 +105,8 @@ CONNECTOR = Connector(
      "notion_page": {**spec(
          notion_page, "Make a new Notion page inside another one.",
          {"title": _TEXT, "page": {**_TEXT, "description": "Id of the page it goes in"}, "text": _TEXT}, ["title", "page"], "sensitive",
-         lambda a: f"make the page \"{a.get('title', '')}\" in “{a.get('where') or 'a page'}” in Notion{_words(a.get('text'))}", WRITE), "prepare": _prepare},
+         lambda a: f"make the page \"{a.get('title', '')}\" in “{a.get('where') or 'a page'}” in Notion{saying(a.get('text'))}", WRITE), "prepare": _prepare},
      "notion_add": {**spec(
          notion_add, "Add text to the end of a Notion page.", {"page": _PAGE, "text": _TEXT}, ["page", "text"], "sensitive",
-         lambda a: f"add to “{a.get('where') or 'a page'}” in Notion{_words(a.get('text'))}", WRITE), "prepare": _prepare}},
+         lambda a: f"add to “{a.get('where') or 'a page'}” in Notion{saying(a.get('text'))}", WRITE), "prepare": _prepare}},
     page="https://app.notion.com/developers/connections", check=_check)

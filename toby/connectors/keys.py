@@ -1,4 +1,4 @@
-"""Services you connect with a key you make yourself on their page: GitHub, Notion.
+"""Services you connect with a key you make yourself on their page: GitHub, Notion, Slack.
 
 You paste the key in the terminal (toby connect github). It goes to Windows Credential Manager, where a sign-in goes too
 (vault.py), and from there only to that service, in a header. It's never shown, logged, written to a file or given to the AI.
@@ -45,11 +45,16 @@ def api(c: Connector, method: str, url: str, params: dict | None = None, body: d
     except oauth.ApiError as exc:
         if exc.status != 401:
             raise
-        if key:
-            raise tools.ToolError(f"{c.label} doesn't know this key. Copy it again, or make a new one at {c.page}") from None
-        vault.delete(c.name)  # it was deleted there, or its time is over: show it as not connected
-        from . import refresh
+        raise refused(c, key) from None
 
-        refresh()
-        raise tools.ToolError(f"{c.label} doesn't take the key any more: it was deleted, or its time is over. "
-                              f"The user can run: toby connect {c.name}") from None
+
+def refused(c: Connector, key: str = "") -> tools.ToolError:
+    """The service doesn't take the key. A saved one was deleted there, or its time is over: then it shows as not connected."""
+    if key:
+        return tools.ToolError(f"{c.label} doesn't know this key. Copy it again, or make a new one at {c.page}")
+    from . import refresh
+
+    vault.delete(c.name)
+    refresh()
+    return tools.ToolError(f"{c.label} doesn't take the key any more: it was deleted, or its time is over. "
+                           f"The user can run: toby connect {c.name}")

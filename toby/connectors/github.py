@@ -9,7 +9,7 @@ from __future__ import annotations
 import re
 
 from .. import carry, tools, verify
-from . import Connector, keys, oauth, spec
+from . import Connector, keys, oauth, saying, spec
 
 API = "https://api.github.com"
 HEADERS = {"Accept": "application/vnd.github+json", "X-GitHub-Api-Version": "2026-03-10"}
@@ -147,11 +147,6 @@ def github_comment(issue: str, text: str) -> str:
     return f"commented on {repo}#{number}: {made.get('html_url', '')}"
 
 
-def _words(text) -> str:
-    words = " ".join(str(text or "").split())
-    return f", saying \"{words[:120]}{'…' if len(words) > 120 else ''}\"" if words else ""
-
-
 _TEXT = {"type": "string"}
 _ISSUE = {**_TEXT, "description": "owner/name#12"}
 CONNECTOR = Connector(
@@ -166,7 +161,7 @@ CONNECTOR = Connector(
                          lambda a: f"reading {a.get('issue', 'an issue')} on GitHub", READ),
      "github_issue": spec(github_issue, "Make a new GitHub issue.", {"repo": {**_TEXT, "description": "owner/name"}, "title": _TEXT, "text": _TEXT},
                           ["repo", "title"], "sensitive",
-                          lambda a: f"make the issue \"{a.get('title', '')}\" in {a.get('repo', '')} on GitHub{_words(a.get('text'))}", WRITE),
+                          lambda a: f"make the issue \"{a.get('title', '')}\" in {a.get('repo', '')} on GitHub{saying(a.get('text'))}", WRITE),
      "github_comment": spec(github_comment, "Comment on a GitHub issue or pull request.", {"issue": _ISSUE, "text": _TEXT}, ["issue", "text"], "sensitive",
-                            lambda a: f"comment on {a.get('issue', '')} on GitHub{_words(a.get('text'))}", WRITE)},
+                            lambda a: f"comment on {a.get('issue', '')} on GitHub{saying(a.get('text'))}", WRITE)},
     page="https://github.com/settings/tokens", check=_check)
