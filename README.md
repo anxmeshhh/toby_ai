@@ -252,14 +252,14 @@ TOBY
 └── ⏳ TO DO
     │
     ├── Phase XA  ANY APP, ANY JOB
-    │   ├── ⬜ XA1 Reads any app you name                                              #264
-    │   ├── ⬜ XA2 Works in web pages, step by step                                    #265
+    │   ├── 👀 XA1 Reads any app you name                                              #264
+    │   ├── 👀 XA2 Works in web pages, step by step                                    #265
     │   ├── 👀 XA3 Carries things between apps                                         #266
     │   ├── 👀 XA4 Puts it anywhere                                                    #267
     │   ├── 👀 XA5 Long jobs to the end                                                #268
     │   ├── 👀 XA6 "Get everything ready for the meeting"                              #269
     │   ├── 👀 XA7 Just talking, also during a job                                     #270
-    │   └── ⬜ XA8 Proof: 20 real jobs across apps                                     #271
+    │   └── 🔨 XA8 Proof: 20 real jobs across apps                                     #271
     │
     ├── Phase CX  KNOWS THE CONTEXT
     │   ├── 👀 CX1 Knows what you mean by "it" and "the previous version"              #294
@@ -270,21 +270,21 @@ TOBY
     │
     ├── Phase PH  TOBY'S WEB APP: phone, tablet, laptop
     │   ├── ✅ PH0 The look: a page you can click, with made-up data                   #257
-    │   ├── ⬜ PH1 Connect once: scan a QR code, say yes on the PC                     #259
-    │   ├── ⬜ PH2 Chat: same Toby, all his tasks, and a STOP button                   #260
-    │   ├── ⬜ PH3 Talk: he answers in his own voice                                   #272
-    │   ├── ⬜ PH4 Quick buttons and the nine pages                                    #273
-    │   ├── ⬜ PH5 Files: phone to PC and back, and on WhatsApp                        #261
-    │   └── ⬜ PH6 He writes first: a job is done, or he needs your yes                #274
+    │   ├── 👀 PH1 Connect once: scan a QR code, say yes on the PC                     #259
+    │   ├── 👀 PH2 Chat: same Toby, all his tasks, and a STOP button                   #260
+    │   ├── 👀 PH3 Talk: he answers in his own voice                                   #272
+    │   ├── 👀 PH4 Quick buttons and the nine pages                                    #273
+    │   ├── 🔨 PH5 Files: phone to PC and back, and on WhatsApp                        #261
+    │   └── 🔨 PH6 He writes first: a job is done, or he needs your yes                #274
     │
     ├── Phase DL  DAILY LIFE
     │   ├── 👀 DL1 Timers that survive a restart                                       #275
-    │   ├── ⬜ DL2 Offers fixes: "Chrome uses 4 GB, close it?"                         #276
+    │   ├── 👀 DL2 Offers fixes: "Chrome uses 4 GB, close it?"                         #276
     │   ├── 👀 DL3 Morning briefing: meetings, important mail, weather                 #277
-    │   ├── ⬜ DL4 Spots repeated work and offers to do it                             #278
-    │   ├── ⬜ DL5 "What's this?" key: explains what's on screen                       #279
+    │   ├── 👀 DL4 Spots repeated work and offers to do it                             #278
+    │   ├── 👀 DL5 "What's this?" key: explains what's on screen                       #279
     │   ├── 👀 DL6 Meeting helper: notes and a to-do list                              #280
-    │   └── ⬜ DL7 Shield against tricks in web pages and mails                        #281
+    │   └── 👀 DL7 Shield against tricks in web pages and mails                        #281
     │
     ├── Phase 7  MORE PLATFORMS
     │   ├── 👀 CN1 GitHub                                                              #19
@@ -295,13 +295,13 @@ TOBY
     │   └── 👀 CN6 Zoom                                                                #23
     │
     ├── Phase 9  POLISH AND SHIP
-    │   ├── ⬜ PS1 Sounds and less motion                                              #282
-    │   ├── ⬜ PS2 Speed and accessibility                                             #283
+    │   ├── 👀 PS1 Sounds and less motion                                              #282
+    │   ├── 👀 PS2 Speed and accessibility                                             #283
     │   ├── 👀 PS3 The final guide                                                     #284
-    │   └── ⬜ PS4 Installer and updates                                               #285
+    │   └── 🔨 PS4 Installer and updates                                               #285
     │
     ├── Phase SB  SECOND BRAIN, the last part (needs Ollama)
-    │   └── ⬜ SB5 Tested with real requests before it is trusted                      #247
+    │   └── 👀 SB5 Tested with real requests before it is trusted                      #247
     │
     └── LATER   ⬜ Instagram/Facebook, Shopify, Stripe, smart lights, health, finance
 
