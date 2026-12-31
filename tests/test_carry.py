@@ -8,10 +8,10 @@ from urllib.parse import parse_qs, urlsplit
 import pytest
 from test_apps import more_names, phone, preview  # noqa: F401  (fixtures)
 from test_gmail import http, sent_mail  # noqa: F401
-from test_hands import CHAT, asked, desk  # noqa: F401
+from test_hands import CHAT, NOTES, TERM, asked, desk  # noqa: F401
 from test_uia import show  # noqa: F401
 
-from toby import buddy, carry, config, core, details, journal, plans, private, recipes, tasks, tools, trust, winapi
+from toby import buddy, carry, config, core, details, journal, plans, private, recipes, tasks, tools, trust, uia, winapi
 
 SHOP = "Chrome: Shop page"
 ADDRESS = "12 High Street,\n  Springfield 62704"
@@ -575,3 +575,59 @@ def test_replacing_a_file_asks_and_shows_all_of_it(auto, desktop, events):
     events.confirm = lambda question: seen.append((question, details.rows(*tasks.current().asking)))
     assert "declined" in auto._ai_step("desktop_doc", {"action": "replace", "name": "l.txt", "text": "[[item 1]]"})
     assert f"Taken from “{SHOP}”" in seen[0][0] and ("Text", SIGNS) in seen[0][1] and (desktop / "l.txt").read_text() == "mine"
+
+
+# ---- XA4.3: into a box in any open app -----------------------------------------------------------
+
+WEB = 9
+
+
+@pytest.fixture
+def web(desk):  # noqa: F811
+    desk.titles[WEB], desk.exes[WEB], desk.got[WEB] = "Order form - Google Chrome", "chrome.exe", ""
+    return desk
+
+
+@pytest.mark.parametrize("window, hwnd, said, asks", [
+    ("notepad", NOTES, "paste the address into notepad", False),  # stays on this PC, and you asked for it
+    ("notepad", NOTES, "what is the address", True),
+    ("order form", WEB, "paste the address into the order form", True),  # a page can reach a site
+    ("work", TERM, "paste the address into the terminal", True)])
+def test_into_the_box_of_any_app(auto, web, events, window, hwnd, said, asks):
+    carry.keep("text", ADDRESS, "", SHOP)
+    auto._did.said = said
+    auto._ai_step("type_into", {"window": window, "text": "To: [[item 1]]"})
+    assert web.got[hwnd].replace("<shift+enter>", "\n") == f"To: {ADDRESS}" and not any(web.got[h] for h in web.got if h != hwnd)
+    assert [q.count(f"typing “To: {ADDRESS}” into “{web.titles[hwnd]}”") and q.count(SHOP) for q in asked(events)] == [1] * asks
+
+
+def test_a_box_of_an_app_that_is_not_in_front(auto, web, events, monkeypatch):
+    """Notepad's own box takes it without the keyboard, and all of a long text."""
+    page = ["mine"]
+    monkeypatch.setattr(winapi, "text_box", lambda hwnd: 70 if hwnd == NOTES else 0)
+    monkeypatch.setattr(winapi, "box_text", lambda box: page[0])
+    monkeypatch.setattr(winapi, "write_box", lambda box, text, keep=None: page.__setitem__(0, (page[0] if keep is None else keep) + text))
+    carry.keep("text", SIGNS * 40, "", SHOP)
+    auto._did.said = "put it in notepad"
+    auto._ai_step("type_into", {"window": "notepad", "text": "[[item 1]]"})
+    assert page[0] == "mine\n" + SIGNS * 40 and not asked(events) and web.front == 99
+
+
+def test_a_no_types_nothing_and_neither_does_a_password_box(auto, web, events, monkeypatch):
+    carry.keep("text", ADDRESS, "", SHOP)
+    args = {"window": "order form", "text": "[[item 1]]"}
+    events.allow = False
+    assert "declined" in auto._ai_step("type_into", args) and not web.got[WEB]
+    events.allow = True
+    monkeypatch.setattr(uia, "cursor", lambda: uia.Field("Password", "", True, False, (), None))
+    assert "password box" in auto._ai_step("type_into", args) and not web.got[WEB]
+
+
+def test_stop_halfway_through_the_typing(auto, web, events):
+    in_task(5)
+    carry.keep("text", ADDRESS, "", SHOP)
+    web.on_type = lambda: tasks.current().cancelled.set()
+    said = auto._ai_step("type_into", {"window": "work", "text": "[[item 1]]"})  # a terminal gets it in parts
+    assert said.startswith("error") and 0 < len(web.got[TERM]) < len(ADDRESS)
+    carry.over(tasks.current())
+    assert not carry._held
