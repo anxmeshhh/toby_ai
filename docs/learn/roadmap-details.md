@@ -594,7 +594,7 @@ When Groq's free limit is reached, or the internet is gone, a model on this PC g
   - [x] SB4.3: Never loaded while you play in full screen
 - [ ] SB5: Tested with real requests before it is trusted (#247)
   - [ ] SB5.1: The same real requests as IM5, on two or three models
-  - [ ] SB5.2: The best one becomes the first choice, with its score next to its name
+  - [x] SB5.2: The best one becomes the first choice, with its score next to its name
 
 ## Phase TR: Trust first
 

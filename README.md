@@ -111,7 +111,8 @@ The **Config** page (Ctrl+0) sets who thinks. Toby starts on **Auto**.
 - The one on your PC needs [Ollama](https://ollama.com/download), which is free, and a model of 2 to 7 GB. You pick the
   model on the Config page. Without Ollama, Toby uses Groq only.
 - It asks before it sends or deletes anything. Web answers and looking at a window still need Groq.
-- Not tried with a real Ollama yet (SB5).
+- Tried with a real Ollama and qwen3.5:4b (RTX 4050 laptop): 24 of 43 test jobs right, 3 to 20 seconds each, with pretend apps. Good at
+  simple jobs, weaker at tricky ones. Other models aren't tested yet.
 
 ## Voices
 
