@@ -97,9 +97,10 @@ class Door:
     """post(*message): puts it in the bar's inbox. tasks(): the jobs, oldest first. cancel(job's number): False if it's over.
     waiting(): the bar's questions that nobody answered yet. hear(wav): what was said in it, or an EarsError."""
 
-    def __init__(self, post, tasks=lambda: [], cancel=lambda number: False, waiting=lambda: [], hear=lambda wav: ""):
-        self.post, self.tasks, self.cancel, self.waiting, self.hear = post, tasks, cancel, waiting, hear
+    def __init__(self, post, tasks=lambda: [], cancel=lambda number: False, waiting=lambda: [], hear=lambda wav: "", cfg=None):
+        self.post, self.tasks, self.cancel, self.waiting, self.hear, self.cfg = post, tasks, cancel, waiting, hear, cfg or {}
         self.voice = None  # Toby's own (voice.py), when there is one
+        self.muted = False  # at the PC
         self.lock = threading.RLock()  # the bar's thread takes it too, so never do anything slow while you have it
         self.turning = threading.Lock()  # opening or closing, one after the other
         self.lines: list[Line] = []
@@ -370,9 +371,13 @@ class Door:
     def _now(self) -> dict:
         return {"busy": any(t.active for t in self.tasks()), "locked": _locked()}
 
+    def _shown(self) -> list:
+        """Nothing of what you said off the record."""
+        return [t for t in self.tasks() if not t.secret and t.text != chat.HIDDEN and not getattr(t, "private", False)]
+
     def _jobs(self) -> dict[str, dict]:
-        """What is going on, and what ended last. Nothing of what you said off the record."""
-        shown = [t for t in self.tasks() if not t.secret and t.text != chat.HIDDEN and not getattr(t, "private", False)]
+        """What is going on, and what ended last."""
+        shown = self._shown()
         ended = [t for t in shown if not t.active][-ENDED:]
         return {f"{self.run}-{t.id}": {"title": t.text[:LONGEST], "step": t.last_step[:LONGEST], "status": t.status}
                 for t in shown if t.active or t in ended}
@@ -590,6 +595,33 @@ class Door:
     def decided(self, phone: str, yes: bool) -> None:
         phones.note(phones.known().get(phone, {}).get("name", ""), f"said {'yes' if yes else 'no'} to a question")
 
+    # ---- the pages -------------------------------------------------------------------------------
+
+    def _page(self, line: Line, message: dict) -> None:
+        from . import phone_pages
+
+        name = message.get("name")
+        needs = phone_pages.needs(name)
+        if not phones.may(line.phone, needs):
+            line.send("error", id=_short(name), text=f"This phone may not {phones.MAY[needs]}. You can allow it at the PC, in /settings under Phone.")
+            return
+        threading.Thread(target=self._show, args=(line, name), daemon=True, name="toby-phone-page").start()  # it reads files
+
+    def _show(self, line: Line, name: object) -> None:
+        from . import phone_pages
+
+        if not isinstance(name, str) or name not in phone_pages.PAGES:
+            line.send("error", id=_short(name), text="I don't know that page.")
+            return
+        try:
+            rows = phone_pages.rows(name, self.cfg, [t for t in self._shown() if not t.active], self.muted)
+        except Exception:
+            log.exception("couldn't make the page %s for a phone", name)
+            line.send("error", id=name, text="I couldn't read that page. The PC's log says why.")
+            return
+        if not self.refuses_line(line.phone) and phones.may(line.phone, phone_pages.needs(name)):  # you may have said no meanwhile
+            line.send("page", name=name, rows=rows)
+
     # ---- your say, at the PC -----------------------------------------------------------------
 
     def remove(self, phone: str) -> None:
@@ -651,7 +683,8 @@ class Door:
 
 
 HEARS = {"ping": ("", Door._ping), "ask": ("ask", Door._ask), "stop": ("ask", Door._stop),
-         "answer": ("ask", Door._decide), "voice": ("ask", Door._voice)}  # {what the phone says: (what it needs, what does it)}
+         "answer": ("ask", Door._decide), "voice": ("ask", Door._voice),
+         "page": ("", Door._page)}  # {what the phone says: (what it needs, what does it)}
 
 
 AT_PC = {"run_command", "coding_agents", "tell_claude", "open_path"}  # these need your yes at the PC, whoever asked

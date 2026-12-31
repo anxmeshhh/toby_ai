@@ -22,7 +22,8 @@ log = logging.getLogger("toby.phone")
 FILE = config.HOME / "phones.json"
 LOG_FILE = config.HOME / "phone_log.json"
 KEEP = 500  # lines of the log
-MAY = {"jobs": "see jobs", "ask": "ask for things", "files": "get files"}  # a new phone only gets the first
+# a new phone only gets the first, and the last one only here in /settings, never while it connects
+MAY = {"jobs": "see jobs", "ask": "ask for things", "files": "get files", "private": "see log and memory"}
 _lock = threading.RLock()
 _phones: dict[str, dict] | None = None  # what's in the file, read once: the screen asks every second
 

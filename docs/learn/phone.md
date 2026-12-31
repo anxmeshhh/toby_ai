@@ -13,6 +13,7 @@ phone ── the web app ──► ngrok ──► 127.0.0.1 on your PC ──�
 | `door.py` | the door: who gets in, what each message does, what the phones are told |
 | `lock.py` | the encryption |
 | `phones.py` | your phones: name, what each may do, when it was here, the log |
+| `phone_pages.py` | what each page shows |
 | `ngrok.py` | fetches, starts and stops ngrok |
 
 ## Switching it on
@@ -27,8 +28,9 @@ Everything is in `/settings`, under **Phone**. It's off until you press it.
 
 ## What a phone may do
 
-Each phone has its own switches: **see jobs**, **ask for things**, **get files** (files come later). A new phone only
-sees jobs, unless you pick more. **Remove** ends its line at once, and its key opens nothing any more.
+Each phone has its own switches: **see jobs**, **ask for things**, **get files** (files come later), **see log and memory**.
+A new phone only sees jobs, unless you pick more. Log and memory are off for every phone until you switch them on in
+`/settings`: they aren't offered while it connects. **Remove** ends its line at once, and its key opens nothing any more.
 
 - What you ask from the phone always asks before it sends something to somebody. Your answer on the phone counts, once.
 - **Only a yes at the PC** counts for: commands, starting a program or a script, Claude Code, typing into a terminal, and
@@ -91,6 +93,7 @@ Every message is `{"t": kind, …}`. A kind that isn't here is answered with `er
 | `stop` | `job`; or `voice`: true, and he stops talking on this phone while the job goes on | ask |
 | `answer` | `q`, `yes`: true or false | ask |
 | `voice` | one part of what you say: `id`: a new one per request, like for `ask`; `i`: 0, 1, 2, …; `data`: the sound; `last`: true or false; and with the last part `at`: when you let go, in the PC's time, and `sound` as in `ask` | ask |
+| `page` | `name`: which one | jobs; private for `Log` and `Memory` |
 
 **The PC**
 
@@ -103,10 +106,11 @@ Every message is `{"t": kind, …}`. A kind that isn't here is answered with `er
 | `question_gone` | `q`: answered, here or there, or not needed any more |
 | `paired` | `id`, `key`: for kind `phone` from now on. Then the line closes |
 | `voice` | his voice, a sentence at a time: `id`: of the `ask` or `voice` it answers, `data`: the sound, `rate`: how many numbers a second, `last` |
-| `error` | `id`: of the `ask`, or `""`; `text`: for you to read |
+| `page` | `name`, `rows`: see below |
+| `error` | `id`: of the `ask` or `voice`, the name of the `page`, or `""`; `text`: for you to read |
 | `pong` | `now` |
 
-`page`, `do`, `file`, `part` and `push` come with later tasks.
+`do`, `file`, `part` and `push` come with later tasks.
 
 What the page has to do:
 
@@ -141,6 +145,21 @@ What the page has to do:
   `ask` stop him as well. What was on its way still comes, so leave out sound for an `id` from before that.
 - Hands-free is the page's work: it listens for when you start and when you're done, and sends each of them as `voice`.
 - Mute at the PC is for the room, so it doesn't count for the phone.
+
+### The pages
+
+A page is what the HUD on the PC shows, only to read. The phone asks for the one that is open, and again every 10 seconds or
+so while it is: a page isn't sent by itself. What is on it never has a key, a mail address, a file's text, an answer of his or
+anything from off the record.
+
+Every row has `in`: the heading it goes under, `text`, and `note`: a little more, or `""`. Times are in seconds, in the PC's
+time. Show a row you don't know as text and note. Headings without rows don't come.
+
+| Page | Headings | More in the row |
+|---|---|---|
+| `Jobs` | Watching, Kept up to date, Automatic, Claude Code. The jobs themselves come as `job` | `since`; `last` (0: never) and `on`; `on` |
+| `Schedule` | Timers and reminders, Automatic, Done since he started | `ends` and `total` (seconds, 0 for a reminder); `when` |
+| `Log` | Today, What he did, Your last answers | `when`, `how`: done, not confirmed, didn't work or undone |
 
 ### Quick buttons
 

@@ -239,7 +239,7 @@ class Overlay:
         inbox, runner, waiting = self.inbox, self.runner, self.confirm_waiting
         # for your phone; closed until _apply_phone()
         self.door = door.Door(lambda *message: inbox.put(message), lambda: list(runner.tasks), runner.cancel, lambda: list(waiting),
-                              lambda wav: ears.transcribe(cfg, wav))
+                              lambda wav: ears.transcribe(cfg, wav), cfg)
         self.phone_ask: tuple[str, str] | None = None  # (phone, its id for that) while the bar does or answers what a phone asked
         self.quiet_reply = False  # this answer is for your phone, so he doesn't say it aloud
         self.phone_getting = False  # ngrok is on its way
@@ -1808,6 +1808,7 @@ class Overlay:
         self._after_mute()
 
     def _after_mute(self) -> None:
+        self.door.muted = self.muted
         if self.muted and self.voice:
             self.voice.stop()
         self.menu.entryconfigure(0, label="Unmute voice" if self.muted else "Mute voice")

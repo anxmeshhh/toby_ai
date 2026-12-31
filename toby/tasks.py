@@ -375,6 +375,7 @@ class Watch:
     failures: int = 0
     created: float = field(default_factory=time.time)
     finished: float = 0.0
+    private: bool = False  # you asked for it off the record: it stays on this PC's screen
 
 
 class Watches:
@@ -390,7 +391,7 @@ class Watches:
         return [w for w in list(self.all) if w.status == "watching"]
 
     def add(self, what: str, check: Callable[[], str | None], every: float, tell: Callable[[str], None]) -> Watch:
-        watch = Watch(next(self.ids), what, check, every, tell, next=time.time() + every)
+        watch = Watch(next(self.ids), what, check, every, tell, next=time.time() + every, private=bool((task := current()) and task.private))
         with self.lock:
             self.all = [w for w in self.all if w.status == "watching"] + [watch]
             if not self.thread:
