@@ -31,7 +31,7 @@ Every page, more examples, and how Toby's buddy side behaves. The short version 
 - **Messages ask first again,** also in your own words. To skip that for one person in one app, say "send my messages to
   Mom on WhatsApp at once". Then your own typed words go out after 3 seconds, with STOP on screen. "Ask before messages to Mom" ends it.
 - **Fix offers** (off until you switch them on in `/settings`): when memory is almost full, Toby offers to close the app that uses the most;
-  when the disk is almost full, to empty the recycle bin; and when the battery is at 20%, to dim the screen. Nothing happens before your yes.
+  when the disk is almost full, to empty the recycle bin; and when the battery is at 20%, to dim the screen. Nothing happens before your yes, and "no" means no for today.
 - **"Good morning" gives you your day:** meetings, reminders and important mail in a few sentences. "Give me the morning briefing
   at 7:30" does it by itself. "Weather for Pune in the morning" adds the weather, from open-meteo.com, which only gets that place.
 - **"Get everything ready for the meeting."** Its files, its page, who's coming, your last mails with them and your note about it,

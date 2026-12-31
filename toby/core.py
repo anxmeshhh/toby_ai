@@ -380,6 +380,11 @@ class Assistant:
         asked, question, offer = self._asked, self._open_question(), buddy.current()
         if offer and offer.button and offer.shown > asked[1]:  # your yes is more likely about that, and its button does it
             question = ""
+            if offer.by_word and chat.NO.fullmatch(normalize(text).replace("’", "'")):
+                buddy.answer(offer, never=False)
+                return "Okay, not today.", True
+            if offer.by_word:
+                return buddy.accept(offer) or "That's already answered.", True
         if not question or time.time() - asked[1] > ANSWER_WITHIN:
             return ("Okay. I wasn't waiting for an answer, so I did nothing. "
                     "If there's a question on the screen, use its buttons."), True

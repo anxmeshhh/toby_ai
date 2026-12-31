@@ -40,7 +40,8 @@ def look(cfg: dict) -> None:
         found = offer(cfg)
         if found:
             text, button = found
-            if buddy.notify(text, KIND, button=button and (button[0], partial(_start, button[1]))):
+            if buddy.notify(text, KIND, button=button and (button[0], partial(_start, button[1])),
+                            by_word=bool(button) and button[1].func is not _empty):
                 buddy.once_today(f"fix {name}")
             return
 
@@ -102,7 +103,7 @@ def _disk(cfg: dict) -> tuple:
     if size >= BIG:
         return (f"{left}, and the recycle bin holds {size / 1e9:.1f} GB ({files} things). Shall I empty it? They're gone for good then.",
                 ("Empty it", partial(_empty, drive, was)))
-    return f"{left}. Shall I open Windows' page that shows what you can clear?", ("Open it", _open_storage)
+    return f"{left}. Shall I open Windows' page that shows what you can clear?", ("Open it", partial(_open_storage))
 
 
 def _empty(drive: str, was: tuple[int, int]) -> str:

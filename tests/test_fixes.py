@@ -4,6 +4,7 @@ import threading
 from types import SimpleNamespace
 
 import pytest
+from test_hands import toby  # noqa: F401  (a fixture)
 
 from toby import buddy, fixes, tools, winapi
 
@@ -116,3 +117,46 @@ def test_windows_own_answers_are_read(pc, monkeypatch):
     assert fixes.brightness() == 70
     said["out"] = b""  # a screen on a desk
     assert fixes.brightness() is None
+
+
+def test_yes_and_no_in_words(pc_state, toby):  # noqa: F811
+    pc_state.memory, pc_state.apps = 93, {"chrome.exe": 4 * 2**30}
+    fixes.look(pc_state.cfg)
+    assert toby.handle("yes please") == ("Okay, I'm on it.", True) and pc_state.done.wait(5) and pc_state.closed == ["chrome.exe"]
+    assert "wasn't waiting" in toby.handle("yes")[0]  # it was answered
+
+
+def test_no_means_no_for_today(pc_state, toby, monkeypatch):  # noqa: F811
+    pc_state.memory, pc_state.apps = 93, {"chrome.exe": 4 * 2**30}
+    fixes.look(pc_state.cfg)
+    assert toby.handle("no thanks") == ("Okay, not today.", True) and not pc_state.closed
+    pc_state.free = 1e9  # and something else goes wrong
+    fixes.look(pc_state.cfg)
+    assert len(pc_state.shown) == 1
+
+    class Tomorrow(buddy.dt.date):
+        @classmethod
+        def today(cls):
+            return super().today() + buddy.dt.timedelta(days=1)
+
+    monkeypatch.setattr(buddy.dt, "date", Tomorrow)
+    monkeypatch.setattr(fixes, "_closer", {})
+    fixes.look(pc_state.cfg)
+    assert len(pc_state.shown) == 2 and pc_state.shown[1].text == pc_state.shown[0].text  # the same words again are fine
+
+
+def test_one_offer_at_a_time_and_each_once_a_day(pc_state, monkeypatch):
+    pc_state.memory, pc_state.apps, pc_state.free = 93, {"chrome.exe": 4 * 2**30}, 1e9
+    fixes.look(pc_state.cfg)
+    fixes.look(pc_state.cfg)
+    assert [m.text[:6] for m in pc_state.shown] == ["Memory"]
+    monkeypatch.setattr(buddy, "current", lambda: None)  # a minute later, and nobody answered
+    fixes.look(pc_state.cfg)
+    fixes.look(pc_state.cfg)
+    assert [m.text[:6] for m in pc_state.shown] == ["Memory", "Only 1"]
+
+
+def test_words_do_not_empty_the_recycle_bin(pc_state, toby):  # noqa: F811
+    pc_state.free, pc_state.bin = 1e9, (8 * 10**9, 5)
+    fixes.look(pc_state.cfg)
+    assert "use its buttons" in toby.handle("yes")[0] and pc_state.bin[1] == 5

@@ -73,6 +73,7 @@ class Message:
     quiet: bool = False
     until: float = 0.0
     button: tuple | None = None  # (label, function() -> what to say): your yes to a suggestion
+    by_word: bool = False  # "yes" and "no" in words count too; not for what can't be taken back
     talk: bool = False  # a question inside a chat you're having: it's free, No means only this one, and it isn't saved
     ready: object = None  # called right before it's shown; False: it isn't wanted any more
     drawn: float = 0.0  # time.monotonic() when it was really on the screen; the bar sets it
@@ -294,7 +295,7 @@ def _deliver(message: Message) -> None:
 # ---- speaking up ------------------------------------------------------------------------
 
 def notify(text: str, kind: str, *, asked: bool = False, urgent: bool = False, quiet: bool = False,
-           until: float = 0.0, button: tuple | None = None, talk: bool = False) -> bool:
+           until: float = 0.0, button: tuple | None = None, talk: bool = False, by_word: bool = False) -> bool:
     """Show a message now, or hold it until a natural break. True if it was shown now, False if
     it's held, or dropped because you said Not now or Never or today's budget is spent.
     kind: what it's about ("mail", "tip"); a newer unasked message replaces a held one of its kind.
@@ -303,8 +304,9 @@ def notify(text: str, kind: str, *, asked: bool = False, urgent: bool = False, q
     quiet: only show it, never say it aloud.
     until: a time after which it's no use any more, so a held one is dropped.
     button: (label, function() -> what to say) to say yes to a suggestion. It runs on the UI thread, so keep it quick.
-    talk: a question inside a chat you're having (see Message)."""
-    return send(Message(text, kind, asked, quiet=quiet, until=until, button=button, talk=talk), urgent)
+    talk: a question inside a chat you're having (see Message).
+    by_word: your "yes" in words presses the button too, so then it may run on any thread."""
+    return send(Message(text, kind, asked, quiet=quiet, until=until, button=button, talk=talk, by_word=by_word), urgent)
 
 
 def tip(key: str, text: str) -> bool:
