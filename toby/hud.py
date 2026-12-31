@@ -386,6 +386,9 @@ class Hud:
         self.c.bind("<Motion>", lambda e: setattr(self, "mouse", (e.x, e.y)))  # for the core's sight
         self.c.bind("<Leave>", lambda e: setattr(self, "mouse", (-1, -1)))
         self.c.bind("<Button-1>", self._on_click, add="+")
+        for key in ("<Return>", "<space>"):
+            self.c.bind(key, self._press)
+        self.c.bind("<KeyRelease-space>", lambda e: self.ov and self.ov._enter_up())
         for event in ("<Enter>", "<Motion>"):  # on the window, so also over the Ask Toby box in it
             self.win.bind(event, lambda e: self._pointer(True), add="+")
         self.win.bind("<Leave>", lambda e: self._pointer(False), add="+")
@@ -401,7 +404,8 @@ class Hud:
         self.ask_lines: tuple = (None, 0, [])  # (question, width, its details in lines)
         self.activity: deque[tuple[float, str, str, str, str]] = deque(maxlen=40)  # (when, tag, text, color, link)
         self.task_seen: dict[int, str] = {}
-        self.bound: set[str] = set()
+        self.bound: dict[str, object] = {"core": self.roll_call}  # everything you can click: tag → what it does
+        self.picked, self.picked_for = "", []  # the one Tab brought you to, and the questions there were then
         self.phase = 0.0
         self.still = False  # Windows' animation effects are off: every frame looks like the one before, unless something happened
         self.usage = config.usage_today()
@@ -441,10 +445,16 @@ class Hud:
         self.export_note = ""  # Log page: where the exported file went
         self.connecting, self.connect_note = "", ""  # the service being signed in to; what came of it
         self.entry = None
+        for box in (self.c, self.win):
+            box.bind("<Tab>", lambda e: self._tab(1))
+            box.bind("<Shift-Tab>", lambda e: self._tab(-1))
         if ov is not None:
             self.entry = tk.Entry(self.c, bg=SURFACE, fg=TEXT, insertbackground=theme.ACCENT, relief="flat",
                                   font=(self.body, 12), highlightthickness=0, bd=0)
             self.entry.bind("<Return>", self._on_enter)
+            self.entry.bind("<Tab>", lambda e: self._tab(1))  # by itself, a text box only goes to the next text box
+            self.entry.bind("<Shift-Tab>", lambda e: self._tab(-1))
+            self.entry.bind("<FocusIn>", lambda e: setattr(self, "picked", ""))
             # a label on top, never text in the box itself: that could be sent
             self.hint = tk.Label(self.entry, text="Ask Toby anything", bg=SURFACE, fg=DIM, bd=0, padx=0, pady=0, cursor="xterm")
             self.hint.bind("<Button-1>", lambda e: (self.mini and self.win.focus_force(), self.entry.focus_set()))
@@ -938,6 +948,7 @@ class Hud:
             self.finder.draw(w, h)
         if not self.mini and not shield.on(self.cfg):
             self._effects(now)
+        self._you_are_here()
         self.c.end()
         self.whole = now
         return FPS_MS if lively else CALM_MS
@@ -1084,14 +1095,47 @@ class Hud:
                  MINT if not quiet else AMBER)
 
     def _clickable(self, tag: str, action) -> None:
+        self.bound[tag] = action
         self.c.tag_bind(tag, "<Button-1>", lambda e: action())
         self.c.tag_bind(tag, "<Enter>", lambda e: self.c.configure(cursor="hand2"))
         self.c.tag_bind(tag, "<Leave>", lambda e: self.c.configure(cursor=""))
 
     def _bind_once(self, tag: str, action) -> None:
         if tag not in self.bound:
-            self.bound.add(tag)
             self._clickable(tag, action)
+
+    def _place_of(self, tag: str) -> tuple | None:
+        """Where this button is on the screen; None while it isn't there."""
+        cx, cy, R = self.core_at
+        if tag == "core":
+            r = R * 0.5
+            return (cx - r, cy - r, cx + r, cy + r) if self.page == "overview" and not self.mini and R else None
+        return self.c.bbox(tag)
+
+    def _tab(self, by: int) -> str:
+        """Tab: from the Ask Toby box to everything you can click, left to right and down, and back to the box."""
+        places = {tag: box for tag in self.bound if (box := self._place_of(tag))}
+        tags = ["", *sorted(places, key=lambda tag: (places[tag][1] // 12, places[tag][0]))]  # 12: one line, give or take
+        at = tags.index(self.picked) if self.picked in tags else 0
+        self.picked, self.picked_for = tags[(at + by) % len(tags)], self._asking()
+        (self.c if self.picked or not self.entry else self.entry).focus_set()
+        self.whole = 0.0  # the ring shows with the next frame
+        return "break"
+
+    def _asking(self) -> list[int]:
+        return [id(e) for e in self.ov.confirm_waiting] if self.ov else []
+
+    def _press(self, ev) -> str:
+        """Enter or Space on the one with the ring. It never reaches the window: there, Enter would say yes to a question."""
+        fresh = not self.ov or self.ov.fresh_enter(ev)
+        same, self.picked_for = self.picked_for == self._asking(), self._asking()  # else it may be another question's button by now
+        if fresh and same and self.picked in self.bound and self._place_of(self.picked):
+            self.bound[self.picked]()
+        return "break"
+
+    def _you_are_here(self) -> None:
+        if self.picked and self.c.focus_lastfor() is self.c and (box := self._place_of(self.picked)):
+            self.c.create_rectangle(box[0] - 4, box[1] - 3, box[2] + 4, box[3] + 3, outline=theme.TITLE, width=2, tags="live")
 
     def _panel(self, box, title: str, link: str = "") -> None:
         """Chamfered glass panel: two cut corners, hairline border, accent brackets.

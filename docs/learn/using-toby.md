@@ -202,6 +202,11 @@ Prefer the small floating bar? `/settings` → Main screen.
 
 **Ctrl+K** finds any page, setting or skill.
 
+**Without a mouse:** Tab goes from the text box to everything you can click, and round again (Shift+Tab goes back). A light line
+shows where you are; Enter or Space presses it. This works on the main screen, in the bar and in `/settings`. Esc goes back, and
+Shift+F10 opens the bar's menu. A button for a question that came up only just now doesn't react at first, so a quick Enter is
+never a yes by accident.
+
 | Command | What it does |
 | --- | --- |
 | `/help` | list commands |

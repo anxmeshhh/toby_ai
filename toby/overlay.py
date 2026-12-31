@@ -110,7 +110,7 @@ from .theme import PANEL as BG
 from .theme import RED as ERR
 from .theme import TEXT as FG
 from .voice import QUIET_END, QUIET_START, Voice, gentle, late
-from .widgets import Chip, InputBox, Outline
+from .widgets import KEYS, Chip, InputBox, Outline, pressable
 
 log = logging.getLogger("toby")
 
@@ -205,6 +205,7 @@ class Overlay:
         self.quitting = False
         self.pending_confirm = None  # (event, box, row) while asking allow/deny
         self.confirm_hidden = False  # it doesn't say what it's about, because others may see the screen
+        self.settings_buttons: list[tk.Label] = []
         self.confirm_since = 0.0  # when that question came up
         self.enter_down, self.enter_at = False, 0.0  # Enter is held; when it was last pressed
         self.actions: dict[int, dict] = {}
@@ -284,16 +285,16 @@ class Overlay:
         self.cell_colors = [[BG] * bug.WIDTH for _ in range(bug.HEIGHT)]
 
         # packed before the title, so a long greeting never pushes them out: the settings, private mode, what's on now
-        self.gear = tk.Label(header, text=ICON_GEAR, fg=FAINT, bg=BG, font=(self.icon_font, 12), cursor="hand2")
+        self.gear = tk.Label(header, text=ICON_GEAR, fg=FAINT, bg=BG, font=(self.icon_font, 12))
         self.gear.pack(side="right", anchor="n", pady=(self._s(4), 0))
         self.gear.bind("<Enter>", lambda e: self.gear.configure(fg=FG))
         self.gear.bind("<Leave>", lambda e: self.gear.configure(fg=FAINT))
-        self.gear.bind("<Button-1>", lambda e: self._show_settings())
+        pressable(self.gear, self._show_settings)
         self.signs = {}
         for name, press in (("private", lambda: self.set_private(not private.on())),
                             ("presenting", lambda: self.set_presenting(False)), ("mic", self._close_mic)):
-            self.signs[name] = tk.Label(header, bg=BG, font=(self.font, 9), cursor="hand2")
-            self.signs[name].bind("<Button-1>", lambda e, press=press: press())
+            self.signs[name] = tk.Label(header, bg=BG, font=(self.font, 9))
+            pressable(self.signs[name], press)
         self.mic_sign: bool | None = None
 
         titles = tk.Frame(header, bg=BG)
@@ -385,6 +386,14 @@ class Overlay:
         e.bind("<Up>", lambda ev: self._recall(-1))
         e.bind("<Down>", lambda ev: self._recall(1))
         e.bind("<KeyRelease>", lambda ev: self._sync_placeholder())
+        root = self.root  # Tab goes from the box to every button, link and sign, and round again
+        for key in ("<Return>", "<space>"):
+            root.bind_class(KEYS, key, self._press)
+            root.bind_class(KEYS, f"<KeyRelease-{key[1:]}", self._enter_up)
+        root.bind_class(KEYS, "<Destroy>", self._button_gone)
+        root.bind("<Escape>", self._on_escape)  # also with the keyboard on a button
+        for key in ("<App>", "<Shift-F10>"):
+            root.bind(key, lambda ev: self.menu.tk_popup(self.bug_canvas.winfo_rootx(), self.bug_canvas.winfo_rooty()))
         for w in (e, self.placeholder, self.input, self.feed, self.hint):
             w.bind("<Button-1>", self._focus, add="+")
         for w in (self.bug_canvas, self.shell, self.header, self.title, self.subtitle, self.footer, self.hint):
@@ -765,6 +774,18 @@ class Overlay:
             self.hide()
         return "break"
 
+    def _press(self, ev) -> str:
+        """Enter or Space on a button. By the same rules as an Enter that says yes: a held key presses once, and never a
+        question that only just came up."""
+        if self.fresh_enter(ev):
+            ev.widget.press()
+        return "break"
+
+    def _button_gone(self, ev) -> None:
+        """The button with the keyboard is gone: what you type next goes into the box again."""
+        if self.entry.winfo_exists() and self.root.focus_lastfor() in (ev.widget, self.root):  # not while all of it closes
+            self.entry.focus_set()
+
     def _enter_up(self, _ev=None) -> None:
         self.enter_down = False
 
@@ -852,6 +873,9 @@ class Overlay:
     def _show_settings(self, look_for: str = "") -> None:
         """A small settings panel in the feed. Every change is saved and applied at once;
         the panel is simply redrawn after each change. look_for: the row to light up."""
+        buttons, place = [], None  # place: where the button you're on is, so it still has the keyboard afterwards
+        if self.settings_open and (on := self.root.focus_lastfor()) in self.settings_buttons:
+            place = self.settings_buttons.index(on)
         self._feed_clear()
         self._feed_open()
         self.settings_open = True
@@ -865,10 +889,11 @@ class Overlay:
             return r
 
         def button(parent, text, command, fg=FG):
-            b = tk.Label(parent, text=text, fg=fg, bg=SURFACE, font=(self.font, 10), padx=self._s(8),
-                         pady=self._s(1), cursor="hand2")
+            b = tk.Label(parent, text=text, fg=fg, bg=SURFACE, font=(self.font, 10), padx=self._s(8) - 1,
+                         pady=self._s(1) - 1)  # 1: the ring around the one that has the keyboard
             b.pack(side="left", padx=(0, self._s(6)))
-            b.bind("<Button-1>", lambda e: command())
+            pressable(b, command)
+            buttons.append(b)
             return b
 
         def value(parent, text, fg=FG):
@@ -1188,6 +1213,9 @@ class Overlay:
 
         self._line("Changes save right away · esc closes", DIM, size=9)
         self._resize()
+        self.settings_buttons = buttons
+        if place is not None:
+            buttons[min(place, len(buttons) - 1)].focus_set()
 
     def _save_settings(self, redraw: bool = True) -> None:
         config.save(self.cfg)
@@ -1839,8 +1867,7 @@ class Overlay:
         self.result_times.append(time.time())
         for title, url in web.links(result) if name == "web_answer" else ():
             link = self._line(title, theme.ACCENT, icon="↗", icon_color=theme.ACCENT, size=10)
-            link.configure(cursor="hand2")
-            link.bind("<Button-1>", lambda e, u=url: self._open_page(u))
+            pressable(link, lambda u=url: self._open_page(u))
         prompt = result.partition("\n\n")[2] if name == "claude_prompt" and not result.startswith("error") else ""
         if prompt:  # all of it: "send it" is your OK for exactly this
             self._line(prompt.replace(" Rules: ", "\nRules: ").replace(" Check: ", "\nCheck: "), theme.ACCENT, icon="✎", icon_color=theme.ACCENT, size=10)
@@ -1848,8 +1875,7 @@ class Overlay:
             "Show it in your notes" if result.startswith(tools.YOUR_DRAFT) else ""
         if shown:
             draft = self._line(shown, theme.ACCENT, icon="✎", icon_color=theme.ACCENT, size=10)
-            draft.configure(cursor="hand2")
-            draft.bind("<Button-1>", lambda e: subprocess.Popen(["explorer", "/select,", str(config.NOTES_FILE)]))
+            pressable(draft, lambda: subprocess.Popen(["explorer", "/select,", str(config.NOTES_FILE)]))
 
     def _open_page(self, url: str) -> None:
         try:
@@ -1981,8 +2007,7 @@ class Overlay:
         a["text"].configure(wraplength=self.wrap - self._s(22 + 80))  # room for it
         link.pack(side="left", padx=(self._s(10), 0))
         if action_id:
-            link.configure(cursor="hand2")
-            link.bind("<Button-1>", lambda e: self._undo_step(link, action_id))
+            pressable(link, lambda: self._undo_step(link, action_id))
         self._resize()
 
     def _undo_step(self, link: tk.Label, action_id: str) -> None:
