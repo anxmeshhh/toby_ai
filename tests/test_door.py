@@ -1020,6 +1020,30 @@ def test_an_answer_for_your_phone_is_not_said_aloud(cfg, monkeypatch):
     assert ("Which one?",) in said
 
 
+# ---- the quick buttons: only words, through ask ----------------------------------------------
+
+@pytest.fixture
+def button(bar, monkeypatch):
+    """button(words) -> what comes back, from the real assistant without the AI."""
+    monkeypatch.setattr(bar.assistant, "_handle", core.Assistant._handle.__get__(bar.assistant))
+    monkeypatch.setattr(bar.assistant.brain, "ask", lambda text: pytest.fail(f"the AI was asked for: {text}"))
+    return lambda words: bar.ask(words)["text"]
+
+
+@pytest.mark.parametrize("words, answer, keys", [
+    ("play", "Pressed play/pause.", [(0xB3, 1)]), ("pause the music", "Pressed play/pause.", [(0xB3, 1)]),
+    ("next track", "Skipping.", [(0xB0, 1)]), ("previous song", "Going back.", [(0xB1, 1)]),
+    ("make it louder", "Turning it up.", [(0xAF, 5)]), ("make it quieter", "Turning it down.", [(0xAE, 5)]),
+    ("mute the sound", "Muted.", [(0xAD, 1)]), ("volume 40", "Volume set to about 40%.", [(0xAE, 50), (0xAF, 20)])])
+def test_music_and_volume_from_the_phone(button, pc, words, answer, keys):
+    assert button(words) == answer and pc.keys == keys
+
+
+def test_whats_playing_from_the_phone(button, monkeypatch):
+    monkeypatch.setattr(tools.apps.spotify, "whats_playing", lambda: "Starboy by The Weeknd is playing in Spotify.")
+    assert "Starboy" in button("what's playing?")
+
+
 # ---- what never goes from the phone --------------------------------------------------------
 
 @pytest.fixture

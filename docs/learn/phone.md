@@ -142,6 +142,18 @@ What the page has to do:
 - Hands-free is the page's work: it listens for when you start and when you're done, and sends each of them as `voice`.
 - Mute at the PC is for the room, so it doesn't count for the phone.
 
+### Quick buttons
+
+A button only sends words with `ask`, as if you typed them. There is no second way in, so whatever asks first at the PC asks
+here too. These words need no AI:
+
+| Button | Words |
+|---|---|
+| Play, pause | `play`, `pause the music` |
+| Next, back | `next track`, `previous song` |
+| Volume | `make it louder`, `make it quieter`, `mute the sound`, `volume 40` |
+| Song | `what's playing?` |
+
 ## Good to know
 
 - Your PC must be on, awake and online, with Toby running.
