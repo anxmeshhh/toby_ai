@@ -2257,6 +2257,7 @@ from . import (  # noqa: E402, F401  (each adds its own tool)
     clips,
     filework,
     focus,
+    get_ready,
     living,
     looking,
     pc_settings,

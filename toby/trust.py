@@ -19,7 +19,7 @@ from . import polite, tools
 
 # These give the AI text that someone else may have written.
 READS_OTHERS = {"read_window", "web_page", "look_at_window", "clipboard", "clips", "web_answer", "ask_file", "search_knowledge", "run_command",
-                "gmail_search", "gmail_read", "calendar_agenda", "find_files"}
+                "gmail_search", "gmail_read", "calendar_agenda", "meeting_info", "find_files"}
 # How you'd say it yourself. shortcut: English only, and a skill that isn't here always asks after reading
 SAID_AS = {
     "close_app": r"close|quit|exit|end", "window_control": r"close",
