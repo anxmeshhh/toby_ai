@@ -261,7 +261,7 @@ def cmd_hud(_args) -> int:
 def cmd_eval(args) -> int:
     from . import evals
 
-    return evals.run(config.load(), args.all)
+    return evals.run_jobs(config.load()) if args.jobs else evals.run(config.load(), args.all)
 
 
 def cmd_index(args) -> int:
@@ -406,6 +406,7 @@ def main(argv: list[str] | None = None) -> int:
     sub.add_parser("hud", help="full-screen live dashboard").set_defaults(fn=cmd_hud)
     p = sub.add_parser("eval", help="test the AI brain with 10 real requests (uses tokens)")
     p.add_argument("--all", action="store_true", help="all of them at once")
+    p.add_argument("--jobs", action="store_true", help="the 20 jobs that go from one app into another")
     p.set_defaults(fn=cmd_eval)
     p = sub.add_parser("index", help="index documents / Toby's code for search by meaning")
     p.add_argument("what", nargs="?", default="all", choices=["all", "documents", "project"])

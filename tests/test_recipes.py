@@ -120,8 +120,8 @@ def test_one_step_needs_the_ai_only_once_too(toby, monkeypatch):
     closed = []
     monkeypatch.setitem(tools.TOOLS["close_app"], "fn", lambda name: closed.append(name) or "asked notepad.exe to close")
     toby.plan = [("close_app", {"name": "notepad"})]
-    assert "from the AI" in toby.later("close notepad")[0]
-    assert toby.later("close notepad please")[0] == "Done, the same way as last time: closing notepad."
+    assert "from the AI" in toby.later("shut down notepad")[0]
+    assert toby.later("shut down notepad please")[0] == "Done, the same way as last time: closing notepad."
     assert closed == ["notepad"] * 2 and len(toby.asked) == 1
 
 
