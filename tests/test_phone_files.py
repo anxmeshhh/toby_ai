@@ -294,3 +294,10 @@ def test_which_words_need_no_ai(folders, words, file):
     (folders / "Documents" / "Sam_Resume_2030.pdf").write_bytes(PDF)
     (folders / "Documents" / "newsletter.pdf").write_bytes(PDF)
     assert phone_files.understand(words) == file
+
+
+@pytest.mark.parametrize("afar", [True, False])
+def test_the_ai_gets_this_skill_only_for_a_request_from_the_phone(monkeypatch, afar):
+    monkeypatch.setattr(tasks._local, "task", tasks.Task(1, "send me my resume", afar=afar), raising=False)
+    offered = tools.relevant({}, "send me my resume")
+    assert ("send_to_phone" in [s["function"]["name"] for s in offered]) == afar

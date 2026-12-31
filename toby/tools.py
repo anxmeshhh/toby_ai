@@ -186,7 +186,7 @@ def schemas(cfg: dict) -> list[dict]:
 
 CORE = ("open_app", "run_command", "plan")  # sent with every request
 MORE = "more_skills"  # how the AI asks for a skill that wasn't sent; the brain answers it
-REQUEST_TOKENS = 1350  # about what the skills in one request may cost
+REQUEST_TOKENS = 1360  # about what the skills in one request may cost
 _skill_vectors: tuple = ((), None)  # (skill texts, their embeddings)
 # How people ask for a skill whose description sounds different. Only to pick the skills: Groq never gets these.
 SAYS = {
@@ -237,6 +237,8 @@ def relevant(cfg: dict, request: str, named: str = "", earlier: str = "") -> lis
     best = _closest([request, earlier] if earlier else [request], offered)
     for name in [*best[:3], *(n for p in parts[:5] for n in _closest([p], offered)[:2] if len(parts) > 1), *best]:
         if in_app and name == "desktop_doc":
+            continue
+        if name == "send_to_phone" and not tasks.from_afar():  # it only sends to the phone you ask on
             continue
         if name not in send and size + _tokens(offered[name]) <= REQUEST_TOKENS:
             send.append(name)
