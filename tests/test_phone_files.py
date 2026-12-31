@@ -301,3 +301,12 @@ def test_the_ai_gets_this_skill_only_for_a_request_from_the_phone(monkeypatch, a
     monkeypatch.setattr(tasks._local, "task", tasks.Task(1, "send me my resume", afar=afar), raising=False)
     offered = tools.relevant({}, "send me my resume")
     assert ("send_to_phone" in [s["function"]["name"] for s in offered]) == afar
+
+
+@pytest.mark.parametrize("name, needs", [
+    *((n, True) for n in ("passwords.txt", "my_password.docx", "myPasswords.txt", "Passwort-Liste.pdf", "passcode.txt", "bank login.xlsx", "credentials.json",
+                          "client-secret.json", "token2.txt", "api_key.txt", "apiKey.txt", "recovery codes.pdf", "seed phrase.png", "2fa.txt", "github-backup-codes.txt",
+                          ".env", ".env.local", "prod.env", "server.pem", "site.KEY", "me.pfx", "me.p12", "vault.kdbx", "home.ovpn", "box.ppk", "id_rsa", "id_ed25519")),
+    *((n, False) for n in ("resume.pdf", "keynote.pptx", "secretary list.docx", "monkey.jpg", "tokenizer notes.txt", "environment.pdf", "blogins.txt", "backup.zip"))])
+def test_a_file_for_passwords_or_keys_needs_your_yes_at_the_pc(name, needs):
+    assert door.at_pc({"tool": "send_to_phone", "args": {"file": f"C:\\secret\\{name}"}}) == needs

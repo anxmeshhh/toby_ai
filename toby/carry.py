@@ -50,7 +50,7 @@ _PHONE = re.compile(r"\+\d[\d ()-]{6,}\d")
 _MARK = re.compile(r"\[\[\s*item\s+(\d+)\s*\]\]", re.I)
 _MISSPELT = re.compile(r"[\[{<]\s*item\s*#?\d+", re.I)
 _TOLD = re.compile(r"(?:\[\[item \d+\]\] .{1,400}\n)+")
-_KEY_FILE = re.compile(r"\.env(?:\..+)?|id_(?:rsa|dsa|ecdsa|ed25519)|.+\.(?:pem|key|pfx|p12|kdbx?|ppk)", re.I)
+_KEY_FILE = re.compile(r"\.env(?:\..+)?|id_(?:rsa|dsa|ecdsa|ed25519)|.+\.(?:pem|key|pfx|p12|kdbx?|ppk|ovpn|env)", re.I)
 
 
 @dataclass(frozen=True)

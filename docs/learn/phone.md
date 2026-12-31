@@ -177,6 +177,7 @@ What the page has to do:
 
 - "Send me my resume" and "write a report on black holes and send it to me". A file with that word in its name needs no AI.
 - He asks each time, with the name and the size, on the phone and at the PC. It goes only to the phone that asked.
+- A file that looks like passwords or keys, by its name or kind (`passwords.txt`, `.env`, `.pem`), needs your yes at the PC.
 - He only takes a file that you name in that very request, or one he just made for it. Otherwise he asks for the name.
 - First `file`, then the parts. When you have `size` bytes, send `file` with `got`: true. Only then does he say "Sent". An
   `error` with that `id` means: throw away what came.
