@@ -230,7 +230,7 @@ TOBY
 │   │   ├── ⬜ TR2 Honest results everywhere                                    #287
 │   │   ├── ⬜ TR3 Reminders and timers never get lost                          #288
 │   │   ├── ⬜ TR4 "Toby, go private"                                           #289
-│   │   ├── ⬜ TR5 One set of rules for every way in                            #290
+│   │   ├── 👀 TR5 One set of rules for every way in                            #290
 │   │   ├── ⬜ TR6 Tasks survive a crash                                        #291
 │   │   ├── ⬜ TR7 Undo that lasts                                              #292
 │   │   └── ⬜ TR8 Several tasks without getting in each other's way            #293
@@ -252,16 +252,16 @@ TOBY
     │   ├── ⬜ XA2 Works in web pages, step by step                                    #265
     │   ├── ⬜ XA3 Carries things between apps                                         #266
     │   ├── ⬜ XA4 Puts it anywhere                                                    #267
-    │   ├── ⬜ XA5 Long jobs to the end                                                #268
+    │   ├── 👀 XA5 Long jobs to the end                                                #268
     │   ├── 👀 XA6 "Get everything ready for the meeting"                              #269
-    │   ├── ⬜ XA7 Just talking, also during a job                                     #270
+    │   ├── 👀 XA7 Just talking, also during a job                                     #270
     │   └── ⬜ XA8 Proof: 20 real jobs across apps                                     #271
     │
     ├── Phase CX  KNOWS THE CONTEXT
     │   ├── ⬜ CX1 Knows what you mean by "it" and "the previous version"              #294
     │   ├── ⬜ CX2 A memory you can check                                              #295
-    │   ├── ⬜ CX3 "Continue where I left off"                                         #296
-    │   ├── ⬜ CX4 Knows when to be quiet                                              #297
+    │   ├── 👀 CX3 "Continue where I left off"                                         #296
+    │   ├── 👀 CX4 Knows when to be quiet                                              #297
     │   └── ⬜ CX5 The day's review, and routines you can change                       #298
     │
     ├── Phase PH  TOBY'S WEB APP: phone, tablet, laptop
