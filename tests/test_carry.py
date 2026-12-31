@@ -3,9 +3,11 @@
 import re
 import threading
 from types import SimpleNamespace
+from urllib.parse import parse_qs, urlsplit
 
 import pytest
 from test_apps import more_names, phone, preview  # noqa: F401  (fixtures)
+from test_gmail import http, sent_mail  # noqa: F401
 from test_hands import CHAT, asked, desk  # noqa: F401
 from test_uia import show  # noqa: F401
 
@@ -437,3 +439,49 @@ def test_a_message_from_before_a_restart_is_not_sent_again(toby, phone, desk, ev
     assert "It is not done again" in toby._ai_step("message_contact", {"to": "mom", "text": "Here: [[item 2]]"})
     assert desk.got[CHAT].count("High Street") == 1
     journal.close()
+
+
+# ---- XA4.1: into messages and mails ------------------------------------------------------------
+
+def test_a_mail_gets_the_whole_text_letter_for_letter(auto, http, events):  # noqa: F811
+    text = "Größe 40–42 🙂\n\n  * 2 lamps\n" + "word " * 3000 + "THE END"
+    carry.keep("text", text, "Order", SHOP)
+    http.answers.append({"id": "s1", "labelIds": ["SENT"]})
+    auto._ai_step("gmail_send", {"to": "sam@example.com", "subject": "Order", "body": "Hi Sam,\n\n[[item 1]]"})
+    question, = asked(events)
+    assert "to sam@example.com" in question and f"Taken from “{SHOP}”" in question
+    assert sent_mail(http.calls[0]).get_content() == f"Hi Sam,\n\n{text}\n"
+
+
+@pytest.mark.parametrize("skill", ["gmail_send", "gmail_draft"])
+def test_a_mail_you_decline_goes_nowhere(auto, http, events, skill):  # noqa: F811
+    in_task(5)
+    carry.keep("table", [["Lamp", "$30"], ["Desk", "$120"]], "", SHOP)
+    seen = []
+    events.confirm = lambda question: seen.append(details.rows(*tasks.current().asking))  # and no yes
+    assert "declined" in auto._ai_step(skill, {"to": "sam@example.com", "subject": "Prices", "body": "[[item 1]]"}) and not http.calls
+    assert ("Text", "Lamp | $30\nDesk | $120") in seen[0]
+
+
+@pytest.mark.parametrize("skill, args", [("message_contact", {"to": "mom"}), ("reply_here", {})])
+def test_a_text_too_long_for_a_message_is_never_cut(auto, phone, desk, events, skill, args, monkeypatch):  # noqa: F811
+    monkeypatch.setattr(winapi, "last_window", CHAT)
+    carry.keep("text", "word " * 300 + "THE END", "", SHOP)
+    said = auto._ai_step(skill, {**args, "text": "[[item 1]]"})
+    assert "1507 characters" in said and "which part" in said and not asked(events) and "word" not in desk.got[CHAT]
+
+
+def test_a_reply_in_the_open_chat(auto, phone, desk, events, monkeypatch):  # noqa: F811
+    monkeypatch.setattr(winapi, "last_window", CHAT)
+    carry.keep("table", [["Lamp", "$30"], ["Desk", "$120"]], "", SHOP)
+    phone.open = "Mom"
+    auto._ai_step("reply_here", {"text": "[[item 1]]"})
+    assert asked(events)[0].startswith(f"Toby wants to: sending “Lamp | $30\nDesk | $120” to “Mom” in WhatsApp. Taken from “{SHOP}”.")
+    assert "Lamp | $30\nDesk | $120" in desk.got[CHAT].replace("<shift+enter>", "\n")
+
+
+def test_a_page_that_opens_filled_in_gets_all_or_nothing(auto, pc, events):
+    carry.keep("text", "a/b " * 200, "", SHOP), carry.keep("text", "a/b " * 2000, "", SHOP)
+    auto._ai_step("compose", {"target": "gmail", "to": "sam@example.com", "body": "[[item 1]]"})
+    assert parse_qs(urlsplit(pc.browser[0]).query)["body"] == ["a/b " * 200]
+    assert "opened nothing" in auto._ai_step("compose", {"target": "gmail", "to": "sam@example.com", "body": "[[item 2]]"}) and len(pc.browser) == 1

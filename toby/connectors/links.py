@@ -13,6 +13,10 @@ NAMES = {"gmail": "Gmail", "outlook": "Outlook", "calendar": "Google Calendar", 
          "spotify": "Spotify", "maps": "Google Maps"}
 
 
+LONGEST = 8000  # letters of a link: a browser or a site cuts or refuses longer ones, and half a text looks like all of it
+TOO_LONG = "It can go to the clipboard for the user to paste, into a file, or into a Gmail draft if Gmail is connected"
+
+
 def when(text: str) -> dt.datetime:
     """An ISO time from the AI, as local time without a timezone."""
     try:
@@ -70,6 +74,8 @@ def compose(target: str, to: str = "", subject: str = "", body: str = "", cc: st
             link = "https://open.spotify.com/search/" + quote(subject, safe="")
     else:
         raise tools.ToolError(f"can't open {target}")
+    if len(link) > LONGEST:
+        raise tools.ToolError(f"that text is too long for a page that opens filled in, so I opened nothing. {TOO_LONG}")
     if private.browse(link) is False:
         raise tools.ToolError("the browser didn't open the page (the text may be too long)")
     done = f"opened {NAMES[target]}, filled in"

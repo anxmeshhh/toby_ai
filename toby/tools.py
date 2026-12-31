@@ -1361,7 +1361,10 @@ def _open_chat(app: str, win: winapi.Window, box: uia.Box) -> str:
 
 def sendable(text: str) -> str:
     """The text as it will be typed, or why it can't be."""
-    text = _typable(text)
+    carried, text = isinstance(text, carry.Taken), _typable(text)
+    if carried and len(text) > SHOWN_IN_FULL:  # never cut: they'd think that was all of it
+        raise ToolError(f"that's {len(text)} characters, and a message can have {SHOWN_IN_FULL}. Ask the user which part to send (hold_part), "
+                        "or whether to put all of it in a file (desktop_doc) and send that")
     if not text or len(text) > SHOWN_IN_FULL:
         raise ToolError(f"the reply must be 1 to {SHOWN_IN_FULL} characters, so the approval can show all of it")
     return text
