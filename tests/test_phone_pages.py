@@ -281,5 +281,3 @@ def test_a_new_phone_never_gets_log_and_memory_while_it_connects(ov, monkeypatch
     phones.add("iPhone", ["jobs"])
     ov._show_settings()
     assert "see log and memory" in texts(ov) and "see log and memory ✓" not in texts(ov)
-
-
