@@ -104,6 +104,9 @@ NO_QUESTION = ("", 0.0, None)  # what he asked, when, and the task that asked it
 _NO = r"(?:(?:no|nope|nah|wait|sorry|oh|actually),? )"
 CORRECTS = re.compile(rf"{_NO}*i meant .+|{_NO}+(?:i (?:wanted|said|asked for)|not|the|my|that'?s not) .+"
                       rf"|{_NO}*(?:that'?s )?(?:not (?:that|this)(?: one)?|(?:not )?the (?:wrong|right) (?:one|\w+)|wrong (?:one|\w+))(?:[,.;] ?.+)?")
+REST = re.compile(r"(?:(?:ok(?:ay)?|now|please|and|yes),? )*(?:(?:do|finish) (?:the rest|what'?s left)(?: of (?:it|that))?|finish (?:it|that|the job)"
+                  r"|(?:go|carry) on(?: with (?:it|that))?|keep going|continue(?: with (?:it|that))?)(?:,? (?:please|now))*")
+REST_WITHIN = 12 * 3600  # seconds "do the rest" can still be about the job that stopped
 REPEAT = re.compile(r"(do )?(that|it) again|again|repeat( that| it)?|one more time|same again")
 
 
@@ -146,6 +149,7 @@ class Assistant:
         self.brain.preview = self.preview
         self.last_request = ""
         self._asked = NO_QUESTION  # Toby's last question or offer while it's open, when, and the task that asked it
+        self._half: dict | None = None  # the job that stopped halfway, for "do the rest"
         self._when = ("", "", 0.0)  # a reminder in Hindi that still needs its time, what Toby asked about it, and when
         self._fixable = ("", "", 0.0)  # what you can correct: your last request, what you corrected so far, and when
         self._did = threading.local()  # .steps, .answer: what the AI did and said for this thread's request, to learn from; .note: about the last one;
@@ -174,7 +178,7 @@ class Assistant:
                 return chat.why(normalize(text)) or chat.reply(text, self.brain) or "", True
             except BrainError as exc:
                 return str(exc), False
-        self._did.done = []
+        self._did.done, self._did.sent, self._did.rest = [], [], None
         if mine and mine.back:  # from before a restart: not words you just said
             return survive.go_on(self, mine)
         t = normalize(text).replace("’", "'")
@@ -190,6 +194,9 @@ class Assistant:
             return said, True
         if (chat.YES.fullmatch(t) or chat.NO.fullmatch(t)) and not chat.talking():
             return self._answer(text)
+        half = self._half
+        if half and REST.fullmatch(t) and time.time() - half["at"] < REST_WITHIN and not (self._open_question() or chat.talking()):
+            return self._rest(half, text)
         asked_back = bool(self._open_question())
         if asked_back:
             self._asked = NO_QUESTION  # you went on with something else
@@ -308,10 +315,30 @@ class Assistant:
         """The AI couldn't go on. What is done already is said, and kept for the AI: done again, it could send something twice."""
         why, done = str(exc), self._did.done
         if done:
+            task = tasks.current()
+            left = [s.what for s in task.plan.steps if s.status == "next"] if task and task.plan else []
             if "Already done: " not in why and "Done so far: " not in why:  # some say it themselves
-                why += f" Already done: {'; '.join(done)}. Say \"do the rest\" when I can go on."
+                why += (f" Already done: {'; '.join(done)}." + (f" Still to do: {'; '.join(left)}." if left else "")
+                        + " Say \"do the rest\" when I can go on.")
+            before = getattr(self._did, "rest", None) or {}
+            self._half = {"text": before.get("text", text), "done": before.get("done", []) + done, "at": time.time(),
+                          "sent": before.get("sent", []) + getattr(self._did, "sent", [])}
             self.brain.heard(("user", text), ("assistant", why), others=trust.has_read(self.brain.reads_from()))
         return why, False
+
+    def _rest(self, half: dict, text: str) -> tuple[str, bool]:
+        """"Do the rest": the job that stopped halfway goes on. What went out already can't go out again, whatever the AI says."""
+        self._half, self._did.rest = None, half
+        try:
+            reply = self._ask_ai(f"{half['text']}\n(You stopped halfway, and now I say: {text}. Already done, don't repeat: "
+                                 f"{'; '.join(half['done'])}. Do only what is still left, then answer for the whole request.)", said=half["text"])
+        except (BrainError, limits.GaveUp) as exc:
+            if not self._did.done:  # nothing new: the same rest is still there
+                self._half = half
+            return self._stopped(exc, text)
+        chat.answered(text, reply)
+        self._note_question(reply)
+        return reply, True
 
     def _note_question(self, reply: str) -> bool:
         """Whether this reply asks you something. If not, only the task's own question is over, not another task's."""
@@ -988,6 +1015,9 @@ class Assistant:
             steps.never_ran(task, desc, "I did or tried this before the restart")
             return (f"error: before the restart this was done, or tried: {before[0]}. It is not done again. Say so; the user can ask "
                     "for it once more")
+        if out and any(journal.like(name, args, s) for s in (getattr(self._did, "rest", None) or {}).get("sent", ())):
+            steps.never_ran(task, desc, "I did this before I stopped halfway")
+            return "error: this was already done before you stopped halfway. It is not done again. Go on with what is left"
         if before:
             approved, yours, asks = False, False, True
         try:
@@ -1061,6 +1091,8 @@ class Assistant:
                 logged = buddy.record(desc, undo, tool=name, changed=changes or bool(undo),
                              allowed="you" if asks else "auto" if changes else "", ok=ok, checked=checked)
             journal.over(saved, how)
+            if out and how in ("done", "missed", "unsure") and not private.quiet():
+                self._did.sent = [*getattr(self._did, "sent", []), (name, *journal._about(args))]
         self.events.action_end(action, ok, driving.take_note() if ok else "I looked again, and it isn't there")
         if task and task.steps:
             task.steps[-1] += checked
