@@ -7,6 +7,12 @@ Every page, more examples, and how Toby's buddy side behaves. The short version 
 
 - **Messages ask first again,** also in your own words. To skip that for one person in one app, say "send my messages to
   Mom on WhatsApp at once". Then your own typed words go out after 3 seconds, with STOP on screen. "Ask before messages to Mom" ends it.
+- **"Good morning" gives you your day:** meetings, reminders and important mail in a few sentences. "Give me the morning briefing
+  at 7:30" does it by itself. "Weather for Pune in the morning" adds the weather, from open-meteo.com, which only gets that place.
+- **"Get everything ready for the meeting."** Its files, its page, who's coming, your last mails with them and your note about it,
+  and the music stops. Also "for class" and "for work", by name ("the budget review meeting") and in Hinglish ("meeting ke liye sab
+  ready karo"). Make it yours: "for meetings also open notion", "for meetings leave the music on". "Join the meeting" opens only
+  its page. He opens links of Meet, Zoom, Teams, Webex and Whereby, and tells you when an invitation has another one.
 - **Hindi and Hinglish, in the same second.** "Volume kam kar aur Spotify chala", "kal subah 8 baje meeting ke liye remind kar
   dena", "kal wala project khol de", also in देवनागरी. If a time could mean two things ("kal 8 baje"), he asks and you just say
   "subah". Anything else in Hindi goes to the AI, as before.

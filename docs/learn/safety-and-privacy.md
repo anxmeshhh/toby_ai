@@ -69,6 +69,8 @@ What Toby saves, what it sends, and what it can't do. The short version is in th
   question, up to 5 matching copies, or a picture of one window after your yes.
 - Only if you turn on the **promise catcher** do mails you wrote that sound like a promise go to
   Groq, to read the promise and its date.
+- The **morning briefing** reads your calendar, reminders and important mail without the AI. The weather comes from
+  open-meteo.com, which gets only the place you named, to about a kilometre.
 - A **living summary** sends what's in its folder, page or mail search to Groq, every 3 hours unless
   you choose otherwise. There are none until you ask for one.
 - Only if you turn on **Show me once**, and only between SHOW ME and STOP, does Toby note the names of

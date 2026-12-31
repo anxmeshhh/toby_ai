@@ -60,6 +60,7 @@ from . import (
     manner,
     memory,
     moonshine,
+    morning,
     orchestrator,
     orpheus,
     phonon,
@@ -1040,6 +1041,15 @@ class Overlay:
                 button(r, "+", lambda k=key: self._move_quiet(k, 30))
                 value(r, "to" if key == "chat_quiet_from" else "Toby won't start one then", FAINT)
 
+        r = row("Morning")
+        at = cfg.get("morning", "")
+        button(r, "on" if at else "off", lambda: self._set_morning("" if at else morning.DEFAULT), OK if at else DIM)
+        if at:
+            button(r, "–", lambda: self._set_morning(_moved(at, -30)))
+            value(r, at)
+            button(r, "+", lambda: self._set_morning(_moved(at, 30)))
+        value(r, "your day in a few sentences" + ("" if at else "; \"good morning\" works anyway"), FAINT)
+
         r = row("Day wrap")
         at = cfg.get("day_wrap", "")
         button(r, "on" if at else "off", lambda: self._set_wrap("" if at else wrap.DEFAULT), OK if at else DIM)
@@ -1382,6 +1392,10 @@ class Overlay:
 
     def _toggle_pages(self) -> None:
         self.cfg["rewind_pages"] = not self.cfg.get("rewind_pages", False)
+        self._save_settings()
+
+    def _set_morning(self, at: str) -> None:
+        morning.set_time(self.cfg, at)
         self._save_settings()
 
     def _set_wrap(self, at: str) -> None:
@@ -2218,6 +2232,8 @@ class Overlay:
                 learn.tick(self.cfg, bool(self.runner.active()))
                 living.tick(self.cfg)
                 away.tick(self.runner, self.cfg)
+                if morning.due(self.cfg):
+                    threading.Thread(target=morning.deliver, args=(self.cfg,), daemon=True, name="toby-morning").start()
                 if wrap.due(self.cfg):
                     threading.Thread(target=wrap.deliver, args=(self.cfg, wrap.still_open(self.runner)), daemon=True,
                                      name="toby-wrap").start()
