@@ -1251,8 +1251,8 @@ class Overlay:
             value(r, "here now" if here else f"last here {time.strftime('%d %b %H:%M', time.localtime(p['last']))}" if p["last"] else "not here yet",
                   OK if here else FAINT)
             button(r, "Remove", lambda i=phone: self._remove_phone(i), ERR)
-            r = row("")  # a row of its own, so all of it fits
-            for what, words in phones.MAY.items():
+            for n, (what, words) in enumerate(phones.MAY.items()):
+                r = row("") if n % 3 == 0 else r  # rows of their own, so all of it fits
                 has = what in p["may"]
                 button(r, words + (" ✓" if has else ""), lambda i=phone, w=what, on=not has: self._allow_phone(i, w, on), OK if has else DIM)
         if phones.did():

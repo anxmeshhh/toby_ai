@@ -28,8 +28,9 @@ Everything is in `/settings`, under **Phone**. It's off until you press it.
 
 ## What a phone may do
 
-Each phone has its own switches: **see jobs**, **ask for things**, **send and get files**, **see log and memory**.
-A new phone only sees jobs, unless you pick more. Log and memory are off for every phone until you switch them on in
+Each phone has its own switches: **see jobs**, **ask for things**, **send and get files**, **see log and memory**,
+**get notifications**.
+A new phone only sees jobs, unless you pick more. Log, memory and notifications are off for every phone until you switch them on in
 `/settings`: they aren't offered while it connects. **Remove** ends its line at once, and its key opens nothing any more.
 
 - What you ask from the phone always asks before it sends something to somebody. Your answer on the phone counts, once.
@@ -105,6 +106,7 @@ Every message is `{"t": kind, …}`. A kind that isn't here is answered with `er
 | `page` | `name`: which one | jobs; private for `Log` and `Memory` |
 | `file` | to send one: `id`: a new one per file, `name`, `size` in bytes. When you have one of his: its `id` and `got`: true | files |
 | `part` | a piece of the file you send: `id`, `i`: 0, 1, 2, …, `data` | files |
+| `push` | nothing: "how do I switch notifications on?"; or `endpoint`, `p256dh`, `auth` of the subscription: on; or `on`: false: off | push |
 | `do` | `what`: `permission`, with `skill` and `to`: `ask` or `off`; or `what`: `mute` | ask |
 
 **The PC**
@@ -121,10 +123,9 @@ Every message is `{"t": kind, …}`. A kind that isn't here is answered with `er
 | `page` | `name`, `rows`: see below |
 | `file` | about yours: `id`, and `ready`: true, now send the parts, or `saved`: the name it has on the PC. His: `id`, `ask`: the request it answers, `name`, `size` |
 | `part` | a piece of his file: `id`, `i`: 0, 1, 2, …, `data` |
-| `error` | `id`: of the `ask`, `voice` or `file`, the name of the `page`, or `""`; `text`: for you to read |
+| `push` | `key`: this PC's public key, for `applicationServerKey`; `on`: whether notifications are on for this phone |
+| `error` | `id`: of the `ask`, `voice` or `file`, `push`, the name of the `page`, or `""`; `text`: for you to read |
 | `pong` | `now` |
-
-`push` comes with a later task.
 
 What the page has to do:
 
@@ -180,6 +181,25 @@ What the page has to do:
 - First `file`, then the parts. When you have `size` bytes, send `file` with `got`: true. Only then does he say "Sent". An
   `error` with that `id` means: throw away what came.
 - Show it in the chat, under the request `ask`. Open it only when it's pressed.
+
+### Notifications
+
+For when the phone is in your pocket. There are two, and nothing else: "a job is done" and "he needs your yes".
+
+- **Off until you switch them on twice:** at the PC, in `/settings` under Phone, with **get notifications**; then on the phone. On
+  an iPhone the page has to be on the Home Screen (iOS 16.4 or newer).
+- The page sends `push` without more, uses `key` to subscribe (`userVisibleOnly: true`), and sends back `endpoint`, `p256dh`
+  and `auth`. To switch off: unsubscribe, then `push` with `on`: false. Switched off at the PC, it's over at once.
+- The service worker gets `{"k": "done"}` or `{"k": "yes"}`, with spaces behind it. It always shows a notification, with these
+  words and nothing else: "Toby: a job is done" or "Toby needs your yes". A press opens the page, which gets the rest from the PC.
+- When: a job from the phone, if the page is closed or it took 20 seconds or more. A question for the phone, if the page is
+  closed or nobody answered for 20 seconds. A job from the PC only when it took that long and you left the PC (locked, or two
+  minutes without a key), and only for a phone that may **see jobs**. Never for anything private or off the record.
+
+**What leaves the PC:** one small message to the push service of the phone's maker: Apple, Google, Mozilla or Microsoft, and
+no other address. It holds no name, no title and no text. Whether it's "done" or "yes" is encrypted, and only your phone has the
+key; both are equally long. The service can see that something came, when, for which subscription, your PC's internet address,
+and a key that says it's the same PC as last time. The service keeps it for at most an hour while the phone is off.
 
 ### The pages
 

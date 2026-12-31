@@ -135,7 +135,7 @@ def test_a_new_way_out_is_noticed(tmp_path, monkeypatch):
 
 def test_no_new_module_talks_to_the_network():
     """A library that can reach the internet, in a file where it wasn't: look at its ways out, and add it here."""
-    known = {"brain": {"groq"}, "doctor": {"groq"}, "ears": {"groq"}, "orpheus": {"groq"}, "hud": {"socket"}, "kokoro": {"urllib.request"},
+    known = {"brain": {"groq"}, "doctor": {"groq"}, "ears": {"groq"}, "orpheus": {"groq"}, "hud": {"socket"}, "kokoro": {"urllib.request"}, "push": {"http"},
              "private": {"socket", "webbrowser"}, "door": {"websockets"}, "ngrok": {"urllib.request"}, "second": {"http"}, "semantic": {"fastembed"}, "watching": {"urllib.request"},
              "connectors.oauth": {"http", "socketserver", "urllib.request"}}
     found = {}

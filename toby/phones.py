@@ -22,8 +22,8 @@ log = logging.getLogger("toby.phone")
 FILE = config.HOME / "phones.json"
 LOG_FILE = config.HOME / "phone_log.json"
 KEEP = 500  # lines of the log
-# a new phone only gets the first, and the last one only here in /settings, never while it connects
-MAY = {"jobs": "see jobs", "ask": "ask for things", "files": "send and get files", "private": "see log and memory"}
+# a new phone only gets the first, and the last two only here in /settings, never while it connects
+MAY = {"jobs": "see jobs", "ask": "ask for things", "files": "send and get files", "private": "see log and memory", "push": "get notifications"}
 HIDDEN = "This phone may not see that; you can allow it at the PC, in the settings under Phone, with \"see log and memory\"."
 _lock = threading.RLock()
 _phones: dict[str, dict] | None = None  # what's in the file, read once: the screen asks every second
@@ -100,6 +100,7 @@ def remove(phone: str) -> None:
         if phones.pop(phone, None):
             _save(phones)
     vault.delete(f"phone:{phone}")
+    vault.delete(f"push:{phone}")
 
 
 def change(phone: str, **new) -> None:

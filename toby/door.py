@@ -22,7 +22,7 @@ from collections import OrderedDict, deque
 from websockets.exceptions import ConnectionClosed
 from websockets.sync.server import serve
 
-from . import chat, details, ears, lock, ngrok, phone_files, phones, private, tools, winapi
+from . import chat, details, ears, lock, ngrok, phone_files, phones, private, push, tools, winapi
 
 log = logging.getLogger("toby.phone")
 logging.getLogger("websockets").setLevel(logging.CRITICAL)  # its log quotes what strangers send
@@ -556,6 +556,23 @@ class Door:
                 if line.phone == phone and phones.may(phone, "ask"):
                     line.send("said", **what)
 
+    # ---- while the page is closed (push.py) --------------------------------------------------------
+
+    def _push(self, line: Line, message: dict) -> None:
+        """Without more: what the page needs to switch them on. With where they go: on. on: false: off."""
+        try:
+            if message.get("on") is False:
+                push.drop(line.phone)
+                self._note(line, "switched notifications off")
+            elif "endpoint" in message:
+                if not push.add(line.phone, *(message.get(k) for k in ("endpoint", "p256dh", "auth"))):
+                    line.send("error", id="push", text="I don't know that push service, so notifications stay off.")
+                    return
+                self._note(line, "switched notifications on")
+            line.send("push", key=push.public_key(), on=bool(phones.known().get(line.phone, {}).get("push")))
+        except tools.ToolError as exc:
+            line.send("error", id="push", text=f"{exc}.")
+
     # ---- files, from there and to there (phone_files.py) ----------------------------------------------
 
     def _file(self, line: Line, message: dict) -> None:
@@ -799,6 +816,8 @@ class Door:
 
     def allow(self, phone: str, what: str, on: bool) -> None:
         phones.allow(phone, what, on)
+        if what == "push" and not on:
+            push.drop(phone)
         phone_now = phones.known().get(phone, {})
         phones.note(phone_now.get("name", ""), f"may {'' if on else 'not '}{phones.MAY[what]}{'' if on else ' any more'}")
         with self.lock:
@@ -846,7 +865,8 @@ class Door:
 
 HEARS = {"ping": ("", Door._ping), "ask": ("ask", Door._ask), "stop": ("ask", Door._stop),
          "answer": ("ask", Door._decide), "voice": ("ask", Door._voice),
-         "page": ("", Door._page), "do": ("ask", Door._do), "file": ("files", Door._file), "part": ("files", Door._part)}  # {what the phone says: (what it needs, what does it)}
+         "page": ("", Door._page), "do": ("ask", Door._do), "file": ("files", Door._file), "part": ("files", Door._part),
+         "push": ("push", Door._push)}  # {what the phone says: (what it needs, what does it)}
 
 
 AT_PC = {"run_command", "coding_agents", "tell_claude", "open_path"}  # these need your yes at the PC, whoever asked
