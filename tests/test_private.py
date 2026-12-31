@@ -12,6 +12,7 @@ from functools import partial
 from pathlib import Path
 from types import SimpleNamespace as NS
 
+import groq
 import pytest
 from test_overlay import hud_ov, ov, submit, texts, wait_until  # noqa: F401  (fixtures)
 
@@ -67,7 +68,7 @@ MODULE_WAYS = {("subprocess", "run"), ("subprocess", "call"), ("webbrowser", "op
 
 # The ones that don't ask private.out() themselves, and why that's fine. A new way out belongs behind private.out(), not here.
 STAYS_HERE = {
-    "brain.Brain.__init__": "only makes the client; _groq is the one who asks it, behind out()",
+    "brain.Brain.client": "only makes the client; _groq is the one who asks it, behind out()",
     "brain.Brain._call": "runs inside _groq's out(), or asks the brain on this PC",
     "orpheus.Orpheus.__init__": "only makes the client; make() asks it, behind out()",
     "second._ollama": "Ollama on this PC; a download by it is behind out() in _get",
@@ -166,7 +167,7 @@ def test_nothing_leaves(way, cfg, events, monkeypatch, pc):
         with pytest.raises(brain.BrainError, match=private.SORRY):
             b.ask("hi") if way == "groq" else b.aside("system", {}, 10)
     elif way == "check":
-        monkeypatch.setattr(brain.groq, "Groq", _fail)
+        monkeypatch.setattr(groq, "Groq", _fail)
         assert brain.check_connection(cfg)[1].startswith("private")
     elif way == "ears":
         with pytest.raises(ears.EarsError, match="microphone stays off"):

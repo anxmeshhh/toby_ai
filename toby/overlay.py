@@ -81,6 +81,7 @@ from . import (
     semantic,
     shield,
     showme,
+    sounds,
     survive,
     tasks,
     theme,
@@ -116,7 +117,7 @@ from .theme import PANEL as BG
 from .theme import RED as ERR
 from .theme import TEXT as FG
 from .voice import QUIET_END, QUIET_START, Voice, gentle, late
-from .widgets import Chip, InputBox, Outline
+from .widgets import KEYS, Chip, InputBox, Outline, pressable
 
 log = logging.getLogger("toby")
 
@@ -226,6 +227,7 @@ class Overlay:
         self.pending_confirm = None  # (event, box, row) while asking allow/deny
         self.confirm_entry: dict | None = None  # the question that was put on the screen last
         self.confirm_hidden = False  # it doesn't say what it's about, because others may see the screen
+        self.settings_buttons: list[tk.Label] = []
         self.confirm_since = 0.0  # when that question came up
         self.enter_down, self.enter_at = False, 0.0  # Enter is held; when it was last pressed
         self.actions: dict[int, dict] = {}
@@ -268,6 +270,7 @@ class Overlay:
         self.hotkey_label = "ctrl+space"
         self.explain_taken = False  # another app has the "What's this?" key
         self.bug_state, self.bug_since, self.bug_token = "sleeping", time.time(), 0
+        self.still = False  # Windows' animation effects are off
         self.typing: dict | None = None
         self.thinking_since: float | None = None
 
@@ -314,16 +317,16 @@ class Overlay:
         self.cell_colors = [[BG] * bug.WIDTH for _ in range(bug.HEIGHT)]
 
         # packed before the title, so a long greeting never pushes them out: the settings, private mode, what's on now
-        self.gear = tk.Label(header, text=ICON_GEAR, fg=FAINT, bg=BG, font=(self.icon_font, 12), cursor="hand2")
+        self.gear = tk.Label(header, text=ICON_GEAR, fg=FAINT, bg=BG, font=(self.icon_font, 12))
         self.gear.pack(side="right", anchor="n", pady=(self._s(4), 0))
         self.gear.bind("<Enter>", lambda e: self.gear.configure(fg=FG))
         self.gear.bind("<Leave>", lambda e: self.gear.configure(fg=FAINT))
-        self.gear.bind("<Button-1>", lambda e: self._show_settings())
+        pressable(self.gear, self._show_settings)
         self.signs = {}
         for name, press in (("private", lambda: self.set_private(not private.on())),
                             ("presenting", lambda: self.set_presenting(False)), ("mic", self._close_mic)):
-            self.signs[name] = tk.Label(header, bg=BG, font=(self.font, 9), cursor="hand2")
-            self.signs[name].bind("<Button-1>", lambda e, press=press: press())
+            self.signs[name] = tk.Label(header, bg=BG, font=(self.font, 9))
+            pressable(self.signs[name], press)
         self.mic_sign: bool | None = None
 
         titles = tk.Frame(header, bg=BG)
@@ -415,6 +418,14 @@ class Overlay:
         e.bind("<Up>", lambda ev: self._recall(-1))
         e.bind("<Down>", lambda ev: self._recall(1))
         e.bind("<KeyRelease>", lambda ev: self._sync_placeholder())
+        root = self.root  # Tab goes from the box to every button, link and sign, and round again
+        for key in ("<Return>", "<space>"):
+            root.bind_class(KEYS, key, self._press)
+            root.bind_class(KEYS, f"<KeyRelease-{key[1:]}", self._enter_up)
+        root.bind_class(KEYS, "<Destroy>", self._button_gone)
+        root.bind("<Escape>", self._on_escape)  # also with the keyboard on a button
+        for key in ("<App>", "<Shift-F10>"):
+            root.bind(key, lambda ev: self.menu.tk_popup(self.bug_canvas.winfo_rootx(), self.bug_canvas.winfo_rooty()))
         for w in (e, self.placeholder, self.input, self.feed, self.hint):
             w.bind("<Button-1>", self._focus, add="+")
         for w in (self.bug_canvas, self.shell, self.header, self.title, self.subtitle, self.footer, self.hint):
@@ -461,7 +472,7 @@ class Overlay:
             pass
 
     def _fade(self, target: float, then=None) -> None:
-        cur = float(self.root.attributes("-alpha"))
+        cur = target if winapi.less_motion() else float(self.root.attributes("-alpha"))
         step = 0.16 if target > cur else -0.2
         nxt = min(target, cur + step) if step > 0 else max(target, cur + step)
         self.root.attributes("-alpha", nxt)
@@ -569,7 +580,7 @@ class Overlay:
 
     def _draw_bug(self) -> None:
         level = self.recorder.level if self.recorder.recording else 0.0
-        rows = bug.frame(self.bug_state, time.time() - self.bug_since, level)
+        rows = bug.still(self.bug_state, level) if self.still else bug.frame(self.bug_state, time.time() - self.bug_since, level)
         for y, row in enumerate(rows):
             colors = self.cell_colors[y]
             for x, ch in enumerate(row):
@@ -589,6 +600,9 @@ class Overlay:
             return
         w = self.scan.winfo_width()
         h = int(self.scan["height"])
+        if self.still:
+            self.scan.create_rectangle(0, 0, w, h, fill=blend(BG, theme.ACCENT, 0.7), width=0)
+            return
         t = time.time() - self.thinking_since
         seg = w // 5
         span = w + seg
@@ -602,9 +616,10 @@ class Overlay:
     def _tick(self) -> None:
         """~25 fps (60 while Toby's cursor glides): beetle, scanner, spinners."""
         if self.visible:
+            self.still = winapi.less_motion()
             self._draw_bug()
             self._draw_scanner()
-            frame = SPIN[int(time.time() * 12) % len(SPIN)]
+            frame = "…" if self.still else SPIN[int(time.time() * 12) % len(SPIN)]
             for a in self.actions.values():
                 if a["running"]:
                     a["icon"].configure(text=frame)
@@ -733,14 +748,14 @@ class Overlay:
             self._submit(command)
         self._focus()
 
-    def _say(self, text: str, color: str = FG, speak: bool = True, sorry: bool = False, moment: bool = False, called: bool = False) -> None:
-        """Type a reply out letter by letter and speak it."""
+    def _say(self, text: str, color: str = FG, speak: bool = True, sorry: bool = False, moment: bool = False, called: bool = False) -> bool:
+        """Type a reply out letter by letter and speak it. Returns whether he says it aloud."""
         self._feed_open()
         lbl = self._line("", color=color, size=12)
-        self.typing = {"label": lbl, "text": text, "i": 0, "step": max(1, len(text) // 70)}
-        if speak:
-            self.speak(text, sorry=sorry, moment=moment, called=called)
+        self.typing = {"label": lbl, "text": text, "i": 0, "step": len(text) if winapi.less_motion() else max(1, len(text) // 70)}
+        aloud = speak and self.speak(text, sorry=sorry, moment=moment, called=called)
         self._type_step()
+        return aloud
 
     def _type_step(self) -> None:
         t = self.typing
@@ -790,6 +805,18 @@ class Overlay:
         else:
             self.hide()
         return "break"
+
+    def _press(self, ev) -> str:
+        """Enter or Space on a button. By the same rules as an Enter that says yes: a held key presses once, and never a
+        question that only just came up."""
+        if self.fresh_enter(ev):
+            ev.widget.press()
+        return "break"
+
+    def _button_gone(self, ev) -> None:
+        """The button with the keyboard is gone: what you type next goes into the box again."""
+        if self.entry.winfo_exists() and self.root.focus_lastfor() in (ev.widget, self.root):  # not while all of it closes
+            self.entry.focus_set()
 
     def _enter_up(self, _ev=None) -> None:
         self.enter_down = False
@@ -879,6 +906,9 @@ class Overlay:
     def _show_settings(self, look_for: str = "") -> None:
         """A small settings panel in the feed. Every change is saved and applied at once;
         the panel is simply redrawn after each change. look_for: the row to light up."""
+        buttons, place = [], None  # place: where the button you're on is, so it still has the keyboard afterwards
+        if self.settings_open and (on := self.root.focus_lastfor()) in self.settings_buttons:
+            place = self.settings_buttons.index(on)
         self._feed_clear()
         self._feed_open()
         self.settings_open = True
@@ -892,10 +922,11 @@ class Overlay:
             return r
 
         def button(parent, text, command, fg=FG):
-            b = tk.Label(parent, text=text, fg=fg, bg=SURFACE, font=(self.font, 10), padx=self._s(8),
-                         pady=self._s(1), cursor="hand2")
+            b = tk.Label(parent, text=text, fg=fg, bg=SURFACE, font=(self.font, 10), padx=self._s(8) - 1,
+                         pady=self._s(1) - 1)  # 1: the ring around the one that has the keyboard
             b.pack(side="left", padx=(0, self._s(6)))
-            b.bind("<Button-1>", lambda e: command())
+            pressable(b, command)
+            buttons.append(b)
             return b
 
         def value(parent, text, fg=FG):
@@ -1085,6 +1116,11 @@ class Overlay:
                 button(r, "+", lambda k=key: self._move_quiet(k, 30))
                 value(r, "to" if key == "chat_quiet_from" else "Toby won't start one then", FAINT)
 
+        r = row("Sounds")
+        on = cfg.get("sounds", True)
+        button(r, "On" if on else "Off", self._toggle_sounds, OK if on else DIM)
+        value(r, "small ones: heard you, need your OK, job done; never in calls or films", FAINT)
+
         r = row("In calls")
         on = cfg.get("quiet_in_calls", True)
         button(r, "quiet" if on else "talks", self._toggle_calls, OK if on else DIM)
@@ -1217,6 +1253,9 @@ class Overlay:
 
         self._line("Changes save right away · esc closes", DIM, size=9)
         self._resize()
+        self.settings_buttons = buttons
+        if place is not None:
+            buttons[min(place, len(buttons) - 1)].focus_set()
 
     # ---- your phone (door.py) ----
 
@@ -1663,6 +1702,11 @@ class Overlay:
         leftoff.switch(self.cfg, on)
         self._save_settings()
 
+    def _toggle_sounds(self) -> None:
+        self.cfg["sounds"] = not self.cfg.get("sounds", True)
+        self._save_settings()
+        self.sound("done")  # so you hear what they are like
+
     def _toggle_calls(self) -> None:
         self.cfg["quiet_in_calls"] = not self.cfg.get("quiet_in_calls", True)
         self._save_settings()
@@ -2073,8 +2117,7 @@ class Overlay:
         self.result_times.append(time.time())
         for title, url in web.links(result) if name == "web_answer" else ():
             link = self._line(title, theme.ACCENT, icon="↗", icon_color=theme.ACCENT, size=10)
-            link.configure(cursor="hand2")
-            link.bind("<Button-1>", lambda e, u=url: self._open_page(u))
+            pressable(link, lambda u=url: self._open_page(u))
         prompt = result.partition("\n\n")[2] if name == "claude_prompt" and not result.startswith("error") else ""
         if prompt:  # all of it: "send it" is your OK for exactly this
             self._line(prompt.replace(" Rules: ", "\nRules: ").replace(" Check: ", "\nCheck: "), theme.ACCENT, icon="✎", icon_color=theme.ACCENT, size=10)
@@ -2082,8 +2125,7 @@ class Overlay:
             "Show it in your notes" if result.startswith(tools.YOUR_DRAFT) else ""
         if shown:
             draft = self._line(shown, theme.ACCENT, icon="✎", icon_color=theme.ACCENT, size=10)
-            draft.configure(cursor="hand2")
-            draft.bind("<Button-1>", lambda e: subprocess.Popen(["explorer", "/select,", str(config.NOTES_FILE)]))
+            pressable(draft, lambda: subprocess.Popen(["explorer", "/select,", str(config.NOTES_FILE)]))
 
     def _open_page(self, url: str) -> None:
         try:
@@ -2216,8 +2258,7 @@ class Overlay:
         a["text"].configure(wraplength=self.wrap - self._s(22 + 80))  # room for it
         link.pack(side="left", padx=(self._s(10), 0))
         if action_id:
-            link.configure(cursor="hand2")
-            link.bind("<Button-1>", lambda e: self._undo_step(link, action_id))
+            pressable(link, lambda: self._undo_step(link, action_id))
         self._resize()
 
     def _undo_step(self, link: tk.Label, action_id: str) -> None:
@@ -2250,6 +2291,7 @@ class Overlay:
         self.confirm_question = question  # shown by the HUD's Approve/Deny
         self._set_bug("idle")
         self._status("Waiting for your OK", WARN)
+        self.sound("ask")
         self.speak("I need your go-ahead for that.")
         self.door.look()
         self._resize()
@@ -2276,7 +2318,7 @@ class Overlay:
             lines = lines[0] if isinstance(lines, tuple) else lines or 1
             text.configure(height=min(lines, 10), state="disabled")
             if lines > 10:
-                tk.Label(card, text=f"{lines} lines: scroll here to read all of it", fg=DIM, bg=SURFACE, font=(self.font, 8)).grid(
+                tk.Label(card, text=f"{lines} lines: scroll here to read all of it", fg=DIM, bg=SURFACE, font=(self.font, 9)).grid(
                     row=n, column=0, sticky="sw", padx=self._s(8))
 
     def allow_rest(self, entry: dict) -> None:
@@ -2333,7 +2375,9 @@ class Overlay:
                 self._set_bug("idle")
             return
         self.quiet_reply = bool(asker)
-        self._on_reply(task.secret or buddy.finished(task), task.ok, self._is_moment(task), called=task.spoken)
+        aloud = self._on_reply(task.secret or buddy.finished(task), task.ok, self._is_moment(task), called=task.spoken)
+        if not aloud and time.time() - task.started - task.waited >= buddy.LONG_TASK:
+            self.sound("done" if task.ok else "wrong")
         self.quiet_reply = False
         task.secret = ""
         self._offer_tip(task)
@@ -2379,7 +2423,7 @@ class Overlay:
                 and not config.usage_today().get("audio_seconds"):
             buddy.tip("voice", f"By the way, you can hold {self.hotkey_label} and just talk to me.")
 
-    def _on_reply(self, reply: str, ok: bool, moment: bool = False, called: bool = False) -> None:
+    def _on_reply(self, reply: str, ok: bool, moment: bool = False, called: bool = False) -> bool:
         if self.phone_ask:
             self.door.answer(*self.phone_ask, reply)
         still = len(self.runner.active())
@@ -2387,7 +2431,7 @@ class Overlay:
         self.thinking_since = None
         self._status(READY_SUBTITLE if not still else f"Still working on {still} more…")
         self._set_bug("talking")
-        self._say(reply, color=FG if ok else WARN, sorry=not ok, moment=moment, called=called)
+        aloud = self._say(reply, color=FG if ok else WARN, sorry=not ok, moment=moment, called=called)
         talk_time = min(4.0, 0.6 + len(reply) / 45)
         if not ok:
             self.root.after(int(talk_time * 1000), lambda: self._set_bug("error", 1.6))
@@ -2399,6 +2443,7 @@ class Overlay:
             self._set_bug("talking", talk_time)
         self.activity += 1
         self._schedule_collapse()
+        return aloud
 
     def _on_notify(self, msg: str, timer: buddy.Message | None = None) -> None:
         timer = timer or buddy.Message(msg, "timer", True)
@@ -2413,7 +2458,8 @@ class Overlay:
         self.told = time.monotonic()
         self._feed_open()
         self._line(msg, FG, icon="◆", icon_color=WARN, size=12)
-        self.speak(msg, called=True)
+        if not self.speak(msg, called=True):
+            self.sound("ring")
         self._set_bug("happy", 2.0)
         self.activity += 1
         self._schedule_collapse()
@@ -2698,6 +2744,7 @@ class Overlay:
         from . import doctor
 
         try:
+            self.assistant.brain.warm_up()
             detail = self._check_ai()
             for name in config.damaged:
                 buddy.notify(f"One of my files was damaged, so I began a new one. The old one is still in my folder, as {name}.",
@@ -2863,6 +2910,7 @@ class Overlay:
                        else "Too short. Click the mic, talk, then click it again.", DIM, icon="!", icon_color=WARN)
             self._schedule_collapse()
             return
+        self.sound("heard")
         self.busy = True
         self.thinking_since = time.time()
         self._set_bug("thinking")
@@ -2935,13 +2983,13 @@ class Overlay:
 
     # ================================================================ voice ===========
 
-    def speak(self, text: str, sorry: bool = False, moment: bool = False, called: bool = False) -> None:
+    def speak(self, text: str, sorry: bool = False, moment: bool = False, called: bool = False) -> bool:
         """`sorry`: something went wrong, so say it gently. `moment`: worth the online voice, and nothing private in it.
-        `called`: you wait for it with your ears, see moments.silent()."""
+        `called`: you wait for it with your ears, see moments.silent(). Returns whether he says it."""
         if self.recorder.recording or self.dictating:  # never talk over you; the text is on screen
-            return
+            return False
         if self.quiet_reply or self.phone_ask:  # you're at your phone: read it there, not aloud in your room
-            return
+            return False
         if self.voice and not self.muted and not shield.silent(self.cfg) and not moments.silent(self.cfg, called):
             quiet = late(self.cfg)
             self.voice.say(gentle(text) if sorry else text, slower=sorry + 2 * quiet, volume=60 if quiet else 100,
@@ -2949,6 +2997,13 @@ class Overlay:
             waiting, self.answer_due = self.answer_due, self.cfg["listen_after"] and text.rstrip(" \"'”’").endswith("?")
             if self.answer_due and not waiting:
                 self._question_asked()
+            return True
+        return False
+
+    def sound(self, name: str) -> None:
+        """A small sound (sounds.py), if he may make one now."""
+        if not (self.muted or self.recorder.recording or self.dictating or self.quiet_reply or self.phone_ask):
+            sounds.play(name, self.cfg)
 
     def hush(self) -> bool:
         """Stop talking at once (any thread). True if Toby was talking."""

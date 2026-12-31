@@ -579,7 +579,7 @@ def test_roll_call(hud_ov):
 
 
 def test_scramble_settles():
-    h = type("H", (), {"scrambles": {}})()
+    h = type("H", (), {"scrambles": {}, "still": False})()
     first = hud.Hud.scramble(h, "k", "OPEN APP")
     assert len(first) == 8 and first[4] == " "
     h.scrambles["k"] = ("OPEN APP", 0)

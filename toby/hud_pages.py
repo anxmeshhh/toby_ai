@@ -442,7 +442,7 @@ def toggle(h, x, y, label, on, action, color, r=9) -> None:
     tag = ("live", action[0]) if action else "live"
     h.c.create_polygon(x, y - r, x + w - cut, y - r, x + w, y - r + cut, x + w, y + r, x + cut, y + r, x, y + r - cut,
                        fill=color if on else H.SURFACE if action else H.PANEL, outline=color if on else H.LINE, tags=tag)
-    h._text(x + w / 2, y, H.spaced(label), -round(min(11, r * 1.4)), H.BG if on else H.TEXT if action else H.LINE, "center", font=h.font,
+    h._text(x + w / 2, y, H.spaced(label), -round(min(11, r * 1.75)), H.BG if on else H.TEXT if action else H.DIM, "center", font=h.font,
             tag=tag)
     if action:
         h._bind_once(*action)
@@ -621,7 +621,7 @@ def live_steps(h, task, x1, y, x2, bottom, k: float) -> None:
     colors = {"running": state, "done": H.MINT, "failed": H.RED}
     pieces = [s.status for s in task.plan.steps if s.status != "skipped"] if task.plan else []
     if pieces:  # without a plan nobody knows how many steps there will be, so no bar
-        wide, pulse = (x2 - x1 + 3) / len(pieces), 0.85 + 0.15 * math.sin(time.time() * 4)
+        wide, pulse = (x2 - x1 + 3) / len(pieces), 1 if h.still else 0.85 + 0.15 * math.sin(time.time() * 4)
         for n, status in enumerate(pieces):
             color = H.blend(H.LINE, colors[status], pulse if status == "running" and task.working else 1) if status in colors else H.LINE
             h.c.create_rectangle(x1 + n * wide, y, x1 + (n + 1) * wide - 3, y + 5, fill=ink(color), width=0, tags="live")

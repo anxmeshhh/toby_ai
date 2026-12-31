@@ -30,6 +30,7 @@ SETTINGS = {
     "Context": "file name in front ai knows it",
     "Left off": "continue windows session open yesterday restore",
     "In calls": "quiet meeting microphone disturb talk", "Fix offers": "memory disk full battery low close recycle bin dim",
+    "Sounds": "beep tone ding chime notification quiet",
     "Morning": "briefing day weather calendar",
     "Starts talking": "chat first sometimes often chatty small talk", "No chats": "quiet hours", "Day wrap": "evening summary", "Rewind": "history record windows",
     "Page names": "rewind private", "Copied text": "clipboard history", "Screen shield": "share private hide",

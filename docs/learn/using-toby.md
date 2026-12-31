@@ -28,6 +28,10 @@ Every page, more examples, and how Toby's buddy side behaves. The short version 
 - **He knows when to be quiet.** In a call nothing is said aloud, and in a full-screen game or film you only hear timers and
   answers to what you said yourself. "Don't disturb me until 5" and "you can talk again" always win. What he wants to suggest
   waits for the end of your quiet hours.
+- **Small sounds** tell you that he heard you, needs your OK, or finished a long job that he doesn't read aloud. Off in calls, in
+  full-screen films and games, in private mode and when he's muted. The switch is **Sounds** in `/settings`.
+- **Less motion:** when "Animation effects" are off in Windows (Settings, Accessibility, Visual effects), nothing of Toby's moves by
+  itself: no fading, gliding or spinning. He follows that at once, without a switch of his own.
 - **Messages ask first again,** also in your own words. To skip that for one person in one app, say "send my messages to
   Mom on WhatsApp at once". Then your own typed words go out after 3 seconds, with STOP on screen. "Ask before messages to Mom" ends it.
 - **He notices what you ask for again and again.** The third day you want the same thing at about the same time, he offers to do it by himself
@@ -193,7 +197,7 @@ panel's title on the overview to open the matching page.
 | Config | every voice by group (Kokoro, Phonon, Windows): click one to hear it and use it; voice on or off, and speed |
 
 **Your colors:** pick Cyan, Blue, Amber or Mono in `/settings`, or **custom** for any color.
-Your choice is saved.
+Your choice is saved. A color too dark to read on black is made lighter.
 
 **Mini mode (Ctrl+M):** a small always-on-top box in the corner, so you can watch work happen
 while you use other apps. It says what Toby is doing, and how much runs and waits. Hover it for the
@@ -205,6 +209,11 @@ be, so it says "2 done" and shows no bar.
 Prefer the small floating bar? `/settings` → Main screen.
 
 **Ctrl+K** finds any page, setting or skill.
+
+**Without a mouse:** Tab goes from the text box to everything you can click, and round again (Shift+Tab goes back). A light line
+shows where you are; Enter or Space presses it. This works on the main screen, in the bar and in `/settings`. Esc goes back, and
+Shift+F10 opens the bar's menu. A button for a question that came up only just now doesn't react at first, so a quick Enter is
+never a yes by accident.
 
 | Command | What it does |
 | --- | --- |

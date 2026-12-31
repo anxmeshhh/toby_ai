@@ -29,6 +29,7 @@ Which file does what, and where your data is.
 | `toby/tricks.py` | finds sentences in pages, mails and files that try to give Toby orders, and keeps them out of the job |
 | `toby/habits.py` | the third time you ask for the same thing at the same time, he offers a rule for it |
 | `toby/fixes.py` | offers to fix the PC: an app that fills the memory, a full disk, a low battery |
+| `toby/sounds.py` | small sounds, made in code: he heard you, needs your OK, a long job is ready |
 | `toby/morning.py` | the morning briefing: calendar, reminders, important mail, weather |
 | `toby/get_ready.py` | "get everything ready for the meeting", for class and for work |
 | `toby/manner.py` | how he talks: short or long, relaxed or formal, jokes |
