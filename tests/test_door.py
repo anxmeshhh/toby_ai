@@ -823,6 +823,25 @@ def test_no_sound_once_the_phone_is_gone_or_may_not_ask(gate, let_in):
     assert "voice" not in kinds
 
 
+@pytest.mark.parametrize("how", [{"t": "stop", "voice": True}, {"t": "voice", "id": "v1", "i": 0, "last": False, "data": ""},
+                                 {"t": "ask", "id": "a2", "text": "open mail"}])
+def test_you_can_cut_him_short_and_the_job_goes_on(gate, let_in, how):
+    phone, gate.voice = let_in("ask"), Speaks()
+    gate.cancel = lambda number: pytest.fail("the job was stopped")
+    phone.send(t="ask", id="a1", text="tell me a story", at=time.time(), sound=True)
+    assert wait(lambda: asks(gate))
+    gate.voice.go.clear()
+    gate.answer(phone.who, "a1", "Once upon a time.")
+    phone.send(**how, at=time.time())
+    phone.send(t="ping")
+    assert phone.until("pong") and phone.until("pong")
+    gate.voice.go.set()
+    with pytest.raises(TimeoutError):
+        phone.until("voice", 0.3)
+    gate.answer(phone.who, "a1", "The end.")  # the next one is heard again
+    assert sound(phone)[0] == b"The"
+
+
 def test_the_bar_gives_the_door_its_voice_and_says_nothing_here(bar, monkeypatch):
     said = []
     voice = SimpleNamespace(wanted=bar._wanted_voice(), say=lambda *a, **k: said.append(a), stop=lambda: None, close=lambda: None, talking=lambda: False,

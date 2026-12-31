@@ -417,6 +417,7 @@ class Door:
                 line.send("error", id=ask, text=LATE)
                 return False
             self.heard[line.phone, ask] = sound is True
+            self._quieten(line.phone)
             if len(self.heard) > 5000:
                 self.heard.popitem(last=False)
         return True
@@ -425,6 +426,7 @@ class Door:
         """You talk there. It comes in parts, and is only ever in memory."""
         ask, i, last, at = (message.get(k) for k in ("id", "i", "last", "at"))
         if i == 0:
+            self._quieten(line.phone)  # he doesn't talk over you
             line.talk = _short(ask), 0, bytearray()
         whose, parts, sound = line.talk
         if ask == whose and sound is None:  # the rest of one I said no to
@@ -478,6 +480,9 @@ class Door:
 
     def _stop(self, line: Line, message: dict) -> None:
         """Right here, without waiting for the bar."""
+        if message.get("voice") is True:  # only his voice, there; the job goes on
+            self._quieten(line.phone)
+            return
         run, _, number = str(message.get("job")).partition("-")
         if run == self.run and number.isdecimal() and len(number) < 10 and self.cancel(int(number)):
             self._note(line, "pressed STOP")
@@ -513,6 +518,10 @@ class Door:
 
         if self.heard.get((phone, ask)):
             self._aloud(phone, ask, text)
+
+    def _quieten(self, phone: str) -> None:
+        with self.lock:
+            self.turns[phone] = self.turns.get(phone, 0) + 1
 
     def _aloud(self, phone: str, ask: str, text: str) -> None:
         """In his own voice, on that phone only, while it's here. It isn't kept for later."""

@@ -88,7 +88,7 @@ Every message is `{"t": kind, …}`. A kind that isn't here is answered with `er
 | `hello` | `name`: only when pairing | |
 | `ping` | | |
 | `ask` | `id`: a new one per request, up to 64 characters; `text`: up to 4,000; `at`: when you pressed Send, in seconds, **in the PC's time**; `sound`: true if he should say the answer on the phone | ask |
-| `stop` | `job` | ask |
+| `stop` | `job`; or `voice`: true, and he stops talking on this phone while the job goes on | ask |
 | `answer` | `q`, `yes`: true or false | ask |
 | `voice` | one part of what you say: `id`: a new one per request, like for `ask`; `i`: 0, 1, 2, …; `data`: the sound; `last`: true or false; and with the last part `at`: when you let go, in the PC's time, and `sound` as in `ask` | ask |
 
@@ -137,6 +137,9 @@ What the page has to do:
   come; a long sentence comes in more than one. `last: true` ends that answer. When there is nothing to hear, because his
   voice is off, it comes alone: `data: ""`, `rate: 0`.
 - He says about two minutes at most; all of the text is in `said`. After a break in the line the sound doesn't come again.
+- When you touch the screen, stop the sound yourself at once and send `stop` with `voice: true`. A part 0 of `voice` and a new
+  `ask` stop him as well. What was on its way still comes, so leave out sound for an `id` from before that.
+- Hands-free is the page's work: it listens for when you start and when you're done, and sends each of them as `voice`.
 - Mute at the PC is for the room, so it doesn't count for the phone.
 
 ## Good to know
