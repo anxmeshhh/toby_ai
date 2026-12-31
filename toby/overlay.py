@@ -154,6 +154,18 @@ user32.GetAsyncKeyState.restype = ctypes.c_short  # high bit set = key is down
 
 
 
+def lifts(t: str) -> bool:
+    """Whether these words (normalized) take a protection away at this PC, or say that you did your part here."""
+    t = t.replace("’", "'")
+    if private.asked(t) is False or shield.asked(t) is False:
+        return True
+    if chat.ON_RECORD.fullmatch(t) or rewind.ON.fullmatch(t) or rewind.INCLUDE.fullmatch(t):
+        return True
+    m = orchestrator.VERB.fullmatch(t)
+    return driving.waits_for_you() and bool(driving.GO_ON.fullmatch(t) or orchestrator.FIRST.fullmatch(t)  # that wakes it up too
+                                            or m and orchestrator.KINDS.get(m[1], m[1]) == "resume")
+
+
 def find_related(text: str, inbox) -> None:
     """Worker thread: memories and documents related to a request, for the HUD's recall cards."""
     found = []
@@ -1842,6 +1854,7 @@ class Overlay:
 
     def _go_private(self) -> None:
         going, saved = private.go()  # first: from here on nothing goes out and nothing is kept
+        self.door.look()  # your phone's line closes now, not in a second
         self.recorder.stop()  # what was heard is thrown away
         self.input.set_hint(ICON_MIC)
         self._apply_wake()
@@ -1906,6 +1919,8 @@ class Overlay:
                    if on else "Okay, everything is back.")
 
     def _tell(self, text: str, *more: str) -> None:
+        if self.phone_ask:
+            self.door.answer(*self.phone_ask, text)
         if not self.pending_confirm:
             self._feed_clear()
         self._feed_open()
@@ -1921,10 +1936,13 @@ class Overlay:
 
     def _submit(self, text: str, spoken: bool = False, afar: bool = False) -> None:
         said = normalize(text)
+        if afar and lifts(said):
+            self._on_reply("I only do that when you say it here at the PC, because it takes a protection away or it's your turn there.", True)
+            return
         if (switch := private.asked(said)) is not None:
             self.set_private(switch)
             return
-        if (switch := shield.asked(said)) is not None and (switch or not afar):
+        if (switch := shield.asked(said)) is not None:
             self.set_presenting(switch)
             return
         if not self.runner.active():  # a fresh start; with tasks running, keep their lines
@@ -1939,7 +1957,7 @@ class Overlay:
         self.answer_due = False
         if self.voice:
             self.voice.stop()
-        if not afar and driving.go_on(text):
+        if driving.go_on(text):
             self._on_reply("Okay. I'll look at the screen again and go on.", True)
             return
         kept_out = chat.off_record() or private.on()

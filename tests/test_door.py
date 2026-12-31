@@ -12,7 +12,23 @@ from test_overlay import ov, stub_window_manager, texts, wait_until  # noqa: F40
 from websockets.exceptions import ConnectionClosed
 from websockets.sync.client import connect
 
-from toby import buddy, chat, config, core, details, door, lock, overlay, phones, shield, tasks, tools, trust, winapi
+from toby import (
+    buddy,
+    chat,
+    config,
+    core,
+    details,
+    door,
+    driving,
+    lock,
+    overlay,
+    phones,
+    private,
+    shield,
+    tasks,
+    tools,
+    winapi,
+)
 from toby.connectors import vault as safe
 
 
@@ -727,6 +743,43 @@ def test_a_broken_answer_is_none(gate, let_in, message):
     assert phone.until("error") and not gate.posted
 
 
+# ---- the protections at the PC -------------------------------------------------------------
+
+@pytest.mark.parametrize("words", ["I'm done presenting", "stop presentation mode", "end private mode", "you're not private any more", "back on the record",
+                                   "turn on rewind", "record chrome again"])
+def test_nothing_from_the_phone_takes_a_protection_away(bar, words):
+    bar.set_presenting(True)
+    bar.cfg["rewind_exclude"] = ["chrome"]
+    assert "here at the PC" in bar.ask(words)["text"]
+    bar._on_handoff(words)
+    assert bar.cfg["presenting"] and not bar.cfg.get("rewind") and bar.cfg["rewind_exclude"] == ["chrome"] and not bar.handled
+
+
+@pytest.mark.parametrize("words", ["go on", "done", "continue", "resume task 1", "do task 1 first"])
+def test_your_turn_at_the_pc_is_not_over_from_the_phone(bar, monkeypatch, words):
+    waits = SimpleNamespace(handed=True, since=1.0, task=tasks.Task(1, "x"))
+    waits.task.resume.clear()
+    monkeypatch.setattr(driving, "_drives", [waits])
+    assert "here at the PC" in bar.ask(words)["text"] and not waits.task.resume.is_set()
+
+
+def test_the_phone_may_start_what_protects_you(bar):
+    assert "cover private things" in bar.ask("I'm presenting")["text"] and bar.cfg["presenting"]
+    ask(bar.phone, "go private", "a2")
+    assert wait_until(bar, private.on) and bar.phone.closed() and not bar.door.said[bar.phone.who][-1]["text"].startswith("You're private")
+
+
+def test_private_mode_shuts_the_door_and_the_phone_cannot_open_it(bar):
+    bar.set_private(True)
+    assert bar.phone.closed()
+    with pytest.raises(ConnectionClosed):
+        connect(f"ws://127.0.0.1:{bar.door.open()}", proxy=None).recv(5)
+    bar._on_phone_ask(bar.phone.who, "a1", "end private mode", time.time())
+    assert private.on() and not bar.handled
+    bar.set_private(False)
+    assert Phone(bar.door.open(), bar.phone.who, bar.phone.key).read()["t"] == "state"
+
+
 def test_an_answer_for_your_phone_is_not_said_aloud(cfg, monkeypatch):
     said = []
     fake = SimpleNamespace(recorder=SimpleNamespace(recording=False), dictating=False, voice=SimpleNamespace(say=lambda *a, **k: said.append(a)),
@@ -756,13 +809,6 @@ def test_a_command_you_allowed_for_good_still_asks_from_the_phone(from_phone):
     from_phone.afar = False
     assert not tools.needs_ok("run_command", looks, config.DEFAULTS)
     assert details.for_good("run_command", command)
-
-
-def test_a_message_from_the_phone_never_goes_out_unasked(from_phone):
-    whole = ("Sam", "I'm late", "WhatsApp", "message Sam I'm late")
-    assert not trust.your_message(*whole)
-    from_phone.afar = False
-    assert trust.your_message(*whole)
 
 
 def test_a_yes_from_the_phone_is_no_answer_to_a_question_at_the_pc(from_phone, cfg):

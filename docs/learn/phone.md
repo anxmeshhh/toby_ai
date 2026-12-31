@@ -35,6 +35,8 @@ sees jobs, unless you pick more. **Remove** ends its line at once, and its key o
   anything that makes Toby ask less. The phone then says "I need your yes at the PC for that."
 - STOP at the PC and a no at the PC win over the phone.
 - Off the record, or in private mode, the door is shut. You can't end that from the phone.
+- The phone may start a protection, like "go private" or "I'm presenting", but never end one. "I'm done presenting", "turn on
+  Rewind", or "go on" while Toby waits for you to log in: he says that you have to do that at the PC.
 - **Phone log** keeps when a phone did something, never what was in it.
 
 ## The lock

@@ -264,6 +264,11 @@ def last_chance(what: str, text: str) -> None:
             left -= 0.1
 
 
+def waits_for_you() -> bool:
+    """Whether a job waits for you to do something at the PC, like a login."""
+    return any(d.handed for d in list(_drives))
+
+
 def go_on(said: str = "") -> bool:
     """You did your part (said: your words, if you said it). False: nothing was waiting for that."""
     waiting = [d for d in list(_drives) if d.handed]
