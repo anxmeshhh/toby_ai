@@ -64,6 +64,11 @@ def from_afar() -> bool:
     return bool(task and task.afar)
 
 
+def hides() -> bool:
+    """Whether you asked on a phone that may not see the log and memory: then not in words either."""
+    return from_afar() and not current().sees
+
+
 class Gone(Exception):
     """You cancelled the task while it waited in line for the AI: there's nothing left to do or say."""
 
@@ -124,6 +129,7 @@ class Task:
     max_tokens: int = 0
     times: dict[str, float] = field(default_factory=dict)  # seconds by what they went to (timing.py)
     afar: bool = False  # it came from your phone, so maybe nobody is here to press STOP
+    sees: bool = False  # ... and that phone may see the log and memory
 
     def __post_init__(self):
         self.resume.set()
@@ -202,8 +208,8 @@ class Runner:
         self.ids = itertools.count(1)
 
     def submit(self, text: str, spoken: bool = False, priority: int = 0, parent: int | None = None,
-               work: Callable | None = None, secret: str = "", afar: bool = False, back=None) -> Task:
-        task = Task(next(self.ids), text, spoken, afar=afar, priority=priority, parent=parent, work=work, secret=secret,
+               work: Callable | None = None, secret: str = "", afar: bool = False, sees: bool = False, back=None) -> Task:
+        task = Task(next(self.ids), text, spoken, afar=afar or bool(back and back.afar), sees=sees, priority=priority, parent=parent, work=work, secret=secret,
                     on_pause=self._pump, on_ai=self._line_up, back=back)
         if back:
             task.key, task.changes = back.key, [{**c, "seen": True} for c in back.changes]

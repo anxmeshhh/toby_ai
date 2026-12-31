@@ -164,7 +164,7 @@ def lifts(t: str) -> bool:
     t = t.replace("’", "'")
     if private.asked(t) is False or shield.asked(t) is False:
         return True
-    if chat.ON_RECORD.fullmatch(t) or rewind.ON.fullmatch(t) or rewind.INCLUDE.fullmatch(t):
+    if chat.ON_RECORD.fullmatch(t) or rewind.ON.fullmatch(t) or rewind.INCLUDE.fullmatch(t) or moments.TALK.fullmatch(t):
         return True
     m = orchestrator.VERB.fullmatch(t)
     return driving.waits_for_you() and bool(driving.GO_ON.fullmatch(t) or orchestrator.FIRST.fullmatch(t)  # that wakes it up too
@@ -1978,6 +1978,10 @@ class Overlay:
         if afar and lifts(said):
             self._on_reply("I only do that when you say it here at the PC, because it takes a protection away or it's your turn there.", True)
             return
+        sees = not self.phone_ask or phones.may(self.phone_ask[0], "private")  # the answer to a note by mail stays here
+        if afar and not sees and orchestrator.TODAY.fullmatch(said.replace("’", "'")):  # that's the log, in words
+            self._on_reply(phones.HIDDEN, True)
+            return
         if (switch := private.asked(said)) is not None:
             self.set_private(switch)
             return
@@ -2014,10 +2018,10 @@ class Overlay:
             return
         self._set_bug("thinking")
         if chat.off_record() or private.on():
-            self.runner.submit(chat.HIDDEN, spoken, secret=text)
+            self.runner.submit(chat.HIDDEN, spoken, secret=text, afar=afar, sees=sees)
             self._status("Thinking…")
             return
-        self.runner.submit(text, spoken, afar=afar)
+        self.runner.submit(text, spoken, afar=afar, sees=sees)
         # the thread gets only the inbox, never self: Tk dies if a background thread drops the last reference to a window
         threading.Thread(target=find_related, args=(text, self.inbox), daemon=True, name="toby-recall").start()
         n = len(self.runner.active())
@@ -2448,7 +2452,8 @@ class Overlay:
         now = list(self.runner.tasks)
         for t in now:
             if len(t.changes) > before.get(t.id, 0):
-                t.afar = True  # changed from the phone, so from here on it's like one from there
+                t.afar, t.sees = True, phones.may(phone, "private")  # changed from the phone, so from here on it's like one from there
+                journal.changed(t)
         self.door.began(phone, ask, [t for t in now if t.id not in before and t.afar])
         self.door.look()
 

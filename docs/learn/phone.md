@@ -39,6 +39,15 @@ A new phone only sees jobs, unless you pick more. Log and memory are off for eve
 - Off the record, or in private mode, the door is shut. You can't end that from the phone.
 - The phone may start a protection, like "go private" or "I'm presenting", but never end one. "I'm done presenting", "turn on
   Rewind", or "go on" while Toby waits for you to log in: he says that you have to do that at the PC.
+- "You can talk again" ends the quiet only at the PC. "Don't disturb me" from the phone can make it longer, never shorter.
+- "Continue where I left off" opens your windows at the PC like any job that opens something, with the permission of `window
+  setup`. The first time, when Toby starts to remember what is open, has to be at the PC.
+- Without **see log and memory** a phone doesn't get them in words either: "what do you know about me", "tell me everything
+  about Sam", "how do you know that?", "export your memory", "what was I working on?", "what have you done today?" and "wrap up my
+  day". Toby says that this phone may not see that, and where you can allow it. It may still say "remember …" and "forget …".
+  **A known limit:** for an answer the AI may still use what Toby knows about you, so a fact can turn up in one. Take **ask for
+  things** away from a phone that must not hear any.
+- A job from the phone stays one when Toby restarts in the middle of it.
 - **Phone log** keeps when a phone did something, never what was in it.
 
 ## The lock

@@ -21,11 +21,18 @@ from toby import (
     door,
     driving,
     ears,
+    journal,
+    leftoff,
     lock,
+    memory,
+    moments,
     overlay,
     phones,
     private,
+    rewind,
     shield,
+    sources,
+    survive,
     tasks,
     tools,
     winapi,
@@ -602,7 +609,7 @@ def test_a_job_you_change_from_the_phone_counts_as_one_from_there(bar):
     assert going.wait(5)
     here.work = None  # so it can be changed
     bar._on_phone_ask(bar.phone.who, "a1", "task 1: make it short", time.time())
-    assert here.changes and here.afar
+    assert here.changes and here.afar and not here.sees
     end.set()
 
 
@@ -979,7 +986,7 @@ def test_a_broken_answer_is_none(gate, let_in, message):
 # ---- the protections at the PC -------------------------------------------------------------
 
 @pytest.mark.parametrize("words", ["I'm done presenting", "stop presentation mode", "end private mode", "you're not private any more", "back on the record",
-                                   "turn on rewind", "record chrome again"])
+                                   "turn on rewind", "record chrome again", "you can talk again", "my meeting is over"])
 def test_nothing_from_the_phone_takes_a_protection_away(bar, words):
     bar.set_presenting(True)
     bar.cfg["rewind_exclude"] = ["chrome"]
@@ -1086,6 +1093,91 @@ def test_a_yes_from_the_phone_is_no_answer_to_a_question_at_the_pc(from_phone, c
     assert toby._open_question() == ""
     toby._asked = ("Shall I send it?", from_phone.created - 1, tasks.Task(2, "y", afar=True))
     assert toby._open_question()
+
+
+# ---- what this phone may not see, it doesn't hear either -----------------------------------------
+
+@pytest.fixture
+def curious(from_phone, assistant, monkeypatch):
+    """(the request, the assistant), with something to find in the memory."""
+    memory.remember("You live in Pune", said="Remember that I live in Pune")
+    memory.remember("Sam is your brother", said="Sam is my brother")
+    monkeypatch.setattr(rewind, "_answer", lambda *a: "You had taxes.pdf open.")
+    monkeypatch.setattr(sources, "export", lambda: pytest.fail("a file with the memory was written"))
+    assistant._last = "what should I wear", "31 degrees, as you live in Pune."
+    return from_phone, assistant
+
+
+@pytest.mark.parametrize("words", ["What do you know about me?", "show your memory", "tell me everything about Sam", "how do you know that?",
+                                   "how do you know where I live?", "why did you say that?", "export your memory", "what was I doing yesterday at 4",
+                                   "wrap up my day"])
+def test_without_the_right_the_memory_does_not_come_in_words_either(curious, words):
+    assert curious[1].quick_intent(words) == phones.HIDDEN
+    assert "see log and memory" in phones.HIDDEN and phones.MAY["private"] in phones.HIDDEN
+
+
+def test_with_the_right_and_at_the_pc_it_does(curious):
+    task, toby = curious
+    task.sees = True
+    assert "Pune" in toby.quick_intent("what do you know about me") and "Pune" in toby.quick_intent("how do you know where I live")
+    task.afar = task.sees = False
+    assert "Pune" in toby.quick_intent("what do you know about me")
+
+
+def test_the_ai_cannot_list_it_for_that_phone_either(curious):
+    task, toby = curious
+    assert phones.HIDDEN in toby.run_tool("memory", {"action": "list"})
+    task.sees = True
+    assert "Pune" in toby.run_tool("memory", {"action": "list"})
+
+
+def test_it_may_still_add_and_forget_without_seeing(curious):
+    toby = curious[1]
+    assert toby.quick_intent("forget about Sam") == "Okay, I've forgotten what I had about Sam."
+    assert [f["fact"] for f in memory.facts()] == ["You live in Pune"]
+    assert "Got it" in toby.quick_intent("remember that my exam is on Friday")
+
+
+def test_the_bar_knows_which_phone_asks(bar):
+    assert bar.ask("what have you done today?")["text"] == phones.HIDDEN
+    bar.ask("open notes", "a2")
+    phones.allow(bar.phone.who, "private", True)
+    bar.ask("open mail", "a3")
+    assert [t.sees for t in bar.runner.tasks] == [False, True] and bar.ask("what have you done today?", "a4")["text"] != phones.HIDDEN
+
+
+def test_quieter_from_the_phone_but_never_louder(from_phone, cfg):
+    now = time.time()
+    cfg["quiet_by_hand"] = ["quiet", now + 3 * 3600]
+    assert "only end that at the PC" in moments.understand("you can talk again", cfg)
+    moments.understand("don't disturb me for 10 minutes", cfg)
+    assert cfg["quiet_by_hand"] == ["quiet", now + 3 * 3600]
+    moments.understand("don't disturb me for 5 hours", cfg)
+    assert cfg["quiet_by_hand"][1] > now + 4 * 3600
+    cfg["quiet_by_hand"] = ["talk", now + 3600]
+    moments.understand("don't disturb me for 10 minutes", cfg)
+    assert cfg["quiet_by_hand"][0] == "quiet"
+
+
+def test_the_first_yes_to_where_you_left_off_belongs_to_the_pc(from_phone, assistant):
+    assert "at the PC" in assistant.quick_intent("continue where I left off") and not assistant.cfg["left_off"]
+
+
+def test_going_on_from_the_phone_opens_windows_only_with_that_permission(from_phone, assistant, monkeypatch):
+    assistant.cfg.update(left_off=True)
+    monkeypatch.setattr(leftoff, "last", lambda: {"at": time.time(), "windows": [{"exe": "notepad.exe"}]})
+    monkeypatch.setattr(leftoff, "restore", lambda: pytest.fail("windows were opened"))
+    tools.set_permission("window_setup", "off", assistant.cfg)
+    assert "You turned off window setup" in assistant.quick_intent("continue where I left off")
+
+
+def test_a_job_from_the_phone_is_still_one_after_a_restart(monkeypatch):
+    task = tasks.Task(1, "write a report", afar=True, sees=True)
+    journal.begin(task)
+    monkeypatch.setattr(journal, "RUN", "the next start")
+    back = survive.come_back()[0]
+    again = tasks.Runner(lambda text: ("ok", True), lambda t: None).submit(back.text, back=back)
+    assert again.afar and not again.sees  # which phone it was isn't kept
 
 
 # ---- in the bar ----------------------------------------------------------------------------
