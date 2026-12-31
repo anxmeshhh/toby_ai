@@ -448,7 +448,7 @@ def test_the_boot_check_knows_the_brain_on_this_pc(cfg, ollama, monkeypatch):
     def offline(**k):
         raise _timeout(groq.APIConnectionError)
 
-    monkeypatch.setattr(brain.groq, "Groq", offline)
+    monkeypatch.setattr(groq, "Groq", offline)
     assert brain.check_connection(cfg) == ("ok", "offline, so this PC · qwen3.5:4b")
     cfg["brain"] = "unlimited"
     assert brain.check_connection(cfg) == ("ok", "this PC · qwen3.5:4b")

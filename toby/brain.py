@@ -34,10 +34,12 @@ import re
 import threading
 import time
 from types import SimpleNamespace
-
-import groq
+from typing import TYPE_CHECKING
 
 from . import carry, config, driving, limits, manner, private, second, tasks, timing, tools, trust
+
+if TYPE_CHECKING:
+    import groq  # else only where it's needed: loading it took a third of Toby's start
 
 log = logging.getLogger("toby.brain")
 
@@ -150,9 +152,7 @@ class Brain:
         self.run_tool = run_tool  # assistant's function: (name, args) -> result text
         self.events = events
         self.preview = None  # assistant's function: sees all calls of one answer before the first one runs
-        key = config.api_key(cfg)
-        self.client = groq.Groq(api_key=key, timeout=40, max_retries=0,  # retries: _send, without silent waits
-                                http_client=groq.DefaultHttpxClient(event_hooks={"response": [_note_left]})) if key else None
+        self._key, self._client = config.api_key(cfg), None
         self.history: list[dict] = []
         self.lock = threading.Lock()
         self._mine = threading.local()  # .convo: what the request on this thread works from
@@ -163,6 +163,20 @@ class Brain:
         self.told_away = False  # you know that this PC took over; Groq's next answer ends that
         self.last_model = ""  # the model that answered the last call (for toby eval)
         self.last_usage = None
+
+    @property
+    def client(self):
+        """Groq's, made when it's first asked for. None without a key."""
+        if self._client is None and self._key:
+            import groq
+
+            self._client = groq.Groq(api_key=self._key, timeout=40, max_retries=0,  # retries: _send, without silent waits
+                                     http_client=groq.DefaultHttpxClient(event_hooks={"response": [_note_left]}))
+        return self._client
+
+    @client.setter
+    def client(self, client) -> None:
+        self._key, self._client = "", client
 
     def reset(self) -> None:
         self.history.clear()
@@ -454,6 +468,8 @@ class Brain:
         """One request to Groq, with the backup model, waiting and error messages."""
         if not self.client:
             raise GroqAway("I don't have a brain connected yet. Run toby setup and add a Groq API key.")
+        import groq
+
         messages = _fit(messages)
         model = only or first or self.current_model()
         tried, waits, waited, broken, dropped = {model}, {}, False, 0, False
@@ -705,6 +721,8 @@ def check_connection(cfg: dict) -> tuple[str, str]:
         return "ok", f"this PC · {here}"
     if not key:
         return "warn", "no API key · run `toby setup`"
+    import groq
+
     try:
         with private.out("a look whether Groq takes my key"):
             groq.Groq(api_key=key, timeout=6, max_retries=0).models.list()
