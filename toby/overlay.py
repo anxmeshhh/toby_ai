@@ -2065,7 +2065,7 @@ class Overlay:
             lines = lines[0] if isinstance(lines, tuple) else lines or 1
             text.configure(height=min(lines, 10), state="disabled")
             if lines > 10:
-                tk.Label(card, text=f"{lines} lines: scroll here to read all of it", fg=DIM, bg=SURFACE, font=(self.font, 8)).grid(
+                tk.Label(card, text=f"{lines} lines: scroll here to read all of it", fg=DIM, bg=SURFACE, font=(self.font, 9)).grid(
                     row=n, column=0, sticky="sw", padx=self._s(8))
 
     def allow_rest(self, entry: dict) -> None:

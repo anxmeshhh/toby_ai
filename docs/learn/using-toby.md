@@ -189,7 +189,7 @@ panel's title on the overview to open the matching page.
 | Config | every voice by group (Kokoro, Phonon, Windows): click one to hear it and use it; voice on or off, and speed |
 
 **Your colors:** pick Cyan, Blue, Amber or Mono in `/settings`, or **custom** for any color.
-Your choice is saved.
+Your choice is saved. A color too dark to read on black is made lighter.
 
 **Mini mode (Ctrl+M):** a small always-on-top box in the corner, so you can watch work happen
 while you use other apps. It says what Toby is doing, and how much runs and waits. Hover it for the

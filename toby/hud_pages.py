@@ -441,7 +441,7 @@ def toggle(h, x, y, label, on, action, color, r=9) -> None:
     tag = ("live", action[0]) if action else "live"
     h.c.create_polygon(x, y - r, x + w - cut, y - r, x + w, y - r + cut, x + w, y + r, x + cut, y + r, x, y + r - cut,
                        fill=color if on else H.SURFACE if action else H.PANEL, outline=color if on else H.LINE, tags=tag)
-    h._text(x + w / 2, y, H.spaced(label), -round(min(11, r * 1.4)), H.BG if on else H.TEXT if action else H.LINE, "center", font=h.font,
+    h._text(x + w / 2, y, H.spaced(label), -round(min(11, r * 1.75)), H.BG if on else H.TEXT if action else H.DIM, "center", font=h.font,
             tag=tag)
     if action:
         h._bind_once(*action)
