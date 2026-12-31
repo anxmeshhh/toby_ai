@@ -55,6 +55,7 @@ from toby import (  # noqa: E402  (must come after TOBY_HOME and the keyring are
     cursor,
     driving,
     focus,
+    journal,
     kokoro,
     learn,
     leaving,
@@ -87,6 +88,7 @@ FAKE_APPS = [
 @pytest.fixture(autouse=True)
 def clean_home():
     """Every test starts with an empty settings folder."""
+    journal.close()  # Windows doesn't delete a file that's open
     shutil.rmtree(_HOME, ignore_errors=True)
     os.makedirs(_HOME, exist_ok=True)
     config.damaged.clear()
