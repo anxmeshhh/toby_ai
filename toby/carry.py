@@ -31,6 +31,7 @@ TAKES = {
     "desktop_doc": {"text": WORDS, "picture": {"picture"}}, "compose": {"subject": WORDS, "body": WORDS},
     **{name: {"subject": WORDS, "body": WORDS, "file": FILES} for name in ("gmail_send", "gmail_draft")},
     **{name: {"file": FILES} for name in ("send_file", "put_file", "ask_file", "convert_file")},
+    "github_issue": {"title": WORDS, "text": WORDS}, "github_comment": {"text": WORDS},
     "open_path": {"path": FILES}, "open_web": {"url": {"link"}},
 }
 LASTS = 30 * 60  # seconds an item can be used: after that the page may say something else

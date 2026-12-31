@@ -64,7 +64,7 @@ toby logs        what Toby has been doing (-f to follow, -n 100 for more)
 | Files | `find my resume` · `make a ppt about space` (real Word, PowerPoint, Excel and PDF files) · `what's the total in invoice.pdf?` · `tidy my downloads` · `convert photo.png to jpg` |
 | Your PC | `how's my battery?` · `what's using my memory?` · `turn on dark mode` |
 | Web | `what's the latest version of Python?` (answers with links) |
-| Mail and calendar | Gmail and Google Calendar, after you connect them on the Connections page · `good morning` (your day in a few sentences) · `get everything ready for the meeting` |
+| Mail and calendar | Gmail, Google Calendar and GitHub, after you connect them (`toby connections`) · `good morning` (your day in a few sentences) · `get everything ready for the meeting` |
 | Other apps | `message Mom on WhatsApp that I'll be late` (he shows it and asks) · `send my messages to Mom on WhatsApp at once` (then 3 seconds to press STOP) · `send report.pdf to Sam on WhatsApp` · `send it to me on WhatsApp` (he always asks before he sends a file) · `click File > Save as in notepad` |
 | Drafts | `draft me a message to the team that the demo moves to Friday` (saved in your notes, never sent) · `locate it` |
 | Claude Code | `open a terminal and run claude` · `I want Claude to build a login page` (Toby writes the prompt and shows it first; `send it`) · he tells you when Claude is finished or asks something |
@@ -283,7 +283,7 @@ TOBY
     │   └── ⬜ DL7 Shield against tricks in web pages and mails                        #281
     │
     ├── Phase 7  MORE PLATFORMS
-    │   ├── ⬜ CN1 GitHub                                                              #19
+    │   ├── 👀 CN1 GitHub                                                              #19
     │   ├── ⬜ CN2 Notion                                                              #24
     │   ├── ⬜ CN3 Slack                                                               #20
     │   ├── ⬜ CN4 Google Drive, Docs and Sheets                                       #22

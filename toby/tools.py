@@ -197,6 +197,7 @@ SAYS = {
     "web_answer": ("cricket match score", "who won the game", "gold price today", "what is the newest version of node"),
     "media_keys": ("volume 20", "unmute the sound"),
     "notes": ("write down that the fees are due", "jot down what I say"),
+    "github_find": ("what are my open pull requests", "any issues waiting for me", "is there a review for me"),
     "tidy_folder": ("clean up my downloads", "clear the mess on the desktop"),
     "set_timer": ("remind me in an hour", "wake me at 7"),
     "automation": ("remind me every monday to water the plants",),

@@ -11,7 +11,7 @@ from urllib.parse import parse_qs, urlsplit
 
 import pytest
 
-from toby import cli, config, connectors, private, tools
+from toby import claims, cli, config, connectors, limits, private, tools, trust
 from toby.connectors import gmail, google, oauth
 from toby.connectors import vault as vault_mod
 
@@ -245,6 +245,17 @@ def test_api_renews_a_refused_token_once(vault, monkeypatch):
     assert google.api("gmail", "GET", "https://x.test/a", {"q": "a b"}) == {"url": "https://x.test/a?q=a+b",
                                                                            "safe": True}
     assert used == ["Bearer t0", "Bearer t1"]
+
+
+def test_every_tool_of_a_service_has_its_place_everywhere(monkeypatch):
+    """What it needs beside its own file: text from others is known as that, and only reading is tried again by itself."""
+    for c in connectors.every():
+        monkeypatch.setattr(tools, "TOOLS", {**tools.TOOLS, **c.tools})
+        for name, spec in c.tools.items():
+            reads = spec["risk"] == "read"
+            assert spec["scope"] in c.scopes and private.refuses(name, {}) == "" and name not in private.HERE
+            assert (name in trust.READS_OTHERS or name == "calendar_free") is reads and limits.repeatable(name, {}) is reads
+            assert claims.of(name, {}) == (set() if reads else {f"account {name.split('_')[0]}"}) and limits.reaches_out(name, {}) is not reads
 
 
 def test_a_broken_credential_manager_means_not_connected(monkeypatch):

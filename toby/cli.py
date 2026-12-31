@@ -7,7 +7,7 @@ everything else happens in the floating bar on your screen.
   toby setup        API key, your name, voice
   toby autostart on|off|status   wake Toby when you log in to Windows
   toby logs         what Toby has been doing (and why it failed, if it did)
-  toby connect gmail|calendar    sign in, so Toby can work with that account
+  toby connect gmail             sign in, so Toby can work with that account (toby connections: which there are)
 """
 
 from __future__ import annotations
@@ -276,15 +276,19 @@ def cmd_index(args) -> int:
 
 
 def cmd_connect(args) -> int:
-    """Sign in to a service in the browser (and set up your own Google app the first time)."""
+    """Sign in to a service in the browser (and set up your own Google app the first time), or with a key you paste."""
     from . import connectors, tools
     from .connectors import google
 
     try:
-        c = connectors.get(args.service)
-        if args.new_app or not google.client_id():
-            from rich.prompt import Prompt
+        from rich.prompt import Prompt
 
+        c = connectors.get(args.service)
+        if c.check:
+            ui.info(f"{c.label} works with a key that you make there: {c.page}")
+            ui.info(f"How to, step by step: https://github.com/anxmeshhh/toby_ai/blob/main/docs/connect/{c.name}.md")
+            return _connected(connectors.connect(c.name, Prompt.ask("  Key (hidden while you paste)", console=ui.console, password=True)))
+        if args.new_app or not google.client_id():
             ui.info("Toby signs in through your own Google app. Making one takes about 10 minutes, once:")
             ui.info("https://github.com/anxmeshhh/toby_ai/blob/main/docs/connect/google.md")
             google.save_client(Prompt.ask("  Client ID", console=ui.console),
@@ -295,6 +299,10 @@ def cmd_connect(args) -> int:
     except (tools.ToolError, ConnectionError) as exc:
         ui.warn(f"Not connected: {exc}.")
         return 1
+    return _connected(done)
+
+
+def _connected(done: str) -> int:
     ui.console.print(f"  [bold {ui.OK}]✓[/] {done}")
     _tell_running_toby()
     return 0
@@ -400,7 +408,7 @@ def main(argv: list[str] | None = None) -> int:
     p = sub.add_parser("index", help="index documents / Toby's code for search by meaning")
     p.add_argument("what", nargs="?", default="all", choices=["all", "documents", "project"])
     p.set_defaults(fn=cmd_index)
-    p = sub.add_parser("connect", help="connect an account: gmail or calendar")
+    p = sub.add_parser("connect", help="connect an account: gmail, calendar or github")
     p.add_argument("service")
     p.add_argument("--new-app", action="store_true", help="paste a different Google client ID and secret")
     p.set_defaults(fn=cmd_connect)

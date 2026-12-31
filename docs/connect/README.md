@@ -9,8 +9,9 @@ Connect an account when you want Toby to *read* it, or work in it for you:
 |---|---|---|
 | Gmail | search and read mail, write drafts, send (always asks you first) | [google.md](google.md) |
 | Google Calendar | show your day, find free time, add events (it just does, unless you set it to Ask) | [google.md](google.md) |
+| GitHub | find and read issues, pull requests, notifications and code, make an issue, write a comment (always asks you first) | [github.md](github.md) |
 
-One Google setup covers both.
+One Google setup covers Gmail and Calendar. The others work with a key you make on their page.
 
 ```
 toby connect gmail         sign in

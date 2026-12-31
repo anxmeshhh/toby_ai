@@ -743,7 +743,7 @@ def test_connections_page_connects_and_disconnects(hud_ov, monkeypatch, vault):
         h._frame()
         return [h.c.itemcget(i, "text") for i in h.c.find_all() if h.c.type(i) == "text"]
 
-    assert shown().count(hud.spaced("CONNECT")) == 2 and hud.spaced("CONNECTED") not in shown()
+    assert shown().count(hud.spaced("CONNECT")) == len(connectors.every()) and hud.spaced("CONNECTED") not in shown()
     from toby import hud_pages
 
     hud_pages.change_connection(h, "gmail", True)

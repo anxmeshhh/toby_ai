@@ -1380,7 +1380,7 @@ def live_usage(h, t) -> None:
 
 # ------------------------------------------------------------------ connections -------
 
-PROMISES = ["You sign in on Google's own page, in your browser. I never see your password.",
+PROMISES = ["You sign in on the service's own page, or give me a key you made there. I never see your password.",
             "The sign-in is kept in Windows Credential Manager. The AI only sees results, never the keys.",
             "Reading runs on its own. Adding something does too, unless you pick Ask in Permissions. Sending always asks.",
             "Writing a mail or an event for you to send yourself works without connecting anything."]
@@ -1393,11 +1393,15 @@ def static_connections(h, C) -> None:
     h.accounts = [(c, connectors.granted(c.name)) for c in connectors.every()]
     x1, y1, x2, y2 = C
     g = int(h.size[0] * 0.012)
-    mid = y1 + int((y2 - y1) * 0.6)
+    rows = [h.accounts[n:n + 4] for n in range(0, len(h.accounts), 4)]
+    mid = y1 + int((y2 - y1) * (0.6 if len(rows) == 1 else 0.7))
+    high = (mid - y1 - g * (len(rows) - 1)) // len(rows)
     h.pbox = {"safety": (x1, mid + g, x2, y2)}
-    for (c, _), (a, b) in zip(h.accounts, cols(x1, x2, (1 / len(h.accounts),) * len(h.accounts), g)):
-        h.pbox[c.name] = (a, y1, b, mid)
-        h._panel(h.pbox[c.name], c.label.upper())
+    for n, row in enumerate(rows):
+        top = y1 + n * (high + g)
+        for (c, _), (a, b) in zip(row, cols(x1, x2, (1 / len(rows[0]),) * len(rows[0]), g)):
+            h.pbox[c.name] = (a, top, b, top + high)
+            h._panel(h.pbox[c.name], c.label.upper())
     h._panel(h.pbox["safety"], "HOW THIS STAYS SAFE")
 
 
@@ -1422,7 +1426,7 @@ def change_connection(h, name: str, on: bool) -> None:
             h.ov.notify(note)  # you're in the browser by now, not on this page
 
     threading.Thread(target=work, daemon=True).start()
-    if on and google.client_id():
+    if on and google.client_id() and not connectors.get(name).check:
         h.step_aside()
 
 

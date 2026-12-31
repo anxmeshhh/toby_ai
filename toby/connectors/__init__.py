@@ -2,9 +2,10 @@
 
   links.py     web pages opened already filled in: no login needed, you press Send
   oauth.py     signing in through your browser, and every network call
+  keys.py      services you connect with a key you make on their page
   vault.py     sign-ins, kept in Windows Credential Manager (never in files)
   google.py    Google's addresses, your Google app, and calling its APIs
-  gmail.py, calendar.py   what Toby can do with each service
+  gmail.py, calendar.py, github.py   what Toby can do with each service
 
 A service's tools only exist while it is connected, and only the ones you allowed on
 its consent page. The AI sees tool results, never a token.
@@ -12,6 +13,7 @@ its consent page. The AI sees tool results, never a token.
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass, field
 
 
@@ -21,6 +23,8 @@ class Connector:
     label: str
     scopes: dict[str, str]  # each permission Toby asks for → what it means in plain words
     tools: dict[str, dict] = field(default_factory=dict)
+    page: str = ""  # where you make the key, for a service that works with one (keys.py)
+    check: Callable[[str], list[str]] | None = None  # tries that key; returns the scopes it's good for
 
 
 def spec(fn, description: str, params: dict, required: list[str], risk: str, describe, scope: str = "") -> dict:
@@ -34,9 +38,9 @@ def spec(fn, description: str, params: dict, required: list[str], risk: str, des
 
 
 def every() -> list[Connector]:
-    from . import calendar, gmail
+    from . import calendar, github, gmail
 
-    return [gmail.CONNECTOR, calendar.CONNECTOR]
+    return [gmail.CONNECTOR, calendar.CONNECTOR, github.CONNECTOR]
 
 
 def get(name: str) -> Connector:
@@ -73,23 +77,26 @@ def refresh() -> None:
     _host.TOOLS.update(now)
 
 
-def connect(name: str) -> str:
-    """Sign in through the browser. Blocks until you answer, so never call it on the UI thread."""
-    from . import google
+def connect(name: str, key: str | None = None) -> str:
+    """Sign in through the browser, or with the key you pasted. Blocks until you answer, so never call it on the UI thread."""
+    from . import google, keys
 
     c = get(name)
-    allowed = google.sign_in(c)
+    if c.check and key is None:
+        raise _host.ToolError(f"{c.label} works with a key that you make there. In a terminal, run: toby connect {c.name}")
+    allowed = keys.save(c, key) if c.check else google.sign_in(c)
     refresh()
     return f"{c.label} is connected. Toby can now: {', '.join(c.scopes[s] for s in allowed)}."
 
 
 def disconnect(name: str) -> str:
-    from . import google
+    from . import google, keys
 
     c = get(name)
     if not granted(c.name):
         return f"{c.label} wasn't connected."
-    note = google.sign_out(c, others=[o.label for o in every() if o.name != c.name and granted(o.name)])
+    note = keys.forget(c) if c.check else google.sign_out(
+        c, others=[o.label for o in every() if o.name != c.name and not o.check and granted(o.name)])
     refresh()
     return f"{c.label} is disconnected.{note}"
 

@@ -64,11 +64,11 @@ def fetch(method: str, url: str, headers: dict | None = None, data: bytes | None
 def _api_error(exc: HTTPError) -> ApiError:
     try:
         body = json.loads(exc.read())
-        err = body.get("error", "")
+        err = body.get("error") or body.get("code", "")
         if isinstance(err, dict):  # APIs: {"error": {"status", "message"}}
             code, message = str(err.get("status", "")), str(err.get("message", ""))
-        else:  # sign-in: {"error", "error_description"}
-            code, message = str(err), str(body.get("error_description", ""))
+        else:  # sign-in: {"error", "error_description"}, GitHub: {"message"}, Notion: {"code", "message"}
+            code, message = str(err), str(body.get("error_description") or body.get("message", ""))
     except (OSError, ValueError, AttributeError, HTTPException):
         code = message = ""
     return ApiError(exc.code, code, f"{urlsplit(exc.url or '').hostname or 'the service'} said no "
