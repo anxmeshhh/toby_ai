@@ -745,6 +745,100 @@ def test_your_voice_goes_the_same_way_as_at_the_pc(bar, monkeypatch):
     assert "“open notes”" in texts(bar)
 
 
+# ---- he answers in his own voice, there -----------------------------------------------------
+
+class Speaks:
+    """Toby's voice: each word is a sound, made only when .go is set."""
+
+    def __init__(self):
+        self.go = threading.Event()
+        self.go.set()
+
+    def make(self, text, going, give):
+        def work():
+            for i, word in enumerate(words := text.split(), 1):
+                self.go.wait(5)
+                if going():
+                    give(word.encode(), 24_000, i == len(words))
+        threading.Thread(target=work, daemon=True).start()
+
+
+def sound(phone):
+    said = phone.until("voice")
+    return base64.urlsafe_b64decode(said["data"] + "=="), said["rate"], said["last"], said["id"]
+
+
+def test_he_answers_aloud_only_there_and_only_when_asked_to(gate, let_in):
+    phone, other, gate.voice = let_in("ask"), let_in("ask"), Speaks()
+    ask(phone)
+    phone.send(t="ask", id="a2", text="open notes", at=time.time(), sound=True)
+    assert wait(lambda: len(asks(gate)) == 2)
+    gate.answer(phone.who, "a1", "Quiet.")
+    gate.answer(phone.who, "a2", "Opened notes.")
+    assert phone.until("said", id="a2") and sound(phone) == (b"Opened", 24_000, False, "a2")
+    assert sound(phone) == (b"notes.", 24_000, True, "a2")
+    for one in (phone, other):
+        one.send(t="ping")
+    assert phone.read()["t"] == "pong" and [other.read()["t"] for _ in range(3)] == ["state", "pong", "pong"]
+
+
+def test_what_you_say_there_can_be_answered_aloud_too(gate, let_in, ear):
+    phone, gate.voice = let_in("ask"), Speaks()
+    talk(phone, SECOND, sound=True)
+    assert wait(lambda: asks(gate))
+    gate.answer(phone.who, "v1", "Done.")
+    assert sound(phone) == (b"Done.", 24_000, True, "v1")
+
+
+def test_a_long_sound_comes_in_frames_that_fit(gate, let_in):
+    phone, gate.voice = let_in("ask"), Speaks()
+    gate.voice.make = lambda text, going, give: give(b"\0\1" * 700_000, 24_000, True)
+    phone.send(t="ask", id="a1", text="tell me a story", at=time.time(), sound=True)
+    assert wait(lambda: asks(gate))
+    gate.answer(phone.who, "a1", "Once.")
+    parts = [sound(phone) for _ in range(3)]
+    assert b"".join(p[0] for p in parts) == b"\0\1" * 700_000 and [p[2] for p in parts] == [False, False, True]
+
+
+def test_without_a_voice_the_phone_does_not_wait_for_one(gate, let_in):
+    phone = let_in("ask")
+    phone.send(t="ask", id="a1", text="open notes", at=time.time(), sound=True)
+    assert wait(lambda: asks(gate))
+    gate.answer(phone.who, "a1", "Done.")
+    assert sound(phone) == (b"", 0, True, "a1")
+
+
+def test_no_sound_once_the_phone_is_gone_or_may_not_ask(gate, let_in):
+    phone, gate.voice = let_in("ask"), Speaks()
+    gate.voice.go.clear()
+    phone.send(t="ask", id="a1", text="open notes", at=time.time(), sound=True)
+    assert wait(lambda: asks(gate))
+    gate.answer(phone.who, "a1", "Done.")
+    gate.allow(phone.who, "ask", False)
+    gate.voice.go.set()
+    phone.send(t="ping")
+    kinds = []
+    while kinds.count("pong") < 2:
+        kinds.append(phone.read()["t"])
+    assert "voice" not in kinds
+
+
+def test_the_bar_gives_the_door_its_voice_and_says_nothing_here(bar, monkeypatch):
+    said = []
+    voice = SimpleNamespace(wanted=bar._wanted_voice(), say=lambda *a, **k: said.append(a), stop=lambda: None, close=lambda: None, talking=lambda: False,
+                            ok=True, label="x", now="x", broken="", why="", make=Speaks().make, voices=lambda: [], wait=lambda *a: None)
+    bar.cfg["voice"], bar.hello_due = True, False
+    monkeypatch.setattr(overlay.kokoro, "available", lambda: True)
+    monkeypatch.setattr(bar, "speak", overlay.Overlay.speak.__get__(bar))
+    bar._on_voice_ready(voice)
+    bar.phone.send(t="ask", id="a1", text="open notes", at=time.time(), sound=True)
+    got = heard(bar, "voice")
+    assert base64.urlsafe_b64decode(got["data"] + "==") == b"Did" and not said
+    bar.cfg["voice"] = False
+    bar._apply_voice()
+    assert bar.door.voice is None
+
+
 # ---- questions -----------------------------------------------------------------------------
 
 @pytest.fixture

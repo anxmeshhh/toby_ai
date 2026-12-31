@@ -1482,7 +1482,7 @@ class Overlay:
         return kokoro.label(self.cfg) or now or "Windows default"
 
     def _apply_voice(self) -> None:
-        old, self.voice = self.voice, None
+        old, self.voice, self.door.voice = self.voice, None, None
         if old:
             old.close()
         if self.cfg["voice"]:
@@ -2513,7 +2513,7 @@ class Overlay:
             return
         if self.voice:
             self.voice.close()
-        self.voice = voice
+        self.voice = self.door.voice = voice
         self._update_voice_status()
         if self.hello_due and not self.activity:  # not once you've started on something
             self.speak(greeting(self.cfg), moment=True)

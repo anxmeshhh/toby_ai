@@ -404,11 +404,19 @@ class Natural:
 
     def say(self, text: str, rate: int, volume: int, going) -> None:
         """Makes the sentence while the one before still plays, then starts it and returns."""
-        voice = f"{self.label} {self.voices[0]} {rate}".lower()
         for part in parts(text):
-            known = kept.get(voice, part)
-            audio = known[0] if known else self.make(part, rate) if going() else None
-            if audio is not None and not known:
-                kept.keep(voice, part, audio, RATE)
-            if audio is not None:
+            if (audio := self._get(part, rate, going)) is not None:
                 self.speaker.play(audio, RATE, volume, going)
+
+    def sound(self, text: str, rate: int, going) -> tuple[bytes, int] | None:
+        audio = self._get(text, rate, going)
+        return None if audio is None else ((audio.clip(-1, 1) * 32767).astype("<i2").tobytes(), RATE)
+
+    def _get(self, part: str, rate: int, going):
+        voice = f"{self.label} {self.voices[0]} {rate}".lower()
+        if known := kept.get(voice, part):
+            return known[0]
+        audio = self.make(part, rate) if going() else None
+        if audio is not None:
+            kept.keep(voice, part, audio, RATE)
+        return audio

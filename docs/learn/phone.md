@@ -87,10 +87,10 @@ Every message is `{"t": kind, …}`. A kind that isn't here is answered with `er
 |---|---|---|
 | `hello` | `name`: only when pairing | |
 | `ping` | | |
-| `ask` | `id`: a new one per request, up to 64 characters; `text`: up to 4,000; `at`: when you pressed Send, in seconds, **in the PC's time** | ask |
+| `ask` | `id`: a new one per request, up to 64 characters; `text`: up to 4,000; `at`: when you pressed Send, in seconds, **in the PC's time**; `sound`: true if he should say the answer on the phone | ask |
 | `stop` | `job` | ask |
 | `answer` | `q`, `yes`: true or false | ask |
-| `voice` | one part of what you say: `id`: a new one per request, like for `ask`; `i`: 0, 1, 2, …; `data`: the sound; `last`: true or false; and with the last part `at`: when you let go, in the PC's time | ask |
+| `voice` | one part of what you say: `id`: a new one per request, like for `ask`; `i`: 0, 1, 2, …; `data`: the sound; `last`: true or false; and with the last part `at`: when you let go, in the PC's time, and `sound` as in `ask` | ask |
 
 **The PC**
 
@@ -102,6 +102,7 @@ Every message is `{"t": kind, …}`. A kind that isn't here is answered with `er
 | `question` | `q`, `title`, `text`: all the details, one per line, `to`: who gets it, or `""` |
 | `question_gone` | `q`: answered, here or there, or not needed any more |
 | `paired` | `id`, `key`: for kind `phone` from now on. Then the line closes |
+| `voice` | his voice, a sentence at a time: `id`: of the `ask` or `voice` it answers, `data`: the sound, `rate`: how many numbers a second, `last` |
 | `error` | `id`: of the `ask`, or `""`; `text`: for you to read |
 | `pong` | `now` |
 
@@ -125,6 +126,18 @@ What the page has to do:
   you allowed for typing at the PC never counts for it.
 - One after the other: what comes while the PC still listens to the one before gets an `error`. When the line breaks while you
   talk, start again from part 0 on the next line.
+
+### When he talks
+
+- Only the phone that asked hears him, and only if it sent `sound: true` with that request. At the PC an answer for the phone is
+  never said aloud.
+- The voice is the one he has at the PC. Only Orpheus stays there, and Kokoro steps in: a phone answer uses nothing of its
+  small daily limit. All of it is made on the PC.
+- The sound is 16-bit numbers, little-endian, one channel, `rate` a second (24,000 or 22,050). Play the parts in the order they
+  come; a long sentence comes in more than one. `last: true` ends that answer. When there is nothing to hear, because his
+  voice is off, it comes alone: `data: ""`, `rate: 0`.
+- He says about two minutes at most; all of the text is in `said`. After a break in the line the sound doesn't come again.
+- Mute at the PC is for the room, so it doesn't count for the phone.
 
 ## Good to know
 
