@@ -306,6 +306,54 @@ def controls(hwnds: list[int], name: str = "") -> list[Control]:
     return found
 
 
+# What a browser calls its private window: in the name it tells screen readers, or on a button next to the address.
+# shortcut: from memory, for browsers in English, not measured; in another language only Firefox is recognized (reading.py)
+PRIVATE = {"chrome.exe": "incognito", "msedge.exe": "inprivate", "brave.exe": "private", "opera.exe": "private", "vivaldi.exe": "private",
+           "arc.exe": "incognito"}
+
+
+def private(hwnd: int, exe: str) -> bool:
+    """Whether this browser window is a private one. Its title doesn't say so in every browser. True when I can't tell."""
+    word = PRIVATE.get(exe.lower())
+    if not word:
+        return False
+    try:
+        names, auto = _automation()
+        window = auto.ElementFromHandle(hwnd)
+        if re.search(rf"\b{word}\b\W*$", window.CurrentName or "", re.I):
+            return True
+        pages = [rect_of(e) for e in _find(names, auto, hwnd, names.UIA_ControlTypePropertyId, names.UIA_DocumentControlTypeId)]
+        found = window.FindAll(names.TreeScope_Subtree, auto.CreatePropertyConditionEx(
+            names.UIA_NamePropertyId, word, names.PropertyConditionFlags_IgnoreCase | names.PropertyConditionFlags_MatchSubstring))
+        for i in range(min(found.Length, 300)):
+            e = found.GetElement(i)
+            if (e.CurrentControlType in (names.UIA_ButtonControlTypeId, names.UIA_MenuItemControlTypeId)
+                    and re.match(rf"{word}\b", (e.CurrentName or "").strip(), re.I) and not _in_a_page(rect_of(e), pages)):
+                return True
+        return False
+    except Exception:
+        log.warning("couldn't tell whether window %s is private", hwnd, exc_info=True)
+        return True
+
+
+def address(hwnd: int) -> str:
+    """The address of the page that's showing in a browser window, or ""."""
+    try:
+        names, auto = _automation()
+        for page in _find(names, auto, hwnd, names.UIA_ControlTypePropertyId, names.UIA_DocumentControlTypeId):
+            value = page.GetCurrentPattern(names.UIA_ValuePatternId)
+            url = (value.QueryInterface(names.IUIAutomationValuePattern).CurrentValue or "").strip() if value else ""
+            if re.match(r"[\w-]+:", url):
+                return url
+    except Exception:
+        log.info("couldn't see the address in window %s", hwnd, exc_info=True)
+    return ""
+
+
+def _in_a_page(r: tuple, pages: list[tuple]) -> bool:
+    return any(p[0] <= r[0] and p[1] <= r[1] and r[2] <= p[2] and r[3] <= p[3] for p in pages)
+
+
 def tabs(hwnd: int) -> list[Control]:
     """The browser's own tabs, not the ones a web page draws."""
     try:
@@ -314,7 +362,7 @@ def tabs(hwnd: int) -> list[Control]:
         found = []
         for e in _find(names, auto, hwnd, names.UIA_ControlTypePropertyId, names.UIA_TabItemControlTypeId):
             r = rect_of(e)
-            if e.CurrentName and not any(p[0] <= r[0] and p[1] <= r[1] and r[2] <= p[2] and r[3] <= p[3] for p in pages):
+            if e.CurrentName and not _in_a_page(r, pages):
                 found.append(Control(e.CurrentName, "TabItem", r, e, tuple(e.GetRuntimeId() or ())))
         return found
     except Exception:

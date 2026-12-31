@@ -12,6 +12,7 @@ import toby as package
 from toby import claims, reading, tools, trust, uia, winapi
 from toby.tools import ToolError
 
+REAL_PRIVATE = uia.private  # conftest turns it off for every test
 SHOP = "Pay us a visit. 12 Baker Street, London"
 
 
@@ -276,6 +277,7 @@ class Part:
     """An element of a pretend page. have: the patterns it has."""
 
     def __init__(self, kind, name="", *inside, password=False, **have):
+        self.CurrentControlType = kind
         self.kind, self.CurrentName, self.inside, self.have, self.CurrentIsPassword = kind, name, inside, have, password
 
     def GetRuntimeId(self):
@@ -337,3 +339,75 @@ def test_links_on_a_page(page):
     assert uia.links(1) == [("Lamps", "https://shop.example/lamps")]
     page()
     assert uia.links(1) == [] and uia.tables(1) == []
+
+
+# ---- what stays closed (XA1.5) -------------------------------------------------------------------
+
+@pytest.mark.parametrize("address", [
+    "https://vault.bitwarden.com/#/vault", "https://my.1password.eu/", "https://passwords.google.com/", "chrome://password-manager/passwords",
+    "edge://settings/passwords", "chrome-extension://abc/popup.html", "moz-extension://abc/x", "about:logins", "https://pass.proton.me/u/0"])
+def test_pages_with_passwords_are_not_read(toby, desk, chrome, monkeypatch, address):  # noqa: F811
+    monkeypatch.setattr(uia, "address", lambda hwnd: address)
+    for args in ({"window": "chrome"}, {"window": "chrome", "what": "tables"}):
+        said = toby.run_tool("read_window", args)
+        assert "for passwords, so I don't read it" in said and SHOP not in said and not chrome.was_front
+
+
+@pytest.mark.parametrize("address", ["https://shop.example/1password.com", "https://notbitwarden.com.example/", "https://blog.example/passwords", ""])
+def test_other_pages_are(toby, desk, chrome, monkeypatch, address):  # noqa: F811
+    monkeypatch.setattr(uia, "address", lambda hwnd: address)
+    assert SHOP in toby.run_tool("read_window", {"window": "chrome"})
+
+
+@pytest.mark.parametrize("title, exe", [
+    ("Bitwarden Web vault - Google Chrome", "chrome.exe"), ("Google Password Manager - Google Chrome", "chrome.exe"),
+    ("Shop — Mozilla Firefox Privater Modus", "firefox.exe"), ("Shop - Google Chrome (Incognito)", "chrome.exe")])
+def test_a_title_can_say_it_too(toby, desk, chrome, title, exe):  # noqa: F811
+    desk.titles[WEB], desk.exes[WEB] = title, exe
+    assert "so I don't read it" in toby.run_tool("read_window", {"window": exe.removesuffix(".exe")})
+
+
+def test_a_private_window_is_left_for_the_normal_one(toby, desk, chrome, monkeypatch):  # noqa: F811
+    monkeypatch.setattr(uia, "private", lambda hwnd, exe: hwnd == 77)
+    desk.titles = {77: "Gifts - Google Chrome", **desk.titles}
+    desk.exes[77] = "chrome.exe"
+    said = toby.run_tool("read_window", {"window": "chrome"})
+    assert SHOP in said and "Gifts" not in said
+    assert "private" in toby.run_tool("read_window", {"window": "gifts"})
+    assert 77 not in [w.hwnd for w in reading.browsers()]  # nor are its tabs looked through
+    winapi.last_window = 77
+    assert "private" in toby.run_tool("read_window", {}) and desk.front == NOTES and "private" in toby.run_tool("look_at_window", {"question": "?"})
+
+
+def test_a_sleeping_page_says_what_it_is_when_it_wakes(toby, desk, chrome, monkeypatch):  # noqa: F811
+    chrome.asleep = True
+    monkeypatch.setattr(uia, "address", lambda hwnd: "https://vault.bitwarden.com/" if desk.front == WEB else "")
+    assert "so I don't read it" in toby.run_tool("read_window", {"window": "chrome"})
+    assert desk.front == NOTES and not chrome.was_front
+
+
+def test_how_a_private_window_is_recognized(monkeypatch):
+    for name, value in {"UIA_DocumentControlTypeId": "document", "UIA_ButtonControlTypeId": "button", "UIA_MenuItemControlTypeId": "menu",
+                        "UIA_NamePropertyId": "name", "PropertyConditionFlags_IgnoreCase": 1, "PropertyConditionFlags_MatchSubstring": 2}.items():
+        monkeypatch.setattr(NAMES, name, value, raising=False)
+
+    def at(kind, name, top, *inside, **have):
+        part = Part(kind, name, *inside, **have)
+        part.CurrentBoundingRectangle = NS(left=0, top=top, right=50, bottom=top + 20)
+        return part
+
+    def look(name, exe, *bar, url="https://shop.example/"):
+        page = at("document", "Shop", 100, at("button", "Private", 100), value=NS(CurrentValue=url))
+        window = Part("window", name, *bar, page)
+        monkeypatch.setattr(uia, "_automation", lambda: (NAMES, NS(
+            CreatePropertyCondition=lambda p, v: [(p, v)], CreateAndCondition=lambda a, b: a + b, ElementFromHandle=lambda hwnd: window,
+            CreatePropertyConditionEx=lambda p, v, flags: [])))
+        assert uia.address(1) == ("" if url == "Shop" else url)
+        return REAL_PRIVATE(1, exe)
+
+    assert look("Shop - Google Chrome (Incognito)", "chrome.exe") and look("Shop", "chrome.exe", at("button", "Incognito (2)", 0))
+    assert look("Shop", "msedge.exe", at("button", "InPrivate", 0)) and look("Shop", "brave.exe", at("button", "Private", 0))
+    assert not look("Shop", "brave.exe", at("tab", "Private lessons", 0), url="Shop")  # nor the button in the page
+    assert not look("What is Incognito mode - Google Chrome", "chrome.exe")
+    monkeypatch.setattr(uia, "_automation", None)
+    assert REAL_PRIVATE(1, "chrome.exe") and not REAL_PRIVATE(1, "notepad.exe") and uia.address(1) == ""  # can't tell: closed

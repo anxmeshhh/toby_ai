@@ -143,6 +143,7 @@ def pc(monkeypatch):
     monkeypatch.setattr(uia, "_automation", None)  # and no test can read a real window
     monkeypatch.setattr(uia, "cursor", lambda: None)
     monkeypatch.setattr(uia, "needs_you", lambda hwnd: "")
+    monkeypatch.setattr(uia, "private", lambda hwnd, exe: False)  # when it can't look, it says yes
     monkeypatch.setattr(winapi, "note_front", lambda: None)
     monkeypatch.setattr(winapi, "leave_keyboard", lambda hwnd, on=True: None)
     monkeypatch.setattr(winapi, "last_window", 0)

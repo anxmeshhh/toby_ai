@@ -10,10 +10,15 @@ from __future__ import annotations
 import contextlib
 import re
 
-from . import browser, clips, config, driving, filework, setups, timing, tools, uia, winapi
+from . import browser, clips, config, driving, filework, rewind, setups, timing, tools, uia, winapi
 from .tools import ToolError
 
 NOTHING = "read nothing"
+CLOSED = "that window is private, or for passwords, so I don't read it"
+# Pages with your passwords: of the browser itself, of an extension, and of password managers
+PASSWORDS = re.compile(r"about:logins|(?:chrome|edge|brave|vivaldi|opera)://(?:password|settings/(?:password|autofill)|wallet)|[\w-]*extension://"
+                       r"|https://(?:[\w-]+\.)*(?:passwords\.google\.com|(?:1password|bitwarden|lastpass|dashlane|nordpass|keepersecurity"
+                       r"|roboform|enpass)\.(?:com|eu|ca|io)|pass\.proton\.me)(?:[:/]|$)", re.I)
 FEW, LINKS = 5, 25  # tables or links that are held for a later step; links in one part
 
 
@@ -22,8 +27,16 @@ def is_browser(win: winapi.Window) -> bool:
 
 
 def closed(win: winapi.Window) -> bool:
-    """Whether this window stays closed to Toby: a private one, or a password manager's."""
-    return clips._private(win.exe, win.title, config.load())
+    """Whether this window stays closed to Toby: a private one, or a password manager's, also as a page in a browser."""
+    if clips._private(win.exe, win.title, config.load()):
+        return True
+    if not is_browser(win):
+        return False
+    if win.exe.lower() == "firefox.exe" and not win.title.endswith("Mozilla Firefox"):  # a private one adds to that, in any language
+        return True
+    page = rewind._plain(re.split(r" [-–—|] ", win.title)[0])
+    vault = page.removesuffix("webvault") in rewind.SECRET or page.endswith("passwordmanager") or PASSWORDS.match(uia.address(win.hwnd))
+    return bool(vault) or uia.private(win.hwnd, win.exe)
 
 
 def named(name: str) -> winapi.Window:
@@ -34,7 +47,7 @@ def named(name: str) -> winapi.Window:
     # another window of the same app can be a normal one
     other = next((w for w in winapi.windows() if w.exe.lower() == win.exe.lower() and is_browser(w) and not closed(w)), None)
     if not other or tools.PROCESS_NAMES.get(tools._normal(name), "").lower() != win.exe.lower():
-        raise ToolError("that window is private, so I don't read it")
+        raise ToolError(CLOSED)
     return other
 
 
@@ -91,9 +104,9 @@ def _prepare(a: dict) -> dict:
 def _open(win: winapi.Window, tab: tuple):
     """This window, or this tab of it, ready to be read inside the block."""
     with browser.on_tab(win, tab, NOTHING) if tab else contextlib.nullcontext(win) as now:
-        if closed(now):  # a tab says what it is when it shows
-            raise ToolError("that window is private, so I don't read it")
         with showing(now):
+            if closed(now):  # a tab says what it is when it shows, and a page when it's awake
+                raise ToolError(CLOSED)
             yield now
 
 
@@ -167,7 +180,7 @@ def read_window(window: str = "", what: str = "text", find: str = "", part: int 
         ready = _prepare({"window": window})
         win, tab = ready["win"], ready["tab"]
     if closed(win):
-        raise ToolError("that window is private, so I don't read it")
+        raise ToolError(CLOSED)
     yours = not window  # only there, a selection is what you mean, and Ctrl+C is fine
     app, terminal = tools._app_name(win), tools.is_terminal(win)
     with _open(win, tab) as win:  # with the title it has while that tab is showing
