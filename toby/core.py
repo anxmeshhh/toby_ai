@@ -34,16 +34,19 @@ from . import (
     config,
     details,
     driving,
+    ears,
     get_ready,
     hinglish,
     history,
     journal,
     learn,
     leaving,
+    leftoff,
     limits,
     living,
     manner,
     memory,
+    moments,
     morning,
     plans,
     polite,
@@ -51,11 +54,14 @@ from . import (
     recipes,
     reminders,
     rewind,
+    routines,
     setups,
     showme,
+    sources,
     steps,
     survive,
     tasks,
+    things,
     timers,
     timing,
     tools,
@@ -64,6 +70,7 @@ from . import (
     work,
     wrap,
 )
+from . import minutes as meeting_notes
 from .apps import asks_at_once, goes_at_once, on_the_list, ready, spotify, without
 from .brain import Brain, BrainError
 
@@ -105,6 +112,9 @@ NO_QUESTION = ("", 0.0, None)  # what he asked, when, and the task that asked it
 _NO = r"(?:(?:no|nope|nah|wait|sorry|oh|actually),? )"
 CORRECTS = re.compile(rf"{_NO}*i meant .+|{_NO}+(?:i (?:wanted|said|asked for)|not|the|my|that'?s not) .+"
                       rf"|{_NO}*(?:that'?s )?(?:not (?:that|this)(?: one)?|(?:not )?the (?:wrong|right) (?:one|\w+)|wrong (?:one|\w+))(?:[,.;] ?.+)?")
+REST = re.compile(r"(?:(?:ok(?:ay)?|now|please|and|yes),? )*(?:(?:do|finish) (?:the rest|what'?s left)(?: of (?:it|that))?|finish (?:it|that|the job)"
+                  r"|(?:go|carry) on(?: with (?:it|that))?|keep going|continue(?: with (?:it|that))?)(?:,? (?:please|now))*")
+REST_WITHIN = 12 * 3600  # seconds "do the rest" can still be about the job that stopped
 REPEAT = re.compile(r"(do )?(that|it) again|again|repeat( that| it)?|one more time|same again")
 
 
@@ -154,8 +164,10 @@ class Assistant:
         self.brain.preview = self.preview
         self.last_request = ""
         self._asked = NO_QUESTION  # Toby's last question or offer while it's open, when, and the task that asked it
+        self._half: dict | None = None  # the job that stopped halfway, for "do the rest"
         self._when = ("", "", 0.0)  # a reminder in Hindi that still needs its time, what Toby asked about it, and when
         self._fixable = ("", "", 0.0)  # what you can correct: your last request, what you corrected so far, and when
+        self._last = ("", "")  # your last request that needed the AI, and the answer: what "how do you know that?" is about
         self._did = threading.local()  # .steps, .answer: what the AI did and said for this thread's request, to learn from; .note: about the last one;
         # .done: what worked, in words
         tools.rewrite_text = self.brain.rewrite
@@ -163,7 +175,7 @@ class Assistant:
         tools.see = self.brain.see
         tools.ask_you = self._ask_you
         buddy.asked_at = lambda: max(self._asked[1] if self._asked[0] else 0.0, work.asked_at())
-        living.ask_ai = learn.ask_ai = coding.ask_ai = self.brain.aside
+        meeting_notes.ask_ai = living.ask_ai = learn.ask_ai = coding.ask_ai = self.brain.aside
 
     def handle(self, text: str) -> tuple[str, bool]:
         """Returns (reply, ok). ok is False when something went wrong."""
@@ -182,7 +194,7 @@ class Assistant:
                 return chat.why(normalize(text)) or chat.reply(text, self.brain) or "", True
             except BrainError as exc:
                 return str(exc), False
-        self._did.done = []
+        self._did.done, self._did.sent, self._did.rest = [], [], None
         if mine and mine.back:  # from before a restart: not words you just said
             return survive.go_on(self, mine)
         t, asked = normalize(text).replace("’", "'"), text
@@ -198,6 +210,9 @@ class Assistant:
             return said, True
         if (chat.YES.fullmatch(t) or chat.NO.fullmatch(t)) and not chat.talking():
             return self._answer(text)
+        half = self._half
+        if half and REST.fullmatch(t) and time.time() - half["at"] < REST_WITHIN and not (self._open_question() or chat.talking()):
+            return self._rest(half, text)
         asked_back = bool(self._open_question())
         if asked_back:
             self._asked = NO_QUESTION  # you went on with something else
@@ -245,6 +260,7 @@ class Assistant:
         if not left and not asked_back and not self.brain.helped_here():
             recipes.learn(text, self._did.steps, self._did.answer)
         chat.answered(text, reply)
+        self._last = text, reply
         with timing.part("remembering"):
             memory.remember_chat(text, reply, others=trust.has_read(self.brain.reads_from()))
         if any(name == "claude_prompt" for name, *_ in self._did.steps):
@@ -316,10 +332,30 @@ class Assistant:
         """The AI couldn't go on. What is done already is said, and kept for the AI: done again, it could send something twice."""
         why, done = str(exc), self._did.done
         if done:
+            task = tasks.current()
+            left = [s.what for s in task.plan.steps if s.status == "next"] if task and task.plan else []
             if "Already done: " not in why and "Done so far: " not in why:  # some say it themselves
-                why += f" Already done: {'; '.join(done)}. Say \"do the rest\" when I can go on."
+                why += (f" Already done: {'; '.join(done)}." + (f" Still to do: {'; '.join(left)}." if left else "")
+                        + " Say \"do the rest\" when I can go on.")
+            before = getattr(self._did, "rest", None) or {}
+            self._half = {"text": before.get("text", text), "done": before.get("done", []) + done, "at": time.time(),
+                          "sent": before.get("sent", []) + getattr(self._did, "sent", [])}
             self.brain.heard(("user", text), ("assistant", why), others=trust.has_read(self.brain.reads_from()))
         return why, False
+
+    def _rest(self, half: dict, text: str) -> tuple[str, bool]:
+        """"Do the rest": the job that stopped halfway goes on. What went out already can't go out again, whatever the AI says."""
+        self._half, self._did.rest = None, half
+        try:
+            reply = self._ask_ai(f"{half['text']}\n(You stopped halfway, and now I say: {text}. Already done, don't repeat: "
+                                 f"{'; '.join(half['done'])}. Do only what is still left, then answer for the whole request.)", said=half["text"])
+        except (BrainError, limits.GaveUp) as exc:
+            if not self._did.done:  # nothing new: the same rest is still there
+                self._half = half
+            return self._stopped(exc, text)
+        chat.answered(text, reply)
+        self._note_question(reply)
+        return reply, True
 
     def _note_question(self, reply: str) -> bool:
         """Whether this reply asks you something. If not, only the task's own question is over, not another task's."""
@@ -418,7 +454,10 @@ class Assistant:
         if not recipe:
             return "", ""
         done = []
-        for name, args in recipe["steps"]:
+        for n, (name, args) in enumerate(recipe["steps"], 1):
+            if routines.stops_at(name, args):
+                recipes.count(key, True)
+                return routines.ready(routines.stops_at(name, args), len(recipe["steps"]) - n), ""
             what = tools.TOOLS[name]["describe"](args)
             result = self._unless_in_use(self.run_tool(name, dict(args)))
             if result.startswith(("error: You turned off", "error: the user declined", f"error: {verify.MISSED}")):
@@ -453,7 +492,7 @@ class Assistant:
         because = chat.why(t)
         if because:
             return because
-        steps = showme.understand(text) or self._at_once(text)
+        steps = showme.understand(text) or routines.understand(t) or self._at_once(text)
         if steps:
             return steps
         chat.said_something_else()
@@ -472,15 +511,30 @@ class Assistant:
         recall = self.memory_intent(text) if not chat.talking() or MEMORY_IN_CHAT.search(t) else None
         if recall:
             return recall
+        doing = things.understand(t, self.cfg, getattr(self.events, "runner", None))
+        if doing:
+            return doing
+        known = sources.understand(t, self._last)
+        if known:
+            return self._said(self._blocked("memory", {"action": "list"}) or "", known)
         wanted = wrap.understand(t)
         if wanted:
             return self._wrap(*wanted)
+        notes = meeting_notes.understand(t)
+        if notes:
+            return self._minutes(notes)
+        hushed = moments.understand(t, self.cfg)
+        if hushed:
+            config.save(self.cfg)
+            return hushed
         brief = morning.understand(t)
         if brief:
             return self._morning(t, *brief)
         ready = get_ready.understand(t)
         if ready:
             return self._get_ready(text, *ready)
+        if leftoff.understand(t):
+            return private.NO if private.quiet() else leftoff.run(self.cfg, self.run_tool)
         setup = setups.understand(t)
         if setup:
             result = self.run_tool("window_setup", setup)
@@ -698,6 +752,17 @@ class Assistant:
         return f"Okay. Say \"ask before messages to {who}\" to end that." if tools.may_send_yours(self.cfg) else \
             "Okay, but I still ask, because Changes or Permissions is on Ask."
 
+    def _minutes(self, what: str) -> str:
+        if what == "off":
+            return meeting_notes.finish() or "I'm not taking notes right now."
+        task = tasks.current()
+        if task and task.afar:
+            return "I only switch on the PC's microphone when somebody asks at the PC."
+        try:
+            return meeting_notes.start()
+        except ears.EarsError as exc:
+            return str(exc)
+
     def _wrap(self, what: str, at: str) -> str:
         if what == "ask":
             return "What time? Say it like \"wrap up my day at 6 pm\"."
@@ -776,11 +841,14 @@ class Assistant:
             if blocked:
                 return self._said(blocked)
             have = memory.facts()
-            gone, topics = memory.forget(about), chat.forget(about)
-            if gone:
-                buddy.record(f"forgetting {'; '.join(gone)}", partial(memory.put_back, [f for f in have if f["fact"] in gone]),
-                             tool="memory")
-            return f"Forgotten: {'; '.join(gone + topics)}." if gone or topics else f"I don't have anything about {about}."
+            gone, topics, talks = memory.forget(about), chat.forget(about), sources.forget_too(about)
+            if gone or talks:
+                back = partial(memory.put_back, [f for f in have if f["fact"] in gone])
+                buddy.record(f"forgetting {'; '.join(gone) or 'earlier conversations'}", back if not talks else
+                             lambda: (back(), sources.bring_back(talks)), tool="memory")
+            too = f"{len(talks)} earlier conversation{'s' * (len(talks) != 1)} about it" if talks else ""
+            left = "; ".join([*gone, *topics, *([too] if too else [])])
+            return f"Forgotten: {left}." if left else f"I don't have anything about {about}."
         if re.fullmatch(r"what do you (know|remember) about me|what do you remember|show (your |my )?memory", t.lower()):
             blocked = self._blocked("memory", {"action": "list"})
             if blocked:
@@ -1051,6 +1119,9 @@ class Assistant:
             steps.never_ran(task, desc, "I did or tried this before the restart")
             return (f"error: before the restart this was done, or tried: {before[0]}. It is not done again. Say so; the user can ask "
                     "for it once more")
+        if out and any(journal.like(name, args, s) for s in (getattr(self._did, "rest", None) or {}).get("sent", ())):
+            steps.never_ran(task, desc, "I did this before I stopped halfway")
+            return "error: this was already done before you stopped halfway. It is not done again. Go on with what is left"
         if before:
             approved, yours, asks = False, False, True
         try:
@@ -1135,6 +1206,8 @@ class Assistant:
                 logged = buddy.record(desc, undo, tool=name, changed=changes or bool(undo),
                              allowed="you" if asks else "auto" if changes else "", ok=ok, checked=checked)
             journal.over(saved, how)
+            if out and how in ("done", "missed", "unsure") and not private.quiet():
+                self._did.sent = [*getattr(self._did, "sent", []), (name, *journal._about(args))]
         self.events.action_end(action, ok, driving.take_note() if ok else "I looked again, and it isn't there")
         if task and task.steps:
             task.steps[-1] += checked
@@ -1143,6 +1216,7 @@ class Assistant:
         offer = getattr(self.events, "step_undo", None)
         if offer and driving.used() and changes:
             offer(action, logged if undo else "")
+        things.note(name, args, result)
         report = getattr(self.events, "result", None)  # the HUD turns results into cards
         if report:
             report(name, args, result)

@@ -1,0 +1,6 @@
+// Last of the page's own scripts: the rest of them, for your PC or for the made-up one.
+for (const name of DEMO ? ['demo', 'demo-voice', 'demo-pages', 'demo-scenes'] : ['lock', 'line', 'live']) {
+  const s = document.createElement('script');
+  s.src = name + '.js'; s.async = false;  // in this order
+  document.body.append(s);
+}

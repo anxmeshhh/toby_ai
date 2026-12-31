@@ -20,6 +20,12 @@ Which file does what, and where your data is.
 | `toby/automations.py`, `toby/focus.py`, `toby/coding.py` | "whenever X, do Y", focus sessions, Claude Code |
 | `toby/meetings.py`, `toby/promises.py`, `toby/handoff.py`, `toby/reminders.py`, `toby/timers.py` | meeting prep, promise catcher, phone handoff, saved reminders and timers, timers by words |
 | `toby/door.py`, `toby/lock.py`, `toby/phones.py`, `toby/ngrok.py` | Toby on your phone: the door, the encryption, which phones may do what, the way there ([how it works](phone.md)) |
+| `toby/minutes.py` | meeting notes: speech to text on this PC, then a summary and a to-do list |
+| `toby/things.py` | what "it" and "the previous version" are, per job; "what am I working on?" |
+| `toby/sources.py` | "how do you know that?", everything about one person or project, and the memory as a file |
+| `toby/routines.py` | your routines: look, try without effect, change, delete; stops before anything that sends |
+| `toby/leftoff.py` | "continue where I left off": what was open last time |
+| `toby/moments.py` | when he is quiet: a call, a game, or because you said so |
 | `toby/morning.py` | the morning briefing: calendar, reminders, important mail, weather |
 | `toby/get_ready.py` | "get everything ready for the meeting", for class and for work |
 | `toby/manner.py` | how he talks: short or long, relaxed or formal, jokes |

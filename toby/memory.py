@@ -658,6 +658,7 @@ def for_prompt(only: set[str] | None = None, query: str = "") -> str:
     for f in reversed(have):
         if size + len(f["fact"]) > PROMPT_CHARS:
             break
-        lines.append(f"- {f['fact']}")
+        over = f.get("on") and f["on"] < dt.date.today().isoformat()  # "my exam is on Friday", two weeks later
+        lines.append(f"- {f['fact']}" + (f" (that was for {f['on']}, so it's over)" if over else ""))
         size += len(f["fact"]) + 3
     return "\n".join(reversed(lines))

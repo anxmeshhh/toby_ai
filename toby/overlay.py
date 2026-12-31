@@ -60,9 +60,12 @@ from . import (
     knowledge,
     kokoro,
     learn,
+    leftoff,
     living,
     manner,
     memory,
+    minutes,
+    moments,
     moonshine,
     morning,
     ngrok,
@@ -603,7 +606,7 @@ class Overlay:
         if self.recorder.recording and self.recorder.seconds >= ears.MAX_SECONDS:
             self._on_talk_stop()
         self._show_driving()
-        if self.mic_sign != (self.recorder.recording or self.dictating):
+        if self.mic_sign != (self.recorder.recording or self.dictating or bool(minutes.current())):
             self._show_signs()
         gliding = self.cursors.show(shield.on(self.cfg))
         self.root.after(16 if gliding else 40, self._tick)
@@ -618,8 +621,9 @@ class Overlay:
             done, self.shown_steps = self.shown_steps, None
             buddy.notify(showme.summary(done), "show_me", asked=True, urgent=True, quiet=True)
         self.shown_steps = rec
-        drive, yours = job or rec, job.yours if job else ""
-        step = yours or job.step or job.what if job else showme.progress(rec) if rec else ""
+        notes = minutes.current()
+        drive, yours = job or rec or notes, job.yours if job else ""
+        step = yours or job.step or job.what if job else showme.progress(rec) if rec else minutes.progress(notes) if notes else ""
         sign = (drive, yours) if drive else None
         if sign == self.driving:
             if drive and self.drive_step.cget("text") != step:
@@ -631,12 +635,12 @@ class Overlay:
         if drive:
             handed = bool(job and job.handed)
             chip = {"bg": BG, "font": (self.font, 10), "height": self._s(28), "padx": self._s(14)}
-            Chip(self.drive_row, "STOP  esc" if job and not handed else "STOP", driving.stop if job else showme.stop,
+            Chip(self.drive_row, "STOP  esc" if job and not handed else "STOP", driving.stop if job else showme.stop if rec else minutes.stop,
                  fill=NO_FILL, hover=NO_HOVER, fg=ERR, **chip).pack(side="right")
             if handed:
                 Chip(self.drive_row, "GO ON", driving.go_on, fill=YES_FILL, hover=YES_HOVER, fg=OK, **chip).pack(
                     side="right", padx=(0, self._s(8)))
-            who, color = ("Recording steps", ERR) if not job else ("You're driving", WARN) if handed else ("Toby waits", WARN) if yours else ("Toby is driving", theme.ACCENT)
+            who, color = ("Recording steps", ERR) if rec and not job else ("Taking notes, microphone on", ERR) if not job else ("You're driving", WARN) if handed else ("Toby waits", WARN) if yours else ("Toby is driving", theme.ACCENT)
             tk.Label(self.drive_row, text=f"●  {who}", fg=color, bg=BG, font=(self.head, 10)).pack(side="left")
             self.drive_step = tk.Label(self.drive_row, text=step, fg=DIM, bg=BG, font=(self.font, 10), anchor="w")
             self.drive_step.pack(side="left", padx=(self._s(8), 0))
@@ -724,13 +728,13 @@ class Overlay:
             self._submit(command)
         self._focus()
 
-    def _say(self, text: str, color: str = FG, speak: bool = True, sorry: bool = False, moment: bool = False) -> None:
+    def _say(self, text: str, color: str = FG, speak: bool = True, sorry: bool = False, moment: bool = False, called: bool = False) -> None:
         """Type a reply out letter by letter and speak it."""
         self._feed_open()
         lbl = self._line("", color=color, size=12)
         self.typing = {"label": lbl, "text": text, "i": 0, "step": max(1, len(text) // 70)}
         if speak:
-            self.speak(text, sorry=sorry, moment=moment)
+            self.speak(text, sorry=sorry, moment=moment, called=called)
         self._type_step()
 
     def _type_step(self) -> None:
@@ -1069,6 +1073,11 @@ class Overlay:
                 button(r, "+", lambda k=key: self._move_quiet(k, 30))
                 value(r, "to" if key == "chat_quiet_from" else "Toby won't start one then", FAINT)
 
+        r = row("In calls")
+        on = cfg.get("quiet_in_calls", True)
+        button(r, "quiet" if on else "talks", self._toggle_calls, OK if on else DIM)
+        value(r, "nothing aloud while an app uses the mic; say \"you can talk\" to end it", FAINT)
+
         r = row("Morning")
         at = cfg.get("morning", "")
         button(r, "on" if at else "off", lambda: self._set_morning("" if at else morning.DEFAULT), OK if at else DIM)
@@ -1087,6 +1096,16 @@ class Overlay:
             button(r, "+", lambda: self._move_wrap(30))
         else:
             value(r, "three lines at the end of the day: done, still open, tomorrow", FAINT)
+
+        r = row("Context")
+        seen = cfg.get("context", False)
+        button(r, "on" if seen else "off", lambda: self._set_context(not seen), OK if seen else DIM)
+        value(r, "the AI knows the name of the file you're in", FAINT)
+
+        r = row("Left off")
+        on = cfg.get("left_off", False)
+        button(r, "on" if on else "off", lambda: self._set_left_off(not on), OK if on else DIM)
+        value(r, "keeps what is open, for \"continue where I left off\"" if not on else "off also deletes what was kept", FAINT)
 
         r = row("Rewind")
         on = cfg.get("rewind", False)
@@ -1418,7 +1437,7 @@ class Overlay:
         self.hush()
         own = kokoro.chosen(self.cfg) and kokoro.mix(self.cfg["natural_voice"])[1]
         me = kokoro.label(self.cfg).replace(" (British)", "").replace(" + ", " with ") if own else "how I sound"
-        self.speak(f"Hi there. This is {me}.", moment=True)
+        self.speak(f"Hi there. This is {me}.", moment=True, called=True)
 
     def _engines(self) -> list[str]:
         return [*(["natural"] if kokoro.available() else []), "phonon", "windows"]
@@ -1621,6 +1640,18 @@ class Overlay:
 
     def _toggle_pages(self) -> None:
         self.cfg["rewind_pages"] = not self.cfg.get("rewind_pages", False)
+        self._save_settings()
+
+    def _set_context(self, on: bool) -> None:
+        self.cfg["context"] = on
+        self._save_settings()
+
+    def _set_left_off(self, on: bool) -> None:
+        leftoff.switch(self.cfg, on)
+        self._save_settings()
+
+    def _toggle_calls(self) -> None:
+        self.cfg["quiet_in_calls"] = not self.cfg.get("quiet_in_calls", True)
         self._save_settings()
 
     def _set_morning(self, at: str) -> None:
@@ -1841,7 +1872,7 @@ class Overlay:
 
     def _show_signs(self) -> None:
         """Next to the settings, always: private mode's switch, and whatever is on now."""
-        self.mic_sign = self.recorder.recording or self.dictating
+        self.mic_sign = self.recorder.recording or self.dictating or bool(minutes.current())
         here, presenting = private.on(), bool(self.cfg.get("presenting"))
         for sign, text, color in (("private", "● Private · end" if here else "Go private", WARN if here else FAINT),
                                   ("presenting", "● Presenting · end" if presenting else "", WARN),
@@ -1974,7 +2005,7 @@ class Overlay:
         if self.voice:
             self.voice.stop()
         if driving.go_on(text):
-            self._on_reply("Okay. I'll look at the screen again and go on.", True)
+            self._on_reply("Okay. I'll look at the screen again and go on.", True, called=spoken)
             return
         kept_out = chat.off_record() or private.on()
         kind, steered = orchestrator.route(text, self.runner)
@@ -1987,7 +2018,7 @@ class Overlay:
             self._undo(kind[5:])
             return
         if steered is not None:  # about a task that's already going: answered here, no new task
-            self._on_reply(steered, True)
+            self._on_reply(steered, True, called=spoken)
             return
         self._set_bug("thinking")
         if chat.off_record() or private.on():
@@ -2285,7 +2316,7 @@ class Overlay:
                 self._set_bug("idle")
             return
         self.quiet_reply = bool(asker)
-        self._on_reply(task.secret or buddy.finished(task), task.ok, self._is_moment(task))
+        self._on_reply(task.secret or buddy.finished(task), task.ok, self._is_moment(task), called=task.spoken)
         self.quiet_reply = False
         task.secret = ""
         self._offer_tip(task)
@@ -2331,7 +2362,7 @@ class Overlay:
                 and not config.usage_today().get("audio_seconds"):
             buddy.tip("voice", f"By the way, you can hold {self.hotkey_label} and just talk to me.")
 
-    def _on_reply(self, reply: str, ok: bool, moment: bool = False) -> None:
+    def _on_reply(self, reply: str, ok: bool, moment: bool = False, called: bool = False) -> None:
         if self.phone_ask:
             self.door.answer(*self.phone_ask, reply)
         still = len(self.runner.active())
@@ -2339,7 +2370,7 @@ class Overlay:
         self.thinking_since = None
         self._status(READY_SUBTITLE if not still else f"Still working on {still} more…")
         self._set_bug("talking")
-        self._say(reply, color=FG if ok else WARN, sorry=not ok, moment=moment)
+        self._say(reply, color=FG if ok else WARN, sorry=not ok, moment=moment, called=called)
         talk_time = min(4.0, 0.6 + len(reply) / 45)
         if not ok:
             self.root.after(int(talk_time * 1000), lambda: self._set_bug("error", 1.6))
@@ -2365,7 +2396,7 @@ class Overlay:
         self.told = time.monotonic()
         self._feed_open()
         self._line(msg, FG, icon="◆", icon_color=WARN, size=12)
-        self.speak(msg)
+        self.speak(msg, called=True)
         self._set_bug("happy", 2.0)
         self.activity += 1
         self._schedule_collapse()
@@ -2512,6 +2543,7 @@ class Overlay:
                     return
                 chat.tick(self.cfg, bool(self.runner.active() or self.recorder.recording or self.dictating
                                          or self.voice and self.voice.talking()))
+                minutes.tick()
                 learn.tick(self.cfg, bool(self.runner.active()))
                 living.tick(self.cfg)
                 away.tick(self.runner, self.cfg)
@@ -2831,7 +2863,7 @@ class Overlay:
         self._status(READY_SUBTITLE)
         self._line(message, WARN, icon="!", icon_color=WARN)
         self._set_bug("error", 1.6)
-        self.speak(message, sorry=True)
+        self.speak(message, sorry=True, called=True)
         self._schedule_collapse()
 
     def _on_dictation(self, state: str, text: str) -> None:
@@ -2861,13 +2893,14 @@ class Overlay:
 
     # ================================================================ voice ===========
 
-    def speak(self, text: str, sorry: bool = False, moment: bool = False) -> None:
-        """`sorry`: something went wrong, so say it gently. `moment`: worth the online voice, and nothing private in it."""
+    def speak(self, text: str, sorry: bool = False, moment: bool = False, called: bool = False) -> None:
+        """`sorry`: something went wrong, so say it gently. `moment`: worth the online voice, and nothing private in it.
+        `called`: you wait for it with your ears, see moments.silent()."""
         if self.recorder.recording or self.dictating:  # never talk over you; the text is on screen
             return
         if self.quiet_reply or self.phone_ask:  # you're at your phone: read it there, not aloud in your room
             return
-        if self.voice and not self.muted and not shield.silent(self.cfg):
+        if self.voice and not self.muted and not shield.silent(self.cfg) and not moments.silent(self.cfg, called):
             quiet = late(self.cfg)
             self.voice.say(gentle(text) if sorry else text, slower=sorry + 2 * quiet, volume=60 if quiet else 100,
                            moment=moment)

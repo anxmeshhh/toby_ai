@@ -377,7 +377,7 @@ def test_done_is_only_said_when_a_step_worked(make, skill, result, done):
 
 
 def test_too_many_steps(make):
-    b = make(*[answer(calls=[tool_call("x")]) for _ in range(brain.MAX_STEPS)])
+    b = make(*[answer(calls=[tool_call("x", f'{{"n": {n}}}')]) for n in range(brain.MAX_STEPS)])  # each one is new
     with pytest.raises(brain.BrainError, match="more steps"):
         b.ask("loop forever")
     assert b.history == []
