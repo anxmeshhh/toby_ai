@@ -105,6 +105,82 @@ def whole(hwnd: int) -> str:
     return "\n".join(parts)
 
 
+ROWS, COLUMNS, SECONDS = 200, 30, 5  # of one table, and for all tables together
+MOST_LINKS = 300
+
+
+class Table(NamedTuple):
+    name: str
+    rows: list[list[str]]
+    all_rows: int  # more than len(rows) when it was too long
+
+
+def _inside(names, auto, hwnd: int, wanted) -> list:
+    """What fits `wanted` in the page or document of a window, also what's scrolled out of view, and not in the app's own bars."""
+    roots = _find(names, auto, hwnd, names.UIA_ControlTypePropertyId, names.UIA_DocumentControlTypeId)
+    found = [root.FindAll(names.TreeScope_Subtree, wanted) for root in roots or [auto.ElementFromHandle(hwnd)]]
+    return [some.GetElement(i) for some in found for i in range(min(some.Length, MOST_LINKS))]
+
+
+def _cell(names, auto, cell) -> str:
+    if not cell or cell.CurrentIsPassword:
+        return ""
+    value = cell.GetCurrentPattern(names.UIA_ValuePatternId)  # Excel calls a cell "A1", and keeps what's in it here
+    text = value.QueryInterface(names.IUIAutomationValuePattern).CurrentValue if value else ""
+    if not (text or cell.CurrentName):
+        labels = cell.FindAll(names.TreeScope_Subtree, auto.CreatePropertyCondition(
+            names.UIA_ControlTypePropertyId, names.UIA_TextControlTypeId))
+        text = " ".join(labels.GetElement(i).CurrentName or "" for i in range(min(labels.Length, 20)))
+    return " ".join((text or cell.CurrentName or "").split())
+
+
+def tables(hwnd: int) -> list[Table]:
+    """The tables in the page or document of a window, without empty rows. [] when the app doesn't share them as tables."""
+    found: list[Table] = []
+    try:
+        names, auto = _automation()
+        end, seen = time.monotonic() + SECONDS, set()
+        for element in _inside(names, auto, hwnd, auto.CreatePropertyCondition(names.UIA_IsGridPatternAvailablePropertyId, True)):
+            if (known := tuple(element.GetRuntimeId() or ())) in seen:  # a frame is a page inside a page
+                continue
+            seen.add(known)
+            grid = element.GetCurrentPattern(names.UIA_GridPatternId).QueryInterface(names.IUIAutomationGridPattern)
+            rows, empty = [], 0
+            for r in range(min(grid.CurrentRowCount, ROWS)):
+                row = [_cell(names, auto, grid.GetItem(r, c)) for c in range(min(grid.CurrentColumnCount, COLUMNS))]
+                empty = 0 if any(row) else empty + 1
+                if any(row):
+                    rows.append(row)
+                if empty > 20 or time.monotonic() > end:  # an empty sheet goes on for a million rows
+                    break
+            wide = max((c + 1 for row in rows for c, cell in enumerate(row) if cell), default=0)
+            if len(rows) > 1 and wide > 1:  # else it only puts things in place
+                more = grid.CurrentRowCount if len(rows) + empty < grid.CurrentRowCount and empty <= 20 else len(rows)
+                found.append(Table(" ".join((element.CurrentName or "").split()), [row[:wide] for row in rows], more))
+            if time.monotonic() > end:
+                break
+    except Exception:
+        log.info("couldn't read the tables of window %s", hwnd, exc_info=True)
+    return found
+
+
+def links(hwnd: int) -> list[tuple[str, str]]:
+    """The links in the page of a window: (what it says, its address)."""
+    found: list[tuple[str, str]] = []
+    try:
+        names, auto = _automation()
+        for element in _inside(names, auto, hwnd, auto.CreatePropertyCondition(
+                names.UIA_ControlTypePropertyId, names.UIA_HyperlinkControlTypeId)):
+            value = element.GetCurrentPattern(names.UIA_ValuePatternId)
+            url = (value.QueryInterface(names.IUIAutomationValuePattern).CurrentValue or "").strip() if value else ""
+            link = " ".join((element.CurrentName or "").split()), url
+            if link[0] and re.match(r"https?://", url, re.I) and link not in found:
+                found.append(link)
+    except Exception:
+        log.info("couldn't read the links of window %s", hwnd, exc_info=True)
+    return found
+
+
 def shares_page(hwnd: int) -> bool:
     """Whether this browser window shows its page now, and not only its own tabs and buttons. A covered or minimized
     page is asleep and doesn't (measured with Brave 159: awake, it's there on the second look).

@@ -56,6 +56,7 @@ CASES: list[tuple[str, dict, str]] = [
     ("make the text I selected more polite", {"rewrite_selection": {"how": "polite"}}, ""),
     ("what's this error on my screen?", {"read_window": {}}, "requests"),
     ("get the error from the terminal window", {"read_window": {"window": "terminal"}}, "requests"),
+    ("which table is on the page in Chrome?", {"read_window": {"window": "chrome", "what": "tables"}}, ""),
     ("tell Claude to run the tests", {"tell_claude": {"message": "test"}}, ""),
     ("click export in excel", {"click_button": {"button": "export", "window": "excel"}}, ""),
     ("reply saying I'll come at 6", {"reply_here": {"text": "6"}}, ""),

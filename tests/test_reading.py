@@ -6,7 +6,7 @@ from types import SimpleNamespace as NS
 import pytest
 from test_browser import WEB
 from test_hands import NOTES, TERM, asked, desk, toby  # noqa: F401  (fixtures)
-from test_uia import NAMES, Element, show  # noqa: F401  (show: a fixture)
+from test_uia import NAMES, Element, Items, show  # noqa: F401  (show: a fixture)
 
 import toby as package
 from toby import claims, reading, tools, trust, uia, winapi
@@ -235,3 +235,105 @@ def test_the_whole_document_without_passwords_and_repeats(show, monkeypatch):  #
     assert uia.whole(1) == "Shop"
     show(Text("x", gone=True))
     assert uia.whole(1) == ""
+
+
+# ---- tables and links (XA1.4) --------------------------------------------------------------------
+
+PRICES = uia.Table("Price list", [["Lamp", "9"], ["Chair", "40"]], 2)
+LINKS = [("Lamps", "https://shop.example/lamps"), ("Chairs", "https://shop.example/chairs")]
+
+
+@pytest.fixture
+def inside(chrome, monkeypatch):
+    i = NS(tables=[PRICES, uia.Table("", [["Mon", "9-5"], ["Sun", "closed"]], 900)], links=LINKS)
+    monkeypatch.setattr(uia, "tables", lambda hwnd: i.tables)
+    monkeypatch.setattr(uia, "links", lambda hwnd: i.links)
+    return i
+
+
+def test_tables_keep_their_rows(toby, desk, inside, carry):  # noqa: F811
+    said = toby.run_tool("read_window", {"window": "chrome", "what": "tables"})
+    assert "Table 1 “Price list”, 2 rows x 2:\nLamp | 9\nChair | 40\n[[item 1]] table" in said
+    assert "Table 2, 900 rows x 2, only the first 2 read:\nMon | 9-5" in said and desk.front == NOTES
+    assert carry.kept[0] == ("table", [["Lamp", "9"], ["Chair", "40"]], "Price list", "Google Chrome: Shop")
+    said = toby.run_tool("read_window", {"window": "chrome", "what": "tables", "find": "chair"})
+    assert "Chair | 40" in said and "Mon" not in said
+    assert "no table about “boats”" in toby.run_tool("read_window", {"window": "chrome", "what": "tables", "find": "boats"})
+
+
+def test_links_come_with_their_address(toby, desk, inside, carry):  # noqa: F811
+    said = toby.run_tool("read_window", {"window": "chrome", "what": "links"})
+    assert "Lamps: https://shop.example/lamps\n[[item 1]] link\nChairs: https://shop.example/chairs" in said
+    inside.links = [(f"Offer {n}", f"https://shop.example/{n}") for n in range(60)] + [("Long", "https://x.example/" + "a" * 200)]
+    said = toby.run_tool("read_window", {"window": "chrome", "what": "links", "part": 3})
+    assert "Offer 50" in said and "Offer 49" not in said and "part 3 of 3, 61 links" in said and "Long: (long: use find)" in said
+    assert len(carry.kept) == 2 and "only 3 parts" in toby.run_tool("read_window", {"window": "chrome", "what": "links", "part": 4})
+    inside.links = []
+    assert "I see no link in Google Chrome" in toby.run_tool("read_window", {"window": "chrome", "what": "links"})
+
+
+class Part:
+    """An element of a pretend page. have: the patterns it has."""
+
+    def __init__(self, kind, name="", *inside, password=False, **have):
+        self.kind, self.CurrentName, self.inside, self.have, self.CurrentIsPassword = kind, name, inside, have, password
+
+    def GetRuntimeId(self):
+        return (id(self),)
+
+    def all(self):
+        return [self, *(p for i in self.inside for p in i.all())]
+
+    def FindAll(self, scope, wanted):
+        return Items(p for p in self.all() if all(p.kind == v if k == "type" else k == "offscreen" or k in p.have for k, v in wanted))
+
+    def GetCurrentPattern(self, kind):
+        found = self.have.get(kind)
+        return found and NS(QueryInterface=lambda wanted: found)
+
+
+def grid(name, *rows, count=0):
+    cells = [[c if isinstance(c, Part) else Part("cell", c) for c in row] for row in rows]
+    return Part("table", name, *(c for row in cells for c in row), grid=NS(
+        CurrentRowCount=count or len(rows), CurrentColumnCount=len(rows[0]),
+        GetItem=lambda r, c: cells[r][c] if r < len(cells) else None))
+
+
+@pytest.fixture
+def page(monkeypatch):
+    for name, value in {"UIA_DocumentControlTypeId": "document", "UIA_HyperlinkControlTypeId": "link", "UIA_GridPatternId": "grid",
+                        "UIA_IsGridPatternAvailablePropertyId": "grid", "IUIAutomationGridPattern": "grid"}.items():
+        monkeypatch.setattr(NAMES, name, value, raising=False)
+
+    def show_page(*inside, bar=()):
+        window = Part("window", "", Part("document", "Shop", *inside), *bar)
+        monkeypatch.setattr(uia, "_automation", lambda: (NAMES, NS(
+            CreatePropertyCondition=lambda p, v: [(p, v)], CreateAndCondition=lambda a, b: a + b, ElementFromHandle=lambda hwnd: window)))
+    return show_page
+
+
+def test_tables_on_a_page(page):
+    excel = Part("cell", "B2", value=NS(CurrentValue="40"))
+    worded = Part("cell", "", Part("label", "Chair,"), Part("label", "red"))
+    page(grid("Prices", ["Lamp", " 9 ", ""], [worded, excel, ""], ["", "", ""]), grid("", ["only one"]),
+         grid("Codes", ["bank", Part("cell", "hunter2", password=True)], ["a", "b"]), bar=[grid("Tabs", ["a", "b"], ["c", "d"])])
+    assert uia.tables(1) == [("Prices", [["Lamp", "9"], ["Chair, red", "40"]], 2), ("Codes", [["bank", ""], ["a", "b"]], 2)]
+
+
+def test_an_endless_sheet_ends_and_a_long_table_says_so(page, monkeypatch):
+    page(grid("Sheet", ["a", "b"], ["c", "d"], count=1_000_000))
+    assert uia.tables(1) == [("Sheet", [["a", "b"], ["c", "d"]], 2)]
+    monkeypatch.setattr(uia, "ROWS", 2)
+    page(grid("Long", *[[str(n), "x"] for n in range(9)]))
+    assert uia.tables(1) == [("Long", [["0", "x"], ["1", "x"]], 9)]
+
+
+def test_links_on_a_page(page):
+    def link(name, url):
+        return Part("link", name, value=NS(CurrentValue=url))
+
+    page(link("Lamps", "https://shop.example/lamps"), link("Lamps", "https://shop.example/lamps"), link("", "https://x.example"),
+         link("Menu", "javascript:void(0)"), Part("link", "No address"), bar=[link("Bookmark", "https://b.example")])
+    assert uia.links(1) == [("Lamps", "https://shop.example/lamps")]
+    page()
+    assert uia.links(1) == [] and uia.tables(1) == []

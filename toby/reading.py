@@ -14,6 +14,7 @@ from . import browser, clips, config, driving, filework, setups, timing, tools, 
 from .tools import ToolError
 
 NOTHING = "read nothing"
+FEW, LINKS = 5, 25  # tables or links that are held for a later step; links in one part
 
 
 def is_browser(win: winapi.Window) -> bool:
@@ -120,15 +121,47 @@ def _part(whole: str, part: int, find: str) -> str:
     return f"(part {part} of {parts})\n{whole[(part - 1) * most:part * most]}"
 
 
+def _tables(win: winapi.Window, find: str) -> str:
+    found = [t for t in uia.tables(win.hwnd) if _has(find, t.name, *(cell for row in t.rows for cell in row))]
+    if not found:
+        raise ToolError(f"I see no table{f' about “{find}”' * bool(find)} in {tools._app_name(win)}. Read its text instead")
+    out, room = [], tools.WINDOW_CHARS
+    for n, t in enumerate(found[:FEW], 1):
+        more = f", only the first {len(t.rows)} read" if t.all_rows > len(t.rows) else ""
+        rows = "\n".join(" | ".join(row) for row in t.rows)
+        out.append(f"Table {n}{f' “{t.name[:60]}”' * bool(t.name)}, {t.all_rows} rows x {len(t.rows[0])}{more}:\n"
+                   f"{rows[:room]}{'…' * (len(rows) > room)}{_kept('table', t.rows, t.name, win)}")
+        room = max(0, room - len(rows))
+    return "\n".join([*out, f"(and {len(found) - FEW} more tables: use find)"] if len(found) > FEW else out)
+
+
+def _links(win: winapi.Window, find: str, part: int) -> str:
+    found = [link for link in uia.links(win.hwnd) if _has(find, *link)]
+    if not found:
+        raise ToolError(f"I see no link{f' about “{find}”' * bool(find)} in {tools._app_name(win)}")
+    if len(found) <= FEW:
+        return "\n".join(f"{name}: {url}{_kept('link', url, name, win)}" for name, url in found)
+    parts, page = -(-len(found) // LINKS), max(part, 1)
+    if page > parts:
+        raise ToolError(f"it has only {parts} part{'s' * (parts > 1)}")
+    shown = "\n".join(f"{name[:80]}: {url if len(url) <= 150 else '(long: use find)'}" for name, url in found[(page - 1) * LINKS:page * LINKS])
+    return f"{shown}\n(part {page} of {parts}, {len(found)} links: use find or part for the rest)" if parts > 1 else shown
+
+
+def _has(find: str, *texts: str) -> bool:
+    return set(re.findall(r"\w+", find.lower())) <= set(re.findall(r"\w+", " ".join(texts).lower()))
+
+
 @tools.tool("Read the text in an open window: the one the user is in ('what's this error?', 'fix this'), or one they name "
             "('get the address from Chrome'). Explain it simply and name the fix; change something only if they asked for that.",
             {"window": tools._str("App, title or 'gmail tab'; empty: the window they're in"),
+             "what": tools._str("Default text", enum=["text", "tables", "links"]),
              "find": tools._str("In a long text: what to look for"),
              "part": {"type": "integer", "description": "Of a long text: 1, 2, 3..."}},
             describe=lambda a: "reading the text in " + (f"“{tools.shown_as(a['win'])}”" if a.get("win") and not a.get("tab") else
                                                          a.get("window") or "“the window you are in”"),
             risk="read", prepare=_prepare)
-def read_window(window: str = "", find: str = "", part: int = 0, win: winapi.Window | None = None,
+def read_window(window: str = "", what: str = "text", find: str = "", part: int = 0, win: winapi.Window | None = None,
                 tab: tuple = ()) -> str:
     if not win:
         ready = _prepare({"window": window})
@@ -139,6 +172,8 @@ def read_window(window: str = "", find: str = "", part: int = 0, win: winapi.Win
     app, terminal = tools._app_name(win), tools.is_terminal(win)
     with _open(win, tab) as win:  # with the title it has while that tab is showing
         hidden = is_browser(win) and not uia.shares_page(win.hwnd)
+        if what != "text" and not hidden:
+            return f"Window: {win.title}\n{_tables(win, find) if what == 'tables' else _links(win, find, part)}"
         text = "" if hidden else uia.read(win.hwnd)  # hidden: it would be the browser's own buttons
         whole = "" if hidden or terminal else uia.whole(win.hwnd)  # a terminal's news is what you see
     if not text and not whole and yours and not terminal:  # the app doesn't share its text
