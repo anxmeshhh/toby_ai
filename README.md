@@ -146,7 +146,7 @@ your PC.
 
 From left to right: the chat, Toby asks before he sends something, he listens, and what he is working on.
 
-**Try it:** download this repo and open `design/web-app/index.html` in a browser.
+**Try it:** download this repo, open `phone/index.html` in a browser, and add `?demo` to the end of the address. The chats are made up.
 
 ## Safety
 
