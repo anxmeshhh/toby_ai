@@ -1681,6 +1681,8 @@ def _brain(h, box) -> None:
             h.c.create_line(left, y, left, y + high * 0.9, fill=theme.ACCENT, width=2, tags="live")
         end, name = right - rem * 0.4, m["name"]
         about = f"{m['size'] / 1e9:.1f} GB · " + ("fits this PC" if m["fits"] else "too big for this PC")
+        if name in second.SCORES:
+            about += " · {} of {} test jobs right".format(*second.SCORES[name])
         coming, asking = second.getting.get("name") == name, m["here"] and h.removing == name
         if coming:
             buttons, about = [("STOP", second.stop)], f"getting it, {second.getting.get('percent', 0)}%"
