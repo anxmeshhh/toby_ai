@@ -37,9 +37,13 @@ def _pythonw() -> str:
 def launch_overlay() -> subprocess.Popen:
     """Start the on-screen bar as its own process, detached from this terminal,
     so closing the terminal doesn't close Toby."""
+    return detached([_pythonw(), "-m", "toby", "overlay"])
+
+
+def detached(cmd: list[str]) -> subprocess.Popen:
+    """It goes on when this process ends."""
     args = dict(stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                 close_fds=True, cwd=str(Path.home()))
-    cmd = [_pythonw(), "-m", "toby", "overlay"]
     try:
         return subprocess.Popen(cmd, creationflags=DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP
                                 | CREATE_BREAKAWAY_FROM_JOB, **args)
@@ -202,7 +206,15 @@ def set_autostart(on: bool, quiet: bool = False) -> bool:
         if not quiet:
             ui.console.print(f"  [bold {ui.OK}]✓[/] Autostart removed.")
         return True
-    # A shortcut straight to pythonw: Toby appears at login with no terminal window.
+    if not shortcut(target):
+        return False
+    if not quiet:
+        ui.console.print(f"  [bold {ui.OK}]✓[/] Toby will wake up when you log in.  [grey50]{target}[/]")
+    return True
+
+
+def shortcut(target: Path) -> bool:
+    """One that starts Toby, straight to pythonw: he appears with no terminal window."""
     ps = ("$s=(New-Object -ComObject WScript.Shell).CreateShortcut($env:TOBY_LNK);"
           "$s.TargetPath=$env:TOBY_EXE; $s.Arguments='-m toby overlay';"
           "$s.WorkingDirectory=$env:USERPROFILE; $s.Description='Toby'; $s.Save()")
@@ -212,10 +224,8 @@ def set_autostart(on: bool, quiet: bool = False) -> bool:
     done = subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command", ps], env=env,
                           capture_output=True, text=True)
     if done.returncode != 0 or not target.exists():
-        ui.warn(f"Couldn't create the startup shortcut: {done.stderr.strip()[:200]}")
+        ui.warn(f"Couldn't create the shortcut: {done.stderr.strip()[:200]}")
         return False
-    if not quiet:
-        ui.console.print(f"  [bold {ui.OK}]✓[/] Toby will wake up when you log in.  [grey50]{target}[/]")
     return True
 
 
