@@ -46,6 +46,7 @@ from . import (
     away,
     buddy,
     bug,
+    carry,
     chat,
     clips,
     config,
@@ -1967,6 +1968,7 @@ class Overlay:
 
     def _forget_talk(self) -> None:
         self._answer_confirm(False)  # what it was about is cancelled
+        carry.forget_all()
         self.assistant.brain.reset()
         self.assistant.last_request = ""
         self._feed_clear()

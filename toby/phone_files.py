@@ -128,4 +128,4 @@ def understand(t: str) -> str:
     m = ASK.fullmatch(t)
     words = set(re.findall(r"\w+", m["a"] or m["b"])) if m else set()
     found = tools.find_files(max(words, key=len)).splitlines() if words else []
-    return (m["a"] or m["b"]) if any(words <= set(re.findall(r"[^\W_]+", Path(p).name.lower())) for p in found) else ""
+    return (m["a"] or m["b"]) if any(words <= set(re.findall(r"[^\W_]+", Path(p).name.lower())) for p in found if Path(p).is_absolute()) else ""

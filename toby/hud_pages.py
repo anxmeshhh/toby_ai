@@ -404,6 +404,7 @@ WHY = {"automation": "This runs by itself from now on. You can pause or delete i
        "message_contact": "A sent message can't be taken back. Check the name and every word.",
        "send_file": "A sent file can't be taken back. Check who gets it, and that it's the right file.",
        "send_to_phone": "It goes to your own phone, encrypted on the way. Check that it's the right file.",
+       "put_file": "The app gets this file. On a web page or in a chat it may be uploaded at once.",
        "type_into": "I type exactly this, only into that window. Enter usually sends it, and that can't be undone.",
        "desktop_doc": "This replaces all of its text. You can undo it while I'm awake, but check the name first.",
        "power": "This can't be undone from here, so I always ask first.",

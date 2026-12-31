@@ -341,6 +341,8 @@ class Runner:
             raise Gone
 
     def _run(self, task: Task) -> None:
+        from . import carry
+
         _local.task = task
         journal.begin(task)
         try:
@@ -360,6 +362,7 @@ class Runner:
             reply, ok = "Something broke on my side. Run  toby logs  in a terminal to see why.", False
         finally:
             _local.task = None
+            carry.over(task)
         if task.active:
             self._finish(task, reply, ok=False)
         journal.finish(task)

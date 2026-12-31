@@ -49,6 +49,7 @@ from toby import (  # noqa: E402  (must come after TOBY_HOME and the keyring are
     automations,
     away,
     buddy,
+    carry,
     chat,
     config,
     connectors,
@@ -182,6 +183,7 @@ def pc(monkeypatch):
     monkeypatch.setattr(focus, "_loop", lambda session: None)
     monkeypatch.setattr(buddy, "focus_until", 0.0)
     shield.reset()
+    carry.reset()
     return log
 
 
