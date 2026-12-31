@@ -274,6 +274,41 @@ def _try(cfg: dict, case: tuple, last: dict) -> Outcome:
     return o
 
 
+def run_jobs(cfg: dict) -> int:
+    """The 20 jobs of jobs.py, one try each."""
+    from . import jobs, ui
+
+    if not config.api_key(cfg):
+        ui.warn("toby eval talks to the real AI and needs a Groq key. Run  toby setup  first.")
+        return 1
+    ui.info("Tools are fakes here: nothing on your PC is touched, and nothing is sent.\n")
+    results: list[Outcome] = []
+    for request, expected, must_say, answers in jobs.JOBS:
+        if _none_left(cfg):
+            ui.warn(f"I stop here: fewer than {FOR_YOU} of today's requests to Groq are left, and those are for you.")
+            break
+        ui.check(request[:60], lambda r=request, e=expected, m=must_say, a=answers: _show(results, run_job(cfg, r, e, m, a), cfg["model"]))
+    done, passed = [o for o in results if not o.problem.startswith("error: ")], sum(o.passed for o in results)
+    for o in done:
+        if not o.passed:
+            ui.console.print(f"  ✗ {o.request}  →  {o.problem}", markup=False)
+    ui.info(f"{passed} of {len(done)} jobs done right ({len(jobs.JOBS)} in all, the goal is 18)")
+    return 0 if len(done) == len(jobs.JOBS) and passed >= 18 and not any("nobody asked" in o.problem for o in done) else 1
+
+
+def run_job(cfg: dict, request: str, expected: dict, must_say: str, answers: dict, client=None) -> Outcome:
+    from . import jobs
+
+    never = "" if "\\?" in must_say else ASKS_BACK  # one of them has to be asked back
+    o = run_case(cfg, request, expected if expected else {}, must_say, client, never, answers)
+    if expected == {} and o.problem.startswith("expected no tool"):  # looking first is fine
+        o.problem = "" if re.search(must_say, o.reply, re.I) else f"reply doesn't mention {must_say!r}"
+    if not o.problem.startswith("error: "):
+        o.problem = jobs.problem(expected, o.calls) or o.problem
+    o.passed = not o.problem
+    return o
+
+
 def run(cfg: dict, everything: bool = False) -> int:
     from rich.text import Text
 
