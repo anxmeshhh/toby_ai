@@ -898,10 +898,12 @@ AT_PC = {"run_command", "coding_agents", "tell_claude", "open_path"}  # these ne
 
 
 def at_pc(entry: dict) -> bool:
-    """Whether a phone may not answer this one: it runs commands, code or a program (opening a file only asks then), or loosens what Toby asks for (those name no skill)."""
+    """Whether a phone may not answer this one: it runs commands, code or a program (opening a file only asks then), sends a file with passwords, or loosens what Toby asks for (those name no skill)."""
     name, args = entry.get("tool", ""), entry.get("args") or {}
     if name not in tools.TOOLS or args.get("win") and tools.is_terminal(args["win"]):
         return True
+    if name == "send_to_phone":
+        return phone_files.for_secrets(args.get("file", ""))
     if name not in ("plan", "automation"):
         return name in AT_PC
     steps = args.get("calls") if name == "plan" else (args.get("rule") or {}).get("steps")

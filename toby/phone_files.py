@@ -11,7 +11,7 @@ import re
 import unicodedata
 from pathlib import Path
 
-from . import buddy, filework, memory, phones, tasks, tools, ways
+from . import buddy, carry, filework, memory, phones, tasks, tools, ways
 from .tools import ToolError
 
 log = logging.getLogger("toby.phone")
@@ -21,6 +21,8 @@ LONGEST_NAME = 100
 _RESERVED = re.compile(r"(?:con|prn|aux|nul|com\d|lpt\d)(?:\..*)?", re.I)  # Windows has other plans with these
 # "send me my resume": the rest, like "send me a summary of …", is for the AI
 ASK = re.compile(r"(?:please )?send (?:me (?:my |the )?(?P<a>[^,;]+?)(?: file)?(?: (?:on|to) (?:my|this) phone)?|(?:my |the )?(?P<b>[^,;]+?)(?: file)? to (?:my|this) phone)(?: please)?")
+_SECRET = re.compile(r"(?<![^\W\d_])(?:pass(?:wor[dt]|code|phrase)s?|logins?|credentials?|secrets?|tokens?|api[\W_]*keys?|recovery"
+                     r"|seed[\W_]*phrases?|2fa|backup[\W_]*codes?)(?![^\W\d_])", re.I)  # _ and digits don't count as letters
 door = None  # door.Door, while it's open
 
 
@@ -75,6 +77,12 @@ def save(name: str, data: bytes, phone: str) -> Path:
 
 
 # ---- PC to phone ---------------------------------------------------------------------------------
+
+def for_secrets(file: str) -> bool:
+    """Whether it looks like passwords or keys, by its name or kind: then only a yes at the PC counts (door.at_pc)."""
+    name = Path(file).name
+    return bool(carry._KEY_FILE.fullmatch(name) or _SECRET.search(re.sub(r"(?<=[a-z])(?=[A-Z])", " ", name)))  # "myPasswords.txt"
+
 
 def _yours(path: Path, task: tasks.Task) -> bool:
     """Whether you named this file in this request, or it was made in it. Else it would be a guess of the AI."""
