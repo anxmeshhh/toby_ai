@@ -1,6 +1,6 @@
 """Ready-made recipes: proven ways to do one thing in an app, without the AI.
 
-    "message Mom on WhatsApp that I'll be late"   → finds the chat, gives you 3 seconds to stop it, sends
+    "message Mom on WhatsApp that I'll be late"   → finds the chat, asks you, sends
     "play lofi on Spotify"                        → Spotify, playing exactly that song, or its search
     "open Spotify and play lofi"                  → the same
     "play Halo by Beyonce"                        → the same, if you have Spotify

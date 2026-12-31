@@ -19,6 +19,11 @@ Which file does what, and where your data is.
 | `toby/setups.py`, `toby/recipes.py`, `toby/wrap.py`, `toby/rewind.py` | saved window setups, learned jobs, end-of-day wrap, Rewind |
 | `toby/automations.py`, `toby/focus.py`, `toby/coding.py` | "whenever X, do Y", focus sessions, Claude Code |
 | `toby/meetings.py`, `toby/promises.py`, `toby/handoff.py`, `toby/reminders.py`, `toby/timers.py` | meeting prep, promise catcher, phone handoff, saved reminders and timers, timers by words |
+| `toby/routines.py` | your routines: look, try without effect, change, delete; stops before anything that sends |
+| `toby/leftoff.py` | "continue where I left off": what was open last time |
+| `toby/moments.py` | when he is quiet: a call, a game, or because you said so |
+| `toby/morning.py` | the morning briefing: calendar, reminders, important mail, weather |
+| `toby/get_ready.py` | "get everything ready for the meeting", for class and for work |
 | `toby/manner.py` | how he talks: short or long, relaxed or formal, jokes |
 | `toby/hinglish.py` | everyday commands in Hindi and Hinglish, without the AI |
 | `toby/steps.py`, `toby/verify.py`, `toby/details.py`, `toby/limits.py` | how each step ended, the second look, the exact details in a question, limits per task |
@@ -29,7 +34,7 @@ Which file does what, and where your data is.
 | `toby/polite.py`, `toby/orchestrator.py` | drops "pls", "can you" and the like; whether your words are a new job or change a running one |
 | `toby/timing.py` | where a task's time goes |
 | `toby/living.py`, `toby/history.py`, `toby/away.py` | living summaries, "do that again", while you were away |
-| `toby/driving.py`, `toby/uia.py` | whose turn it is on the keyboard, STOP; reading and pressing an app's buttons |
+| `toby/driving.py`, `toby/uia.py`, `toby/buttons.py` | whose turn it is on the keyboard, STOP; reading and pressing an app's buttons; which buttons ask first |
 | `toby/apps/`, `toby/showme.py` | messengers by name, one song in Spotify and ready-made recipes; show me once |
 | `toby/trust.py` | whose idea a step was: your own words, or text from others |
 | `toby/browser.py` | goes to a site's tab if it's open already |

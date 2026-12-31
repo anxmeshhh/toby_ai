@@ -6,7 +6,11 @@ straight from the arguments the step will run with, so what you read is what hap
 
 from __future__ import annotations
 
+import hashlib
 import re
+import time
+import uuid
+from dataclasses import dataclass, replace
 
 from . import carry, tools
 
@@ -61,6 +65,51 @@ def rows(name: str, args: dict) -> list[tuple[str, str]]:
     return out
 
 
+# ---- your yes ----------------------------------------------------------------------------------
+
+OK_LASTS = 15 * 60  # seconds a yes counts, and how old a question may get before a yes to it is asked again
+_run = uuid.uuid4().hex  # new at every start and never saved, so no yes outlives a restart
+
+
+@dataclass(frozen=True)
+class OK:
+    """Your yes. It counts for this task as it is now, this skill with this account, and exactly what you saw, until it ends."""
+    task: int
+    changes: int  # how often you had changed the task by then
+    skill: str
+    account: str
+    what: str  # who, which text, how much ... as a fingerprint, so no message is kept in here
+    run: str
+    ends: float
+
+    def holds(self, task, name: str, seen) -> bool:
+        """seen: the details of the step that wants to run now, as in ok_for()."""
+        return time.monotonic() < self.ends and replace(ok_for(task, name, seen), ends=self.ends) == self
+
+
+def ok_for(task, name: str, seen) -> OK:
+    """What a yes to this question covers. Make it before you ask: the end time counts from then.
+    seen: the step's args, or a part of them that stands for all of it (repeat()), or "" for every step of this skill."""
+    seen = sorted(seen.items()) if isinstance(seen, dict) else seen
+    return OK(task.id if task else 0, len(task.changes) if task else 0, name, _account(name),
+              hashlib.sha256(repr(seen).encode("utf-8", "replace")).hexdigest(), _run, time.monotonic() + OK_LASTS)
+
+
+def _account(name: str) -> str:
+    """Whose account a skill works in: another sign-in is another account. "" when it needs none."""
+    from .connectors import every, vault
+
+    owner = next((c.name for c in every() if name in c.tools), "")
+    signed_in = owner and vault.sign_in(owner)
+    return hashlib.sha256(signed_in["refresh_token"].encode()).hexdigest() if signed_in else ""
+
+
+def end_all() -> None:
+    """Every yes so far is over: he goes private, or someone else may be at the PC. Any thread."""
+    global _run
+    _run = uuid.uuid4().hex
+
+
 # ---- an OK for the rest of the task ----------------------------------------------------------
 
 def rest_ok(name: str, args: dict) -> bool:
@@ -71,7 +120,12 @@ def rest_ok(name: str, args: dict) -> bool:
 
 def covered(task, name: str, args: dict) -> bool:
     """You already OK'd this kind of step for the rest of this task. A riskier call of the same skill still asks."""
-    return bool(task) and name in task.allowed and rest_ok(name, args)
+    return bool(task) and rest_ok(name, args) and any(ok.holds(task, name, "") for ok in list(task.allowed))
+
+
+def ok_rest(task, name: str) -> None:
+    """You said yes to more steps of this skill in this task."""
+    task.allowed.add(ok_for(task, name, ""))
 
 
 def repeat(name: str, args: dict) -> tuple | None:

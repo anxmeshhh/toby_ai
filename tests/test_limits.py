@@ -8,7 +8,7 @@ from types import SimpleNamespace as NS
 import pytest
 from test_overlay import hud_ov, ov  # noqa: F401  (fixtures)
 
-from toby import hud, limits, tasks
+from toby import details, hud, limits, tasks
 
 
 @pytest.fixture
@@ -117,7 +117,7 @@ def test_a_change_at_the_last_moment_counts_too(assistant, monkeypatch):
     def work(text):
         mine = tasks.current()
         mine.tokens = 600
-        mine.allowed.add("desktop_doc")
+        details.ok_rest(mine, "desktop_doc")
         runner.redirect(1, "use at most 500 tokens")  # while the answer is being written
         return "Sent to Kim.", True
 

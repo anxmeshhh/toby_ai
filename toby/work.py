@@ -106,6 +106,13 @@ def _repos() -> list[Path]:
     return list(dict.fromkeys(found))
 
 
+def sessions(day: dt.date) -> list[Session]:
+    """Your work sessions that started that day, oldest first."""
+    known = Session.__dataclass_fields__
+    found = [Session(**{k: v for k, v in s.items() if k in known}) for kept in _all().values() for s in kept if s.get("folder")]
+    return sorted((s for s in found if dt.date.fromtimestamp(s.started) == day), key=lambda s: s.started)
+
+
 def on_day(day: dt.date) -> list[Path]:
     """The projects you worked on that day, the one with the most work first: by your work sessions, and by what git noted there."""
     def that_day(at: float) -> bool:

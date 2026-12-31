@@ -258,14 +258,14 @@ def test_the_list_has_only_real_skills():
 def test_a_task_knows_its_skills(ov, monkeypatch):  # noqa: F811
     task = tasks.Task(1, "x")
     monkeypatch.setattr(tasks._local, "task", task, raising=False)
-    monkeypatch.setattr(ov.assistant, "_perform", lambda *a: "ok")
+    monkeypatch.setattr(ov.assistant, "_perform", lambda *a, **k: "ok")
     ov.assistant.run_tool("system_status", {})
     assert task.skills == {"system_status"}
 
 
 def test_the_bar_says_which_moments(ov, talker, monkeypatch):  # noqa: F811
     said = []
-    monkeypatch.setattr(ov, "speak", lambda text, sorry=False, moment=False: said.append(moment))
+    monkeypatch.setattr(ov, "speak", lambda text, sorry=False, moment=False, called=False: said.append(moment))
     ov._on_reply("Opened Spotify.", True)
     ov._on_reply("Tea, I'd say.", True, True)
     for kind in ("focus", "day chat", "reminder", "watch"):
@@ -314,7 +314,7 @@ def test_problems_are_said_gently_and_nights_are_quiet(ov, talker, monkeypatch, 
 
 def test_a_failed_answer_is_gentle_aloud_but_exact_on_screen(ov, monkeypatch):  # noqa: F811
     told = []
-    monkeypatch.setattr(ov, "speak", lambda text, sorry=False, moment=False: told.append((text, sorry)))
+    monkeypatch.setattr(ov, "speak", lambda text, sorry=False, moment=False, called=False: told.append((text, sorry)))
     ov._on_reply("I can't reach Groq.", False)
     ov._on_reply("Opened Spotify.", True)
     assert told == [("I can't reach Groq.", True), ("Opened Spotify.", False)]

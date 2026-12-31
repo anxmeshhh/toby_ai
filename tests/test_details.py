@@ -85,7 +85,7 @@ def doc(assistant, action, name):
 def test_ok_for_the_rest_covers_only_the_same_low_risk_step(task, assistant, events):
     doc(assistant, "create", "a")
     assert events.kinds().count("confirm") == 1
-    task.allowed.add("desktop_doc")  # what the "for this task" button does
+    details.ok_rest(task, "desktop_doc")  # what the "for this task" button does
     doc(assistant, "create", "b")
     doc(assistant, "append", "a")
     assert events.kinds().count("confirm") == 1
@@ -146,7 +146,7 @@ def test_what_can_not_be_taken_back_asks_each_time():
 
 
 def test_changing_the_task_takes_the_ok_back(task, assistant, events):
-    task.allowed.add("desktop_doc")
+    details.ok_rest(task, "desktop_doc")
     task.inbox.append("don't touch my files")
     assert doc(assistant, "create", "a").startswith(tasks.CHANGED) and not task.allowed
     doc(assistant, "create", "a")
@@ -205,7 +205,7 @@ def test_allow_for_this_task(ov, asked):
     t, got = asked("desktop_doc", {"action": "create", "name": "a", "text": "hi"})
     assert "Allow for this task" in chips(ov)
     ov.allow_rest(ov.confirm_waiting[0])
-    assert wait_until(ov, lambda: got == [True]) and t.allowed == {"desktop_doc"}
+    assert wait_until(ov, lambda: got == [True]) and [ok.skill for ok in t.allowed] == ["desktop_doc"]
     saved = config.decisions()[-1]
     assert saved["ok"] and "of" not in saved and saved["tool"] == "desktop_doc"
 

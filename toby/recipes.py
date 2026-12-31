@@ -201,8 +201,8 @@ def find(text: str, repeat: bool = False) -> tuple[str, dict] | None:
     """(key, recipe) for this request. repeat: you said "do that again", so right after is fine."""
     key = _key(text)
     recipe = saved().get(key)
-    if not recipe or retired(recipe) or any(name not in tools.TOOLS for name, _ in recipe["steps"]):
-        return None
+    if not recipe or retired(recipe) or any(name not in tools.TOOLS or carry.marked(args) for name, args in recipe["steps"]):
+        return None  # a mark can only be there by hand: what he carries now has nothing to do with it
     if not repeat and not recipe.get("shown") and time.time() - recipe["last"] < AGAIN:
         return None
     return key, recipe

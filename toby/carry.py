@@ -48,6 +48,7 @@ _CARD = re.compile(r"(?<!\d)\d(?:[ -]?\d){12,18}(?!\d)")
 _PHONE = re.compile(r"\+\d[\d ()-]{6,}\d")
 _MARK = re.compile(r"\[\[\s*item\s+(\d+)\s*\]\]", re.I)
 _MISSPELT = re.compile(r"[\[{<]\s*item\s*#?\d+", re.I)
+_TOLD = re.compile(r"(?:\[\[item \d+\]\] .{1,400}\n)+")
 _KEY_FILE = re.compile(r"\.env(?:\..+)?|id_(?:rsa|dsa|ecdsa|ed25519)|.+\.(?:pem|key|pfx|p12|kdbx?|ppk)", re.I)
 
 
@@ -133,7 +134,8 @@ def go_on(request: str, answers: bool = False) -> str:
             _held[mine] = {n: item for held in (*old, _held.get(mine, {})) for n, item in held.items()}
         else:
             return ""
-    return f"\n(Still held: {', '.join(f'[[item {i.number}]] {i.kind}' for i in items())}.)"
+    left = ", ".join(f"[[item {i.number}]] {i.kind}" for i in items())  # without those whose time is over
+    return f"\n(Still held: {left}.)" if left else ""
 
 
 def forget_all() -> None:
@@ -259,6 +261,15 @@ def told() -> str:
     if any(_MARK.match(said) for said in lines):
         lines.append(HAND_ON)
     return "".join(f"{said}\n" for said in lines)
+
+
+def on_top(content: str) -> str:
+    """The lines of told() in a result the AI got, for when brain.py makes that short: without them it can't hand the item on."""
+    try:
+        found = _TOLD.match(json.loads(content)["data"])
+    except (ValueError, TypeError, KeyError):
+        return ""
+    return found[0] if found else ""
 
 
 def window(win) -> str:

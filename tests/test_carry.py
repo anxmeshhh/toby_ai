@@ -1,5 +1,6 @@
 """Carrying something from one app to another. Pretend apps only: no real window, chat, mail or clipboard."""
 
+import json
 import re
 import threading
 from types import SimpleNamespace
@@ -7,17 +8,20 @@ from urllib.parse import parse_qs, urlsplit
 
 import pytest
 from test_apps import more_names, phone, preview  # noqa: F401  (fixtures)
+from test_brain import FakeGroq, answer, limited, tool_call  # noqa: F401
 from test_gmail import http, sent_mail  # noqa: F401
 from test_hands import CHAT, NOTES, TERM, asked, desk  # noqa: F401
 from test_uia import show  # noqa: F401
 
 from toby import (
+    brain,
     buddy,
     carry,
     config,
     core,
     details,
     journal,
+    orchestrator,
     plans,
     private,
     recipes,
@@ -303,7 +307,7 @@ def test_a_small_view_offers_the_details_first(toby):
 @pytest.fixture
 def auto(toby):
     """Everything that can be on "just do it" is."""
-    toby.cfg["write_actions"], toby.cfg["ask_messages"] = "auto", False
+    toby.cfg.update(write_actions="auto", ask_messages=False, send_at_once=[{"app": "WhatsApp", "to": "Mom"}])
     toby._did.said = "get the address from chrome and send it to mom on whatsapp"
     return toby
 
@@ -329,7 +333,7 @@ def test_the_same_request_twice_asks_twice(auto, phone, desk, events):  # noqa: 
 
 def test_no_plan_and_no_earlier_yes_covers_it(auto, events):
     in_task(5)
-    tasks.current().allowed.add("clipboard")
+    details.ok_rest(tasks.current(), "clipboard")
     carry.keep("text", ADDRESS, "", SHOP)
     events.allow = False
     assert "declined" in auto.run_tool("clipboard", {"action": "write", "text": "[[item 1]]"}, approved=True)
@@ -407,10 +411,12 @@ def test_stop_halfway_sends_nothing_and_forgets_it(toby, phone, desk, events):  
     def work():
         carry.keep("text", ADDRESS, "", SHOP)
         events.confirm = lambda question: tasks.current().cancelled.set() or True
-        said.append(toby._ai_step("message_contact", TO_MOM))
+        with pytest.raises(brain.BrainError, match="Cancelled"):
+            toby._ai_step("message_contact", TO_MOM)
+        said.append(True)
 
     run(work)
-    assert "cancelled" in said[0] and "High Street" not in desk.got[CHAT] and not carry._held
+    assert said and "High Street" not in desk.got[CHAT] and not carry._held
 
 
 def test_private_mode_ends_it_and_sends_nothing(toby, phone, desk, events):  # noqa: F811
@@ -643,8 +649,9 @@ def test_stop_halfway_through_the_typing(auto, web, events):
     in_task(5)
     carry.keep("text", ADDRESS, "", SHOP)
     web.on_type = lambda: tasks.current().cancelled.set()
-    said = auto._ai_step("type_into", {"window": "work", "text": "[[item 1]]"})  # a terminal gets it in parts
-    assert said.startswith("error") and 0 < len(web.got[TERM]) < len(ADDRESS)
+    with pytest.raises(brain.BrainError, match="Cancelled"):
+        auto._ai_step("type_into", {"window": "work", "text": "[[item 1]]"})  # a terminal gets it in parts
+    assert 0 < len(web.got[TERM]) < len(ADDRESS)
     carry.over(tasks.current())
     assert not carry._held
 
@@ -770,3 +777,77 @@ def test_using_a_file_by_its_name_is_no_item(auto, photo):
 def test_the_ai_gets_both_skills_for_it_at_once(request_):
     names = [s["function"]["name"] for s in tools.relevant({}, request_)]
     assert {"read_window", "message_contact"} <= set(names)
+
+
+# ---- together with long jobs, talk while he works, and routines ------------------------------
+
+def step(name, **args):
+    return answer(calls=[tool_call(name, json.dumps(args))])
+
+
+@pytest.mark.parametrize("in_time", [True, False])
+def test_do_the_rest_uses_what_he_held_only_while_its_time_lasts(toby, phone, desk, events, monkeypatch, in_time):  # noqa: F811
+    monkeypatch.setattr(winapi, "get_clipboard", lambda: ADDRESS)
+    phone.chats, away = ["Mom"], [limited("500")] * 3
+    toby.brain.client = FakeGroq(step("clipboard", action="read"), *away, step("message_contact", **TO_MOM), answer("That's all of it."))
+    assert "do the rest" in toby.handle("get the address from chrome and send it to mom on whatsapp")[0]
+    if not in_time:
+        monkeypatch.setattr(carry, "time", SimpleNamespace(monotonic=lambda now=carry.time.monotonic() + carry.LASTS + 1: now))
+    toby.handle("do the rest")
+    asked_ai = json.dumps(toby.brain.client.requests[-1]["messages"])
+    assert ("(Still held: [[item 1]] text.)" in asked_ai) is in_time and "Still held: .)" not in asked_ai
+    assert ("High Street" in desk.got[CHAT]) is in_time and bool(asked(events)) is in_time
+    assert ("there is no item 1 (any more)" in asked_ai) is not in_time
+
+
+def test_a_long_job_never_loses_the_line_about_what_he_holds():
+    for n in range(2):
+        carry.offer("text", f"{n} long story " * 2000, "Contact" * 11, SHOP * 5)
+    lines = [carry.line(1), carry.line(2)]
+    convo = [{"role": "user", "content": "do it"}]
+    for n, result in enumerate([f"{carry.told()}{'x' * 5000}", *["y" * 5000] * 12]):
+        convo += [{"role": "assistant", "content": "", "tool_calls": [
+            {"id": str(n), "type": "function", "function": {"name": "look", "arguments": "{}"}}]},
+            {"role": "tool", "tool_call_id": str(n), "content": brain.tool_message(result)}]
+    first = brain._fit(convo)[2]["content"]
+    assert first.startswith("\n".join(lines)) and "x" * 400 not in first and len(first) < 1200
+
+
+def test_to_someone_else_too_while_the_job_is_still_running(auto, phone, events):  # noqa: F811
+    phone.chats, events.allow = ["Mom", "Alex"], False
+    held, told, ended, said = threading.Event(), threading.Event(), threading.Event(), []
+
+    def work(text):
+        if text == "older":
+            carry.keep("text", "an older job's text", "", SHOP)
+            return "ok", True
+        carry.keep("text", ADDRESS, "", SHOP)
+        held.set()
+        assert told.wait(20)
+        said.append(auto._ai_step("message_contact", {"to": "Alex", "text": "[[item 2]]"}))  # planned before you said it
+        said.extend(auto._ai_step("message_contact", {"to": "Alex", "text": f"[[item {n}]]"}) for n in (1, 2))
+        return "ok", True
+
+    runner = tasks.Runner(work, lambda t: ended.set())
+    runner.submit("older")
+    assert ended.wait(20)
+    ended.clear()
+    runner.submit("send the address on this page to mom on whatsapp")
+    assert held.wait(20) and orchestrator.route("send it to Alex too", runner)[0] == "redirect"
+    told.set()
+    assert ended.wait(20) and len(said) == 3
+    assert said[0].startswith(tasks.CHANGED) and "there is no item 1" in said[1] and "declined" in said[2]
+    question, = asked(events)
+    assert ADDRESS in question and "Alex" in question and f"Taken from “{SHOP}”" in question
+
+
+def test_a_routine_never_fills_in_what_he_carries(auto, phone, desk, events, monkeypatch):  # noqa: F811
+    """It can't be learned with a mark in it, so someone wrote it into the file."""
+    carry.keep("text", ADDRESS, "", SHOP)
+    key = recipes._key("send the news to mom")
+    recipes._put_back(key, {"text": "send the news to mom", "steps": [["message_contact", {**TO_MOM, "app": "WhatsApp"}]], "worked": 5, "failed": 0,
+                            "last": 0, "shown": True})
+    asked_ai = []
+    monkeypatch.setattr(auto.brain, "ask", lambda text: asked_ai.append(text) or "What should I send?")
+    assert auto.handle("send the news to mom")[0] == "What should I send?"
+    assert len(asked_ai) == 1 and "[[item" not in asked_ai[0] and not asked(events) and not desk.got[CHAT]
