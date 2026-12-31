@@ -7,6 +7,7 @@ proper way to change (text size, night light...), it opens the right Settings pa
 from __future__ import annotations
 
 import winreg
+from functools import partial
 
 from . import buddy, tools, winapi
 from .tools import ToolError
@@ -63,11 +64,6 @@ def _switch(setting: str, change: str) -> str:
     if {n: normal if v is None else v for n, v in before.items()} == after:
         return f"{label} is already {change}"
 
-    def back():
-        if {n: _read(key, n) for n in value_names} != after:
-            raise ToolError(f"{label} was changed again since, so I left it")
-        _put(key, before)
-
     try:
         _put(key, after)
     except OSError:  # never leave it half changed
@@ -75,8 +71,15 @@ def _switch(setting: str, change: str) -> str:
             if _read(key, name) != before[name]:
                 _write(key, name, before[name])
         raise
-    buddy.can_undo(back)
+    buddy.can_undo(partial(switch_back, setting, before, after))
     return f"turned {change} {label}" + (". Folders that are open may need F5" if "Explorer" in label else "")
+
+
+def switch_back(setting: str, before: dict, after: dict) -> None:
+    label, key, *_ = SWITCHES[setting]
+    if {n: _read(key, n) for n in after} != after:
+        raise ToolError(f"{label} was changed again since, so I left it")
+    _put(key, before)
 
 
 def _mouse_speed(change: str) -> str:
@@ -87,14 +90,15 @@ def _mouse_speed(change: str) -> str:
     if after == before:
         return f"the mouse is already as {'fast' if change == 'more' else 'slow'} as Windows allows"
 
-    def back():
-        if winapi.mouse_speed() != after:
-            raise ToolError("the mouse speed was changed again since, so I left it")
-        winapi.set_mouse_speed(before)
-
     winapi.set_mouse_speed(after)
-    buddy.can_undo(back)
+    buddy.can_undo(partial(mouse_back, before, after))
     return f"mouse speed is now {after} of {FASTEST} (it was {before})"
+
+
+def mouse_back(before: int, after: int) -> None:
+    if winapi.mouse_speed() != after:
+        raise ToolError("the mouse speed was changed again since, so I left it")
+    winapi.set_mouse_speed(before)
 
 
 def _line(a: dict) -> str:

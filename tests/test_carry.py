@@ -110,7 +110,7 @@ def test_nothing_is_written_to_disk():
     from toby import config
 
     carry.keep("text", ADDRESS, "Contact", SHOP)
-    assert not [f for f in config.HOME.rglob("*") if f.is_file()]
+    assert not [f for f in config.HOME.rglob("*") if f.is_file() and b"High Street" in f.read_bytes()]
 
 
 # ---- XA3.2: a later step gets exactly that ---------------------------------------------------

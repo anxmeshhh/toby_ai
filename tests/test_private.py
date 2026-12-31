@@ -8,6 +8,7 @@ import socket
 import sys
 import threading
 import time
+from functools import partial
 from pathlib import Path
 from types import SimpleNamespace as NS
 
@@ -27,6 +28,7 @@ from toby import (
     dictate,
     ears,
     hud,
+    journal,
     kept,
     kokoro,
     learn,
@@ -45,6 +47,7 @@ from toby import (
     tools,
     verify,
     watching,
+    ways,
     winapi,
 )
 from toby.connectors import links, oauth
@@ -423,11 +426,15 @@ def test_nothing_of_it_is_kept(hud_ov, monkeypatch):  # noqa: F811
         for keep in (lambda: memory.remember("SECRET"), lambda: memory.observe("music", "SECRET", "About"), lambda: memory.remember_chat("SECRET", "x"),
                      lambda: learn.heard("SECRET is what I like most"), lambda: recipes.keep("SECRET", [["open_app", {"name": "x"}]]),
                      lambda: recipes.learn("open SECRET", [("open_app", {"name": "SECRET"}, "ok")]), lambda: buddy.record("SECRET"),
-                     lambda: kept.keep("voice", "done", None, 1), lambda: clips.look(o.cfg)):
+                     lambda: kept.keep("voice", "done", None, 1), lambda: clips.look(o.cfg),
+                     lambda: journal.begin(tasks.Task(1, "SECRET", private=False)), lambda: journal.keep_copy(b"SECRET"),
+                     lambda: ways.save("1", partial(memory.forget, "SECRET", exact=True))):
             keep()
         monkeypatch.setattr(winapi, "front_window", lambda: None)
         rewind.tick(o.cfg)
         logging.getLogger("toby").warning("SECRET %s", "SECRET", exc_info=ValueError("SECRET"))
+        journal.close()
+        assert not journal._try(lambda db: [r for t in ("task", "step", "undo", "copy") for r in db.execute(f"SELECT * FROM {t}")])
         assert not learn._said and not rewind._entries and not o.history and not o.results and not o.related and not o.decisions
         assert not o.assistant.last_request and not o.assistant.brain.history and not buddy.actions()
         o.set_private(False)

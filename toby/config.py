@@ -25,6 +25,7 @@ Everything lives in %USERPROFILE%\\.toby (outside the repo, so your API key is n
   setups.json  the window setups you saved ("study mode")
   private      only there while Toby is private (private.py)
   buddy.json   suggestions made today, and the ones you answered Not now
+  journal.db   what Toby is in the middle of, for after a crash; and for "undo that" the versions of files from before, encrypted
   handoff.json ids of the notes from your phone that are done
   reminders.json, promises.json  reminders you said yes to, and promises Toby may still offer one for
 """
@@ -74,6 +75,9 @@ DEFAULTS = {
     "voice_rate": 1,  # -10 (slow) .. 10 (fast)
     "quiet_hours": "22:00",  # from then until 7:00 Toby speaks quieter and slower; "" = off
     "user_name": "",
+    "answers": "short",  # how he talks (manner.py): "short" or "long"; never what he may do
+    "tone": "relaxed",  # "relaxed" or "formal"
+    "humor": "on",  # "on" or "off"
     # Groq's free tier allows ~200K tokens/day on gpt-oss-120b; stay safely under it.
     "daily_token_budget": 150_000,
     "hotkey": "ctrl+space",  # shows/hides the bar; see overlay.HOTKEYS for the choices
@@ -95,6 +99,7 @@ DEFAULTS = {
     "rewind": False,  # remember which windows you were in, encrypted, for 7 days (rewind.py)
     "rewind_pages": False,  # also page names from browsers whose private windows can't be told apart
     "rewind_exclude": [],  # apps Rewind leaves out, besides password managers
+    "undo_days": 30,  # how long "undo that" keeps the versions from before (ways.py); 0 = only until Toby stops
     "nudge_never": [],  # kinds of suggestion you answered Never
     "meeting_prep": 0,  # a card before each meeting: 0 = off, else when you turned it on
     "promises": 0,  # offer reminders for promises in mail you send: 0 = off, else when you turned it on

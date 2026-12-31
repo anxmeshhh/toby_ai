@@ -826,6 +826,7 @@ def test_the_ask_box_says_what_it_is_for_and_asks_only_what_you_typed(hud_ov, mo
     h, clicks, sent = hud_ov.hud, {}, []
     monkeypatch.setattr(h, "_clickable", lambda tag, action: clicks.__setitem__(tag, action))
     monkeypatch.setattr(h, "_on_enter", lambda: sent.append(h.entry.get()))
+    monkeypatch.setattr(h, "_lively", lambda now: False)  # nothing happens: the hint still goes with your first letter
     h.bound.clear()
     drawn(h)
     h._frame()

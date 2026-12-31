@@ -19,7 +19,11 @@ Which file does what, and where your data is.
 | `toby/setups.py`, `toby/recipes.py`, `toby/wrap.py`, `toby/rewind.py` | saved window setups, learned jobs, end-of-day wrap, Rewind |
 | `toby/automations.py`, `toby/focus.py`, `toby/coding.py` | "whenever X, do Y", focus sessions, Claude Code |
 | `toby/meetings.py`, `toby/promises.py`, `toby/handoff.py`, `toby/reminders.py`, `toby/timers.py` | meeting prep, promise catcher, phone handoff, saved reminders and timers, timers by words |
+| `toby/manner.py` | how he talks: short or long, relaxed or formal, jokes |
+| `toby/hinglish.py` | everyday commands in Hindi and Hinglish, without the AI |
 | `toby/steps.py`, `toby/verify.py`, `toby/details.py`, `toby/limits.py` | how each step ended, the second look, the exact details in a question, limits per task |
+| `toby/journal.py`, `toby/survive.py`, `toby/ways.py` | what a task is doing, saved before it does it; "this is where we were" after a crash; undo that lasts |
+| `toby/claims.py` | two tasks never use the same window, file or account at once |
 | `toby/work.py` | work mode: "let's work on my-app", the goal, what was decided, what is next |
 | `toby/polite.py`, `toby/orchestrator.py` | drops "pls", "can you" and the like; whether your words are a new job or change a running one |
 | `toby/timing.py` | where a task's time goes |
@@ -54,5 +58,5 @@ Your settings and data live in `%USERPROFILE%\.toby`, outside the repo, so they 
 committed: `config.json` (settings, API key), `about-you.md` (what Toby knows about you, yours to edit) with `about-you.json`,
 `vectors/` (search index), `usage.json` and `usage_history.json` (tokens per day and model),
 `decisions.json` (your Allow/Deny answers), `actions.json` (what Toby did), `buddy.json`
-(today's suggestions), `chat.json` (when Toby last started a chat), `voice/` (voice models), `setups.json`, `recipes.json`, `corrections.json` ("no, I meant …"), `automations.json`, `work.json` (work mode), `rewind/` (encrypted), `tasks.json` (past jobs), `living.json` (living summaries),
+(today's suggestions), `chat.json` (when Toby last started a chat), `voice/` (voice models), `setups.json`, `recipes.json`, `corrections.json` ("no, I meant …"), `automations.json`, `work.json` (work mode), `rewind/` (encrypted), `tasks.json` (past jobs), `journal.db` (unfinished jobs, and files from before a change, encrypted), `living.json` (living summaries),
 `notes.md`, `toby.log`.

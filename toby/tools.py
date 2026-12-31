@@ -27,12 +27,13 @@ import threading
 import time
 import urllib.parse
 import winreg
+from functools import partial
 from pathlib import Path
 from types import SimpleNamespace
 
 import psutil
 
-from . import buddy, config, driving, office, private, reminders, tasks, timing, uia, verify, winapi
+from . import buddy, config, driving, office, private, reminders, tasks, timing, uia, verify, ways, winapi
 
 log = logging.getLogger("toby.tools")
 NO_WINDOW = subprocess.CREATE_NO_WINDOW
@@ -1575,14 +1576,7 @@ def find_files(name: str, folder: str = "") -> str:
 
 def _undo_file(path: Path, before: bytes | None) -> None:
     """Undo puts the file back to `before` (None: it didn't exist), unless it changed again since."""
-    after = path.read_bytes()
-
-    def back():
-        if not path.exists() or path.read_bytes() != after:
-            raise ToolError(f"{path.name} has changed since, so I left it alone")
-        path.unlink() if before is None else config.write_file(path, before)
-
-    buddy.can_undo(back)
+    buddy.can_undo(ways.file(path, before))
 
 
 def _bytes(path: Path) -> bytes | None:
@@ -1712,8 +1706,9 @@ def clipboard(action: str, text: str = "") -> str:
     if action == "write":
         if not text:
             raise ToolError("nothing to put on the clipboard")
-        before = winapi.get_clipboard()
-        winapi.set_clipboard(text)
+        with _hands:  # another task may be pasting right now
+            before = winapi.get_clipboard()
+            winapi.set_clipboard(text)
 
         def back():
             if winapi.get_clipboard().replace("\r\n", "\n") != text.replace("\r\n", "\n"):
@@ -2061,15 +2056,16 @@ def _timer_desc(a: dict) -> str:
        "label": _str("What it's for; else which one: 'tea', 'rent reminder' or 'all'"),
        "action": _str("Default: set", enum=["set", "add", "change", "cancel", "list", "snooze"])},
       describe=_timer_desc, risk="read")
-def set_timer(minutes: float = 0, label: str = "", action: str = "set") -> str:
+def set_timer(minutes: float = 0, label: str = "", action: str = "set", at: float = 0) -> str:
+    """at: the moment itself, for a time of day (hinglish.py); then it's a reminder, never a countdown."""
     minutes = float(minutes)
     if action != "set":
         return _change_timers(action, minutes, label)
     label = label or "timer"
     if not 0 < minutes <= 366 * 24 * 60:
         raise ToolError("a timer needs minutes: more than 0, and at most a year")
-    if minutes > 24 * 60:  # another day: no countdown on the screen
-        at = dt.datetime.now() + dt.timedelta(minutes=minutes)
+    if at or minutes > 24 * 60:  # another day: no countdown on the screen
+        at = dt.datetime.fromtimestamp(at) if at else dt.datetime.now() + dt.timedelta(minutes=minutes)
         buddy.can_undo(reminders.put({"at": at.timestamp(), "text": label}))
         return f"reminder '{label}' set for {at:%A %d %B}, {reminders.clock(at.timestamp())}; it's saved, so a restart is fine"
     buddy.can_undo(reminders.timer(label, minutes * 60))
@@ -2154,13 +2150,13 @@ def memory(action: str, fact: str = "") -> str:
             raise ToolError("nothing to remember")
         if not mem.remember(fact):
             return "already known"
-        buddy.can_undo(lambda: mem.forget(fact, exact=True))
+        buddy.can_undo(partial(mem.forget, fact, exact=True))
         return "saved"
     if action == "forget":
         have = mem.facts()
         gone = mem.forget(fact)
         if gone:
-            buddy.can_undo(lambda: mem.put_back([f for f in have if f["fact"] in gone]))
+            buddy.can_undo(partial(mem.put_back, [f for f in have if f["fact"] in gone]))
         all_gone = gone + chat.forget(fact)
         return f"forgot: {'; '.join(all_gone)}" if all_gone else "nothing matched"
     return mem.for_prompt() or "nothing remembered yet"

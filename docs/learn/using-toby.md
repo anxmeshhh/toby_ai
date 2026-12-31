@@ -5,6 +5,11 @@ Every page, more examples, and how Toby's buddy side behaves. The short version 
 
 ## What's new
 
+- **Hindi and Hinglish, in the same second.** "Volume kam kar aur Spotify chala", "kal subah 8 baje meeting ke liye remind kar
+  dena", "kal wala project khol de", also in देवनागरी. If a time could mean two things ("kal 8 baje"), he asks and you just say
+  "subah". Anything else in Hindi goes to the AI, as before.
+- **He talks the way you like.** "Keep it short", "be more formal", "no jokes", or **How he talks** in `/settings`. It never
+  changes what he may do or what he asks first.
 - **Fewer questions.** Everyday changes just run, and a message in your own words goes out after 3 seconds, with
   STOP on screen. What can't be taken back still asks: deleting, paying, posting, mail, shutting down, and a new PowerShell command.
   **Updated from an older version?** Toby keeps your old choice, so set **Changes** to "Auto" in `/settings`.
@@ -172,3 +177,12 @@ Prefer the small floating bar? `/settings` → Main screen.
 | `/settings` | name, voice, speed, model, token budget, hotkey, main screen, voice input, suggestions per day, chat, and everything that is off until you turn it on |
 | `/hide` or Esc | hide Toby (Ctrl+Space brings it back) |
 | `/quit` | put Toby to sleep |
+
+## Hindi without internet
+
+| | With internet | Without internet |
+|---|---|---|
+| Typing the everyday commands (volume, music, apps, timers, reminders, yesterday's project) | works | works |
+| Typing anything else in Hindi | the AI does it | needs a model on your PC |
+| Speaking Hindi | works, with Groq's ears | doesn't work: the ears on your PC know English only |
+| Toby speaking | answers these commands in English | the same |
