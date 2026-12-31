@@ -371,6 +371,8 @@ class Assistant:
     def _ask_ai(self, text: str, said: str = "") -> str:
         """said: the part of it that is your own words."""
         tasks.need_ai()
+        if said:  # not a rule, or the rest of the same request
+            carry.go_on(said, answers=bool(self._open_question()))
         self._did.steps, self._did.unseen, self._did.said = [], False, said
         reply = self._did.answer = self.brain.ask(text)
         return verify.guard(reply, self._did.steps, self._did.unseen)
@@ -920,6 +922,7 @@ class Assistant:
         foreign = unproven = False
         carried, said = carry.within(args), getattr(self._did, "said", "")
         you_said = bool(carried) and carry.rest_is_yours(args, said)
+        names = {k: v for k, v in carry.named(args).items() if v is not args[k]}  # what is written down has these, never the content
         if getattr(self._did, "by_ai", False):
             unproven = self.brain.planned_here() and (name == "message_contact" or args.get("press_enter") or args.get("action") in DELETES)
             convo = [*carry.as_read(carried), *self.brain.reads_from()]
@@ -941,10 +944,10 @@ class Assistant:
             try:
                 args = spec["prepare"](args)
             except Exception as exc:  # e.g. no such window: nothing was asked or done yet
-                steps.never_ran(task, spec["describe"](args), friendly(exc))
+                steps.never_ran(task, spec["describe"]({**args, **names}), friendly(exc))
                 return f"error: {friendly(exc)}"
         foreign = foreign and not trust.harmless(name, args, said)
-        desc = spec["describe"](args)
+        desc = spec["describe"]({**args, **names})
         changes, asks = tools.risk_of(name, args) != "read", foreign or unproven or tools.needs_ok(name, args, self.cfg)
         if yours and args["alone"] and args["to"] and not args["draft"]:
             approved, asks = True, False  # your words are the OK; last_chance() below gives you time to stop it
@@ -985,7 +988,7 @@ class Assistant:
             return f"error: {exc}"
 
         try:
-            journal.doing(saved, survive.before(name, args) if saved else {}, out)
+            journal.doing(saved, survive.before(name, {**args, **names}) if saved else {}, out)
         except journal.Unsaved as exc:
             steps.never_ran(task, desc, str(exc))
             return f"error: {exc}"

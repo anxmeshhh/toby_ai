@@ -1,13 +1,15 @@
 """Carrying something from one app to another. Pretend apps only: no real window, chat, mail or clipboard."""
 
 import re
+import threading
+from types import SimpleNamespace
 
 import pytest
 from test_apps import more_names, phone, preview  # noqa: F401  (fixtures)
 from test_hands import CHAT, asked, desk  # noqa: F401
 from test_uia import show  # noqa: F401
 
-from toby import carry, core, details, plans, recipes, tasks, tools, trust, winapi
+from toby import buddy, carry, config, core, details, journal, plans, private, recipes, tasks, tools, trust, winapi
 
 SHOP = "Chrome: Shop page"
 ADDRESS = "12 High Street,\n  Springfield 62704"
@@ -104,13 +106,6 @@ def test_an_item_ends_and_the_oldest_goes_when_there_are_too_many(monkeypatch):
     monkeypatch.setattr(carry.time, "monotonic", lambda: now + carry.LASTS + 1)
     with pytest.raises(tools.ToolError, match="Read it again"):
         carry.get(5)
-
-
-def test_nothing_is_written_to_disk():
-    from toby import config
-
-    carry.keep("text", ADDRESS, "Contact", SHOP)
-    assert not [f for f in config.HOME.rglob("*") if f.is_file() and b"High Street" in f.read_bytes()]
 
 
 # ---- XA3.2: a later step gets exactly that ---------------------------------------------------
@@ -351,3 +346,94 @@ def test_a_file_on_this_pc_that_you_asked_for_needs_no_question(auto, events, tm
     auto._did.said = "write the address in a file"
     assert auto._ai_step("desktop_doc", {"action": "create", "name": "address.txt", "text": "[[item 1]]"}).startswith("created")
     assert not asked(events) and (tmp_path / "address.txt").read_text() == f"{ADDRESS}\n"
+
+
+# ---- XA3.5: gone when the job is done --------------------------------------------------------
+
+def run(work):
+    """One task of the real runner, start to end."""
+    ended = threading.Event()
+    tasks.Runner(lambda text: (work() or "ok", True), lambda t: ended.set()).submit("x")
+    assert ended.wait(20)
+
+
+@pytest.mark.parametrize("next_, kept", [("send it to Alex too", True), ("what's the weather", False), ("isko Alex ko bhejo", True)])
+def test_it_is_gone_with_the_next_request_unless_you_go_on_with_it(next_, kept):
+    run(lambda: carry.keep("text", ADDRESS, "", SHOP) and None)
+    in_task(77)
+    assert carry.items() == []  # not yours to use before you say so
+    carry.go_on(next_)
+    assert [i.value for i in carry.items()] == ([ADDRESS] if kept else []) and list(carry._held) == ([77] if kept else [])
+
+
+def test_an_answer_to_his_question_goes_on_with_it(toby, monkeypatch):
+    monkeypatch.setattr(toby.brain, "ask", lambda text: "ok")
+    run(lambda: carry.keep("text", ADDRESS, "", SHOP) and None)
+    toby._asked = ("Which Sam?", 0.0, None)
+    toby._ask_ai("Sam Miller", said="Sam Miller")
+    assert len(carry.items()) == 1
+
+
+def test_after_ten_minutes_it_is_gone_by_itself(monkeypatch):
+    waits = []
+    monkeypatch.setattr(carry.threading, "Timer", lambda s, fn, args: SimpleNamespace(start=lambda: waits.append((s, fn, args))))
+    run(lambda: carry.keep("text", ADDRESS, "", SHOP) and None)
+    (seconds, drop, args), = waits
+    drop(*args)
+    assert seconds == carry.GO_ON and not carry._held
+
+
+def test_stop_halfway_sends_nothing_and_forgets_it(toby, phone, desk, events):  # noqa: F811
+    said = []
+
+    def work():
+        carry.keep("text", ADDRESS, "", SHOP)
+        events.confirm = lambda question: tasks.current().cancelled.set() or True
+        said.append(toby._ai_step("message_contact", TO_MOM))
+
+    run(work)
+    assert "cancelled" in said[0] and "High Street" not in desk.got[CHAT] and not carry._held
+
+
+def test_private_mode_ends_it_and_sends_nothing(toby, phone, desk, events):  # noqa: F811
+    carry.keep("text", ADDRESS, "", SHOP)
+
+    def go(question):
+        private.go()
+        carry.forget_all()  # what the bar does with it
+        return True
+
+    events.confirm = go
+    assert toby._ai_step("message_contact", TO_MOM).startswith("error") and "High Street" not in desk.got[CHAT]
+    carry.keep("text", ADDRESS, "", SHOP)
+    assert private.SORRY in toby._ai_step("message_contact", {"to": "mom", "text": "[[item 2]]"}) and "High Street" not in desk.got[CHAT]
+    private.leave()
+
+
+def test_what_is_written_down_has_the_name_of_it_and_never_the_words(toby, phone, desk, events, monkeypatch):  # noqa: F811
+    """The journal, the log for "undo that" and the steps on the screen."""
+    in_task(5)
+    task = tasks.current()
+    journal.begin(task)
+    carry.keep("text", ADDRESS, "Contact", SHOP)
+    toby._ai_step("message_contact", TO_MOM)
+    name = f"sending “Here: [Contact from {SHOP}]” to “Mom” in WhatsApp"
+    assert buddy.actions()[-1]["what"] == name
+    assert journal._do(lambda db: db.execute("SELECT what, state FROM step").fetchall()) == [(name, "done")]
+    journal.close()
+    files = [f for f in config.HOME.rglob("*") if f.is_file()]
+    assert files and not [f for f in files if b"High Street" in f.read_bytes()]
+
+
+def test_a_message_from_before_a_restart_is_not_sent_again(toby, phone, desk, events, monkeypatch):  # noqa: F811
+    """The claim is the journal's (TR6.3): it knows the real words by their fingerprint, whatever the item's number is now."""
+    in_task(5)
+    task = tasks.current()
+    journal.begin(task)
+    carry.keep("text", ADDRESS, "", SHOP)
+    toby._ai_step("message_contact", TO_MOM)
+    monkeypatch.setattr(journal, "RUN", "the next start")
+    carry.reset(), carry.keep("text", "something else", "", SHOP), carry.keep("text", ADDRESS, "", SHOP)
+    assert "It is not done again" in toby._ai_step("message_contact", {"to": "mom", "text": "Here: [[item 2]]"})
+    assert desk.got[CHAT].count("High Street") == 1
+    journal.close()

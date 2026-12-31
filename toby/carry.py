@@ -33,6 +33,7 @@ TAKES = {
     "open_path": {"path": FILES}, "open_web": {"url": {"link"}},
 }
 LASTS = 30 * 60  # seconds an item can be used: after that the page may say something else
+GO_ON = 10 * 60  # seconds after the task that you can still say "send it to Alex too"
 MOST = 20  # items of one task; the oldest goes first
 LONGEST = 200_000  # letters of one item
 SHOWN = 80  # letters the AI sees of its start
@@ -71,6 +72,7 @@ class Taken(str):
 
 
 _lock = threading.Lock()
+_over: set[int] = set()  # tasks that are over, whose items wait whether you go on with them
 _new = threading.local()  # .lines: what the skill that runs on this thread offered
 _numbers = itertools.count(1)  # never used twice, so a mark from an earlier task can't mean something of this one
 _held: dict[int, dict[int, Item]] = {}  # the number of a task (0: none) → its items, oldest first
@@ -81,6 +83,7 @@ def reset() -> None:
     global _numbers
     with _lock:
         _held.clear()
+        _over.clear()
         _numbers = itertools.count(1)
 
 
@@ -88,6 +91,54 @@ def _task() -> int:
     task = tasks.current()
     return task.id if task else 0
 
+
+# ---- when it's over ---------------------------------------------------------------------------
+
+# shortcut: English and a little Hindi; in other words he has to read it again
+_IT = re.compile(r"\b(?:it|that|this|them|those|these|too|also|as well|same|isko|ise|yeh|wahi|"
+                 r"the (?:\w+ )?(?:text|address|link|table|list|picture|photo|file|message|page|part|mail))\b", re.I)
+
+
+def over(task) -> None:
+    """The task has ended. What it held goes at once if you stopped it, else in ten minutes, or when you ask for something else."""
+    with _lock:
+        if task.id not in _held:
+            return
+        if task.cancelled.is_set():
+            del _held[task.id]
+            return
+        _over.add(task.id)
+    timer = threading.Timer(GO_ON, _drop, [task.id])
+    timer.daemon = True
+    timer.start()
+
+
+def _drop(number: int) -> None:
+    with _lock:
+        if number in _over:
+            _over.discard(number)
+            _held.pop(number, None)
+
+
+def go_on(request: str, answers: bool = False) -> None:
+    """You ask for something new. If it's about "it", or answers his question, this task gets what the last ones held. Else that is gone."""
+    mine = _task()
+    with _lock:
+        ended = sorted(_over | {0} & _held.keys())  # 0: without a task nothing says when it's over
+        old = [_held.pop(n, {}) for n in ended]
+        _over.clear()
+        if old and (answers or _IT.search(request)):
+            _held[mine] = {n: item for held in (*old, _held.get(mine, {})) for n, item in held.items()}
+
+
+def forget_all() -> None:
+    """Private mode starts or ends."""
+    with _lock:
+        _held.clear()
+        _over.clear()
+
+
+# ---- holding ----------------------------------------------------------------------------------
 
 def secret(text: str) -> bool:
     """A password, a code or a card number in it. A guess, like clips.looks_secret()."""
@@ -264,6 +315,12 @@ def within(args: dict) -> list[Item]:
 def whence(carried: list[Item]) -> str:
     """For the question: where it comes from."""
     return f"{TAKEN}{' and '.join(dict.fromkeys(f'“{i.source}”' for i in carried))}." if carried else ""
+
+
+def named(args: dict) -> dict:
+    """The args with only the name of an item where its words are: for the log, the journal and the list of steps, which stay on the disk."""
+    return {k: "".join(p if isinstance(p, str) else f"[{p.label or p.kind} from {p.source}]" for p in v.parts)
+            if isinstance(v, Taken) and any(i.kind in WORDS for i in within({k: v})) else v for k, v in args.items()}
 
 
 def must_ask(name: str, args: dict) -> bool:
