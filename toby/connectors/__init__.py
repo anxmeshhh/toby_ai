@@ -5,7 +5,7 @@
   keys.py      services you connect with a key you make on their page
   vault.py     sign-ins, kept in Windows Credential Manager (never in files)
   google.py    Google's addresses, your Google app, and calling its APIs
-  gmail.py, calendar.py, github.py   what Toby can do with each service
+  gmail.py, calendar.py, github.py, notion.py   what Toby can do with each service
 
 A service's tools only exist while it is connected, and only the ones you allowed on
 its consent page. The AI sees tool results, never a token.
@@ -38,9 +38,9 @@ def spec(fn, description: str, params: dict, required: list[str], risk: str, des
 
 
 def every() -> list[Connector]:
-    from . import calendar, github, gmail
+    from . import calendar, github, gmail, notion
 
-    return [gmail.CONNECTOR, calendar.CONNECTOR, github.CONNECTOR]
+    return [gmail.CONNECTOR, calendar.CONNECTOR, github.CONNECTOR, notion.CONNECTOR]
 
 
 def get(name: str) -> Connector:

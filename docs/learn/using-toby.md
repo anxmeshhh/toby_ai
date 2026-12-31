@@ -7,6 +7,8 @@ Every page, more examples, and how Toby's buddy side behaves. The short version 
 
 - **GitHub.** "What are my open pull requests?", "any GitHub notifications?", "read owner/name#12", "make an issue in owner/name".
   You connect it once with a key you make there ([how](../connect/github.md)). He asks before he posts anything.
+- **Notion.** "Find my reading list in Notion", "what does it say?", "add Dune to it". You choose which pages he sees
+  ([how](../connect/notion.md)). He only adds, and asks each time.
 - **From one app into another.** "Send the opening hours from this page to Sam on WhatsApp", "put this mail into a Word file",
   "add lamp.png to my report". What arrives is letter for letter what was there. He shows it, where it's from and who gets
   it, and waits for your yes. Then "send it to Alex too" works for ten minutes.

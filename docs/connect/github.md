@@ -8,7 +8,8 @@ This takes about 3 minutes. You make a **key** on GitHub (they call it a persona
    bottom left → **Personal access tokens** → **Tokens (classic)**.)
 2. Press **Generate new token** → **Generate new token (classic)**.
 3. Note: `Toby`. Expiration: 90 days is a good choice. When it's over, Toby says so and you make a new one.
-4. Tick two boxes: **repo** and **notifications**. Only want public repos? Then tick **public_repo** instead of **repo**.
+4. Tick two boxes: **notifications**, and **public_repo** (it's under **repo**). Only if Toby should also work in your private repos,
+   tick all of **repo**.
 5. Press **Generate token** at the bottom and copy the key. GitHub shows it only once.
 
 **Want a narrower key?** Choose **Fine-grained tokens** instead. There you pick the repos, and under **Permissions** you set
