@@ -27,6 +27,7 @@ SETTINGS = {
     "Allowed": "permissions remembered commands forget", "Pro mode": "coding agents claude", "Suggestions": "tips nudges never", "End-of-day chat": "evening talk",
     "Learning": "about you memory habits remember learn",
     "How he talks": "short long answers formal relaxed jokes humour tone personality",
+    "Context": "file name in front ai knows it",
     "Left off": "continue windows session open yesterday restore",
     "In calls": "quiet meeting microphone disturb talk",
     "Morning": "briefing day weather calendar",

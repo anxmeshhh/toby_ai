@@ -1067,6 +1067,11 @@ class Overlay:
         else:
             value(r, "three lines at the end of the day: done, still open, tomorrow", FAINT)
 
+        r = row("Context")
+        seen = cfg.get("context", False)
+        button(r, "on" if seen else "off", lambda: self._set_context(not seen), OK if seen else DIM)
+        value(r, "the AI knows the name of the file you're in", FAINT)
+
         r = row("Left off")
         on = cfg.get("left_off", False)
         button(r, "on" if on else "off", lambda: self._set_left_off(not on), OK if on else DIM)
@@ -1404,6 +1409,10 @@ class Overlay:
 
     def _toggle_pages(self) -> None:
         self.cfg["rewind_pages"] = not self.cfg.get("rewind_pages", False)
+        self._save_settings()
+
+    def _set_context(self, on: bool) -> None:
+        self.cfg["context"] = on
         self._save_settings()
 
     def _set_left_off(self, on: bool) -> None:

@@ -5,6 +5,8 @@ Every page, more examples, and how Toby's buddy side behaves. The short version 
 
 ## What's new
 
+- **He knows what "it" is.** "Find my latest resume", "make it a PDF", "open it", "write a mail with it to Sam", "no, use the previous version".
+  Two jobs at once never swap their files. Word documents become PDFs, made by your own Word. "What am I working on?" tells you.
 - **"How do you know that?"** He shows the line, your own words, the day, and how sure he is. "Tell me everything about Sam" puts facts,
   reminders, projects, notes and earlier jobs together. "Forget Sam" also clears the earlier conversations about Sam, and "export your
   memory" saves it all as a file you can read.

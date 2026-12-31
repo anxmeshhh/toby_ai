@@ -258,7 +258,7 @@ TOBY
     │   └── ⬜ XA8 Proof: 20 real jobs across apps                                     #271
     │
     ├── Phase CX  KNOWS THE CONTEXT
-    │   ├── ⬜ CX1 Knows what you mean by "it" and "the previous version"              #294
+    │   ├── 👀 CX1 Knows what you mean by "it" and "the previous version"              #294
     │   ├── 👀 CX2 A memory you can check                                              #295
     │   ├── 👀 CX3 "Continue where I left off"                                         #296
     │   ├── 👀 CX4 Knows when to be quiet                                              #297

@@ -60,6 +60,7 @@ from . import (
     steps,
     survive,
     tasks,
+    things,
     timers,
     timing,
     tools,
@@ -506,6 +507,9 @@ class Assistant:
         recall = self.memory_intent(text) if not chat.talking() or MEMORY_IN_CHAT.search(t) else None
         if recall:
             return recall
+        doing = things.understand(t, self.cfg, getattr(self.events, "runner", None))
+        if doing:
+            return doing
         known = sources.understand(t, self._last)
         if known:
             return self._said(self._blocked("memory", {"action": "list"}) or "", known)
@@ -1194,6 +1198,7 @@ class Assistant:
         offer = getattr(self.events, "step_undo", None)
         if offer and driving.used() and changes:
             offer(action, logged if undo else "")
+        things.note(name, args, result)
         report = getattr(self.events, "result", None)  # the HUD turns results into cards
         if report:
             report(name, args, result)
