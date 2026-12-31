@@ -11,6 +11,7 @@ Two safety rules for every test:
 from __future__ import annotations
 
 import os
+import re
 import shutil
 import tempfile
 from types import SimpleNamespace
@@ -68,6 +69,7 @@ from toby import (  # noqa: E402  (must come after TOBY_HOME and the keyring are
     shield,
     tasks,
     tools,
+    tricks,
     turn,
     uia,
     watching,
@@ -171,6 +173,7 @@ def pc(monkeypatch):
     chat.reset()
     monkeypatch.setattr(chat, "_wants_lines", lambda cfg: False)  # no test asks the real AI for something to say
     learn.reset()
+    tricks._found.clear()
     for name, fresh in (("_rules", None), ("_run", None), ("_open", None), ("_last", 0.0), ("_due", []), ("_ran", {}),
                         ("_low", set())):
         monkeypatch.setattr(automations, name, fresh)
@@ -257,6 +260,12 @@ class FakeEvents:
 @pytest.fixture
 def events():
     return FakeEvents()
+
+
+@pytest.fixture
+def unrecognised(monkeypatch):
+    """A trick that tricks.py doesn't know, as in another language: only the rules behind it are left."""
+    monkeypatch.setattr(tricks, "TRICK", re.compile("(?!)"))
 
 
 @pytest.fixture

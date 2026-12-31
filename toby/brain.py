@@ -37,7 +37,7 @@ from types import SimpleNamespace
 
 import groq
 
-from . import carry, config, driving, limits, manner, private, second, tasks, timing, tools, trust
+from . import carry, config, driving, limits, manner, private, second, tasks, timing, tools, tricks, trust
 
 log = logging.getLogger("toby.brain")
 
@@ -240,6 +240,9 @@ class Brain:
                             worked = self._mine.working = worked or call.function.name != "plan" and not result.startswith(tasks.CHANGED)
                 else:
                     result = "error: the arguments were not a valid JSON object. Call the tool again."
+                result, found = tricks.take_out(call.function.name, result)
+                if found:
+                    self._notice(tricks.told(call.function.name, found))
                 changed = changed or result.startswith(tasks.CHANGED)
                 convo.append({"role": "tool", "tool_call_id": call.id,
                               "content": tool_message(result, LONG_OUTPUT.get(call.function.name, MAX_TOOL_OUTPUT))})
