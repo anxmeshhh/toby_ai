@@ -7,7 +7,7 @@ from test_hands import NOTES, asked, desk, toby  # noqa: F401  (fixtures)
 from test_reading import Part
 from test_uia import NAMES, Items
 
-from toby import claims, private, reading, tasks, tools, trust, uia, webpage, winapi
+from toby import carry, claims, private, reading, tasks, tools, trust, uia, webpage, winapi
 from toby.tools import ToolError
 
 WEB = 20
@@ -368,6 +368,61 @@ def test_scrolls(toby, desk, chrome, monkeypatch):  # noqa: F811
 def test_the_ai_cannot_say_that_it_is_harmless():
     call = {"action": "click", "target": "Add to cart", "page": {"has": "https://x.example", "name": "x"}}
     assert tools.risk_of("web_page", call) == "write" and tools.risk_of("web_page", {**call, "target": "Buy"}) == "sensitive"
+
+
+# ---- a file from a page (XA2.4) ------------------------------------------------------------------
+
+@pytest.fixture
+def downloads(toby, desk, chrome, monkeypatch, tmp_path):  # noqa: F811
+    """A pretend Downloads folder. downloads.steps: what happens in it, one at each look after the click."""
+    toby.cfg["write_actions"] = "auto"
+    folder = tmp_path / "Downloads"
+    folder.mkdir()
+    (folder / "old.pdf").write_text("old")
+    d = NS(folder=folder, steps=[], clicked=False)
+    monkeypatch.setattr(tools, "known_folder", lambda name: folder if name == "downloads" else None)
+
+    def tick(real=webpage._files):
+        if d.clicked and d.steps:
+            d.steps.pop(0)()
+        return real(folder)
+
+    monkeypatch.setattr(webpage, "_files", lambda folder: tick())
+    chrome.sites[SHOP].buttons = {"Invoice": lambda: setattr(d, "clicked", True)}
+    do(toby, "open", "shop.example")
+    return d
+
+
+def test_a_download_waits_until_all_of_it_is_there(toby, desk, downloads):  # noqa: F811
+    part, whole = downloads.folder / "Unconfirmed 12.crdownload", downloads.folder / "invoice.pdf"
+    downloads.steps = [lambda: part.write_text("ha"), lambda: part.write_text("half"), lambda: None,
+                       lambda: (part.unlink(), whole.write_text("all of it"))]
+    said = do(toby, "download", "invoice")
+    assert said.startswith(f"Downloaded invoice.pdf (1 KB). It's here: {whole}") and "not opened" in said and not downloads.steps
+    assert [(i.kind, i.value, i.source) for i in carry.items()] == [("file", str(whole), "Google Chrome: shop.example")]
+    assert desk.front == NOTES
+
+
+def test_the_same_file_again_and_a_picture(toby, downloads):  # noqa: F811
+    downloads.steps = [lambda: (downloads.folder / "old.pdf").write_text("a newer one")]
+    assert "Downloaded old.pdf" in do(toby, "download", "invoice")
+    downloads.clicked, downloads.steps = False, [lambda: (downloads.folder / "lamp.png").write_text("x")]
+    do(toby, "download", "invoice")
+    assert carry.items()[-1].kind == "picture"
+
+
+def test_a_download_that_does_not_come(toby, chrome, downloads):  # noqa: F811
+    said = do(toby, "download", "invoice")
+    assert said.startswith("error: I clicked “Invoice”, but no new file came") and "Don't click it again" in said
+    assert chrome.log == ["pressed Invoice"]
+    downloads.clicked, downloads.steps = False, [lambda: (downloads.folder / "big.zip.part").write_text("x")]
+    assert "isn't done after 3 minutes" in do(toby, "download", "invoice")
+
+
+def test_a_download_asks_first_when_it_is_more_than_that(toby, chrome, downloads, events):  # noqa: F811
+    chrome.page.buttons["Buy and download"] = lambda: None
+    events.allow = False
+    assert "declined" in do(toby, "download", "buy and download") and "downloading “Buy and download” on “Shop”" in asked(events)[0]
 
 
 # ---- what's on the page, for the uia part (XA2.2, XA2.3) -----------------------------------------

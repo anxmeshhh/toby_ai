@@ -13,10 +13,11 @@ from __future__ import annotations
 import contextlib
 import re
 import time
+from pathlib import Path
 from typing import NamedTuple
 from urllib.parse import urlsplit
 
-from . import browser, claims, driving, private, reading, tasks, timing, tools, uia, winapi
+from . import browser, carry, claims, driving, filework, private, reading, tasks, timing, tools, uia, winapi
 from .tools import ToolError
 
 OPENS, LOADS = 15, 10  # seconds for a new tab to show up, and for a page to stand still
@@ -313,6 +314,47 @@ def _click(page: Page) -> str:
     return _step(page, "clicking on a web page", done, act, loads=_leads_on(page))
 
 
+COMING = {".crdownload", ".part", ".partial", ".tmp", ".download", ".opdownload"}  # a file that isn't all there yet
+BEGINS, ARRIVES = 20, 180  # seconds for a download to begin, and to be done
+
+
+def _files(folder: Path) -> dict[str, tuple[int, int]]:
+    found = {}
+    for path in folder.iterdir():
+        with contextlib.suppress(OSError):  # renamed right now
+            if path.is_file():
+                found[path.name] = path.stat().st_size, path.stat().st_mtime_ns
+    return found
+
+
+def _download(page: Page) -> str:
+    """shortcut: only the usual Downloads folder. A browser that saves elsewhere, or asks where, gets an honest "I see no file"."""
+    folder = tools.known_folder("downloads")
+    if not folder or not folder.is_dir():
+        raise ToolError("I can't find your Downloads folder, so I pressed nothing")
+    before = _files(folder)
+    said = _click(page)
+    done, last, begun = "pressed it, and stopped waiting for the file", {}, False
+    end = time.monotonic() + BEGINS
+    while time.monotonic() < end:  # the keyboard is free meanwhile
+        driving.check(done, hold=False)
+        new = {name: was for name, was in _files(folder).items() if was != before.get(name)}
+        coming = [name for name in new if Path(name).suffix.lower() in COMING]
+        if new and not begun:
+            begun, end = True, end - BEGINS + ARRIVES
+        ready = [name for name, was in new.items() if was[0] and last.get(name) == was and name not in coming]
+        if ready and not coming:
+            path = folder / max(ready, key=lambda name: new[name][1])
+            carry.offer("picture" if path.suffix.lower() in filework.PICTURES else "file", str(path), "", f"{tools._app_name(page.win)}: {page.site}")
+            return f"Downloaded {path.name} ({max(1, new[path.name][0] // 1024)} KB). It's here: {path}\nIt was not opened."
+        last = new
+        time.sleep(0.5)
+    if begun:
+        return f"The download began, but isn't done after {ARRIVES // 60} minutes. It goes on in the browser, into {folder}"
+    raise ToolError(f"I clicked “{page.name[:60]}”, but no new file came into {folder}. The browser may ask where to save it, or show it as a page. "
+                    f"Don't click it again. {said}")
+
+
 def _scroll(page: Page, to: str) -> str:
     to = to.lower().strip() or "down"
     if to not in ("down", "up", "top", "bottom"):
@@ -387,8 +429,8 @@ def _describe(a: dict) -> str:
     where = ""
     if isinstance(page, Page):
         name, where = page.name, f" on “{reading.title(page.win)[:80]}”" + (f" ({page.site})" if page.site else "")
-    if action == "click":
-        return f"clicking “{name}”{where}"
+    if action != "fill":
+        return f"{'clicking' if action == 'click' else 'downloading'} “{name}”{where}"
     text = a.get("text", "")
     old = f", instead of “{page.has[:60]}”" if isinstance(page, Page) and page.has else ""
     return (f"putting “{text if len(text) <= 200 else text[:200] + '…'}” into “{name}”{old}{where}"
@@ -397,8 +439,8 @@ def _describe(a: dict) -> str:
 
 @tools.tool("Work on a web page in the user's own browser, in one tab, step by step. Each step returns what the page shows then. "
             "Only to do something on it; to look something up use web_answer.",
-            {"action": tools._str("What to do", enum=["open", "fill", "click", "scroll", "back"]),
-             "target": tools._str("open: address, site or open tab. fill, click: the box, button or link, as the page names it. "
+            {"action": tools._str("What to do", enum=["open", "fill", "click", "download", "scroll", "back"]),
+             "target": tools._str("open: address, site or open tab. fill, click, download: the box, button or link, as the page names it. "
                                   "scroll: down, up, top or bottom"),
              "text": tools._str("fill: what goes in the box"), "press_enter": {"type": "boolean"}},
             ["action"], confirm=_risk, describe=_describe, risk="read", prepare=_prepare)
@@ -413,6 +455,6 @@ def web_page(action: str, target: str = "", text: str = "", press_enter: bool = 
         return _scroll(page, target)
     if action == "back":
         return _back(page)
-    if action == "click":
-        return _click(page)
+    if action in ("click", "download"):
+        return _click(page) if action == "click" else _download(page)
     return _fill(page, tools._typable(text), press_enter)
