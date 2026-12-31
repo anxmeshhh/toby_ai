@@ -1,5 +1,5 @@
-// What the pages of the panel and the talking are made of, for your real PC and for the made-up one.
-// PAGES: {name: [what the list says about it, words to find it by, what is on it]}, home() and the rest are in pages.js or demo-pages.js.
+// What the pages of the panel and the talking are made of.
+// PAGES: {name: [what the list says about it, words to find it by, what is on it]}, home() and the rest are in pages.js.
 const left = ms => { const s = Math.max(0, Math.round(ms / 1000)), h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60; return h ? `${h} h ${m} min` : `${m}:${String(s % 60).padStart(2, '0')}`; };
 const clock = ms => new Date(ms).toLocaleTimeString([], {hour: 'numeric', minute: '2-digit'});
 let ticks = [];  // what counts down or moves on the open page, once a second
@@ -47,13 +47,13 @@ function redraw() {
 }
 function go(name) {
   shown = name; picked = -1; $('find').value = ''; $('hits').hidden = true; $('page').hidden = false;
-  $('title').textContent = name || 'Toby'; $('back').hidden = !name; $('home').hidden = $('screens').hidden = !!name;
+  $('title').textContent = name || 'Toby'; $('back').hidden = !name; $('home').hidden = !!name;
   redraw(); $('side').scrollTop = 0; (name ? $('back') : $('shut')).focus({preventScroll: true});
 }
 $('back').onclick = () => go('');
 $('find').oninput = () => {
   const q = $('find').value.trim().toLowerCase(), hits = Object.entries(PAGES).filter(([name, [, find]]) => (name + ' ' + find).toLowerCase().includes(q));
-  $('hits').hidden = !q; $('page').hidden = $('screens').hidden = !!q;
+  $('hits').hidden = !q; $('page').hidden = !!q;
   $('hits').replaceChildren(...hits.length ? hits.map(([name, [about]]) => link(name, about(), () => go(name))) : [item('Nothing found', 'Ask me in the chat instead')]);
 };
 setInterval(() => {
