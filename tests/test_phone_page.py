@@ -709,6 +709,9 @@ def test_what_can_go_wrong_when_you_talk(phone):
     pc.say("error", id=last["id"], text="I didn't catch that. Try again?")
     until(page, lambda: "I didn't catch that" in page.inner_text("#log"))
     assert page.locator("#log .dots").count() == 0 and page.evaluate("turn") is None
-    pc.can = ["jobs"]
-    pc.say("state", busy=False, locked=False, now=time.time() + 100, can=["jobs"])
+    page.evaluate("say_it(0)")
+    page.click("#call")
+    until(page, lambda: page.evaluate("turn?.part") == "listening")
+    pc.say("state", busy=False, locked=False, now=time.time() + 100, can=["jobs"])  # you took it away at the PC
     until(page, lambda: page.is_disabled("#talk") and page.is_disabled("#call"))
+    assert page.evaluate("turn") is None and page.evaluate("tracks.every(t => t.readyState === 'ended')")

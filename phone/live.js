@@ -178,6 +178,7 @@ function allowed(could) {
   const ask = can.includes('ask'), t = $('text');
   t.disabled = $('plus').disabled = $('talk').disabled = $('call').disabled = !ask; t.placeholder = ask ? 'Ask Toby' : 'This phone can only look';
   if (!ask) for (const q of [...cards.keys()]) gone(q);
+  if (!ask && turn) quit();  // the microphone goes off
   if (!ask && could?.includes('ask') !== false) say('toby', 'You can see my jobs here, but not ask for things. You can allow that on the PC: in Settings, under Phone.');
   if (!can.includes('jobs')) { jobs = []; lists(); if (shown && body.classList.contains('open')) go(''); }
   sheets.clear(); look(true);
