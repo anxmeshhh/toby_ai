@@ -13,10 +13,11 @@ from pathlib import Path
 
 BG, GRID, PANEL, LINE = "#05080c", "#0c1820", "#0a1219", "#1d3a48"
 SURFACE = "#0f1e28"  # the running task, the input, highlighted rows
-TEXT, DIM, BADGE_LINE = "#cdebf2", "#6a8a95", "#2a6f82"
+TEXT, DIM, BADGE_LINE = "#cdebf2", "#7c9ba6", "#2a6f82"
 AMBER, RED, VIOLET, MINT = "#f5a742", "#ff5a5a", "#a99bff", "#5fe0a0"
-FAINT, HOVER = "#56737e", "#16303d"  # hints and quiet icons; a chip under the mouse
+FAINT, HOVER = "#6d8a94", "#16303d"  # hints and quiet icons; a chip under the mouse
 YES_FILL, YES_HOVER, NO_FILL, NO_HOVER = "#15261c", "#1c3426", "#2a1818", "#3a1f1f"  # Allow / Deny, GO ON / STOP
+READABLE = 4.5  # the contrast every text has with what's behind it (WCAG AA); tests/test_readable.py measures it
 # Personal colors: (accent, title). "custom" uses the color the user picked.
 PALETTES = {"cyan": ("#3fd8f0", "#a8f2ff"), "blue": ("#4f8dff", "#b5ceff"), "amber": ("#f5a742", "#ffd9a8"),
             "mono": ("#d8e2e6", "#ffffff")}
@@ -51,10 +52,22 @@ def use_palette(name: str, custom: str = "") -> None:
     """Switch the accent colors everywhere (module-wide: drawing reads them each frame)."""
     global ACCENT, TITLE
     if name == "custom" and re.fullmatch(r"#[0-9a-fA-F]{6}", custom or ""):
-        ACCENT, TITLE = custom.lower(), blend(custom.lower(), "#ffffff", 0.55)
+        color = custom.lower()
+        ACCENT = next(c for n in range(21) if contrast(c := blend(color, "#ffffff", n / 20), SURFACE) >= READABLE)  # a dark one, lighter
+        TITLE = blend(ACCENT, "#ffffff", 0.55)
     else:
         ACCENT, TITLE = PALETTES.get(name, PALETTES["cyan"])
     STATUS_COLOR["running"] = ACCENT
+
+
+def contrast(a: str, b: str) -> float:
+    """How well one color reads on the other: 1 is not at all, 21 is black on white (WCAG)."""
+    def light(color):
+        parts = [int(color[i:i + 2], 16) / 255 for i in (1, 3, 5)]
+        return sum(w * (p / 12.92 if p <= 0.03928 else ((p + 0.055) / 1.055) ** 2.4) for w, p in zip((0.2126, 0.7152, 0.0722), parts))
+
+    low, high = sorted((light(a), light(b)))
+    return (high + 0.05) / (low + 0.05)
 
 
 def task_color(number: int) -> str:

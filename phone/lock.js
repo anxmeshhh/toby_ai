@@ -1,9 +1,15 @@
 // The lock between this phone and your PC: only the two of them can read what is sent. The other side of it is toby/lock.py,
 // and docs/learn/phone.md says how it works. A changed, repeated, left out or old frame doesn't open.
-const toText = bytes => btoa(String.fromCharCode(...bytes)).replaceAll('+', '-').replaceAll('/', '_').replaceAll('=', '');
+function toText(bytes) {  // base64url
+  let s = ''; for (let i = 0; i < bytes.length; i += 8192) s += String.fromCharCode(...bytes.subarray(i, i + 8192));
+  return btoa(s).replaceAll('+', '-').replaceAll('/', '_').replaceAll('=', '');
+}
+function bytesOf(text) {  // empty when it isn't base64url
+  try { return Uint8Array.from(atob(text.replaceAll('-', '+').replaceAll('_', '/')), c => c.charCodeAt(0)); } catch { return new Uint8Array(0); }
+}
 function fromText(text) {  // exactly 32 bytes in base64url, or an error that doesn't say what it was
   if (typeof text === 'string' && /^[\w-]{43}$/.test(text)) {
-    const bytes = Uint8Array.from(atob(text.replaceAll('-', '+').replaceAll('_', '/')), c => c.charCodeAt(0));
+    const bytes = bytesOf(text);
     if (toText(bytes) === text) return bytes;
   }
   throw new Error('not 32 bytes');

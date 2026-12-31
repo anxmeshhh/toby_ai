@@ -80,6 +80,20 @@ class PageText(HTMLParser):
             self.out.append(data)
 
 
+def page_text(html: str) -> str:
+    parser = PageText()
+    parser.feed(html)
+    parser.close()
+    return "".join(parser.out)
+
+
+def tidy(text: str, links: bool = False) -> str:
+    """Without the empty lines and wide gaps. links: keep the long ones too."""
+    if not links:  # tracking links would crowd out the words
+        text = re.sub(r"https?://\S{80,}", "(long link)", text)
+    return re.sub(r"\s*\n\s*", "\n", re.sub(r"[^\S\n]+", " ", text)).strip()
+
+
 def _parts(payload: dict) -> list[dict]:
     return [payload] + [p for part in payload.get("parts", []) for p in _parts(part)]
 
@@ -95,14 +109,9 @@ def _body(payload: dict, links: bool = False) -> str:
                 texts.append(base64.urlsafe_b64decode(data + "=" * (-len(data) % 4)).decode("utf-8", "replace"))
         text = "\n".join(texts)
         if kind == "text/html":
-            parser = PageText()
-            parser.feed(text)
-            parser.close()
-            text = "".join(parser.out)
+            text = page_text(text)
         if text.strip():
-            if not links:  # tracking links would crowd out the words
-                text = re.sub(r"https?://\S{80,}", "(long link)", text)
-            return re.sub(r"\s*\n\s*", "\n", re.sub(r"[^\S\n]+", " ", text)).strip()
+            return tidy(text, links)
     return NO_TEXT
 
 
@@ -144,10 +153,14 @@ def _attach(msg: EmailMessage, file: str) -> None:
     msg.add_attachment(path.read_bytes(), maintype=main, subtype=sub, filename=path.name)
 
 
-def _mail(to: str, subject: str, body: str, cc: str, bcc: str, file: str) -> dict:
+def check_people(to: str, cc: str = "", bcc: str = "") -> None:
     bad = [a for a in _addresses(to, cc, bcc) if not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", a)]
     if bad or not _addresses(to):
         raise tools.ToolError(f"'{to if not bad else bad[0]}' isn't an email address; ask the user for it")
+
+
+def _mail(to: str, subject: str, body: str, cc: str, bcc: str, file: str) -> dict:
+    check_people(to, cc, bcc)
     msg = EmailMessage()
     for name, value in (("To", to), ("Cc", cc), ("Bcc", bcc), ("Subject", subject)):
         if value:
@@ -208,4 +221,5 @@ CONNECTOR = Connector(
      "gmail_draft": spec(gmail_draft, "Save a draft in Gmail without sending it.", _MAIL, ["to", "subject", "body"],
                          "write", _describe("save a draft"), WRITE),
      "gmail_send": spec(gmail_send, "Send an email from the user's Gmail now. Only when they said to send it.", _MAIL,
-                        ["to", "subject", "body"], "sensitive", _describe("send an email"), WRITE)})
+                        ["to", "subject", "body"], "sensitive", _describe("send an email"), WRITE)},
+    company=google.GOOGLE)

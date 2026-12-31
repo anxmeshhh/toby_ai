@@ -109,10 +109,10 @@ def test_no_key_leaves_after_stop(monkeypatch, task):
 
 
 def test_nothing_goes_to_google_after_stop(monkeypatch, task):
-    from toby.connectors import google, oauth
+    from toby.connectors import company, google, oauth
 
     asked = []
-    monkeypatch.setattr(google, "access_token", lambda name: "x")
+    monkeypatch.setattr(company.Company, "access_token", lambda self, name: "x")
     monkeypatch.setattr(oauth, "fetch", lambda method, *a, **k: asked.append(method) or {})
     task.cancelled.set()
     with pytest.raises(tools.ToolError, match="sent nothing to Google"):

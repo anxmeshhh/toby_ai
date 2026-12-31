@@ -58,15 +58,17 @@ class Cursor:
 
     def where(self, now: float) -> tuple[int, int]:
         """The tip: quick at first, slowing down as it gets there."""
-        k = 1 - (1 - min(1.0, max(0.0, (now - self.left) / GLIDE))) ** 3
+        k = 1 if winapi.less_motion() else 1 - (1 - min(1.0, max(0.0, (now - self.left) / GLIDE))) ** 3
         return tuple(round(a + (b - a) * k) for a, b in zip(self.start, self.spot))
 
     def moving(self, now: float) -> bool:
-        return self.start != self.spot and now - self.left < GLIDE
+        return self.start != self.spot and now - self.left < GLIDE and not winapi.less_motion()
 
     def solid(self, now: float) -> float:
         """1 = fully there, 0 = faded away."""
         fading = (now - self.gone - LINGER) / FADE if self.gone else 0.0
+        if winapi.less_motion():
+            return float(fading <= 0)
         return round(min(1.0, (now - self.born) / APPEAR, 1 - max(0.0, fading)), 2)
 
     def place(self, now: float) -> None:

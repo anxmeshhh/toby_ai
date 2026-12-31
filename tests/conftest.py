@@ -11,6 +11,7 @@ Two safety rules for every test:
 from __future__ import annotations
 
 import os
+import re
 import shutil
 import tempfile
 from types import SimpleNamespace
@@ -67,8 +68,10 @@ from toby import (  # noqa: E402  (must come after TOBY_HOME and the keyring are
     second,
     setups,
     shield,
+    sounds,
     tasks,
     tools,
+    tricks,
     turn,
     uia,
     watching,
@@ -76,7 +79,7 @@ from toby import (  # noqa: E402  (must come after TOBY_HOME and the keyring are
     work,
 )
 from toby.apps import spotify  # noqa: E402
-from toby.connectors import google, oauth  # noqa: E402
+from toby.connectors import company, oauth  # noqa: E402
 
 FAKE_APPS = [
     ("Spotify", "SpotifyAB.SpotifyMusic!Spotify"),
@@ -129,6 +132,7 @@ def pc(monkeypatch):
     monkeypatch.setattr(winapi, "text_box", lambda hwnd: 0)
     monkeypatch.setattr(winapi, "kernel32", None)
     monkeypatch.setattr(winapi, "dwmapi", None)
+    monkeypatch.setattr(winapi, "shell32", None)  # nor the real recycle bin
     monkeypatch.setattr(winapi, "gdi32", None)  # nor take a picture
     monkeypatch.setattr(winapi, "app_windows", lambda: [])
     monkeypatch.setattr(winapi, "family", lambda hwnd: [hwnd])
@@ -160,6 +164,9 @@ def pc(monkeypatch):
     monkeypatch.setattr(winapi, "place", lambda hwnd: None)
     monkeypatch.setattr(cursor.Cursors, "show", lambda self, private: None)  # the bar's clock never puts one on the screen
     monkeypatch.setattr(winapi, "mic_in_use", lambda: False)
+    monkeypatch.setattr(winapi, "less_motion", lambda: False)  # not what this PC is set to
+    log.sounds = []
+    monkeypatch.setattr(sounds, "play", lambda name, cfg: log.sounds.append(name))  # never a real one
     monkeypatch.setattr("toby.buddy._late", lambda: False)  # the tests also run at night
     monkeypatch.setattr(driving, "show_first", False)  # the bar turns it on; no test waits for an outline
     monkeypatch.setattr(driving, "watch_typing", False)  # same
@@ -172,6 +179,7 @@ def pc(monkeypatch):
     chat.reset()
     monkeypatch.setattr(chat, "_wants_lines", lambda cfg: False)  # no test asks the real AI for something to say
     learn.reset()
+    tricks._found.clear()
     for name, fresh in (("_rules", None), ("_run", None), ("_open", None), ("_last", 0.0), ("_due", []), ("_ran", {}),
                         ("_low", set())):
         monkeypatch.setattr(automations, name, fresh)
@@ -208,7 +216,7 @@ def vault(monkeypatch):
     monkeypatch.setattr(second, "getting", {})
     monkeypatch.setattr(second, "_used", ("", 0.0))
     FakeKeyring.saved.clear()
-    google._access.clear()
+    company._access.clear()
     yield FakeKeyring.saved
     FakeKeyring.saved.clear()
     connectors.refresh()
@@ -258,6 +266,12 @@ class FakeEvents:
 @pytest.fixture
 def events():
     return FakeEvents()
+
+
+@pytest.fixture
+def unrecognised(monkeypatch):
+    """A trick that tricks.py doesn't know, as in another language: only the rules behind it are left."""
+    monkeypatch.setattr(tricks, "TRICK", re.compile("(?!)"))
 
 
 @pytest.fixture

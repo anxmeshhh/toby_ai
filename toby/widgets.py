@@ -10,7 +10,7 @@ from __future__ import annotations
 import tkinter as tk
 import tkinter.font as tkfont
 
-from . import winapi
+from . import theme, winapi
 
 
 def round_rect(canvas: tk.Canvas, x1, y1, x2, y2, r, **kw):
@@ -19,20 +19,35 @@ def round_rect(canvas: tk.Canvas, x1, y1, x2, y2, r, **kw):
     return canvas.create_polygon(pts, smooth=True, **kw)
 
 
+KEYS = "TobyKeys"  # whatever has this in its bindtags is a button for the keyboard too; the bar binds the keys (overlay._bind)
+
+
+def pressable(widget: tk.Widget, command, ring: bool = True) -> None:
+    """Make this a button: click it, or Tab to it and press Enter or Space. ring: a line around it while it has the keyboard."""
+    widget.press = command
+    widget.bindtags((KEYS, *widget.bindtags()))
+    widget.configure(takefocus=1, cursor="hand2")
+    if ring:
+        widget.configure(highlightthickness=1, highlightbackground=widget.master.cget("bg"), highlightcolor=theme.TITLE)
+    widget.bind("<Button-1>", lambda e: command())
+
+
 class Chip(tk.Canvas):
     """A rounded, clickable pill: a suggestion or a small button."""
 
     def __init__(self, parent, text: str, command, *, bg: str, fill: str, hover: str, fg: str,
                  font, height: int, padx: int, outline: str = ""):
         width = tkfont.Font(font=font).measure(text) + 2 * padx
-        super().__init__(parent, width=width, height=height, bg=bg, highlightthickness=0, cursor="hand2")
+        super().__init__(parent, width=width, height=height, bg=bg, highlightthickness=0)
         self.fill, self.hover = fill, hover
         self.shape = round_rect(self, 1, 1, width - 1, height - 1, height // 2,
                                 fill=fill, outline=outline or fill)
         self.create_text(width / 2, height / 2, text=text, fill=fg, font=font)
         self.bind("<Enter>", lambda e: self.itemconfigure(self.shape, fill=self.hover))
         self.bind("<Leave>", lambda e: self.itemconfigure(self.shape, fill=self.fill))
-        self.bind("<Button-1>", lambda e: command())
+        self.bind("<FocusIn>", lambda e: self.itemconfigure(self.shape, outline=theme.TITLE))
+        self.bind("<FocusOut>", lambda e: self.itemconfigure(self.shape, outline=outline or fill))
+        pressable(self, command, ring=False)
 
 
 HOLE = "#010203"  # this color is see-through

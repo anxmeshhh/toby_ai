@@ -190,6 +190,12 @@ def frame(state: str, t: float, level: float = 0.0) -> list[str]:
     return ["".join(row) for row in grid]
 
 
+def still(state: str, level: float = 0.0) -> list[str]:
+    """The one picture that says it best, for who doesn't want things to move. `level` still shows that he hears you."""
+    return frame(state, {"idle": 1.0, "thinking": 1.1, "error": 1.0, "sleeping": 1.5, "watching": 1.0, "worried": 1.0, "dozing": 1.9}.get(state, 0.0),
+                 min(level, 0.5))
+
+
 def to_rich(rows: list[str]) -> Text:
     """Draw a frame in the terminal: two pixel rows per text line, using ▀ and ▄."""
     if len(rows) % 2:

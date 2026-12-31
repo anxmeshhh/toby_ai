@@ -73,6 +73,7 @@ class Message:
     quiet: bool = False
     until: float = 0.0
     button: tuple | None = None  # (label, function() -> what to say): your yes to a suggestion
+    by_word: bool = False  # "yes" and "no" in words count too; not for what can't be taken back
     talk: bool = False  # a question inside a chat you're having: it's free, No means only this one, and it isn't saved
     ready: object = None  # called right before it's shown; False: it isn't wanted any more
     drawn: float = 0.0  # time.monotonic() when it was really on the screen; the bar sets it
@@ -131,6 +132,13 @@ def _save(state: dict) -> None:
     config.write_file(STATE_FILE, json.dumps(state))
 
 
+def did_today(key: str) -> bool:
+    """Whether once_today(key) was asked today, without asking it."""
+    with _lock:
+        state = _state()
+        return state.get("once", {}).get(key) == state["date"]
+
+
 def once_today(key: str) -> bool:
     """True the first time today that this is asked for `key`."""
     with _lock:
@@ -140,6 +148,18 @@ def once_today(key: str) -> bool:
         state["once"][key] = state["date"]
         _save(state)
         return True
+
+
+def did_ever(key: str) -> bool:
+    """Whether once(key) was asked, on any day."""
+    with _lock:
+        return key in _state().get("once", {})
+
+
+def once(key: str) -> bool:
+    """True the first time ever that this is asked for `key`."""
+    with _lock:
+        return not did_ever(key) and once_today(key)
 
 
 # ---- is this a good moment? -----------------------------------------------------------
@@ -185,6 +205,9 @@ def nudges_today() -> int:
     return _state()["nudges"]
 
 
+DAILY = {"fix"}  # trouble that can come back: the same words are fine on another day
+
+
 def own(kind: str) -> bool:
     """Whether Toby starts a conversation with this."""
     return kind in OWN_COUNT or kind.startswith(ASKING)
@@ -197,6 +220,8 @@ def turned_down(kind: str) -> bool:
 
 def _mark(text: str, kind: str) -> str:
     """How the list of things said knows this one. A chat may quote your memories, so its words aren't kept."""
+    if kind in DAILY:
+        return f"{dt.date.today()} {text}"
     return hashlib.sha1(text.encode()).hexdigest() if own(kind) else text
 
 
@@ -212,6 +237,11 @@ def _welcome(message: Message) -> bool:
         return message.kind not in cfg.get("nudge_never", [])
     return ((own(message.kind) or state["nudges"] < cfg.get("nudge_budget", 3)) and not turned_down(message.kind)
             and not said_before(message.text, message.kind))
+
+
+def may_offer(kind: str) -> bool:
+    """Whether a suggestion of this kind has a chance today, for when finding out more takes work."""
+    return not private.on() and _welcome(Message("", kind, False))
 
 
 def current() -> Message | None:
@@ -277,7 +307,7 @@ def _deliver(message: Message) -> None:
 # ---- speaking up ------------------------------------------------------------------------
 
 def notify(text: str, kind: str, *, asked: bool = False, urgent: bool = False, quiet: bool = False,
-           until: float = 0.0, button: tuple | None = None, talk: bool = False) -> bool:
+           until: float = 0.0, button: tuple | None = None, talk: bool = False, by_word: bool = False) -> bool:
     """Show a message now, or hold it until a natural break. True if it was shown now, False if
     it's held, or dropped because you said Not now or Never or today's budget is spent.
     kind: what it's about ("mail", "tip"); a newer unasked message replaces a held one of its kind.
@@ -286,8 +316,9 @@ def notify(text: str, kind: str, *, asked: bool = False, urgent: bool = False, q
     quiet: only show it, never say it aloud.
     until: a time after which it's no use any more, so a held one is dropped.
     button: (label, function() -> what to say) to say yes to a suggestion. It runs on the UI thread, so keep it quick.
-    talk: a question inside a chat you're having (see Message)."""
-    return send(Message(text, kind, asked, quiet=quiet, until=until, button=button, talk=talk), urgent)
+    talk: a question inside a chat you're having (see Message).
+    by_word: your "yes" in words presses the button too, so then it may run on any thread."""
+    return send(Message(text, kind, asked, quiet=quiet, until=until, button=button, talk=talk, by_word=by_word), urgent)
 
 
 def tip(key: str, text: str) -> bool:
@@ -358,7 +389,7 @@ def goodbye() -> list[str]:
 # ---- what Toby did, and undoing it --------------------------------------------------------
 
 # Tools that leave a way back through can_undo(). Sensitive steps that aren't here say so when Toby asks.
-CAN_UNDO = {"desktop_doc", "window_control", "clipboard", "calendar_add", "set_timer", "notes", "memory",
+CAN_UNDO = {"desktop_doc", "window_control", "clipboard", "calendar_add", "outlook_add", "set_timer", "notes", "memory",
             "window_setup", "rewrite_selection", "automation", "focus", "tidy_folder", "pc_setting",
             "clips", "convert_file", "living_doc"}
 NO_WAY_BACK = {("clips", "clear"), ("window_control", "close")}  # except when they do this

@@ -17,7 +17,7 @@ from rich.spinner import Spinner
 from rich.table import Table
 from rich.text import Text
 
-from . import __version__, bug, theme
+from . import __version__, bug, theme, winapi
 from .theme import AMBER as WARN
 from .theme import MINT as OK
 from .theme import RED as ERR
@@ -71,7 +71,8 @@ class Scene:
 
     def __rich__(self):
         now = time.time()
-        art = bug.to_rich(bug.frame(self.state, now - self.since))
+        still = winapi.less_motion()
+        art = bug.to_rich(bug.still(self.state) if still else bug.frame(self.state, now - self.since))
         side = Text()
         side.append("Toby", style=f"bold {theme.ACCENT}")
         side.append(f"  v{__version__}\n", style=DIM)
@@ -80,7 +81,7 @@ class Scene:
             side.append("\n")
         for row in self.rows:
             if row["status"] is None:
-                side.append(f"{_SPIN[int(now * 12) % len(_SPIN)]} ", style=f"bold {theme.ACCENT}")
+                side.append("… " if still else f"{_SPIN[int(now * 12) % len(_SPIN)]} ", style=f"bold {theme.ACCENT}")
                 side.append(f"{row['label']}…\n", style="grey70")
             else:
                 icon, style = _ICONS[row["status"]]
@@ -106,7 +107,8 @@ class Scene:
 
 def check(label: str, fn) -> tuple[str, str]:
     """A single spinner → ✓ line, for `toby setup`."""
-    with Live(Padding(Spinner("dots", text=Text(label, style="grey70"), style=theme.ACCENT), (0, 0, 0, 2)),
+    words = Text(label, style="grey70")
+    with Live(Padding(words if winapi.less_motion() else Spinner("dots", text=words, style=theme.ACCENT), (0, 0, 0, 2)),
               console=console, refresh_per_second=20, transient=True):
         try:
             status, detail = fn()

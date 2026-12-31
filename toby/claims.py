@@ -32,7 +32,7 @@ _MESSAGES = {"message_contact", "send_file"}
 _TYPES = {"put_file", "type_into", "click_button", "rewrite_selection", "reply_here", "web_page"}
 NEW_TAB = "a new tab"  # one at a time, but only for that step: a tab is known by not having been there before (webpage.py)
 _WINDOWS = {"window_control", "close_app", "read_window", "look_at_window"}
-_ACCOUNT = re.compile(r"(gmail|calendar)_")
+_ACCOUNT = re.compile(r"(gmail|calendar|drive|github|notion|slack|outlook|onedrive|teams|zoom)_")
 
 
 def _window(name: str) -> set[str]:
