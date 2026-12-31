@@ -88,3 +88,16 @@ def test_a_rule_that_is_there_already_is_not_offered(toby, days):  # noqa: F811
                       "steps": [{"tool": "open_app", "args": {"name": "spotify"}}]})
     days(2, "9:00"), days(1, "9:00")
     assert not days(0, "9:00")
+
+
+def test_a_full_disk_does_not_spoil_the_job(toby, days, monkeypatch):  # noqa: F811
+    def full(*a):
+        raise OSError("no space left")
+
+    days(3, "9:00"), days(2, "9:00")
+    with monkeypatch.context() as m:
+        m.setattr(habits, "look", full)
+        assert toby.handle("open spotify")[1]
+    assert days(1, "9:00")
+    monkeypatch.setattr(automations, "_add", full)
+    assert not toby.handle("yes")[1] and not automations.rules()

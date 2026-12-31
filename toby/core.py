@@ -187,7 +187,10 @@ class Assistant:
             reply, ok = self._handle(text)
             ok = ok and not verify.missed(tasks.current())
             if ok:
-                habits.look(self._did.acts, self.cfg)
+                try:
+                    habits.look(self._did.acts, self.cfg)
+                except OSError:  # e.g. a full disk: your job is done all the same
+                    log.warning("couldn't offer to do it by myself", exc_info=True)
             return reply, ok
         finally:
             self._did.said = ""  # your words count for your request only
@@ -390,7 +393,11 @@ class Assistant:
                 buddy.answer(offer, never=False)
                 return "Okay, not today.", True
             if offer.by_word:
-                return buddy.accept(offer) or "That's already answered.", True
+                try:
+                    return buddy.accept(offer) or "That's already answered.", True
+                except OSError as exc:
+                    log.warning("couldn't do what was offered", exc_info=True)
+                    return f"That didn't work: {friendly(exc)}", False
         if not question or time.time() - asked[1] > ANSWER_WITHIN:
             return ("Okay. I wasn't waiting for an answer, so I did nothing. "
                     "If there's a question on the screen, use its buttons."), True
