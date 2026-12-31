@@ -19,6 +19,7 @@ Which file does what, and where your data is.
 | `toby/setups.py`, `toby/recipes.py`, `toby/wrap.py`, `toby/rewind.py` | saved window setups, learned jobs, end-of-day wrap, Rewind |
 | `toby/automations.py`, `toby/focus.py`, `toby/coding.py` | "whenever X, do Y", focus sessions, Claude Code |
 | `toby/meetings.py`, `toby/promises.py`, `toby/handoff.py`, `toby/reminders.py`, `toby/timers.py` | meeting prep, promise catcher, phone handoff, saved reminders and timers, timers by words |
+| `toby/minutes.py` | meeting notes: speech to text on this PC, then a summary and a to-do list |
 | `toby/things.py` | what "it" and "the previous version" are, per job; "what am I working on?" |
 | `toby/sources.py` | "how do you know that?", everything about one person or project, and the memory as a file |
 | `toby/routines.py` | your routines: look, try without effect, change, delete; stops before anything that sends |

@@ -279,7 +279,7 @@ TOBY
     │   ├── 👀 DL3 Morning briefing: meetings, important mail, weather                 #277
     │   ├── ⬜ DL4 Spots repeated work and offers to do it                             #278
     │   ├── ⬜ DL5 "What's this?" key: explains what's on screen                       #279
-    │   ├── ⬜ DL6 Meeting helper: notes and a to-do list                              #280
+    │   ├── 👀 DL6 Meeting helper: notes and a to-do list                              #280
     │   └── ⬜ DL7 Shield against tricks in web pages and mails                        #281
     │
     ├── Phase 7  MORE PLATFORMS

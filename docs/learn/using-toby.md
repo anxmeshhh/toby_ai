@@ -5,6 +5,8 @@ Every page, more examples, and how Toby's buddy side behaves. The short version 
 
 ## What's new
 
+- **"Take notes in this meeting."** The microphone stays on until "stop the notes", and the bar shows it with a STOP button. Afterwards there is
+  a file in Documents with a summary, what was decided, who does what, and all that was said. English only; with headphones he only hears you.
 - **He knows what "it" is.** "Find my latest resume", "make it a PDF", "open it", "write a mail with it to Sam", "no, use the previous version".
   Two jobs at once never swap their files. Word documents become PDFs, made by your own Word. "What am I working on?" tells you.
 - **"How do you know that?"** He shows the line, your own words, the day, and how sure he is. "Tell me everything about Sam" puts facts,
