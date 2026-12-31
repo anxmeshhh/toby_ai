@@ -707,10 +707,13 @@ def test_one_after_the_other(gate, let_in):
     talk(phone, SECOND)
     talk(phone, SECOND, id="v2")
     assert "still on what you said" in phone.until("error", id="v2")["text"]
+    talk(phone, SECOND)  # the one he's on, sent again after a break: no error, and it runs once
+    phone.send(t="ping")
+    assert phone.read()["t"] == "pong"
     done.set()
     assert phone.until("said", id="v1") and wait(lambda: not gate.hearing)
     talk(phone, SECOND, id="v2")  # that one was never taken, so it may come again
-    assert phone.until("said", id="v2")
+    assert phone.until("said", id="v2") and wait(lambda: len(asks(gate)) == 2)
 
 
 @pytest.mark.parametrize("hears, told", [(lambda wav: "", "didn't catch"), (lambda wav: 1 / 0, "Something broke"),

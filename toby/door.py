@@ -452,7 +452,7 @@ class Door:
             return
         elif len(sound := sound + data) < ears.MIN_SECONDS * ears.RATE * 2:
             problem = "That was too short. Hold the button while you talk."
-        elif line.phone in self.hearing:
+        elif line.phone in self.hearing and (line.phone, ask) not in self.heard:
             problem = "I'm still on what you said before. Say that again in a moment."
         if problem:
             line.send("error", id=_short(ask), text=problem)
