@@ -67,7 +67,7 @@ Every skill declares how risky it is:
 |---|---|---|
 | read | looks, changes nothing | runs on its own |
 | write | changes something you can undo | just runs (or Ask, your choice) |
-| sensitive | send, post, pay, delete, shut down, run commands | always asks, except a message in your own words: that gives you 3 seconds to stop it |
+| sensitive | send, post, pay, delete, shut down, run commands | always asks, except a typed message to someone you switched "send at once" on for: that gives you 3 seconds to stop it |
 
 A skill's own check can *raise* the level for one call (shutting down is sensitive, locking
 isn't) but never lower it.

@@ -37,7 +37,7 @@ from types import SimpleNamespace
 
 import groq
 
-from . import config, limits, manner, private, second, tasks, timing, tools, trust
+from . import config, driving, limits, manner, private, second, tasks, timing, tools, trust
 
 log = logging.getLogger("toby.brain")
 
@@ -272,7 +272,10 @@ class Brain:
             raise GroqAway("Groq is having trouble right now. Try again in a minute.")
         self.events.waiting(wait, "Groq rate limit, retrying" if limited else "Groq is busy, retrying")
         with timing.part("waiting for Groq"):
-            time.sleep(wait)
+            driving.pause(wait)  # ends when you stop the task
+        task = tasks.current()
+        if task and task.cancelled.is_set():
+            raise BrainError("Cancelled.")
         return model
 
     def _notice(self, text: str) -> None:

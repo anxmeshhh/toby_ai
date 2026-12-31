@@ -258,7 +258,7 @@ def test_the_list_has_only_real_skills():
 def test_a_task_knows_its_skills(ov, monkeypatch):  # noqa: F811
     task = tasks.Task(1, "x")
     monkeypatch.setattr(tasks._local, "task", task, raising=False)
-    monkeypatch.setattr(ov.assistant, "_perform", lambda *a: "ok")
+    monkeypatch.setattr(ov.assistant, "_perform", lambda *a, **k: "ok")
     ov.assistant.run_tool("system_status", {})
     assert task.skills == {"system_status"}
 

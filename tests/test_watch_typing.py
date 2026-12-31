@@ -16,8 +16,8 @@ def typed(desk, monkeypatch):  # noqa: F811
     monkeypatch.setattr(winapi, "type_chars", lambda text: seen.append([text, 0]) or real(text))
 
     def sleep(seconds):
-        if seen and not seen[-1][1]:
-            seen[-1][1] = seconds
+        if seen:  # a pause is many short ones, so that STOP can end it
+            seen[-1][1] += seconds
 
     monkeypatch.setattr(tools.time, "sleep", sleep)
     return seen

@@ -87,7 +87,9 @@ def pretend(desk, monkeypatch):  # noqa: F811
     ("play lofi on Spotify", "Playing lofi by Sam.", 0.5)])
 def test_everyday_requests_are_quick(pretend, toby, monkeypatch, ask, answer, most):  # noqa: F811
     toby.brain.ask = lambda text: pytest.fail("this needs no AI")
-    toby.cfg["write_actions"] = config.DEFAULTS["write_actions"]  # no question, but 3 seconds to stop a message
+    toby.cfg["write_actions"] = config.DEFAULTS["write_actions"]
+    toby.cfg["send_at_once"] = [{"app": "WhatsApp", "to": "Mom"}]  # no question, but 3 seconds to stop a message
+    monkeypatch.setattr(uia, "above", lambda hwnd, box: ["Mom"])
     task = tasks.Task(1, ask)
     monkeypatch.setattr(tasks._local, "task", task, raising=False)
     reply, ok = toby.handle(ask)

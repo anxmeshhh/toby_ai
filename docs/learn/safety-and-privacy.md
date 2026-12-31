@@ -8,16 +8,18 @@ What Toby saves, what it sends, and what it can't do. The short version is in th
   **Changes** to "Ask" in `/settings` and Toby asks before each of them.
 - **Always asks first** (Enter or Approve = yes, Esc or Deny = no): shutdown, restart, sleep, sign out,
   PowerShell commands that do more than look, opening `.exe`/script files, replacing a whole document, sending
-  mail or a reply, a picture of a window for the AI, and buttons like Send, Post, Delete or Pay. You see exactly
-  who, what and how much. If you change the task, your earlier yes no longer counts.
+  mail or a reply, a picture of a window for the AI, and buttons like Send, Post, Delete or Pay, or whose name Toby doesn't understand. You see exactly
+  who, what and how much.
+- **A yes counts for exactly what you saw:** this task, this account, these details, for 15 minutes. Change the task, sign in
+  as someone else or restart Toby, and it's over. If you answer an old question, Toby asks it once more.
 - **Commands that only look** run without a question: a list of programs or services, the date, the drives.
-- **One yes is enough for the very same command**, from then on. Not for one that deletes, stops, installs,
+- **One yes is enough for the very same command that only looks**, from then on. Not for one that deletes, stops, installs,
   moves or sends something: that asks every time. Take it back with **Forget** in `/settings`.
 - In one task, one yes covers more pictures of the same window. Paying, posting or deleting twice asks twice.
-- **A message in your own words** goes out without a question, after 3 seconds with STOP on screen. Your whole
-  request must be just the name and the text, exactly one chat must fit, and its message box must be empty.
-  Anything else asks. You can go on working meanwhile. Set **Messages** to "Ask" in
-  `/settings` and Toby asks before every message.
+- **A message asks first**, also in your own words. For one person in one app you can switch on "send at once": say "send my
+  messages to Mom on WhatsApp at once". Then it goes out after 3 seconds with STOP on screen, but only if you typed it yourself
+  as just the name and the text, exactly one chat fits, and its message box is empty. Speech, notes from your phone, the AI's
+  words, files and chats that look like a group always ask. `/settings` shows who is on that list, and ends it.
 - **After reading text from others** (a mail, a web page, a window, a file), Toby asks before any change you
   didn't ask for yourself, and before it opens an address the AI made up. No setting turns this off.
   A harmless step on this PC, like typing into Notepad or closing an app, only needs a request of that kind
@@ -101,8 +103,11 @@ What Toby saves, what it sends, and what it can't do. The short version is in th
   not the small question bar: what you ask there can still be seen.
 - An app that doesn't share its buttons and boxes with Windows can't be clicked or checked. Typing
   there still works.
-- Toby knows risky buttons (Send, Delete, Pay) and CAPTCHA pages by English words. A risky button in
-  another language could be pressed without asking, unless **Changes** is on "Ask".
+- Toby knows CAPTCHA pages by English words.
+- STOP ends typing, clicking, open questions and new tries at once. A PowerShell command, mail or file that is already on its way
+  can't be called back.
+- Toby asks before he presses a button he doesn't understand. So in an app in another language, he also asks about many
+  harmless ones.
 - "Your own words" are English only too: a message you ask for in another language asks first.
 - Playing a song right away needs Spotify's app, in English. Otherwise Toby opens the search and you press
   play. Toby can't see what other music apps play.

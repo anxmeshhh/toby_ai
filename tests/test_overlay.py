@@ -1115,18 +1115,43 @@ def test_write_actions_setting(hud_ov):
     assert config.load()["write_actions"] == "auto"
 
 
-def test_the_switch_that_brings_the_question_before_a_message_back(hud_ov):
+def test_settings_shows_who_gets_messages_at_once_and_ends_it(hud_ov):
     from toby import config, tools
 
-    hud_ov.cfg["write_actions"] = "auto"
-    assert tools.may_send_yours(hud_ov.cfg)
+    mom, boss = {"app": "WhatsApp", "to": "Mom"}, {"app": "Signal", "to": "Boss " + "x" * 60}
+    hud_ov.cfg.update(write_actions="auto", send_at_once=[mom, boss])
+    hud_ov._show_settings()
+    assert "Mom, WhatsApp  ✕" in texts(hud_ov) and "after 3 seconds" in texts(hud_ov)
+    hud_ov.root.update_idletasks()
+    assert not [r for r in hud_ov.feed.winfo_children() if r.winfo_reqwidth() > hud_ov.width]  # nothing is cut off
     hud_ov.cfg["allowed"] = ["run_command: ipconfig"]
     hud_ov._forget_allowed()
     assert config.load()["allowed"] == []
-    hud_ov._toggle_ask_messages()
-    assert config.load()["ask_messages"] and not tools.may_send_yours(hud_ov.cfg)
-    hud_ov._toggle_ask_messages()
-    assert tools.may_send_yours(config.load() | {"write_actions": "auto"})
+    hud_ov._ask_before_messages(mom)
+    assert config.load()["send_at_once"] == [boss]
+    hud_ov._ask_before_messages(boss)
+    assert not tools.may_send_yours(hud_ov.cfg) and "Toby asks before each one" in texts(hud_ov)
+
+
+@pytest.mark.parametrize("before, told", [({}, 1), ({"write_actions": "ask"}, 0), ({"ask_messages": True}, 0),
+                                          ({"permissions": {"message_contact": "ask"}}, 0), ({"new": True}, 0)])
+def test_the_update_tells_once_that_messages_ask_now(hud_ov, monkeypatch, before, told):
+    from toby import buddy, config
+
+    said = []
+    monkeypatch.setattr(buddy, "notify", lambda text, *a, **k: said.append(text))
+    monkeypatch.setattr(buddy, "actions", lambda: [] if "new" in before else [{}])
+    hud_ov.cfg.update({"write_actions": "auto", **before})
+    for _ in range(2):
+        hud_ov._tell_messages_ask()
+    assert len(said) == told and config.load()["told_messages_ask"] and not config.load()["send_at_once"]
+
+
+def test_a_note_from_your_phone_says_where_it_came_from(hud_ov, monkeypatch):
+    seen = []
+    monkeypatch.setattr(hud_ov.runner, "submit", lambda text, spoken=False, **k: seen.append(k))
+    hud_ov._on_handoff("message Mom on WhatsApp that I'll be late")
+    assert seen == [{"afar": True}]
 
 
 def test_hotkey_brings_toby_back_as_it_was(hud_ov, monkeypatch):

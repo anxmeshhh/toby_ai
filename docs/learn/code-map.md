@@ -30,7 +30,7 @@ Which file does what, and where your data is.
 | `toby/polite.py`, `toby/orchestrator.py` | drops "pls", "can you" and the like; whether your words are a new job or change a running one |
 | `toby/timing.py` | where a task's time goes |
 | `toby/living.py`, `toby/history.py`, `toby/away.py` | living summaries, "do that again", while you were away |
-| `toby/driving.py`, `toby/uia.py` | whose turn it is on the keyboard, STOP; reading and pressing an app's buttons |
+| `toby/driving.py`, `toby/uia.py`, `toby/buttons.py` | whose turn it is on the keyboard, STOP; reading and pressing an app's buttons; which buttons ask first |
 | `toby/apps/`, `toby/showme.py` | messengers by name, one song in Spotify and ready-made recipes; show me once |
 | `toby/trust.py` | whose idea a step was: your own words, or text from others |
 | `toby/browser.py` | goes to a site's tab if it's open already |

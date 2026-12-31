@@ -50,13 +50,14 @@ events. Other steps show no badge. Typing in other apps has its own checks (less
 
 ## Ask by risk, with the exact details
 Every skill has a level: **read** just runs, **write** follows your setting (at first it just runs
-too), and **sensitive** always asks. One exception: a message in your own words, see [lesson
+too), and **sensitive** always asks. One exception: a message to someone you switched "send at once" on for, see [lesson
 14](14-hands-on-any-app.md). The question is one sentence, but the details below it show everything:
 who it goes to, the whole text, any amounts of money, and which button gets pressed.
 
 - They come from the same values the step will run with, not from the AI's description of them.
   What you read is what happens.
 - If you can't undo it and there's more than fits, you have to read to the end before you can say yes.
+- A yes has an end: it counts for this task and account, for 15 minutes, and not after a change or a restart (`OK` in `details.py`).
 - **Allow for this task** says yes to more steps of the same skill, in this task only. It's never
   offered for sensitive steps, or for steps that pick their window while they run.
 
