@@ -1,0 +1,45 @@
+{
+ "about": "Made-up keys, only for tests. tests/test_lock.py and the page's own test both use this file. Frames are hex and in order.",
+ "v": 1,
+ "key": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8",
+ "phone_n": "ICEiIyQlJicoKSorLC0uLzAxMjM0NTY3ODk6Ozw9Pj8",
+ "pc_n": "QEFCQ0RFRkdISUpLTE1OT1BRUlNUVVZXWFlaW1xdXl8",
+ "phone_to_pc_key": "338c548e69a5946a0602dc8a27d814c1ca21072ab0f69294663632a3b98ece27",
+ "pc_to_phone_key": "f1cfc50151c91abb211d891845906a060da2a53352cda9e523dc8c0ed6ebe842",
+ "phone_to_pc": [
+  {
+   "text": "{\"t\":\"ping\"}",
+   "frame": "dc7dd17eceb3faf328386ffee337d033004e11fb8abb92660541ad5d"
+  },
+  {
+   "text": "{\"t\":\"ask\",\"id\":\"a1\",\"text\":\"open Spotify, café ☕\",\"at\":1800000000.5}",
+   "frame": "d8f8ea86491da1fad0ec172774efb26c01ba21b388c813266ab75389b8e09b43b104d37da549e5ff0413edba96e2e85448ffba7fd3fe9b569ec869c7c50b2855d2456c7b823ca752e8bd39dc0f73996847517085066a7195"
+  },
+  {
+   "text": "{\"t\":\"answer\",\"q\":\"q1\",\"yes\":false}",
+   "frame": "ad49a15e22f3e22d3a8b2e099afefc96a0ddfbbdd4bc5cc41ec027598065a7026cfd14b30ca524bf80ab43032eb96977be9115"
+  },
+  {
+   "text": "{\"t\":\"stop\",\"job\":\"7f3a-2\"}",
+   "frame": "2c99410acb10d62d422afdc042da712f07fb072b21400917cf67ec458d1dd822e8aec191dd79d31997fbbd"
+  }
+ ],
+ "pc_to_phone": [
+  {
+   "text": "{\"t\":\"state\",\"busy\":true,\"locked\":false,\"now\":1800000000.0,\"can\":[\"jobs\",\"ask\"]}",
+   "frame": "261f213bc1730b8e281d7ecef13adf3bd7a96ce08187437ed809c93838a778e9ba99109aaebb3b995ae22ee9ef332083be74c7f9173d2a0aea1a9de42438d2c69b6f00368407c76dd987db8e9e28182837d1406939886c84e21fd63fb9c4fea1"
+  },
+  {
+   "text": "{\"t\":\"job\",\"id\":\"7f3a-2\",\"title\":\"open Spotify\",\"step\":\"opening Spotify\",\"status\":\"running\"}",
+   "frame": "aeb5a8cc0fef6086f1cd85706868694b695284a93bfff627af3733755f86475235c8c5a30eeaaf6dd0499c88b6ef1c36122aeae1ea5f15cdf184eb60fa8017ecfb9a2f19e29c4797f822ecb829a3c01dbb3c25c18db49689c85222ef424426ceed9aef816a21357b1f90972b"
+  },
+  {
+   "text": "{\"t\":\"question\",\"q\":\"q1\",\"title\":\"Toby wants to: message Sam on WhatsApp. Allow?\",\"text\":\"Text: On my way\",\"to\":\"Sam\"}",
+   "frame": "97857a861392730283dc8ea878235c5cc8abd2e76016db0d2e4b7d75cd8198b156e42705ea2a76e0838b2e56a55b5be9824fd6189084c2d3dc09b5f4908d36b673dfe06c450c034ef93031227b320a46be86b9f64492ddcf87367e2240182bee80ad89c7999c093b6143a27eb8bdecaf3f62c046945a0daccf3e14a9de110f1de90c0594288e"
+  },
+  {
+   "text": "{\"t\":\"pong\",\"now\":1800000001.0}",
+   "frame": "c1b078ca9e8c4c7d4c48b28ec6ccd1c12ffca02d353ca30958c9b518cc0aa9b5fcbe1c0fdbd8835421e1af2fced85a"
+  }
+ ]
+}
